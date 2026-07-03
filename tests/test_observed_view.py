@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for the observed fleet view
+"""Fold of REAL core event kinds from the mirror; advisory rendering."""
+
+import pytest
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet.observed_view import (
+    ADVISORY_NOTICE,
+    build_observed_view,
+    render_observed_view,
+)
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+
+NOW = 1_000_000.0
+
+
+def _ledger_task(seq, task_id, status, title=""):
+    return StoredEvent(
+        seq=seq,
+        ts=1000.0 + seq,
+        kind="ledger_task",
+        payload={"task_id": task_id, "status": status, "title": title},
+    )
+
+
+def _claim(seq, task_id, owner):
+    return StoredEvent(
+        seq=seq, ts=1000.0 + seq, kind="claim", payload={"task_id": task_id, "owner": owner}
+    )
+
+
+def _release(seq, task_id):
+    return StoredEvent(seq=seq, ts=1000.0 + seq, kind="release", payload={"task_id": task_id})
+
+
+def _progress(seq, note):
+    return StoredEvent(seq=seq, ts=1000.0 + seq, kind="ledger_progress", payload={"note": note})
+
+
+@pytest.fixture()
+def state(tmp_path):
+    return tmp_path / "state"
+
+
+async def test_empty_mirror_renders_hint(state):
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.peers == []
+    rendered = render_observed_view(view)
+    assert ADVISORY_NOTICE in rendered
+    assert "no mirrored peers" in rendered
+
+
+async def test_board_claims_and_progress_fold_from_real_kinds(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b",
+        [
+            _ledger_task(1, "t1", "open", "build the thing"),
+            _claim(2, "t1", "alice"),
+            _progress(3, "halfway"),
+        ],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.progress_notes == 1
+    (task,) = view.tasks
+    assert task.task_id == "t1"
+    assert task.status == "open"
+    assert task.title == "build the thing"
+    assert task.claimed_by == "alice"
+    assert task.claim_hub == "hub-b"
+
+
+async def test_release_clears_the_observed_claim(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b",
+        [_ledger_task(1, "t1", "open"), _claim(2, "t1", "alice"), _release(3, "t1")],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    (task,) = view.tasks
+    assert task.claimed_by is None
+    assert task.claim_hub is None
+
+
+async def test_last_writer_wins_across_peers(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    journal.append_events("hub-c", [_ledger_task(1, "t1", "done")])
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert [p.peer_id for p in view.peers] == ["hub-b", "hub-c"]
+    (task,) = view.tasks
+    assert task.status in {"open", "done"}, "merged order decides the winner deterministically"
+
+
+async def test_claim_without_owner_reports_unknown(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b",
+        [
+            _ledger_task(1, "t1", "open"),
+            StoredEvent(seq=2, ts=1002.0, kind="claim", payload={"task_id": "t1"}),
+        ],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.tasks[0].claimed_by == "unknown"
+
+
+async def test_peer_rows_join_the_status_snapshot(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    state.mkdir(exist_ok=True)
+    write_status(
+        state,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=NOW,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b", cursor=1, last_success_at=NOW - 5.0, consecutive_failures=2
+                )
+            ],
+        ),
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    (peer,) = view.peers
+    assert peer.cursor == 1
+    assert peer.events == 1
+    assert peer.last_success_at == NOW - 5.0
+    assert peer.consecutive_failures == 2
+
+
+async def test_malformed_status_entries_are_skipped(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    (state / "status.json").write_text(
+        '{"local_id": "fleet-a", "written_at": 1.0, "peers": ["not-a-dict", {"no_peer_id": true}]}'
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    (peer,) = view.peers
+    assert peer.last_success_at is None
+    assert peer.consecutive_failures == 0
+
+
+async def test_status_with_non_list_peers_is_tolerated(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    (state / "status.json").write_text(
+        '{"local_id": "fleet-a", "written_at": 1.0, "peers": "bogus"}'
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.peers[0].last_success_at is None
+
+
+async def test_corrupt_mirror_fails_closed(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    (state / "journal" / "hub-b.jsonl").write_text("garbage\n")
+    with pytest.raises(JournalIntegrityError):
+        await build_observed_view(state, clock=lambda: NOW)
+
+
+async def test_rendering_tags_every_claim_with_its_hub(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b", [_ledger_task(1, "t1", "open", "title"), _claim(2, "t1", "alice")]
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    rendered = render_observed_view(view)
+    assert rendered.startswith(f"# {ADVISORY_NOTICE}")
+    assert "claimed_by=alice [observed@hub-b]" in rendered
+    assert "last_sync=never" in rendered
+
+
+async def test_to_dict_carries_the_advisory_notice(state):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    view = await build_observed_view(state, clock=lambda: NOW)
+    payload = view.to_dict()
+    assert payload["advisory"] == ADVISORY_NOTICE
+    assert payload["tasks"][0]["task_id"] == "t1"

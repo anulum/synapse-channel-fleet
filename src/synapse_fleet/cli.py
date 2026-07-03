@@ -27,6 +27,7 @@ from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.multihub_transport import network_fetcher
 
 from synapse_fleet.doctor import diagnose
+from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
@@ -109,6 +110,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--federation-store", default=None, help="federation store file for peering checks"
     )
     doctor.add_argument("--json", action="store_true", help="raw JSON output")
+
+    observed = commands.add_parser(
+        "observed", help="render peers' coordination state from the local mirror (advisory)"
+    )
+    observed.add_argument("--state-dir", required=True, help="daemon state directory")
+    observed.add_argument("--json", action="store_true", help="raw JSON output")
     return parser
 
 
@@ -225,6 +232,17 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "doctor":
         return _run_doctor(args)
+    if args.command == "observed":
+        try:
+            view = asyncio.run(build_observed_view(args.state_dir))
+        except JournalIntegrityError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(view.to_dict(), sort_keys=True))
+        else:
+            sys.stdout.write(render_observed_view(view))
+        return 0
     if args.action == "status":
         snapshot = read_status(args.state_dir)
         if snapshot is None:

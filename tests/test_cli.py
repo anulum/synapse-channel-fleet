@@ -282,6 +282,51 @@ def test_doctor_invalid_link_exits_two(tmp_path, capsys):
     assert "ws:// or wss://" in capsys.readouterr().err
 
 
+def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
+    fake_transport["events"] = [
+        StoredEvent(
+            seq=1,
+            ts=1001.0,
+            kind="ledger_task",
+            payload={"task_id": "t1", "status": "open", "title": "thing"},
+        ),
+        StoredEvent(seq=2, ts=1002.0, kind="claim", payload={"task_id": "t1", "owner": "alice"}),
+    ]
+    state = tmp_path / "state"
+    cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--once",
+        ]
+    )
+    capsys.readouterr()
+
+    assert cli.main(["observed", "--state-dir", str(state)]) == 0
+    out = capsys.readouterr().out
+    assert "advisory" in out
+    assert "claimed_by=alice [observed@hub-b]" in out
+
+    assert cli.main(["observed", "--state-dir", str(state), "--json"]) == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["tasks"][0]["claim_hub"] == "hub-b"
+
+
+def test_observed_corrupt_mirror_exits_one(tmp_path, capsys):
+    state = tmp_path / "state"
+    (state / "journal").mkdir(parents=True)
+    (state / "journal" / "hub-b.jsonl").write_text("garbage\n")
+    (state / "cursor").mkdir()
+    assert cli.main(["observed", "--state-dir", str(state)]) == 1
+    assert "corrupt" in capsys.readouterr().err
+
+
 def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     fetchers = {}
 

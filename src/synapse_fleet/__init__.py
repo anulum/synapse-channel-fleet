@@ -15,18 +15,21 @@ stay in the open-source core — this package operates them.
 """
 
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis, diagnose
+from synapse_fleet.observed_view import ObservedFleetView, build_observed_view
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "BackoffPolicy",
     "DoctorReport",
+    "ObservedFleetView",
     "PeerDiagnosis",
     "PeerJournal",
     "PeerLink",
     "SyncDaemon",
     "__version__",
+    "build_observed_view",
     "diagnose",
 ]

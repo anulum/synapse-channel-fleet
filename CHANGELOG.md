@@ -9,6 +9,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.3.0] - 2026-07-03
+
+### Added
+
+- `synapse-fleet observed` — the observed fleet view rendered OFFLINE from
+  the daemon's mirror: per-peer mirror/sync summary (cursor, events, last
+  sync, failure streak) and the observed board with every claim tagged
+  `observed@<hub>`. Advisory by contract — the notice is carried in both
+  the terminal rendering and the JSON payload; a corrupt mirror fails
+  closed instead of rendering half a view.
+
 ## [0.2.0] - 2026-07-03
 
 ### Added

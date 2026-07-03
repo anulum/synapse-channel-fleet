@@ -1,0 +1,267 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — observed fleet view from the local mirror
+"""Render peers' coordination state from the daemon's mirror — offline.
+
+The sync daemon already holds a durable copy of every peer's event log,
+so the observed view (board, progress, claims) needs no network at all:
+the mirror is replayed through the core's follower fold and rendered with
+every foreign fact clearly marked ``observed@<hub>``. Observed state is
+ADVISORY — it never grants a claim and never carries local authority;
+the rendering repeats that on its face so an operator cannot mistake a
+peer's claim for a local one.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from synapse_channel.core.multihub_follower import MultiHubFollower
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_status import read_status
+
+ADVISORY_NOTICE = "observed views are advisory; they never grant claims or local authority"
+
+
+@dataclass(frozen=True)
+class ObservedTaskRow:
+    """One task as observed across peer hubs.
+
+    Parameters
+    ----------
+    task_id : str
+        Task identifier.
+    status : str
+        Latest declared status (last-writer-wins over the merged order).
+    title : str
+        Latest declared title, empty when never set.
+    claimed_by : str | None
+        Claimant of the latest observed claim, when one is live.
+    claim_hub : str | None
+        Hub the live claim was observed at (the ``observed@<hub>`` tag).
+    """
+
+    task_id: str
+    status: str
+    title: str
+    claimed_by: str | None = None
+    claim_hub: str | None = None
+
+
+@dataclass(frozen=True)
+class PeerMirrorRow:
+    """Mirror/sync summary of one peer.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer identifier.
+    cursor : int
+        Highest mirrored ``seq``.
+    events : int
+        Events held in the local mirror.
+    last_success_at : float | None
+        Last successful poll per the daemon's status snapshot.
+    consecutive_failures : int
+        Failure streak per the snapshot (0 when unknown).
+    """
+
+    peer_id: str
+    cursor: int
+    events: int
+    last_success_at: float | None = None
+    consecutive_failures: int = 0
+
+
+@dataclass(frozen=True)
+class ObservedFleetView:
+    """The rendered observed view of the whole mirrored fleet.
+
+    Parameters
+    ----------
+    generated_at : float
+        Wall-clock time of the rendering.
+    peers : list[PeerMirrorRow]
+        Mirror summaries in peer order.
+    tasks : list[ObservedTaskRow]
+        Observed board rows in task order.
+    progress_notes : int
+        Size of the merged grow-only progress ledger.
+    """
+
+    generated_at: float
+    peers: list[PeerMirrorRow] = field(default_factory=list)
+    tasks: list[ObservedTaskRow] = field(default_factory=list)
+    progress_notes: int = 0
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the JSON-shaped view (advisory notice included).
+
+        Returns
+        -------
+        dict[str, object]
+            Stable mapping for serialisation.
+        """
+        return {
+            "advisory": ADVISORY_NOTICE,
+            "generated_at": self.generated_at,
+            "peers": [
+                {
+                    "peer_id": p.peer_id,
+                    "cursor": p.cursor,
+                    "events": p.events,
+                    "last_success_at": p.last_success_at,
+                    "consecutive_failures": p.consecutive_failures,
+                }
+                for p in self.peers
+            ],
+            "tasks": [
+                {
+                    "task_id": t.task_id,
+                    "status": t.status,
+                    "title": t.title,
+                    "claimed_by": t.claimed_by,
+                    "claim_hub": t.claim_hub,
+                }
+                for t in self.tasks
+            ],
+            "progress_notes": self.progress_notes,
+        }
+
+
+async def build_observed_view(
+    state_dir: str | Path,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> ObservedFleetView:
+    """Fold the local mirror into the observed fleet view — no network.
+
+    Parameters
+    ----------
+    state_dir : str | Path
+        Sync-daemon state directory (mirror + status snapshot).
+    clock : Callable[[], float]
+        Wall-clock source.
+
+    Returns
+    -------
+    ObservedFleetView
+        Peers' mirror summaries plus the observed board with every claim
+        tagged by the hub it was observed at.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If a mirrored journal is corrupt (fail-closed; restore the
+        mirror rather than render half a view).
+    """
+    journal = PeerJournal(state_dir)
+    follower = MultiHubFollower()
+    snapshot = read_status(state_dir)
+    snapshot_peers: dict[str, dict[str, object]] = {}
+    if snapshot is not None:
+        raw_peers = snapshot.get("peers", [])
+        entries = raw_peers if isinstance(raw_peers, list) else []
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("peer_id"), str):
+                snapshot_peers[str(entry["peer_id"])] = entry
+
+    peer_rows: list[PeerMirrorRow] = []
+    for peer_id in journal.peers():
+        events = journal.read_events(peer_id)
+
+        async def replay_fetch(
+            after_seq: int, _events: list[StoredEvent] = events
+        ) -> list[StoredEvent]:
+            return [event for event in _events if event.seq > after_seq]
+
+        await follower.poll(peer_id, replay_fetch)
+        state = snapshot_peers.get(peer_id, {})
+        last_success = state.get("last_success_at")
+        failures = state.get("consecutive_failures", 0)
+        peer_rows.append(
+            PeerMirrorRow(
+                peer_id=peer_id,
+                cursor=journal.cursor(peer_id),
+                events=len(events),
+                last_success_at=float(last_success)
+                if isinstance(last_success, int | float)
+                else None,
+                consecutive_failures=int(failures) if isinstance(failures, int) else 0,
+            )
+        )
+
+    observed = follower.observed()
+    task_rows: list[ObservedTaskRow] = []
+    for task_id in sorted(observed.board):
+        record = observed.board[task_id]
+        claim = observed.observed_claims.get(task_id)
+        claimed_by: str | None = None
+        claim_hub: str | None = None
+        if claim is not None:
+            claim_body = dict(claim.claim)
+            raw_claimant = claim_body.get("owner")
+            claimed_by = str(raw_claimant) if raw_claimant is not None else "unknown"
+            claim_hub = claim.hub_id
+        task_rows.append(
+            ObservedTaskRow(
+                task_id=task_id,
+                status=str(record.get("status", "unknown")),
+                title=str(record.get("title", "")),
+                claimed_by=claimed_by,
+                claim_hub=claim_hub,
+            )
+        )
+
+    return ObservedFleetView(
+        generated_at=clock(),
+        peers=peer_rows,
+        tasks=task_rows,
+        progress_notes=len(observed.progress),
+    )
+
+
+def render_observed_view(view: ObservedFleetView) -> str:
+    """Render the view for a terminal, advisory notice first.
+
+    Parameters
+    ----------
+    view : ObservedFleetView
+        View built by :func:`build_observed_view`.
+
+    Returns
+    -------
+    str
+        Human-readable multi-line rendering; every foreign claim carries
+        its ``observed@<hub>`` tag.
+    """
+    lines = [f"# {ADVISORY_NOTICE}"]
+    if not view.peers:
+        lines.append("no mirrored peers (has the sync daemon run?)")
+        return "\n".join(lines) + "\n"
+    lines.append("peers:")
+    for peer in view.peers:
+        seen = "never" if peer.last_success_at is None else f"at {peer.last_success_at:.0f}"
+        lines.append(
+            f"  {peer.peer_id}: cursor={peer.cursor} events={peer.events}"
+            f" last_sync={seen} failures={peer.consecutive_failures}"
+        )
+    lines.append(f"tasks ({len(view.tasks)} observed, {view.progress_notes} progress notes):")
+    for task in view.tasks:
+        claim = (
+            f" claimed_by={task.claimed_by} [observed@{task.claim_hub}]"
+            if task.claimed_by is not None
+            else ""
+        )
+        title = f" {task.title!r}" if task.title else ""
+        lines.append(f"  {task.task_id}: {task.status}{title}{claim}")
+    return "\n".join(lines) + "\n"
