@@ -20,6 +20,7 @@ import asyncio
 import json
 import signal
 import sys
+import time
 from collections.abc import Callable
 from typing import cast
 
@@ -27,6 +28,7 @@ from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.multihub_transport import network_fetcher
 
 from synapse_fleet.doctor import diagnose
+from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
@@ -89,6 +91,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=500, help="events per poll page")
     run.add_argument("--interval", type=float, default=5.0, help="seconds between cycles")
     run.add_argument("--once", action="store_true", help="one replay+cycle, then exit")
+    run.add_argument(
+        "--federation-store",
+        default=None,
+        help="federation store file (required with --trust-config to gate each poll)",
+    )
+    run.add_argument(
+        "--trust-config",
+        default=None,
+        help="operator trust config enabling the deny-by-default per-poll authoriser",
+    )
 
     status = actions.add_parser("status", help="print the daemon's last snapshot")
     status.add_argument("--state-dir", required=True, help="daemon state directory")
@@ -120,7 +132,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _default_fetcher_factory(
-    local_id: str, token: str | None
+    local_id: str,
+    token: str | None,
+    *,
+    trust: FederationTrust | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Callable[[PeerLink], EventFetcher]:
     """Return the production fetcher factory over the core transport.
 
@@ -130,6 +146,12 @@ def _default_fetcher_factory(
         Identity presented to peers.
     token : str | None
         Bearer token forwarded to every peer connection.
+    trust : FederationTrust | None
+        When set, each link's fetcher carries the deny-by-default per-poll
+        authoriser built for that peer; without it the fetcher runs
+        ungated (single-hub / trusted-LAN default).
+    clock : Callable[[], float]
+        Monotonic clock passed to the authoriser (re-sampled per poll).
 
     Returns
     -------
@@ -138,11 +160,13 @@ def _default_fetcher_factory(
     """
 
     def factory(link: PeerLink) -> EventFetcher:
+        authoriser = None if trust is None else trust.authoriser_for(link.peer_id, clock)
         return network_fetcher(
             link.uri,
             local_id=local_id,
             token=token,
             limit=link.batch_limit,
+            authoriser=authoriser,
         )
 
     return factory
@@ -261,7 +285,19 @@ def main(argv: list[str] | None = None) -> int:
                 )
         return 0
 
+    if bool(args.trust_config) != bool(args.federation_store):
+        print(
+            "error: --trust-config and --federation-store must be used together",
+            file=sys.stderr,
+        )
+        return 2
+
     try:
+        trust: FederationTrust | None = None
+        if args.trust_config:
+            trust = FederationTrust.load(
+                federation_store=args.federation_store, trust_config=args.trust_config
+            )
         links = [
             PeerLink(
                 peer_id=peer_id,
@@ -276,10 +312,10 @@ def main(argv: list[str] | None = None) -> int:
             local_id=args.local_id,
             links=links,
             journal=PeerJournal(args.state_dir),
-            fetcher_factory=_default_fetcher_factory(args.local_id, args.token),
+            fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
         )
         asyncio.run(_run_daemon(daemon, args.state_dir, args.once))
-    except (ValueError, JournalIntegrityError) as exc:
+    except (ValueError, JournalIntegrityError, FleetTrustError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0

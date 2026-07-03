@@ -44,3 +44,30 @@ systemctl enable --now synapse-fleet-sync@hubA
 State (mirror + cursors + status) lives under
 `/var/lib/synapse-fleet/<identity>/`, managed by systemd `StateDirectory`.
 A restart replays the mirror and resumes polling exactly past it.
+
+## Deny-by-default federation gate (mutual-TLS peers)
+
+For cross-organisation or WAN peers, gate every poll: install the `[mtls]`
+extra and pass `--federation-store` (the operator-confirmed peered-domain
+policy) plus `--trust-config` to `sync run`. The trust config pins each
+peer's certificate and the domain/namespace/signing-key it is followed
+under:
+
+```json
+{
+  "peers": {
+    "hubB": {
+      "domain_id": "hub-b.example",
+      "namespace": "SYNAPSE-CHANNEL",
+      "signing_key_id": "ed25519:hub-b-2026",
+      "certfile": "/etc/synapse-fleet/pins/hub-b.pem"
+    }
+  }
+}
+```
+
+Every poll re-authorises the peer (expiry and revocation re-sampled per
+call); a denied poll fails closed (cursor unadvanced, backoff) and a peer
+absent from the trust config is refused rather than followed openly.
+Without these flags the daemon runs ungated — appropriate only for a
+single hub or a trusted LAN.

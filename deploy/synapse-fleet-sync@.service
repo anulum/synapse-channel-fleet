@@ -23,7 +23,7 @@ StateDirectory=synapse-fleet/%i
 ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
   --state-dir /var/lib/synapse-fleet/%i \
   --local-id %i \
-  $FLEET_PEERS $FLEET_TOKEN
+  $FLEET_PEERS $FLEET_TOKEN $FLEET_TRUST
 Restart=on-failure
 RestartSec=3
 

@@ -282,6 +282,130 @@ def test_doctor_invalid_link_exits_two(tmp_path, capsys):
     assert "ws:// or wss://" in capsys.readouterr().err
 
 
+def test_sync_run_requires_both_trust_flags_together(tmp_path, fake_transport, capsys):
+    code = cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(tmp_path / "s"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--once",
+            "--trust-config",
+            str(tmp_path / "t.json"),
+        ]
+    )
+    assert code == 2
+    assert "must be used together" in capsys.readouterr().err
+
+
+def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch, capsys):
+    # A real authoriser (deny — the peer is not in the store) must stop the
+    # poll before the transport is even consulted: the cursor stays at 0.
+    import subprocess  # nosec B404
+
+    from synapse_channel.core.federation import FederationPeer, ScopeGrant
+    from synapse_channel.core.federation_store import (
+        FederationRecord,
+        PeerProvenance,
+        save_store,
+    )
+
+    certfile = tmp_path / "peer.pem"
+    key = tmp_path / "peer.key"
+    subprocess.run(  # nosec B603 B607
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certfile),
+            "-days",
+            "2",
+            "-nodes",
+            "-subj",
+            "/CN=hub-b",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    # Federation store grants a DIFFERENT domain, so the pull is denied.
+    peer = FederationPeer(
+        domain_id="hub-x",
+        namespaces=frozenset({"PROJ"}),
+        scope_grants=(ScopeGrant(verb="read", namespace="PROJ"),),
+    )
+    store = tmp_path / "fed.json"
+    save_store(
+        store,
+        [
+            FederationRecord(
+                peer=peer, provenance=PeerProvenance(source="t", imported_at=1.0, confirmed_by="op")
+            )
+        ],
+    )
+    trust = tmp_path / "trust.json"
+    trust.write_text(
+        json.dumps(
+            {
+                "peers": {
+                    "hub-b": {
+                        "domain_id": "hub-b",
+                        "namespace": "PROJ",
+                        "signing_key_id": "key-b",
+                        "certfile": str(certfile),
+                    }
+                }
+            }
+        )
+    )
+
+    calls = {"n": 0}
+
+    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, authoriser=None, **_kw):
+        async def fetch(after_seq):
+            # Mirror the core transport: consult the authoriser first,
+            # deny-closed before any network work.
+            if authoriser is not None and not authoriser().allowed:
+                raise ConnectionError("multihub pull denied")
+            calls["n"] += 1
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    state = tmp_path / "state"
+    code = cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--once",
+            "--federation-store",
+            str(store),
+            "--trust-config",
+            str(trust),
+        ]
+    )
+    assert code == 0
+    status = json.loads((state / "status.json").read_text())
+    assert status["peers"][0]["cursor"] == 0
+    assert status["peers"][0]["consecutive_failures"] == 1
+    assert calls["n"] == 0, "denied poll must not reach the transport body"
+
+
 def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
     fake_transport["events"] = [
         StoredEvent(

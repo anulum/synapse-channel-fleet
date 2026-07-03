@@ -9,6 +9,21 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.4.0] - 2026-07-03
+
+### Added
+
+- Deny-by-default per-poll authoriser wiring for `sync run`: an operator
+  trust config (`--trust-config`, with `--federation-store`) builds the
+  core `peer_authoriser` for each peer, so every poll re-checks the
+  federation bundle + mutual-TLS pin + credential with expiry and
+  revocation re-sampled per call. A peer absent from the trust config is
+  refused rather than followed openly; a denied poll fails closed (cursor
+  unadvanced, backoff). Without the flags the daemon is ungated
+  (single-hub / trusted-LAN default), unchanged.
+- `federation_trust` module + the optional `[mtls]` extra (`cryptography`)
+  it needs.
+
 ## [0.3.0] - 2026-07-03
 
 ### Added
