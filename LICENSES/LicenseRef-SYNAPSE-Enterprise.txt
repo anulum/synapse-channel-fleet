@@ -1,0 +1,15 @@
+SYNAPSE Enterprise Licence (LicenseRef-SYNAPSE-Enterprise)
+
+This identifier marks proprietary material of ANULUM Institute. It is NOT
+open source. It is licensed to a named licensee under the SYNAPSE
+Enterprise Licence Agreement and the applicable Order Form; no rights are
+granted to anyone else. The software builds against the synapse-channel
+core, which ANULUM licenses to enterprise licensees under the same
+agreement in place of the AGPL-3.0 (ANULUM is the sole rights holder of
+the core).
+
+Full terms: the SYNAPSE Enterprise Licence Agreement delivered with your
+Order Form. Purchasing and tiers: https://anulum.li/synapse/pricing.html.
+Contact: protoscience@anulum.li.
+
+(c) 1996-2026 Miroslav Sotek. All rights reserved.

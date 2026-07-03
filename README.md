@@ -1,0 +1,50 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# SYNAPSE CHANNEL Fleet (commercial tier)
+
+Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL. **Not open
+source** — licensed to named licensees under the SYNAPSE Enterprise
+Licence Agreement (see `LICENSE`). Distributed as a private wheel, never
+on public PyPI.
+
+The open-source core provides the federation primitives (multihub
+follower, claim forwarding, deny-by-default federation gate with
+mTLS+Ed25519, the wire protocol). This package operates them at
+production grade.
+
+## What it adds over the OSS core
+
+- **`sync_daemon`** — the follower loop as a durable service: a persisted
+  per-peer mirror (`peer_journal`) that survives restarts, bounded batch
+  drains, exponential backoff per peer, and an atomic status snapshot
+  after every cycle. Every fetched page is journalled before the cursor
+  advances; a failed poll never advances the cursor (fail-closed). The
+  core's optional per-poll authoriser passes through untouched.
+- **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
+  is untouched): `sync run` operates the daemon, `sync status [--json]`
+  reads the last snapshot one-shot.
+
+## Build boundary
+
+Builds against a pinned released core (`synapse-channel==0.93.0` in
+`pyproject.toml`). The pin is exact and bumped by an explicit commit after
+each OSS release. Wire types and federation logic are consumed, never
+redefined — interoperability stays in the open-source core.
+
+## Development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests
+.venv/bin/mypy
+.venv/bin/pytest --cov
+```
+
+Deployment (systemd, headless): see `deploy/README.md`.

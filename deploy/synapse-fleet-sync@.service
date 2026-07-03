@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — per-peer sync daemon (systemd template unit)
+#
+# Instance name = the local fleet identity. Peers, URIs, and token come
+# from the instance environment file /etc/synapse-fleet/%i.env, which
+# defines FLEET_PEERS (repeatable --peer args) and optional FLEET_TOKEN.
+[Unit]
+Description=SYNAPSE fleet sync daemon (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=synapse-fleet
+Group=synapse-fleet
+EnvironmentFile=/etc/synapse-fleet/%i.env
+StateDirectory=synapse-fleet/%i
+ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
+  --state-dir /var/lib/synapse-fleet/%i \
+  --local-id %i \
+  $FLEET_PEERS $FLEET_TOKEN
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

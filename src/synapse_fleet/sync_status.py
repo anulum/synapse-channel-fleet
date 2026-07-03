@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — sync status surface
+"""Operator-facing status of the sync daemon.
+
+The daemon writes one JSON snapshot atomically after every cycle;
+``synapse-fleet sync status`` reads it one-shot (the ``--json`` contract
+mirrors ``synapse status`` in the core). Timestamps are wall-clock UNIX
+seconds assigned by the daemon's injected clock.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+STATUS_FILE_NAME = "status.json"
+
+
+@dataclass(frozen=True)
+class PeerSyncStatus:
+    """Sync state of one peer link.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer identifier.
+    cursor : int
+        Highest mirrored ``seq``.
+    last_success_at : float | None
+        Wall-clock time of the last successful poll; ``None`` before the
+        first success.
+    consecutive_failures : int
+        Failed polls since the last success.
+    last_error : str | None
+        Bounded reason of the most recent failure, cleared on success.
+    next_attempt_at : float | None
+        Earliest wall-clock time of the next poll while backing off.
+    """
+
+    peer_id: str
+    cursor: int
+    last_success_at: float | None = None
+    consecutive_failures: int = 0
+    last_error: str | None = None
+    next_attempt_at: float | None = None
+
+
+@dataclass(frozen=True)
+class SyncStatus:
+    """Snapshot of the whole daemon.
+
+    Parameters
+    ----------
+    local_id : str
+        Identity the daemon presents to peers.
+    written_at : float
+        Wall-clock time of the snapshot.
+    peers : list[PeerSyncStatus]
+        Per-peer states, peer order.
+    """
+
+    local_id: str
+    written_at: float
+    peers: list[PeerSyncStatus] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the JSON-shaped snapshot.
+
+        Returns
+        -------
+        dict[str, object]
+            Stable mapping for serialisation.
+        """
+        return {
+            "local_id": self.local_id,
+            "written_at": self.written_at,
+            "peers": [
+                {
+                    "peer_id": peer.peer_id,
+                    "cursor": peer.cursor,
+                    "last_success_at": peer.last_success_at,
+                    "consecutive_failures": peer.consecutive_failures,
+                    "last_error": peer.last_error,
+                    "next_attempt_at": peer.next_attempt_at,
+                }
+                for peer in self.peers
+            ],
+        }
+
+
+def write_status(state_dir: str | Path, status: SyncStatus) -> Path:
+    """Atomically write the snapshot into the state directory.
+
+    Parameters
+    ----------
+    state_dir : str | Path
+        Daemon state directory.
+    status : SyncStatus
+        Snapshot to persist.
+
+    Returns
+    -------
+    Path
+        Location of the written file.
+    """
+    path = Path(state_dir) / STATUS_FILE_NAME
+    temporary = path.with_suffix(".json.new")
+    temporary.write_text(json.dumps(status.to_dict(), sort_keys=True, indent=2) + "\n")
+    temporary.replace(path)
+    return path
+
+
+def read_status(state_dir: str | Path) -> dict[str, object] | None:
+    """Read the last written snapshot, if any.
+
+    Parameters
+    ----------
+    state_dir : str | Path
+        Daemon state directory.
+
+    Returns
+    -------
+    dict[str, object] | None
+        Parsed snapshot, or ``None`` when the daemon has not written one.
+    """
+    path = Path(state_dir) / STATUS_FILE_NAME
+    if not path.exists():
+        return None
+    return dict(json.loads(path.read_text()))

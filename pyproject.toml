@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — project metadata, tooling, and packaging configuration
+
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "synapse-channel-fleet"
+version = "0.1.0"
+description = "Multi-machine fleet fabric for SYNAPSE CHANNEL: durable hub-to-hub sync daemon, fleet operations tooling (commercial tier)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LicenseRef-SYNAPSE-Enterprise"
+license-files = ["LICENSE", "LICENSES/*.txt"]
+authors = [
+  { name = "Miroslav Šotek", email = "protoscience@anulum.li" },
+]
+classifiers = [
+  "Private :: Do Not Upload",
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+  "synapse-channel==0.93.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "ruff>=0.15.9",
+  "mypy>=1.20.0",
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "pytest-asyncio>=0.23",
+  "bandit>=1.7",
+]
+
+[project.scripts]
+synapse-fleet = "synapse_fleet.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+synapse_fleet = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "D"]
+ignore = ["D203", "D212"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+asyncio_mode = "auto"
+
+[tool.coverage.run]
+branch = true
+source = ["synapse_fleet"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true

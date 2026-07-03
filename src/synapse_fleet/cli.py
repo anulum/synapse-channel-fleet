@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — operator CLI
+"""``synapse-fleet`` — the fleet operator surface.
+
+A separate binary by design: the open-source ``synapse`` CLI's surface
+taxonomy stays untouched, and the fleet package only calls core library
+APIs. ``sync run`` operates the durable daemon; ``sync status`` reads the
+last snapshot one-shot.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import signal
+import sys
+from collections.abc import Callable
+from typing import cast
+
+from synapse_channel.core.multihub_follower import EventFetcher
+from synapse_channel.core.multihub_transport import network_fetcher
+
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
+from synapse_fleet.sync_status import read_status
+
+
+def _parse_peer(value: str) -> tuple[str, str]:
+    """Split a ``PEER_ID=WS_URI`` argument.
+
+    Parameters
+    ----------
+    value : str
+        Raw argument.
+
+    Returns
+    -------
+    tuple[str, str]
+        Peer id and URI.
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If the argument lacks the ``=`` separator.
+    """
+    peer_id, separator, uri = value.partition("=")
+    if not separator or not peer_id or not uri:
+        raise argparse.ArgumentTypeError(f"expected PEER_ID=WS_URI, got {value!r}")
+    return peer_id, uri
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Construct the argument parser.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        Parser with the ``sync`` command group.
+    """
+    parser = argparse.ArgumentParser(
+        prog="synapse-fleet",
+        description="SYNAPSE fleet fabric operations (commercial tier)",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")
+    actions = sync.add_subparsers(dest="action", required=True)
+
+    run = actions.add_parser("run", help="run the sync daemon")
+    run.add_argument("--state-dir", required=True, help="daemon state directory")
+    run.add_argument("--local-id", required=True, help="identity presented to peers")
+    run.add_argument(
+        "--peer",
+        action="append",
+        required=True,
+        type=_parse_peer,
+        metavar="PEER_ID=WS_URI",
+        help="peer hub to follow (repeatable)",
+    )
+    run.add_argument("--token", default=None, help="bearer token for the peer hubs")
+    run.add_argument("--limit", type=int, default=500, help="events per poll page")
+    run.add_argument("--interval", type=float, default=5.0, help="seconds between cycles")
+    run.add_argument("--once", action="store_true", help="one replay+cycle, then exit")
+
+    status = actions.add_parser("status", help="print the daemon's last snapshot")
+    status.add_argument("--state-dir", required=True, help="daemon state directory")
+    status.add_argument("--json", action="store_true", help="raw JSON output")
+    return parser
+
+
+def _default_fetcher_factory(
+    local_id: str, token: str | None
+) -> Callable[[PeerLink], EventFetcher]:
+    """Return the production fetcher factory over the core transport.
+
+    Parameters
+    ----------
+    local_id : str
+        Identity presented to peers.
+    token : str | None
+        Bearer token forwarded to every peer connection.
+
+    Returns
+    -------
+    Callable[[PeerLink], EventFetcher]
+        Factory building one network fetcher per link.
+    """
+
+    def factory(link: PeerLink) -> EventFetcher:
+        return network_fetcher(
+            link.uri,
+            local_id=local_id,
+            token=token,
+            limit=link.batch_limit,
+        )
+
+    return factory
+
+
+async def _run_daemon(daemon: SyncDaemon, state_dir: str, once: bool) -> None:
+    """Drive the daemon until stopped.
+
+    Parameters
+    ----------
+    daemon : SyncDaemon
+        Wired daemon.
+    state_dir : str
+        Status snapshot location.
+    once : bool
+        Run a single replay+cycle instead of looping.
+    """
+    stopping = {"flag": once}
+
+    def _request_stop() -> None:
+        stopping["flag"] = True
+
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, _request_stop)
+        except NotImplementedError:  # non-POSIX event loop
+            break
+    await daemon.run(state_dir=state_dir, stop=lambda: stopping["flag"], sleeper=asyncio.sleep)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one fleet CLI action.
+
+    Parameters
+    ----------
+    argv : list[str] | None
+        Argument vector; defaults to ``sys.argv[1:]``.
+
+    Returns
+    -------
+    int
+        ``0`` on success, ``1`` on a domain error, ``2`` on bad
+        configuration.
+    """
+    args = _build_parser().parse_args(argv)
+    if args.action == "status":
+        snapshot = read_status(args.state_dir)
+        if snapshot is None:
+            print("no status snapshot yet (daemon not run?)", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(snapshot, sort_keys=True))
+        else:
+            print(f"local_id: {snapshot['local_id']}")
+            peers = cast("list[dict[str, object]]", snapshot["peers"])
+            for peer in peers:
+                print(
+                    f"  {peer['peer_id']}: cursor={peer['cursor']}"
+                    f" failures={peer['consecutive_failures']}"
+                    f" last_error={peer['last_error']}"
+                )
+        return 0
+
+    try:
+        links = [
+            PeerLink(
+                peer_id=peer_id,
+                uri=uri,
+                token=args.token,
+                batch_limit=args.limit,
+                poll_interval=args.interval,
+            )
+            for peer_id, uri in args.peer
+        ]
+        daemon = SyncDaemon(
+            local_id=args.local_id,
+            links=links,
+            journal=PeerJournal(args.state_dir),
+            fetcher_factory=_default_fetcher_factory(args.local_id, args.token),
+        )
+        asyncio.run(_run_daemon(daemon, args.state_dir, args.once))
+    except (ValueError, JournalIntegrityError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0

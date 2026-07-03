@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for the durable sync daemon
+"""Drain, restart-resume, backoff, and the real-EventStore contract."""
+
+import pytest
+from synapse_channel.core.multihub_follower import store_fetcher
+from synapse_channel.core.persistence import EventStore, StoredEvent
+
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
+from synapse_fleet.sync_status import read_status
+
+
+def _event(seq, **payload):
+    return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload=payload or {"n": seq})
+
+
+class ScriptedPeer:
+    """Fake peer: serves a fixed log page by page, records cursors seen."""
+
+    def __init__(self, events, fail_times=0):
+        self.events = list(events)
+        self.calls = []
+        self.fail_times = fail_times
+
+    def fetcher(self, link):
+        async def fetch(after_seq):
+            self.calls.append(after_seq)
+            if self.fail_times > 0:
+                self.fail_times -= 1
+                raise ConnectionError("peer unreachable")
+            fresh = [e for e in self.events if e.seq > after_seq]
+            return fresh[: link.batch_limit]
+
+        return fetch
+
+
+class FakeClock:
+    def __init__(self, start=10_000.0):
+        self.now = start
+
+    def __call__(self):
+        return self.now
+
+
+def _daemon(tmp_path, peer, *, batch_limit=500, clock=None, backoff=None):
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=batch_limit)
+    journal = PeerJournal(tmp_path / "state")
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=journal,
+        fetcher_factory=peer.fetcher,
+        clock=clock or FakeClock(),
+        backoff=backoff,
+    )
+    return daemon, journal, link
+
+
+async def test_single_cycle_mirrors_peer_log(tmp_path):
+    peer = ScriptedPeer([_event(1), _event(2), _event(3)])
+    daemon, journal, _ = _daemon(tmp_path, peer)
+    snapshot = await daemon.run_cycle()
+    assert journal.cursor("hub-b") == 3
+    assert [e.seq for e in journal.read_events("hub-b")] == [1, 2, 3]
+    assert snapshot.peers[0].cursor == 3
+    assert snapshot.peers[0].consecutive_failures == 0
+    assert snapshot.peers[0].last_success_at is not None
+
+
+async def test_bounded_batches_drain_page_by_page(tmp_path):
+    peer = ScriptedPeer([_event(i) for i in range(1, 8)])
+    daemon, journal, _ = _daemon(tmp_path, peer, batch_limit=3)
+    await daemon.run_cycle()
+    assert journal.cursor("hub-b") == 7
+    assert peer.calls == [0, 3, 6], "drain stops on the first short page"
+
+
+async def test_restart_resumes_past_persisted_cursor(tmp_path):
+    peer = ScriptedPeer([_event(1), _event(2)])
+    daemon, journal, _ = _daemon(tmp_path, peer)
+    await daemon.run_cycle()
+    assert journal.cursor("hub-b") == 2
+
+    peer.events.extend([_event(3), _event(4)])
+    peer.calls.clear()
+    restarted, journal2, _ = _daemon(tmp_path, peer)
+    await restarted.replay()
+    await restarted.run_cycle()
+    assert peer.calls[0] == 2, "network polling must resume past the mirror"
+    assert journal2.cursor("hub-b") == 4
+    assert [e.seq for e in journal2.read_events("hub-b")] == [1, 2, 3, 4]
+
+
+async def test_failure_keeps_cursor_and_schedules_backoff(tmp_path):
+    clock = FakeClock()
+    peer = ScriptedPeer([_event(1)], fail_times=1)
+    daemon, journal, _ = _daemon(
+        tmp_path, peer, clock=clock, backoff=BackoffPolicy(initial=7.0, factor=3.0, maximum=60.0)
+    )
+    snapshot = await daemon.run_cycle()
+    state = snapshot.peers[0]
+    assert journal.cursor("hub-b") == 0
+    assert state.consecutive_failures == 1
+    assert "ConnectionError" in state.last_error
+    assert state.next_attempt_at == clock.now + 7.0
+
+
+async def test_backoff_skips_peer_until_due_then_recovers(tmp_path):
+    clock = FakeClock()
+    peer = ScriptedPeer([_event(1)], fail_times=1)
+    daemon, journal, _ = _daemon(
+        tmp_path, peer, clock=clock, backoff=BackoffPolicy(initial=5.0, factor=2.0, maximum=60.0)
+    )
+    await daemon.run_cycle()
+    calls_after_failure = len(peer.calls)
+    await daemon.run_cycle()
+    assert len(peer.calls) == calls_after_failure, "peer must be skipped while backing off"
+    clock.now += 6.0
+    snapshot = await daemon.run_cycle()
+    assert journal.cursor("hub-b") == 1
+    assert snapshot.peers[0].consecutive_failures == 0
+    assert snapshot.peers[0].last_error is None
+
+
+async def test_consecutive_failures_escalate_delay(tmp_path):
+    clock = FakeClock()
+    peer = ScriptedPeer([_event(1)], fail_times=2)
+    daemon, _, _ = _daemon(
+        tmp_path, peer, clock=clock, backoff=BackoffPolicy(initial=2.0, factor=2.0, maximum=60.0)
+    )
+    first = await daemon.run_cycle()
+    assert first.peers[0].next_attempt_at == clock.now + 2.0
+    clock.now += 3.0
+    second = await daemon.run_cycle()
+    assert second.peers[0].consecutive_failures == 2
+    assert second.peers[0].next_attempt_at == clock.now + 4.0
+
+
+async def test_run_writes_status_and_stops(tmp_path):
+    peer = ScriptedPeer([_event(1)])
+    daemon, _, _ = _daemon(tmp_path, peer)
+    sleeps = []
+
+    async def sleeper(delay):
+        sleeps.append(delay)
+
+    await daemon.run(state_dir=str(tmp_path / "state"), stop=lambda: True, sleeper=sleeper)
+    snapshot = read_status(tmp_path / "state")
+    assert snapshot is not None
+    assert snapshot["peers"][0]["cursor"] == 1
+    assert sleeps == [], "stop() true after first cycle must not sleep"
+
+
+async def test_run_loops_and_sleeps_between_cycles(tmp_path):
+    peer = ScriptedPeer([_event(1)])
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", poll_interval=4.0)
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=PeerJournal(tmp_path / "state"),
+        fetcher_factory=peer.fetcher,
+        clock=FakeClock(),
+    )
+    sleeps = []
+    calls = {"n": 0}
+
+    async def sleeper(delay):
+        sleeps.append(delay)
+
+    def stop():
+        calls["n"] += 1
+        return calls["n"] >= 2
+
+    await daemon.run(state_dir=str(tmp_path / "state"), stop=stop, sleeper=sleeper)
+    assert sleeps == [4.0], "one sleep of the shortest interval between the two cycles"
+
+
+async def test_real_eventstore_contract(tmp_path):
+    store = EventStore(tmp_path / "peer.db")
+    for index in range(1, 6):
+        store.append("task_update", {"task": f"t{index}"})
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=2)
+    journal = PeerJournal(tmp_path / "state")
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=journal,
+        fetcher_factory=lambda _link: store_fetcher(store),
+        clock=FakeClock(),
+    )
+    await daemon.run_cycle()
+    mirrored = journal.read_events("hub-b")
+    assert [e.seq for e in mirrored] == [1, 2, 3, 4, 5]
+    assert mirrored[0].payload == {"task": "t1"}
+    store.close()
+
+
+def test_duplicate_peer_ids_are_rejected(tmp_path):
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876")
+    with pytest.raises(ValueError, match="duplicate peer ids"):
+        SyncDaemon(
+            local_id="fleet-a",
+            links=[link, link],
+            journal=PeerJournal(tmp_path / "state"),
+            fetcher_factory=lambda _l: None,
+        )
+
+
+def test_empty_links_are_rejected(tmp_path):
+    with pytest.raises(ValueError, match="links must not be empty"):
+        SyncDaemon(
+            local_id="fleet-a",
+            links=[],
+            journal=PeerJournal(tmp_path / "state"),
+            fetcher_factory=lambda _l: None,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("uri", "http://peer", "ws:// or wss://"),
+        ("batch_limit", 0, "batch_limit"),
+        ("batch_limit", 10001, "batch_limit"),
+        ("poll_interval", 0.0, "poll_interval"),
+    ],
+)
+def test_invalid_links_are_rejected(field, value, match):
+    kwargs = {"peer_id": "hub-b", "uri": "ws://peer:8876"}
+    kwargs[field] = value
+    with pytest.raises(ValueError, match=match):
+        PeerLink(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"initial": 0.0}, "initial"),
+        ({"factor": 0.5}, "factor"),
+        ({"initial": 10.0, "maximum": 5.0}, "maximum"),
+    ],
+)
+def test_invalid_backoff_policies_are_rejected(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        BackoffPolicy(**kwargs)
+
+
+def test_backoff_delay_sequence_and_validation():
+    policy = BackoffPolicy(initial=1.0, factor=2.0, maximum=8.0)
+    assert [policy.delay(n) for n in range(1, 6)] == [1.0, 2.0, 4.0, 8.0, 8.0]
+    with pytest.raises(ValueError, match="consecutive_failures"):
+        policy.delay(0)
