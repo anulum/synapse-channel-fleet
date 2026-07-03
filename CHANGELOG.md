@@ -9,6 +9,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.5.0] - 2026-07-04
+
+### Added
+
+- Resilient forwarded-claim client (`ResilientClaimForwarder`): bounded
+  retry with exponential backoff on transport failures only — an
+  authoritative denial is returned, never retried — plus an idempotency
+  guard keyed `(namespace, task_id, claimant)` so a re-sent request for an
+  already-granted claim returns the cached grant without a second
+  round-trip, an exhausted forward that fails closed
+  (`ClaimForwardExhausted`), and forwarded/granted/denied/failed/retries/
+  deduplicated counters for the fleet console.
+
 ## [0.4.0] - 2026-07-03
 
 ### Added
