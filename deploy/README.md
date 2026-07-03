@@ -71,3 +71,19 @@ call); a denied poll fails closed (cursor unadvanced, backoff) and a peer
 absent from the trust config is refused rather than followed openly.
 Without these flags the daemon runs ungated — appropriate only for a
 single hub or a trusted LAN.
+
+### Rotating a peer's certificate without downtime
+
+Because a peering accepts a SET of pins, rotate with no sync interruption:
+
+```bash
+# 1. accept the incoming certificate alongside the current one
+synapse-fleet federation add-pin --federation-store F --domain hub-b --certfile new.pem
+# 2. deploy new.pem on the peer hub
+# 3. drop the retired pin
+synapse-fleet federation remove-pin --federation-store F --domain hub-b --certfile old.pem
+```
+
+Signing keys rotate the same way (`add-key`/`remove-key`). `revoke`
+denies the peering at the next poll of every follower using the store;
+`list` shows each peering's pin/key counts, expiry, and revocation.

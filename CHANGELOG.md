@@ -9,6 +9,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.6.0] - 2026-07-04
+
+### Added
+
+- Key/certificate lifecycle for the federation store (`synapse-fleet
+  federation`): `list` shows each peering's pins/keys count, expiry days,
+  and revocation; `add-pin`/`remove-pin` (by `--certfile` or `--pin`) and
+  `add-key`/`remove-key` do zero-downtime add-new-then-revoke-old rotation
+  over the pin/key sets; `revoke`/`reinstate` toggle the flag the
+  per-poll authoriser re-samples. Removing the last pin or key of an
+  active peering is refused (that is an explicit revoke, not a silent
+  lockout); provenance is preserved through every edit.
+
 ## [0.5.0] - 2026-07-04
 
 ### Added

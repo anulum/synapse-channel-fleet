@@ -31,9 +31,13 @@ production grade.
   is untouched): `sync run` operates the daemon, `sync status [--json]`
   reads the last snapshot one-shot, `doctor` runs a read-only federation
   health pass (reachability + RTT, cursor lag, mirror integrity, TLS
-  certificate expiry, per-peering revocation/expiry), and `observed`
+  certificate expiry, per-peering revocation/expiry), `observed`
   renders peers' coordination state OFFLINE from the mirror with every
-  claim tagged `observed@<hub>` (advisory, never local authority).
+  claim tagged `observed@<hub>` (advisory, never local authority), and
+  `federation` manages the key/certificate lifecycle (zero-downtime
+  add-new-then-revoke-old pin/key rotation, revoke/reinstate, list).
+- **`ResilientClaimForwarder`** (library) — retry + idempotency + metrics
+  around the core claim-forward seam for cross-hub claim routing.
 
 ## Build boundary
 
