@@ -1,0 +1,278 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for the doctor health checks
+"""Diagnosis over injected probes, real journal/store files."""
+
+import pytest
+from synapse_channel.core.federation import FederationPeer
+from synapse_channel.core.federation_store import (
+    FederationRecord,
+    PeerProvenance,
+    save_store,
+)
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet.doctor import (
+    CERT_EXPIRY_WARN_DAYS,
+    default_tls_prober,
+    diagnose,
+    not_after_from_cert,
+)
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_daemon import PeerLink
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+
+NOW = 1_000_000.0
+
+
+def _event(seq):
+    return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload={"n": seq})
+
+
+def _reachable_fetcher(pending):
+    async def fetch(after_seq):
+        return [_event(after_seq + i + 1) for i in range(pending)]
+
+    return lambda _link: fetch
+
+
+def _unreachable_fetcher():
+    async def fetch(after_seq):
+        raise ConnectionError("refused")
+
+    return lambda _link: fetch
+
+
+def _links(uri="ws://peer:8876"):
+    return [PeerLink(peer_id="hub-b", uri=uri)]
+
+
+async def _diagnose(tmp_path, **kwargs):
+    kwargs.setdefault("local_id", "fleet-a")
+    kwargs.setdefault("links", _links())
+    kwargs.setdefault("state_dir", str(tmp_path / "state"))
+    kwargs.setdefault("clock", lambda: NOW)
+    kwargs.setdefault("monotonic", iter([0.0, 0.05]).__next__)
+    return await diagnose(**kwargs)
+
+
+async def test_healthy_peer_no_lag(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    peer = report.peers[0]
+    assert peer.reachable is True
+    assert peer.rtt_ms == pytest.approx(50.0)
+    assert peer.pending_events == 0
+    assert peer.warnings == ()
+    assert report.healthy is True
+
+
+async def test_cursor_lag_is_warned(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(4))
+    assert "cursor lag 4 events" in report.peers[0].warnings
+    assert report.healthy is False
+
+
+async def test_large_lag_reports_at_least(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(100))
+    assert "cursor lag at least 100 events" in report.peers[0].warnings
+
+
+async def test_unreachable_peer_is_flagged(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_unreachable_fetcher())
+    peer = report.peers[0]
+    assert peer.reachable is False
+    assert "ConnectionError" in peer.error
+    assert "peer unreachable" in peer.warnings
+
+
+async def test_corrupt_mirror_is_flagged(tmp_path):
+    journal = PeerJournal(tmp_path / "state")
+    journal.append_events("hub-b", [_event(1)])
+    (tmp_path / "state" / "journal" / "hub-b.jsonl").write_text("garbage\n")
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    assert report.peers[0].journal_ok is False
+    assert any("mirror corrupt" in w for w in report.peers[0].warnings)
+
+
+async def test_status_age_reported(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    write_status(
+        state,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=NOW - 120.0,
+            peers=[PeerSyncStatus(peer_id="hub-b", cursor=0)],
+        ),
+    )
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    assert report.status_age_s == pytest.approx(120.0)
+
+
+async def test_no_status_snapshot_age_is_none(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    assert report.status_age_s is None
+
+
+async def test_malformed_status_written_at_is_ignored(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "status.json").write_text('{"local_id": "fleet-a", "written_at": "soon", "peers": []}')
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    assert report.status_age_s is None
+
+
+async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path):
+    async def prober(host, port):
+        return None
+
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        tls_prober=prober,
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    peer = report.peers[0]
+    assert peer.tls_not_after is None
+    assert peer.warnings == ()
+
+
+async def test_tls_expiry_within_window_is_warned(tmp_path):
+    soon = NOW + 5 * 86400.0
+
+    async def prober(host, port):
+        return soon
+
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        tls_prober=prober,
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    peer = report.peers[0]
+    assert peer.tls_not_after == soon
+    assert any("expires in" in w for w in peer.warnings)
+
+
+async def test_tls_expired_certificate_is_warned(tmp_path):
+    async def prober(host, port):
+        return NOW - 86400.0
+
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        tls_prober=prober,
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert "tls certificate EXPIRED" in report.peers[0].warnings
+
+
+async def test_tls_healthy_certificate_no_warning(tmp_path):
+    async def prober(host, port):
+        return NOW + (CERT_EXPIRY_WARN_DAYS + 100) * 86400.0
+
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        tls_prober=prober,
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert report.peers[0].warnings == ()
+
+
+async def test_tls_probe_failure_is_tolerated(tmp_path):
+    async def prober(host, port):
+        raise TimeoutError("no route")
+
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        tls_prober=prober,
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert any("tls probe failed" in w for w in report.peers[0].warnings)
+
+
+def _store(tmp_path, *, revoked=False, expires_at=None):
+    peer = FederationPeer(domain_id="hub-b", revoked=revoked, expires_at=expires_at)
+    record = FederationRecord(
+        peer=peer,
+        provenance=PeerProvenance(source="test", imported_at=NOW, confirmed_by="op"),
+    )
+    path = tmp_path / "federation.json"
+    save_store(path, [record])
+    return str(path)
+
+
+async def test_active_peering_is_healthy(tmp_path):
+    store = _store(tmp_path, expires_at=NOW + 86400.0)
+    report = await _diagnose(
+        tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
+    )
+    assert report.peers[0].peering_state == "active"
+    assert report.healthy is True
+
+
+async def test_revoked_peering_is_warned(tmp_path):
+    store = _store(tmp_path, revoked=True)
+    report = await _diagnose(
+        tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
+    )
+    assert report.peers[0].peering_state == "revoked"
+    assert "peering revoked" in report.peers[0].warnings
+
+
+async def test_expired_peering_is_warned(tmp_path):
+    store = _store(tmp_path, expires_at=NOW - 1.0)
+    report = await _diagnose(
+        tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
+    )
+    assert report.peers[0].peering_state == "expired"
+
+
+async def test_unknown_peer_in_store_is_warned(tmp_path):
+    store = _store(tmp_path, expires_at=NOW + 86400.0)
+    report = await _diagnose(
+        tmp_path,
+        links=[PeerLink(peer_id="hub-z", uri="ws://z:8876")],
+        fetcher_factory=_reachable_fetcher(0),
+        federation_store=store,
+    )
+    assert report.peers[0].peering_state == "unknown-peer"
+
+
+def test_not_after_from_cert_parses_and_tolerates_missing():
+    assert not_after_from_cert({"notAfter": "Oct  1 14:26:21 2026 GMT"}) == pytest.approx(
+        1790864781.0
+    )
+    assert not_after_from_cert(None) is None
+    assert not_after_from_cert({}) is None
+    assert not_after_from_cert({"subject": ()}) is None
+
+
+@pytest.mark.integration
+async def test_default_tls_prober_reads_live_certificate():
+    import socket
+
+    try:
+        expiry = await default_tls_prober("portal.remanentia.com", 443)
+    except (OSError, socket.gaierror):
+        pytest.skip("no network to the live portal endpoint")
+    assert expiry is not None and expiry > 0
+
+
+async def test_report_serialises_to_dict(tmp_path):
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+    payload = report.to_dict()
+    assert payload["local_id"] == "fleet-a"
+    assert payload["healthy"] is True
+    assert payload["peers"][0]["peer_id"] == "hub-b"

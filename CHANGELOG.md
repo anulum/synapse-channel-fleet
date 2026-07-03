@@ -9,6 +9,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.2.0] - 2026-07-03
+
+### Added
+
+- `synapse-fleet doctor` — bounded federation health pass: peer
+  reachability with round-trip time, cursor lag, local mirror integrity,
+  status-snapshot staleness, TLS certificate expiry for `wss://` peers
+  (<30 days warned), and per-peering revocation/expiry state when a
+  federation store is supplied. Read-only; measures and reports, never
+  widens trust. Exit `0` healthy / `1` any warning / `2` bad config.
+
 ## [0.1.0] - 2026-07-03
 
 ### Added

@@ -1,0 +1,347 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — federation health checks
+"""Operator diagnosis of a fleet deployment (``synapse-fleet doctor``).
+
+One bounded pass over the configured peers reporting what an operator
+needs before trusting a federation: peer reachability with round-trip
+time, cursor lag (mirrored position vs what the peer still holds), local
+mirror integrity, staleness of the daemon's status snapshot, TLS
+certificate expiry for ``wss://`` peers, and — when a federation store is
+supplied — each peering's revocation/expiry state. Checks measure and
+report; they never mutate state and never widen trust.
+"""
+
+from __future__ import annotations
+
+import ssl
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlparse
+
+from synapse_channel.core.federation_store import FederationRecord, load_store
+from synapse_channel.core.multihub_follower import EventFetcher
+
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.sync_daemon import PeerLink
+from synapse_fleet.sync_status import read_status
+
+CERT_EXPIRY_WARN_DAYS = 30.0
+_LAG_PROBE_LIMIT = 100
+
+TlsProber = Callable[[str, int], Awaitable[float | None]]
+"""Returns the peer certificate's ``notAfter`` as UNIX seconds, or None."""
+
+
+@dataclass(frozen=True)
+class PeerDiagnosis:
+    """Diagnosis of one peer link.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer identifier.
+    reachable : bool
+        Whether a bounded probe fetch succeeded.
+    rtt_ms : float | None
+        Round-trip time of the probe fetch, when reachable.
+    cursor : int
+        Local mirrored position.
+    pending_events : int | None
+        Events the peer holds past our cursor, bounded by the probe
+        limit (``100`` reported as ``100`` means "at least 100").
+    journal_ok : bool
+        Local mirror readable and monotonic.
+    tls_not_after : float | None
+        Peer certificate expiry (UNIX seconds) for ``wss://`` peers.
+    peering_state : str | None
+        ``active`` / ``revoked`` / ``expired`` / ``unknown-peer`` when a
+        federation store was supplied.
+    warnings : tuple[str, ...]
+        Human-readable findings that need operator attention.
+    error : str | None
+        Bounded failure reason when the peer probe failed.
+    """
+
+    peer_id: str
+    reachable: bool
+    rtt_ms: float | None = None
+    cursor: int = 0
+    pending_events: int | None = None
+    journal_ok: bool = True
+    tls_not_after: float | None = None
+    peering_state: str | None = None
+    warnings: tuple[str, ...] = ()
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class DoctorReport:
+    """Whole-deployment diagnosis.
+
+    Parameters
+    ----------
+    local_id : str
+        Fleet identity diagnosed.
+    generated_at : float
+        Wall-clock time of the pass.
+    status_age_s : float | None
+        Age of the daemon's status snapshot; ``None`` when absent.
+    peers : list[PeerDiagnosis]
+        Per-peer results in link order.
+    """
+
+    local_id: str
+    generated_at: float
+    status_age_s: float | None
+    peers: list[PeerDiagnosis] = field(default_factory=list)
+
+    @property
+    def healthy(self) -> bool:
+        """Return ``True`` when no peer has warnings or errors."""
+        return all(peer.reachable and not peer.warnings for peer in self.peers)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the JSON-shaped report.
+
+        Returns
+        -------
+        dict[str, object]
+            Stable mapping for serialisation.
+        """
+        return {
+            "local_id": self.local_id,
+            "generated_at": self.generated_at,
+            "status_age_s": self.status_age_s,
+            "healthy": self.healthy,
+            "peers": [
+                {
+                    "peer_id": p.peer_id,
+                    "reachable": p.reachable,
+                    "rtt_ms": p.rtt_ms,
+                    "cursor": p.cursor,
+                    "pending_events": p.pending_events,
+                    "journal_ok": p.journal_ok,
+                    "tls_not_after": p.tls_not_after,
+                    "peering_state": p.peering_state,
+                    "warnings": list(p.warnings),
+                    "error": p.error,
+                }
+                for p in self.peers
+            ],
+        }
+
+
+async def default_tls_prober(host: str, port: int) -> float | None:
+    """Read a server certificate's ``notAfter`` over a TLS handshake.
+
+    Verifies against the system trust store (the common ``wss://`` +
+    public-CA case, e.g. Let's Encrypt): a peer whose certificate is
+    publicly trusted yields a clean expiry with no private API. A peer
+    presenting a privately pinned certificate not in the system store
+    raises, which :func:`diagnose` records as a probe failure — the
+    fabric's real trust is the core's pin/mTLS gate, not this check.
+
+    Parameters
+    ----------
+    host : str
+        Server host name (also used for SNI and verification).
+    port : int
+        TCP port.
+
+    Returns
+    -------
+    float | None
+        ``notAfter`` as UNIX seconds; ``None`` if the certificate carries
+        no parsable expiry.
+    """
+    import asyncio
+
+    context = ssl.create_default_context()
+    reader, writer = await asyncio.open_connection(host, port, ssl=context, server_hostname=host)
+    try:
+        ssl_object = writer.get_extra_info("ssl_object")
+        cert = ssl_object.getpeercert()
+    finally:
+        writer.close()
+        await writer.wait_closed()
+    return not_after_from_cert(cert)
+
+
+def not_after_from_cert(cert: dict[str, object] | None) -> float | None:
+    """Extract ``notAfter`` (UNIX seconds) from a ``getpeercert`` dict.
+
+    Parameters
+    ----------
+    cert : dict[str, object] | None
+        Certificate mapping as returned by ``SSLSocket.getpeercert``.
+
+    Returns
+    -------
+    float | None
+        Expiry, or ``None`` when the mapping has no ``notAfter``.
+    """
+    if not cert:
+        return None
+    not_after = cert.get("notAfter")
+    if not isinstance(not_after, str):
+        return None
+    return ssl.cert_time_to_seconds(not_after)
+
+
+def _peering_state(record: FederationRecord | None, now: float) -> str:
+    """Classify one peering record.
+
+    Parameters
+    ----------
+    record : FederationRecord | None
+        Store record for the peer's domain, if any.
+    now : float
+        Wall-clock time.
+
+    Returns
+    -------
+    str
+        ``active`` / ``revoked`` / ``expired`` / ``unknown-peer``.
+    """
+    if record is None:
+        return "unknown-peer"
+    peer = record.peer
+    if peer.revoked:
+        return "revoked"
+    if peer.expires_at is not None and peer.expires_at <= now:
+        return "expired"
+    return "active"
+
+
+async def diagnose(
+    *,
+    local_id: str,
+    links: list[PeerLink],
+    state_dir: str | Path,
+    fetcher_factory: Callable[[PeerLink], EventFetcher],
+    federation_store: str | Path | None = None,
+    tls_prober: TlsProber | None = None,
+    clock: Callable[[], float] = time.time,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> DoctorReport:
+    """Run one bounded diagnosis pass.
+
+    Parameters
+    ----------
+    local_id : str
+        Fleet identity being diagnosed.
+    links : list[PeerLink]
+        Peers to probe.
+    state_dir : str | Path
+        Daemon state directory (mirror + status snapshot).
+    fetcher_factory : Callable[[PeerLink], EventFetcher]
+        Builds the probe fetcher per link (probes use a bounded limit).
+    federation_store : str | Path | None
+        Optional federation store file; enables peering-state checks.
+    tls_prober : TlsProber | None
+        Certificate expiry prober for ``wss://`` peers; defaults to the
+        real TLS handshake.
+    clock : Callable[[], float]
+        Wall-clock source.
+    monotonic : Callable[[], float]
+        Monotonic source for RTT measurement.
+
+    Returns
+    -------
+    DoctorReport
+        Per-peer diagnosis; never raises for peer-level failures.
+    """
+    journal = PeerJournal(state_dir)
+    prober = tls_prober or default_tls_prober
+    now = clock()
+
+    records: dict[str, FederationRecord] | None = None
+    if federation_store is not None:
+        records = load_store(federation_store)
+
+    snapshot = read_status(state_dir)
+    status_age: float | None = None
+    if snapshot is not None:
+        written_at = snapshot.get("written_at")
+        if isinstance(written_at, int | float):
+            status_age = max(0.0, now - float(written_at))
+
+    diagnoses: list[PeerDiagnosis] = []
+    for link in links:
+        warnings: list[str] = []
+        error: str | None = None
+
+        cursor = 0
+        journal_ok = True
+        try:
+            cursor = journal.cursor(link.peer_id)
+            journal.read_events(link.peer_id)
+        except JournalIntegrityError as exc:
+            journal_ok = False
+            warnings.append(f"local mirror corrupt: {exc}")
+
+        reachable = False
+        rtt_ms: float | None = None
+        pending: int | None = None
+        fetch = fetcher_factory(link)
+        started = monotonic()
+        try:
+            events = list(await fetch(cursor))
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"[:200]
+            warnings.append("peer unreachable")
+        else:
+            reachable = True
+            rtt_ms = (monotonic() - started) * 1000.0
+            pending = len(events)
+            if pending >= _LAG_PROBE_LIMIT:
+                warnings.append(f"cursor lag at least {pending} events")
+            elif pending > 0:
+                warnings.append(f"cursor lag {pending} events")
+
+        tls_not_after: float | None = None
+        parsed = urlparse(link.uri)
+        if parsed.scheme == "wss" and parsed.hostname:
+            try:
+                tls_not_after = await prober(parsed.hostname, parsed.port or 443)
+            except Exception as exc:
+                warnings.append(f"tls probe failed: {type(exc).__name__}: {exc}"[:160])
+            else:
+                if tls_not_after is not None:
+                    days_left = (tls_not_after - now) / 86400.0
+                    if days_left < 0:
+                        warnings.append("tls certificate EXPIRED")
+                    elif days_left < CERT_EXPIRY_WARN_DAYS:
+                        warnings.append(f"tls certificate expires in {days_left:.1f} days")
+
+        peering_state: str | None = None
+        if records is not None:
+            peering_state = _peering_state(records.get(link.peer_id), now)
+            if peering_state != "active":
+                warnings.append(f"peering {peering_state}")
+
+        diagnoses.append(
+            PeerDiagnosis(
+                peer_id=link.peer_id,
+                reachable=reachable,
+                rtt_ms=rtt_ms,
+                cursor=cursor,
+                pending_events=pending,
+                journal_ok=journal_ok,
+                tls_not_after=tls_not_after,
+                peering_state=peering_state,
+                warnings=tuple(warnings),
+                error=error,
+            )
+        )
+
+    return DoctorReport(
+        local_id=local_id, generated_at=now, status_age_s=status_age, peers=diagnoses
+    )

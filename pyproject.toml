@@ -12,7 +12,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapse-channel-fleet"
-version = "0.1.0"
+version = "0.2.0"
 description = "Multi-machine fleet fabric for SYNAPSE CHANNEL: durable hub-to-hub sync daemon, fleet operations tooling (commercial tier)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -73,6 +73,7 @@ files = ["src"]
 testpaths = ["tests"]
 addopts = "-q"
 asyncio_mode = "auto"
+markers = ["integration: exercises a live network endpoint"]
 
 [tool.coverage.run]
 branch = true

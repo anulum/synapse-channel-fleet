@@ -183,6 +183,105 @@ async def test_run_daemon_tolerates_loop_without_signal_support(tmp_path, monkey
     assert daemon.stop() is True
 
 
+def test_doctor_healthy_exits_zero(tmp_path, fake_transport):
+    fake_transport["events"] = []
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+        ]
+    )
+    assert code == 0
+
+
+def test_doctor_warns_and_exits_one(tmp_path, fake_transport, capsys):
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+        ]
+    )
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "cursor lag 2 events" in out
+
+
+def test_doctor_json_output(tmp_path, fake_transport, capsys):
+    fake_transport["events"] = []
+    state = tmp_path / "state"
+    state.mkdir()
+    cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--json",
+        ]
+    )
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["healthy"] is True
+    assert parsed["peers"][0]["peer_id"] == "hub-b"
+
+
+def test_doctor_unreachable_reports_and_exits_one(tmp_path, monkeypatch, capsys):
+    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
+        async def fetch(after_seq):
+            raise ConnectionError("refused")
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+        ]
+    )
+    assert code == 1
+    assert "UNREACHABLE" in capsys.readouterr().out
+
+
+def test_doctor_invalid_link_exits_two(tmp_path, capsys):
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=http://not-ws",
+        ]
+    )
+    assert code == 2
+    assert "ws:// or wss://" in capsys.readouterr().err
+
+
 def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     fetchers = {}
 

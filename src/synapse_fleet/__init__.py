@@ -14,9 +14,19 @@ and fleet status surfaces. The wire protocol and federation primitives
 stay in the open-source core — this package operates them.
 """
 
+from synapse_fleet.doctor import DoctorReport, PeerDiagnosis, diagnose
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-__all__ = ["BackoffPolicy", "PeerJournal", "PeerLink", "SyncDaemon", "__version__"]
+__all__ = [
+    "BackoffPolicy",
+    "DoctorReport",
+    "PeerDiagnosis",
+    "PeerJournal",
+    "PeerLink",
+    "SyncDaemon",
+    "__version__",
+    "diagnose",
+]
