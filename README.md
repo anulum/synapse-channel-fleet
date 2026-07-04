@@ -41,7 +41,7 @@ production grade.
 
 ## Build boundary
 
-Builds against a pinned released core (`synapse-channel==0.93.0` in
+Builds against a pinned released core (`synapse-channel==0.96.0` in
 `pyproject.toml`). The pin is exact and bumped by an explicit commit after
 each OSS release. Wire types and federation logic are consumed, never
 redefined — interoperability stays in the open-source core.

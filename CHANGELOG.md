@@ -9,6 +9,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Changelog
 
+## [0.6.1] - 2026-07-04
+
+### Changed
+
+- Raise the pinned core to `synapse-channel==0.96.0`. Every consumed seam
+  (follower, transport, fold, federation authoriser + mTLS, claim
+  forward, federation store) verified present and unchanged against
+  0.96.0; the full suite passes against it.
+
 ## [0.6.0] - 2026-07-04
 
 ### Added
