@@ -13,15 +13,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
-- Raise the pinned core to `synapse-channel==0.98.4` (from `0.96.0`). Every
+- Raise the pinned core to `synapse-channel==0.98.5` (from `0.96.0`). Every
   consumed seam was verified present and unchanged: the core consumer-contract
   and wire-surface-freeze tests pass, and the full fleet suite (137 tests)
-  passes against both the installed PyPI 0.98.4 and the current core source.
-  The 0.96→0.98 core changes that touch the fleet import surface
-  (`federation_store`: `FederationRecord`, `load_store`, `bundle_from_store`)
-  are additive hardening only — a non-finite federation-bundle numeric field now
-  raises a clean `FederationStoreError` instead of crashing the import — so no
-  fleet call-site change is required.
+  passes against the installed PyPI 0.98.5. The 0.96→0.98 core changes that
+  touch the fleet import surface (`federation_store`: `FederationRecord`,
+  `load_store`, `bundle_from_store`) are additive hardening only — a non-finite
+  federation-bundle numeric field now raises a clean `FederationStoreError`
+  instead of crashing the import — so no fleet call-site change is required.
+  0.98.5 additionally carries the core's untrusted-input robustness fixes,
+  including an `inf`-ttl permanent-task-lock denial-of-service on the claim path.
 
 ## [0.6.1] - 2026-07-04
 
