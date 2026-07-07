@@ -29,6 +29,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.7` (from `0.98.6`): the
+  Phase 3+2 release — durable per-identity mailbox with reconnect
+  auto-replay, wire ACK with `WIRE_PROTOCOL_VERSION` 1→2 (advertise-only),
+  and the waiter fix. Zero fleet impact, verified at source before the
+  bump: the fleet transport reads no version field, `_await_snapshot`
+  skips unknown frame types by construction, and ACK is client→hub only —
+  the federation consumer surface imports no messaging types. Seam check
+  (19 consumed primitives) and the full suite (157 tests, 100%
+  line+branch) pass against installed PyPI 0.98.7; `pip check` clean.
 - Raise the pinned core to `synapse-channel==0.98.6` (from `0.98.5`): the
   role-based addressing release (role binding rides in the hello payload — no
   wire-type change, envelope keys unchanged, fleet import surface untouched).
