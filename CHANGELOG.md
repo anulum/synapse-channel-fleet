@@ -11,8 +11,29 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Added
+
+- `pinned_transport` — client-side TLS anchored to exactly the pinned peer
+  certificate: a verifying `SSLContext` whose sole trust anchor is the pin, a
+  transport connector that refuses to carry a pinned peer over plaintext
+  (fail-closed), and a doctor TLS prober reading the true expiry through the
+  pin. Wired end to end: a trust-config peer's fetcher connects only through
+  its pinned connector, and `synapse-fleet doctor --trust-config` probes
+  pinned peers through their certificate. Found live in D-phase: the soak hub
+  moved to `wss://` with a pinned self-signed certificate and the default
+  connector (system trust store) refused it before the application gate ran.
+- Observed board surfaces lease-claims: the fold now walks the union of
+  declared board tasks and observed claims, so a claim without a declared
+  task (a worktree/lease claim) renders with its `observed@<hub>` tag instead
+  of silently disappearing. Found live in D-phase on the soak-hub probe claim.
+
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.6` (from `0.98.5`): the
+  role-based addressing release (role binding rides in the hello payload — no
+  wire-type change, envelope keys unchanged, fleet import surface untouched).
+  Seam check (19 consumed primitives) and the full fleet suite (157 tests,
+  100% line+branch) pass against the installed PyPI 0.98.6; `pip check` clean.
 - Raise the pinned core to `synapse-channel==0.98.5` (from `0.96.0`). Every
   consumed seam was verified present and unchanged: the core consumer-contract
   and wire-surface-freeze tests pass, and the full fleet suite (137 tests)
