@@ -202,20 +202,27 @@ async def build_observed_view(
 
     observed = follower.observed()
     task_rows: list[ObservedTaskRow] = []
-    for task_id in sorted(observed.board):
-        record = observed.board[task_id]
+    # Union of declared board tasks and observed claims: a lease-claim
+    # (claim without a declared board task) must still surface — work
+    # claims are exactly what a fleet operator watches for.
+    for task_id in sorted(observed.board.keys() | observed.observed_claims.keys()):
+        record = observed.board.get(task_id, {})
         claim = observed.observed_claims.get(task_id)
         claimed_by: str | None = None
         claim_hub: str | None = None
+        status = str(record.get("status", "unknown"))
         if claim is not None:
             claim_body = dict(claim.claim)
             raw_claimant = claim_body.get("owner")
             claimed_by = str(raw_claimant) if raw_claimant is not None else "unknown"
             claim_hub = claim.hub_id
+            if not record:
+                # Claim-only row: the claim body carries the only status.
+                status = str(claim_body.get("status", "claimed"))
         task_rows.append(
             ObservedTaskRow(
                 task_id=task_id,
-                status=str(record.get("status", "unknown")),
+                status=status,
                 title=str(record.get("title", "")),
                 claimed_by=claimed_by,
                 claim_hub=claim_hub,

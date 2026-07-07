@@ -99,6 +99,71 @@ async def test_last_writer_wins_across_peers(state):
     assert task.status in {"open", "done"}, "merged order decides the winner deterministically"
 
 
+async def test_lease_claim_without_declared_task_surfaces(state):
+    """D1 regression: a lease-claim with no declared board task must render.
+
+    Mirrors the real soak-ws payload shape observed live in D-phase —
+    a worktree/lease claim carries its own status and never appears on
+    the declared board, yet it is exactly what an operator watches for.
+    """
+    journal = PeerJournal(state)
+    journal.append_events(
+        "soak-ws",
+        [
+            StoredEvent(
+                seq=1,
+                ts=1001.0,
+                kind="claim",
+                payload={
+                    "task_id": "d1-soak-probe",
+                    "owner": "SYNAPSE-CHANNEL/d1-probe",
+                    "status": "claimed",
+                    "worktree": "d1-soak-probe",
+                },
+            )
+        ],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    (task,) = view.tasks
+    assert task.task_id == "d1-soak-probe"
+    assert task.status == "claimed"
+    assert task.title == ""
+    assert task.claimed_by == "SYNAPSE-CHANNEL/d1-probe"
+    assert task.claim_hub == "soak-ws"
+    rendered = render_observed_view(view)
+    assert "d1-soak-probe" in rendered
+    assert "[observed@soak-ws]" in rendered
+
+
+async def test_lease_claim_status_defaults_to_claimed(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b",
+        [
+            StoredEvent(
+                seq=1,
+                ts=1001.0,
+                kind="claim",
+                payload={"task_id": "lease-only", "owner": "bob"},
+            )
+        ],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    (task,) = view.tasks
+    assert task.status == "claimed"
+    assert task.claimed_by == "bob"
+
+
+async def test_released_lease_claim_leaves_no_row(state):
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-b",
+        [_claim(1, "lease-only", "bob"), _release(2, "lease-only")],
+    )
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.tasks == []
+
+
 async def test_claim_without_owner_reports_unknown(state):
     journal = PeerJournal(state)
     journal.append_events(
