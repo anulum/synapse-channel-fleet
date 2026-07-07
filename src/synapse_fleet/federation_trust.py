@@ -137,6 +137,25 @@ class FederationTrust:
             )
         return cls(federation_store, peers)
 
+    def certfile_for(self, peer_id: str) -> str | None:
+        """Return the pinned certificate path for one configured peer.
+
+        Parameters
+        ----------
+        peer_id : str
+            Peer to look up.
+
+        Returns
+        -------
+        str | None
+            Path to the peer's pinned PEM certificate, or ``None`` when
+            the peer is not in the trust config (the caller's transport
+            then stays on its default; the per-poll authoriser still
+            refuses the unconfigured peer).
+        """
+        trust = self._peers.get(peer_id)
+        return None if trust is None else trust.certfile
+
     def authoriser_for(self, peer_id: str, clock: Callable[[], float]) -> MultiHubAuthoriser:
         """Return the deny-by-default authoriser for one peer.
 

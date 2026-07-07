@@ -704,3 +704,245 @@ def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     assert set(fetchers) == {"ws://b:8876", "ws://c:8876"}
     status = json.loads((state / "status.json").read_text())
     assert [p["peer_id"] for p in status["peers"]] == ["hub-b", "hub-c"]
+
+
+def _pinned_setup(tmp_path):
+    """Build a matching certificate, federation store, and trust config."""
+    import subprocess  # nosec B404
+
+    from synapse_channel.core.federation import FederationPeer, ScopeGrant
+    from synapse_channel.core.federation_store import (
+        FederationRecord,
+        PeerProvenance,
+        save_store,
+    )
+    from synapse_channel.core.tls import certificate_sha256_pin
+
+    certfile = tmp_path / "peer.pem"
+    key = tmp_path / "peer.key"
+    subprocess.run(  # nosec B603 B607
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certfile),
+            "-days",
+            "2",
+            "-nodes",
+            "-subj",
+            "/CN=hub-b",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,DNS:localhost",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    pin = certificate_sha256_pin(certfile)
+    peer = FederationPeer(
+        domain_id="hub-b",
+        namespaces=frozenset({"PROJ"}),
+        certificate_pins=frozenset({pin}),
+        signing_key_ids=frozenset({"key-b"}),
+        scope_grants=(ScopeGrant(verb="read", namespace="PROJ"),),
+    )
+    store = tmp_path / "fed.json"
+    save_store(
+        store,
+        [
+            FederationRecord(
+                peer=peer,
+                provenance=PeerProvenance(source="t", imported_at=1.0, confirmed_by="op"),
+            )
+        ],
+    )
+    trust = tmp_path / "trust.json"
+    trust.write_text(
+        json.dumps(
+            {
+                "peers": {
+                    "hub-b": {
+                        "domain_id": "hub-b",
+                        "namespace": "PROJ",
+                        "signing_key_id": "key-b",
+                        "certfile": str(certfile),
+                    }
+                }
+            }
+        )
+    )
+    return certfile, store, trust
+
+
+def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatch):
+    from synapse_fleet.federation_trust import FederationTrust
+    from synapse_fleet.pinned_transport import PinnedTransportError
+    from synapse_fleet.sync_daemon import PeerLink
+
+    _certfile, store, trust_path = _pinned_setup(tmp_path)
+    trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
+    captured = {}
+
+    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **kwargs):
+        captured.update(kwargs)
+
+        async def fetch(after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    factory = cli._default_fetcher_factory("fleet-a", None, trust=trust)
+    factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
+    connector = captured["connector"]
+    assert connector is not None
+    # The pinned connector is fail-closed: a plaintext URI for a pinned
+    # peer must be refused, never silently unprotected.
+    with pytest.raises(PinnedTransportError, match="wss://"):
+        connector("ws://127.0.0.1:8890")
+
+
+def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):
+    from synapse_fleet.sync_daemon import PeerLink
+
+    captured = {}
+
+    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **kwargs):
+        captured.update(kwargs)
+
+        async def fetch(after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    factory = cli._default_fetcher_factory("fleet-a", None)
+    factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876"))
+    assert "connector" not in captured
+
+
+def test_dispatching_prober_is_none_without_trust():
+    assert cli._trust_dispatching_prober([], None) is None
+
+
+async def test_dispatching_prober_routes_pinned_default_and_skips(tmp_path, monkeypatch):
+    from synapse_fleet.federation_trust import FederationTrust
+    from synapse_fleet.sync_daemon import PeerLink
+
+    _certfile, store, trust_path = _pinned_setup(tmp_path)
+    trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
+    calls = []
+
+    def fake_pinned_prober(certfile):
+        async def probe(host, port):
+            calls.append(("pinned", host, port))
+            return 123.0
+
+        return probe
+
+    async def fake_default(host, port):
+        calls.append(("default", host, port))
+        return 456.0
+
+    monkeypatch.setattr(cli, "pinned_tls_prober", fake_pinned_prober)
+    monkeypatch.setattr(cli, "default_tls_prober", fake_default)
+    links = [
+        PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"),
+        PeerLink(peer_id="hub-x", uri="wss://other:9999"),
+    ]
+    probe = cli._trust_dispatching_prober(links, trust)
+    assert await probe("127.0.0.1", 8890) == 123.0
+    assert await probe("other", 9999) == 456.0
+    assert calls == [("pinned", "127.0.0.1", 8890), ("default", "other", 9999)]
+
+
+async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkeypatch):
+    from synapse_fleet.federation_trust import FederationTrust
+    from synapse_fleet.sync_daemon import PeerLink
+
+    _certfile, store, trust_path = _pinned_setup(tmp_path)
+    trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
+
+    async def fake_default(host, port):
+        return 456.0
+
+    monkeypatch.setattr(cli, "default_tls_prober", fake_default)
+    probe = cli._trust_dispatching_prober([PeerLink(peer_id="hub-b", uri="wss://")], trust)
+    assert await probe("127.0.0.1", 8890) == 456.0
+
+
+def test_doctor_trust_config_requires_store(tmp_path, capsys):
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=wss://127.0.0.1:8890",
+            "--trust-config",
+            str(tmp_path / "trust.json"),
+        ]
+    )
+    assert code == 2
+    assert "requires --federation-store" in capsys.readouterr().err
+
+
+def test_doctor_bad_trust_config_exits_two(tmp_path, capsys):
+    _certfile, store, _trust = _pinned_setup(tmp_path)
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=wss://127.0.0.1:8890",
+            "--federation-store",
+            str(store),
+            "--trust-config",
+            str(tmp_path / "absent.json"),
+        ]
+    )
+    assert code == 2
+    assert "trust config not found" in capsys.readouterr().err
+
+
+def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_transport):
+    _certfile, store, trust_path = _pinned_setup(tmp_path)
+    probed = []
+
+    def fake_pinned_prober(certfile):
+        async def probe(host, port):
+            probed.append((host, port))
+            return 1e12  # far future: no expiry warning
+
+        return probe
+
+    monkeypatch.setattr(cli, "pinned_tls_prober", fake_pinned_prober)
+    state = tmp_path / "state"
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=wss://127.0.0.1:8890",
+            "--federation-store",
+            str(store),
+            "--trust-config",
+            str(trust_path),
+        ]
+    )
+    assert probed == [("127.0.0.1", 8890)]
+    assert code in (0, 1)

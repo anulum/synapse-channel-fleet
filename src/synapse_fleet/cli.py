@@ -23,7 +23,8 @@ import sys
 import time
 from collections.abc import Callable
 from functools import partial
-from typing import cast
+from typing import Any, cast
+from urllib.parse import urlparse
 
 from synapse_channel.core.federation_store import FederationRecord
 from synapse_channel.core.multihub_follower import EventFetcher
@@ -41,10 +42,11 @@ from synapse_fleet.cert_lifecycle import (
     remove_signing_key,
     set_revoked,
 )
-from synapse_fleet.doctor import diagnose
+from synapse_fleet.doctor import TlsProber, default_tls_prober, diagnose
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.pinned_transport import pinned_connector, pinned_tls_prober
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
 
@@ -135,6 +137,11 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.add_argument(
         "--federation-store", default=None, help="federation store file for peering checks"
     )
+    doctor.add_argument(
+        "--trust-config",
+        default=None,
+        help="operator trust config; pinned peers are probed through their pinned certificate",
+    )
     doctor.add_argument("--json", action="store_true", help="raw JSON output")
 
     observed = commands.add_parser(
@@ -194,8 +201,10 @@ def _default_fetcher_factory(
         Bearer token forwarded to every peer connection.
     trust : FederationTrust | None
         When set, each link's fetcher carries the deny-by-default per-poll
-        authoriser built for that peer; without it the fetcher runs
-        ungated (single-hub / trusted-LAN default).
+        authoriser built for that peer, and a peer with a pinned
+        certificate is reached only through the pinned TLS connector;
+        without it the fetcher runs ungated (single-hub / trusted-LAN
+        default).
     clock : Callable[[], float]
         Monotonic clock passed to the authoriser (re-sampled per poll).
 
@@ -207,6 +216,16 @@ def _default_fetcher_factory(
 
     def factory(link: PeerLink) -> EventFetcher:
         authoriser = None if trust is None else trust.authoriser_for(link.peer_id, clock)
+        certfile = None if trust is None else trust.certfile_for(link.peer_id)
+        if certfile is not None:
+            return network_fetcher(
+                link.uri,
+                local_id=local_id,
+                token=token,
+                limit=link.batch_limit,
+                authoriser=authoriser,
+                connector=cast("Any", pinned_connector(certfile)),
+            )
         return network_fetcher(
             link.uri,
             local_id=local_id,
@@ -244,6 +263,48 @@ async def _run_daemon(daemon: SyncDaemon, state_dir: str, once: bool) -> None:
     await daemon.run(state_dir=state_dir, stop=lambda: stopping["flag"], sleeper=asyncio.sleep)
 
 
+def _trust_dispatching_prober(
+    links: list[PeerLink],
+    trust: FederationTrust | None,
+) -> TlsProber | None:
+    """Build a doctor TLS prober that honours per-peer certificate pins.
+
+    Parameters
+    ----------
+    links : list[PeerLink]
+        Diagnosed peers; each link's URI host/port keys the dispatch.
+    trust : FederationTrust | None
+        Operator trust config; peers it pins are probed through their
+        pinned certificate, all others through the system trust store.
+
+    Returns
+    -------
+    TlsProber | None
+        Dispatching prober, or ``None`` without a trust config (the
+        doctor then keeps its default prober).
+    """
+    if trust is None:
+        return None
+    pinned: dict[tuple[str, int], TlsProber] = {}
+    for link in links:
+        certfile = trust.certfile_for(link.peer_id)
+        if certfile is None:
+            continue
+        parsed = urlparse(link.uri)
+        if parsed.hostname is None:
+            continue
+        key = (parsed.hostname, parsed.port or 443)
+        pinned[key] = pinned_tls_prober(certfile)
+
+    async def _probe(host: str, port: int) -> float | None:
+        prober = pinned.get((host, port))
+        if prober is None:
+            return await default_tls_prober(host, port)
+        return await prober(host, port)
+
+    return _probe
+
+
 def _run_doctor(args: argparse.Namespace) -> int:
     """Run one diagnosis pass and print the report.
 
@@ -258,9 +319,20 @@ def _run_doctor(args: argparse.Namespace) -> int:
         ``0`` when every peer is healthy, ``1`` when any peer has a
         warning or is unreachable, ``2`` on bad configuration.
     """
+    if bool(args.trust_config) and not bool(args.federation_store):
+        print(
+            "error: --trust-config requires --federation-store",
+            file=sys.stderr,
+        )
+        return 2
     try:
+        trust: FederationTrust | None = None
+        if args.trust_config:
+            trust = FederationTrust.load(
+                federation_store=args.federation_store, trust_config=args.trust_config
+            )
         links = [PeerLink(peer_id=peer_id, uri=uri, token=args.token) for peer_id, uri in args.peer]
-    except ValueError as exc:
+    except (ValueError, FleetTrustError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     report = asyncio.run(
@@ -268,8 +340,9 @@ def _run_doctor(args: argparse.Namespace) -> int:
             local_id=args.local_id,
             links=links,
             state_dir=args.state_dir,
-            fetcher_factory=_default_fetcher_factory(args.local_id, args.token),
+            fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
             federation_store=args.federation_store,
+            tls_prober=_trust_dispatching_prober(links, trust),
         )
     )
     if args.json:

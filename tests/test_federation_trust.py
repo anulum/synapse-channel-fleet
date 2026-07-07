@@ -137,6 +137,15 @@ def test_unconfigured_peer_is_refused_fail_closed(tmp_path, certfile, federation
         trust.authoriser_for("hub-unknown", lambda: NOW)
 
 
+def test_certfile_for_returns_the_pinned_path(tmp_path, certfile, federation_store):
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=_trust_file(tmp_path, certfile),
+    )
+    assert trust.certfile_for("hub-b") == str(certfile)
+    assert trust.certfile_for("hub-unknown") is None
+
+
 def test_revoked_peer_is_refused(tmp_path, certfile, federation_store):
     trust = FederationTrust.load(
         federation_store=federation_store,

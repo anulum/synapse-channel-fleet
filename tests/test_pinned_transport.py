@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for pinned client-side TLS
+"""Pin-anchored contexts, fail-closed connector, live pinned prober."""
+
+import asyncio
+import ssl
+import subprocess  # nosec B404
+
+import pytest
+
+from synapse_fleet import pinned_transport
+from synapse_fleet.pinned_transport import (
+    PinnedTransportError,
+    pinned_connector,
+    pinned_ssl_context,
+    pinned_tls_prober,
+)
+
+
+def _make_cert(tmp_path, name):
+    """Generate one self-signed EC cert with loopback SANs."""
+    cert = tmp_path / f"{name}.pem"
+    key = tmp_path / f"{name}.key"
+    subprocess.run(  # nosec B603 B607
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+            "-days",
+            "2",
+            "-nodes",
+            "-subj",
+            f"/CN={name}",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,DNS:localhost",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return cert, key
+
+
+@pytest.fixture()
+def pinned_cert(tmp_path):
+    return _make_cert(tmp_path, "soak-hub")
+
+
+@pytest.fixture()
+def other_cert(tmp_path):
+    return _make_cert(tmp_path, "impostor")
+
+
+async def _pinned_tls_server(certfile, keyfile):
+    """Start a TLS server presenting the given certificate."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(certfile), str(keyfile))
+
+    async def handler(reader, writer):
+        writer.close()
+
+    server = await asyncio.start_server(handler, "127.0.0.1", 0, ssl=context)
+    port = server.sockets[0].getsockname()[1]
+    return server, port
+
+
+def test_pinned_context_is_verifying(pinned_cert):
+    cert, _key = pinned_cert
+    context = pinned_ssl_context(cert)
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.cert_store_stats()["x509_ca"] == 1
+
+
+def test_missing_certfile_raises(tmp_path):
+    with pytest.raises(PinnedTransportError, match="unusable"):
+        pinned_ssl_context(tmp_path / "absent.pem")
+
+
+def test_garbage_certfile_raises(tmp_path):
+    path = tmp_path / "junk.pem"
+    path.write_text("not a certificate")
+    with pytest.raises(PinnedTransportError, match="unusable"):
+        pinned_ssl_context(path)
+
+
+def test_connector_refuses_plaintext_uri(pinned_cert):
+    cert, _key = pinned_cert
+    connect = pinned_connector(cert)
+    with pytest.raises(PinnedTransportError, match="wss://"):
+        connect("ws://peer:8876")
+
+
+def test_connector_passes_the_pinned_context(pinned_cert, monkeypatch):
+    cert, _key = pinned_cert
+    captured = {}
+
+    def fake_connect(uri, **kwargs):
+        captured["uri"] = uri
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(pinned_transport, "connect", fake_connect)
+    connect = pinned_connector(cert)
+    connect("wss://peer:8890")
+    assert captured["uri"] == "wss://peer:8890"
+    assert isinstance(captured["ssl"], ssl.SSLContext)
+    assert captured["ssl"].verify_mode is ssl.CERT_REQUIRED
+    assert captured["ping_interval"] == pinned_transport.PING_INTERVAL
+
+
+async def test_pinned_prober_reads_expiry_from_a_live_pinned_server(pinned_cert):
+    cert, key = pinned_cert
+    server, port = await _pinned_tls_server(cert, key)
+    try:
+        probe = pinned_tls_prober(cert)
+        not_after = await probe("127.0.0.1", port)
+    finally:
+        server.close()
+        await server.wait_closed()
+    assert isinstance(not_after, int | float)
+    assert not_after > 0
+
+
+async def test_pinned_prober_refuses_a_different_certificate(pinned_cert, other_cert):
+    # Deny-by-default at the transport: a server presenting anything but
+    # the pinned certificate must fail the handshake.
+    _pin, _ = pinned_cert
+    server_cert, server_key = other_cert
+    server, port = await _pinned_tls_server(server_cert, server_key)
+    try:
+        probe = pinned_tls_prober(_pin)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            await probe("127.0.0.1", port)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+async def test_default_context_refuses_the_pinned_server(pinned_cert):
+    # The gap this module fixes: the system trust store does not know the
+    # pinned certificate, so a default-context client cannot reach the hub.
+    cert, key = pinned_cert
+    server, port = await _pinned_tls_server(cert, key)
+    try:
+        context = ssl.create_default_context()
+        with pytest.raises(ssl.SSLCertVerificationError):
+            await asyncio.open_connection(
+                "127.0.0.1", port, ssl=context, server_hostname="127.0.0.1"
+            )
+    finally:
+        server.close()
+        await server.wait_closed()
