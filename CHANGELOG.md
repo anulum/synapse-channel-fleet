@@ -29,6 +29,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.8` (from `0.98.7`):
+  `syn-wait --mailbox` becomes the waiter default (reconnect-gap recovery),
+  board `task_cap` rides in the snapshot, dead-letter mapper. No wire
+  change (stays version 2); the federation consumer surface is untouched.
+  Seam check (19 consumed primitives) and the full suite (157 tests, 100%
+  line+branch) pass against installed PyPI 0.98.8; `pip check` clean.
+  Both D-phase sides now run the same released core for the C4 soak.
 - Raise the pinned core to `synapse-channel==0.98.7` (from `0.98.6`): the
   Phase 3+2 release — durable per-identity mailbox with reconnect
   auto-replay, wire ACK with `WIRE_PROTOCOL_VERSION` 1→2 (advertise-only),
