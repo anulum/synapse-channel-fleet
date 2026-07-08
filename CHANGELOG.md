@@ -29,6 +29,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.10` (from `0.98.8`):
+  wake-capability and provider-backed waiter semantics now distinguish passive
+  socket delivery from tmux pane wake capability. Fleet boundary checks pass
+  against the installed PyPI 0.98.10 package: ruff, format check, strict mypy,
+  and focused sync/trust/pinned-transport/claim-forwarding/doctor/CLI tests
+  (108 tests).
 - Raise the pinned core to `synapse-channel==0.98.8` (from `0.98.7`):
   `syn-wait --mailbox` becomes the waiter default (reconnect-gap recovery),
   board `task_cap` rides in the snapshot, dead-letter mapper. No wire
