@@ -29,6 +29,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.11` (from `0.98.10`):
+  broad legacy terminal sidecars now refuse project-wide `user` waits, and new
+  shell-hook/ergonomic waiters arm to the exact provider identity instead of the
+  broad project. This is the hotfix for the live Kimi/Grok wake-loop incident
+  observed after 0.98.10.
 - Raise the pinned core to `synapse-channel==0.98.10` (from `0.98.8`):
   wake-capability and provider-backed waiter semantics now distinguish passive
   socket delivery from tmux pane wake capability. Fleet boundary checks pass
