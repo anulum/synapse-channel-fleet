@@ -29,6 +29,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.14` (from `0.98.13`):
+  `agent-tmux wait` now strips provider-only `SYN_TMUX_PROVIDER` from its
+  one-shot `synapse wait` child. This closes the remaining Grok/Kimi wake-loop
+  mechanism where the child took the provider-yield path, exited successfully
+  without a real message, and the bridge injected a wake back into the pane.
 - Raise the pinned core to `synapse-channel==0.98.13` (from `0.98.12`):
   provider tmux sessions now seed the pane shell environment with tmux
   `new-session -e` before Fish/Bash startup hooks run. This closes the live
