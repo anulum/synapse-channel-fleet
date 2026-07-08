@@ -29,6 +29,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.13` (from `0.98.12`):
+  provider tmux sessions now seed the pane shell environment with tmux
+  `new-session -e` before Fish/Bash startup hooks run. This closes the live
+  Grok loop where Fish loaded the Synapse hook before the later `env ... grok`
+  command applied `SYNAPSE_AUTO_CONNECT=0`.
 - Raise the pinned core to `synapse-channel==0.98.12` (from `0.98.11`):
   provider-backed Grok/Kimi sessions now suppress no-op pane replies and force
   `SYNAPSE_AUTO_CONNECT=0` through shell wrappers, `worker-session`, and the
