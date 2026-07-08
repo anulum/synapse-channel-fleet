@@ -29,6 +29,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.12` (from `0.98.11`):
+  provider-backed Grok/Kimi sessions now suppress no-op pane replies and force
+  `SYNAPSE_AUTO_CONNECT=0` through shell wrappers, `worker-session`, and the
+  concrete tmux launch command. This closes the second wake-loop mechanism
+  where an inner Fish/Bash shell auto-armed a passive receiver under a different
+  `user/terminal-*` identity.
 - Raise the pinned core to `synapse-channel==0.98.11` (from `0.98.10`):
   broad legacy terminal sidecars now refuse project-wide `user` waits, and new
   shell-hook/ergonomic waiters arm to the exact provider identity instead of the
