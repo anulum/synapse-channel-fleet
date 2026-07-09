@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.federation_store import FederationRecord, load_store
 from synapse_channel.core.multihub_follower import EventFetcher
 
@@ -33,6 +34,15 @@ from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import read_status
 
 CERT_EXPIRY_WARN_DAYS = 30.0
+DEFAULT_CLOCK_SKEW_WARN_SECONDS = 2.0
+"""Absolute local-minus-peer skew, in seconds, past which the doctor warns.
+
+Federated events merge in ``(ts, hub_id, seq)`` order, so peers whose wall
+clocks disagree by more than a couple of seconds make cross-hub ordering
+misleading to operators; two seconds is far above healthy NTP discipline and
+far below where ordering visibly lies.
+"""
+
 _LAG_PROBE_LIMIT = 100
 
 TlsProber = Callable[[str, int], Awaitable[float | None]]
@@ -60,6 +70,9 @@ class PeerDiagnosis:
         Local mirror readable and monotonic.
     tls_not_after : float | None
         Peer certificate expiry (UNIX seconds) for ``wss://`` peers.
+    clock_skew_seconds : float | None
+        Local-minus-peer clock skew measured from the probe connection's
+        welcome timestamp; ``None`` when unmeasured.
     peering_state : str | None
         ``active`` / ``revoked`` / ``expired`` / ``unknown-peer`` when a
         federation store was supplied.
@@ -76,6 +89,7 @@ class PeerDiagnosis:
     pending_events: int | None = None
     journal_ok: bool = True
     tls_not_after: float | None = None
+    clock_skew_seconds: float | None = None
     peering_state: str | None = None
     warnings: tuple[str, ...] = ()
     error: str | None = None
@@ -129,6 +143,7 @@ class DoctorReport:
                     "pending_events": p.pending_events,
                     "journal_ok": p.journal_ok,
                     "tls_not_after": p.tls_not_after,
+                    "clock_skew_seconds": p.clock_skew_seconds,
                     "peering_state": p.peering_state,
                     "warnings": list(p.warnings),
                     "error": p.error,
@@ -230,6 +245,7 @@ async def diagnose(
     tls_prober: TlsProber | None = None,
     clock: Callable[[], float] = time.time,
     monotonic: Callable[[], float] = time.monotonic,
+    max_clock_skew_seconds: float = DEFAULT_CLOCK_SKEW_WARN_SECONDS,
 ) -> DoctorReport:
     """Run one bounded diagnosis pass.
 
@@ -252,6 +268,8 @@ async def diagnose(
         Wall-clock source.
     monotonic : Callable[[], float]
         Monotonic source for RTT measurement.
+    max_clock_skew_seconds : float
+        Absolute skew past which a measured peer clock draws a warning.
 
     Returns
     -------
@@ -290,6 +308,7 @@ async def diagnose(
         reachable = False
         rtt_ms: float | None = None
         pending: int | None = None
+        clock_skew_seconds: float | None = None
         fetch = fetcher_factory(link)
         started = monotonic()
         try:
@@ -301,6 +320,14 @@ async def diagnose(
             reachable = True
             rtt_ms = (monotonic() - started) * 1000.0
             pending = len(events)
+            observed_skew = getattr(fetch, "last_clock_skew", None)
+            if isinstance(observed_skew, ClockSkew):
+                clock_skew_seconds = observed_skew.seconds
+                if abs(clock_skew_seconds) > max_clock_skew_seconds:
+                    warnings.append(
+                        f"clock skew {clock_skew_seconds:+.1f}s exceeds "
+                        f"±{max_clock_skew_seconds:.1f}s"
+                    )
             if pending >= _LAG_PROBE_LIMIT:
                 warnings.append(f"cursor lag at least {pending} events")
             elif pending > 0:
@@ -336,6 +363,7 @@ async def diagnose(
                 pending_events=pending,
                 journal_ok=journal_ok,
                 tls_not_after=tls_not_after,
+                clock_skew_seconds=clock_skew_seconds,
                 peering_state=peering_state,
                 warnings=tuple(warnings),
                 error=error,

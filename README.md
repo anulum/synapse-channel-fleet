@@ -29,7 +29,8 @@ production grade.
   core's optional per-poll authoriser passes through untouched.
 - **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
   is untouched): `sync run` operates the daemon, `sync status [--json]`
-  reads the last snapshot one-shot, `doctor` runs a read-only federation
+  reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
+  drift measured from each poll), `doctor` runs a read-only federation
   health pass (reachability + RTT, cursor lag, mirror integrity, TLS
   certificate expiry, per-peering revocation/expiry), `observed`
   renders peers' coordination state OFFLINE from the mirror with every

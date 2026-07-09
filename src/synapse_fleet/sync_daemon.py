@@ -22,6 +22,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
 from synapse_channel.core.persistence import StoredEvent
 
@@ -232,6 +233,17 @@ class SyncDaemon:
 
         return fetch, page
 
+    def _peer_clock_skew_seconds(self, peer_id: str) -> float | None:
+        """Return the peer's last observed clock skew, if the transport measured one.
+
+        The core network fetcher records ``last_clock_skew`` from the peer's
+        welcome timestamp on every connection; injected test fetchers may not
+        carry the attribute, and a peer that advertises no usable timestamp
+        leaves it ``None`` — both read as unmeasured.
+        """
+        skew = getattr(self._fetchers.get(peer_id), "last_clock_skew", None)
+        return skew.seconds if isinstance(skew, ClockSkew) else None
+
     async def sync_peer(self, link: PeerLink) -> int:
         """Drain one peer: poll page by page until a short page returns.
 
@@ -285,6 +297,7 @@ class SyncDaemon:
                     consecutive_failures=failures,
                     last_error=f"{type(exc).__name__}: {exc}"[:200],
                     next_attempt_at=self._clock() + self._backoff.delay(failures),
+                    clock_skew_seconds=state.clock_skew_seconds,
                 )
             else:
                 self._states[link.peer_id] = PeerSyncStatus(
@@ -294,6 +307,7 @@ class SyncDaemon:
                     consecutive_failures=0,
                     last_error=None,
                     next_attempt_at=None,
+                    clock_skew_seconds=self._peer_clock_skew_seconds(link.peer_id),
                 )
         return self.status()
 

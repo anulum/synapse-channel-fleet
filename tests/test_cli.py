@@ -946,3 +946,41 @@ def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_tr
     )
     assert probed == [("127.0.0.1", 8890)]
     assert code in (0, 1)
+
+
+def test_doctor_parser_carries_the_clock_skew_threshold():
+    parser = cli._build_parser()
+    args = parser.parse_args(
+        ["doctor", "--state-dir", "s", "--local-id", "a", "--peer", "hub-b=ws://peer:8876"]
+    )
+    assert args.max_clock_skew == 2.0
+    tightened = parser.parse_args(
+        [
+            "doctor",
+            "--state-dir",
+            "s",
+            "--local-id",
+            "a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--max-clock-skew",
+            "0.5",
+        ]
+    )
+    assert tightened.max_clock_skew == 0.5
+
+
+def test_status_renders_the_recorded_clock_skew(tmp_path, capsys):
+    from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+
+    write_status(
+        tmp_path,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=1000.0,
+            peers=[PeerSyncStatus(peer_id="hub-b", cursor=3, clock_skew_seconds=1.5)],
+        ),
+    )
+    assert cli.main(["sync", "status", "--state-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "skew=+1.5s" in out

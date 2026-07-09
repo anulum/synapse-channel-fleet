@@ -42,7 +42,12 @@ from synapse_fleet.cert_lifecycle import (
     remove_signing_key,
     set_revoked,
 )
-from synapse_fleet.doctor import TlsProber, default_tls_prober, diagnose
+from synapse_fleet.doctor import (
+    DEFAULT_CLOCK_SKEW_WARN_SECONDS,
+    TlsProber,
+    default_tls_prober,
+    diagnose,
+)
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -134,6 +139,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="peer hub to diagnose (repeatable)",
     )
     doctor.add_argument("--token", default=None, help="bearer token for the peer hubs")
+    doctor.add_argument(
+        "--max-clock-skew",
+        type=float,
+        default=DEFAULT_CLOCK_SKEW_WARN_SECONDS,
+        metavar="SECONDS",
+        help="absolute peer clock skew, in seconds, past which the doctor warns",
+    )
     doctor.add_argument(
         "--federation-store", default=None, help="federation store file for peering checks"
     )
@@ -343,6 +355,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
             fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
             federation_store=args.federation_store,
             tls_prober=_trust_dispatching_prober(links, trust),
+            max_clock_skew_seconds=args.max_clock_skew,
         )
     )
     if args.json:
@@ -352,7 +365,12 @@ def _run_doctor(args: argparse.Namespace) -> int:
         print(f"local_id: {report.local_id}  status: {age}  healthy: {report.healthy}")
         for peer in report.peers:
             reach = f"rtt={peer.rtt_ms:.0f}ms" if peer.reachable else "UNREACHABLE"
-            print(f"  {peer.peer_id}: {reach} cursor={peer.cursor}")
+            skew = (
+                f" skew={peer.clock_skew_seconds:+.1f}s"
+                if peer.clock_skew_seconds is not None
+                else ""
+            )
+            print(f"  {peer.peer_id}: {reach} cursor={peer.cursor}{skew}")
             for warning in peer.warnings:
                 print(f"    ! {warning}")
     return 0 if report.healthy else 1
@@ -489,10 +507,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"local_id: {snapshot['local_id']}")
             peers = cast("list[dict[str, object]]", snapshot["peers"])
             for peer in peers:
+                skew_value = peer.get("clock_skew_seconds")
+                skew = f" skew={skew_value:+.1f}s" if isinstance(skew_value, int | float) else ""
                 print(
                     f"  {peer['peer_id']}: cursor={peer['cursor']}"
                     f" failures={peer['consecutive_failures']}"
-                    f" last_error={peer['last_error']}"
+                    f" last_error={peer['last_error']}{skew}"
                 )
         return 0
 

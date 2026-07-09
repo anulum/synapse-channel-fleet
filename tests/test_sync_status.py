@@ -46,6 +46,7 @@ def test_round_trip_preserves_every_field(tmp_path):
                 "consecutive_failures": 0,
                 "last_error": None,
                 "next_attempt_at": None,
+                "clock_skew_seconds": None,
             },
             {
                 "peer_id": "hub-c",
@@ -54,6 +55,7 @@ def test_round_trip_preserves_every_field(tmp_path):
                 "consecutive_failures": 3,
                 "last_error": "ConnectionError: refused",
                 "next_attempt_at": 12400.0,
+                "clock_skew_seconds": None,
             },
         ],
     }
@@ -69,3 +71,20 @@ def test_rewrite_replaces_previous_snapshot(tmp_path):
 
 def test_read_without_snapshot_returns_none(tmp_path):
     assert read_status(tmp_path) is None
+
+
+def test_clock_skew_round_trips_through_the_snapshot(tmp_path):
+    status = SyncStatus(
+        local_id="fleet-a",
+        written_at=1000.0,
+        peers=[
+            PeerSyncStatus(peer_id="hub-b", cursor=7, clock_skew_seconds=-1.25),
+            PeerSyncStatus(peer_id="hub-c", cursor=0),
+        ],
+    )
+    write_status(tmp_path, status)
+    snapshot = read_status(tmp_path)
+    assert snapshot is not None
+    peers = snapshot["peers"]
+    assert peers[0]["clock_skew_seconds"] == -1.25
+    assert peers[1]["clock_skew_seconds"] is None

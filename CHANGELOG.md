@@ -11,8 +11,25 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-07-10
+
+### Added
+
+- C2 clock-skew record: the sync daemon reads the pinned core transport's
+  per-connection clock-skew measurement and records it per peer in the
+  status snapshot (`clock_skew_seconds`; a failed poll keeps the last
+  measured value). `synapse-fleet sync status` renders `skew=+N.Ns`;
+  `synapse-fleet doctor` records the probe-connection skew, warns past a
+  threshold (`--max-clock-skew`, default 2.0 s), and carries the value in
+  its JSON report.
+
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.24` (from `0.98.22`):
+  the complete pull-side certificate-pin surface (`multihub follow --pin`,
+  hub watch pins, observed-peer pins), the released clock-skew fetch seam
+  this release builds on, numeric hardening, and the 0.98.23 release-notes
+  integrity fix.
 - Raise the pinned core to `synapse-channel==0.98.22` (from `0.98.21`):
   SQLCipher live event store (`hub --db-key-file`, analysis/doctor readers,
   rekey/migrate), evidence-gated multi-seat release closeout, Studio

@@ -256,3 +256,108 @@ def test_backoff_delay_sequence_and_validation():
     assert [policy.delay(n) for n in range(1, 6)] == [1.0, 2.0, 4.0, 8.0, 8.0]
     with pytest.raises(ValueError, match="consecutive_failures"):
         policy.delay(0)
+
+
+class SkewedFetch:
+    """Fetcher object mirroring the core transport's clock-skew attribute."""
+
+    def __init__(self, events, skew):
+        self.events = list(events)
+        self.last_clock_skew = skew
+
+    async def __call__(self, after_seq):
+        return [e for e in self.events if e.seq > after_seq]
+
+
+async def test_run_cycle_records_the_transport_clock_skew(tmp_path):
+    from synapse_channel.core.clock_skew import ClockSkew
+
+    skew = ClockSkew(peer_timestamp=995.8, observed_at=1000.0, seconds=4.2)
+    fetch = SkewedFetch([_event(1)], skew)
+    daemon, journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    daemon._fetcher_factory = lambda link: fetch
+
+    status = await daemon.run_cycle()
+
+    assert status.peers[0].clock_skew_seconds == 4.2
+    assert journal.cursor("hub-b") == 1
+
+
+async def test_a_failed_poll_keeps_the_last_measured_skew(tmp_path):
+    from synapse_channel.core.clock_skew import ClockSkew
+
+    skew = ClockSkew(peer_timestamp=999.0, observed_at=1000.0, seconds=1.0)
+    fetch = SkewedFetch([_event(1)], skew)
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    daemon._fetcher_factory = lambda link: fetch
+    first = await daemon.run_cycle()
+    assert first.peers[0].clock_skew_seconds == 1.0
+
+    async def failing(after_seq):
+        raise ConnectionError("gone")
+
+    daemon._fetchers["hub-b"] = failing
+    second = await daemon.run_cycle()
+
+    assert second.peers[0].consecutive_failures == 1
+    assert second.peers[0].clock_skew_seconds == 1.0
+
+
+async def test_a_fetcher_without_the_attribute_reads_as_unmeasured(tmp_path):
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([_event(1)]))
+    status = await daemon.run_cycle()
+    assert status.peers[0].clock_skew_seconds is None
+
+
+async def test_real_hub_poll_measures_the_injected_clock_offset(tmp_path):
+    """The daemon records a real skew when polling a live hub through the core transport."""
+    import asyncio
+    import socket
+    import time
+
+    from synapse_channel.core.hub import SynapseHub
+    from synapse_channel.core.multihub_transport import network_fetcher
+    from synapse_channel.core.persistence import EventStore
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    store = EventStore(tmp_path / "peer.db")
+    hub = SynapseHub(hub_id="syn-peer", journal=store)
+    serve = asyncio.create_task(hub.serve("127.0.0.1", port))
+    try:
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            try:
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            except OSError:
+                await asyncio.sleep(0.05)
+            else:
+                writer.close()
+                await writer.wait_closed()
+                del reader
+                break
+
+        link = PeerLink(peer_id="syn-peer", uri=f"ws://127.0.0.1:{port}")
+        daemon = SyncDaemon(
+            local_id="fleet-a",
+            links=[link],
+            journal=PeerJournal(tmp_path / "state"),
+            fetcher_factory=lambda lnk: network_fetcher(
+                lnk.uri,
+                local_id="fleet-a",
+                limit=lnk.batch_limit,
+                clock=lambda: time.time() + 5.0,
+            ),
+        )
+        status = await daemon.run_cycle()
+    finally:
+        serve.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await serve
+        store.close()
+
+    peer = status.peers[0]
+    assert peer.consecutive_failures == 0
+    assert peer.clock_skew_seconds is not None
+    assert 3.0 < peer.clock_skew_seconds < 7.0

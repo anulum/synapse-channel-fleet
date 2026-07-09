@@ -41,6 +41,13 @@ class PeerSyncStatus:
         Bounded reason of the most recent failure, cleared on success.
     next_attempt_at : float | None
         Earliest wall-clock time of the next poll while backing off.
+    clock_skew_seconds : float | None
+        Local-minus-peer clock skew in seconds, measured from the peer's
+        welcome timestamp at the most recent successful poll (positive
+        means the local clock is ahead). ``None`` before the first
+        measurement or when the peer advertises no usable timestamp; a
+        failed poll keeps the last measured value, like
+        ``last_success_at``.
     """
 
     peer_id: str
@@ -49,6 +56,7 @@ class PeerSyncStatus:
     consecutive_failures: int = 0
     last_error: str | None = None
     next_attempt_at: float | None = None
+    clock_skew_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,7 @@ class SyncStatus:
                     "consecutive_failures": peer.consecutive_failures,
                     "last_error": peer.last_error,
                     "next_attempt_at": peer.next_attempt_at,
+                    "clock_skew_seconds": peer.clock_skew_seconds,
                 }
                 for peer in self.peers
             ],

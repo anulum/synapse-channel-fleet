@@ -276,3 +276,67 @@ async def test_report_serialises_to_dict(tmp_path):
     assert payload["local_id"] == "fleet-a"
     assert payload["healthy"] is True
     assert payload["peers"][0]["peer_id"] == "hub-b"
+
+
+class _SkewProbeFetch:
+    """Probe fetcher object mirroring the core transport's skew attribute."""
+
+    def __init__(self, seconds):
+        from synapse_channel.core.clock_skew import ClockSkew
+
+        self.last_clock_skew = ClockSkew(
+            peer_timestamp=1000.0 - seconds, observed_at=1000.0, seconds=seconds
+        )
+
+    async def __call__(self, after_seq):
+        return []
+
+
+async def test_doctor_warns_past_the_clock_skew_threshold(tmp_path):
+    fetch = _SkewProbeFetch(9.9)
+    report = await diagnose(
+        local_id="fleet-a",
+        links=_links(),
+        state_dir=tmp_path / "state",
+        fetcher_factory=lambda _link: fetch,
+    )
+    peer = report.peers[0]
+    assert peer.clock_skew_seconds == 9.9
+    assert any("clock skew +9.9s exceeds" in w for w in peer.warnings)
+    assert report.healthy is False
+    assert report.to_dict()["peers"][0]["clock_skew_seconds"] == 9.9
+
+
+async def test_doctor_records_a_small_skew_without_warning(tmp_path):
+    fetch = _SkewProbeFetch(0.4)
+    report = await diagnose(
+        local_id="fleet-a",
+        links=_links(),
+        state_dir=tmp_path / "state",
+        fetcher_factory=lambda _link: fetch,
+    )
+    peer = report.peers[0]
+    assert peer.clock_skew_seconds == 0.4
+    assert not any("clock skew" in w for w in peer.warnings)
+
+
+async def test_doctor_honours_a_custom_skew_threshold(tmp_path):
+    fetch = _SkewProbeFetch(0.4)
+    report = await diagnose(
+        local_id="fleet-a",
+        links=_links(),
+        state_dir=tmp_path / "state",
+        fetcher_factory=lambda _link: fetch,
+        max_clock_skew_seconds=0.25,
+    )
+    assert any("exceeds ±0.2s" in w or "exceeds ±0.3s" in w for w in report.peers[0].warnings)
+
+
+async def test_doctor_reads_an_unmeasured_skew_as_none(tmp_path):
+    report = await diagnose(
+        local_id="fleet-a",
+        links=_links(),
+        state_dir=tmp_path / "state",
+        fetcher_factory=_reachable_fetcher(0),
+    )
+    assert report.peers[0].clock_skew_seconds is None
