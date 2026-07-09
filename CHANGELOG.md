@@ -11,6 +11,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the pinned core to `synapse-channel==0.98.21` (from `0.98.14`):
+  includes multi-seat `--team-secure`, ACL `mailbox`/`role-claim` verbs, Studio
+  command-centre front door, and prior 0.98.15–0.98.21 core fixes.
+
 ### Added
 
 - `pinned_transport` — client-side TLS anchored to exactly the pinned peer
