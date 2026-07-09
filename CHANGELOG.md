@@ -13,6 +13,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.22` (from `0.98.21`):
+  SQLCipher live event store (`hub --db-key-file`, analysis/doctor readers,
+  rekey/migrate), evidence-gated multi-seat release closeout, Studio
+  `observed_fleet`, and A2A independent interop-trace (partial matrix).
 - Raise the pinned core to `synapse-channel==0.98.21` (from `0.98.14`):
   includes multi-seat `--team-secure`, ACL `mailbox`/`role-claim` verbs, Studio
   command-centre front door, and prior 0.98.15–0.98.21 core fixes.
