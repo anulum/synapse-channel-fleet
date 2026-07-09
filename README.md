@@ -56,4 +56,6 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest --cov
 ```
 
-Deployment (systemd, headless): see `deploy/README.md`.
+Deployment (systemd, headless): see `deploy/README.md`. Hub behind NAT or
+a TLS-terminating reverse proxy (Caddy, pinned certificate):
+`docs/nat-proxy-deployment.md`.

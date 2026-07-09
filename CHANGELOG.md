@@ -11,6 +11,18 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Added
+
+- C3 NAT/proxy deployment validation + runbook: an end-to-end test
+  (`tests/test_proxy_deployment.py`) pulls a live hub through a real
+  TLS-terminating WebSocket reverse proxy with the fleet's pinned
+  transport — the pull drains through the middlebox, the per-peer
+  clock-skew record survives proxying, and a mispinned proxy certificate
+  fails the pull closed. `docs/nat-proxy-deployment.md` documents the
+  deployment shape (loopback hub, Caddy terminating `wss://`, pin = the
+  proxy's certificate), the operator pin ceremony, doctor validation, and
+  zero-downtime rotation.
+
 ## [0.7.0] - 2026-07-10
 
 ### Added
