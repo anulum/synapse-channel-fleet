@@ -9,10 +9,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Journal integrity and recovery
 
-The Fleet daemon retains one append-only JSONL journal and one decimal cursor
-per peer. It treats the journal as evidence and the cursor as a resume marker.
-The daemon starts only when strict decoding proves that each cursor equals its
-journal tail.
+The Fleet daemon retains one bounded active JSONL suffix, an ordered chain of
+immutable JSONL segments, and one decimal cursor per peer. It treats those raw
+events as evidence and the cursor as a resume marker. The daemon starts only
+when strict decoding and checksum-chain verification prove that each cursor
+equals its segmented journal tail. A versioned checkpoint may prove a compacted
+prefix and seed restart from only the retained suffix.
 
 ## Persistence order
 
@@ -24,6 +26,11 @@ For every fetched page, the daemon:
 4. writes the verified tail to a unique owner-only cursor temporary file;
 5. fsyncs and atomically replaces the cursor; and
 6. fsyncs the cursor directory.
+
+When either configured rotation threshold is reached, Fleet durably renames
+the active file into the peer's segment directory, changes it to owner-read-only
+mode, and atomically replaces the checksummed manifest. Checkpoint creation
+force seals a non-empty suffix before recording its chain proof.
 
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
@@ -47,6 +54,10 @@ synapse-fleet journal verify \
 Omit `--json` for one line per peer. Add repeatable `--peer PEER_ID` arguments
 to limit the inspection. The command exits zero only when every selected
 journal is healthy.
+
+For decoded state, the report also exposes exact retained bytes, sealed segment
+count, oldest retained segment timestamp, compact base sequence, checkpoint
+cursor, restart suffix event count, and checkpoint-prunable segment count.
 
 The report uses four statuses:
 
@@ -81,8 +92,11 @@ after confirming that the peer still retains the required history.
 
 For corrupt or unreadable state, preserve the original bytes and file metadata.
 Restore a known-consistent journal/cursor pair or escalate for forensic review.
-The maintenance command intentionally provides no truncate, delete, or
-invent-event operation.
+The cursor-repair command intentionally provides no truncate, delete, or
+invent-event operation. The separate explicit retention command removes only
+immutable files proven by a verified checkpoint. Follow
+[Bounded journal segments and explicit retention](journal-retention.md) for
+its backup, checkpoint, prune, telemetry, and interrupted-transaction contract.
 
 After a healthy verification, restart the daemon and inspect its status:
 

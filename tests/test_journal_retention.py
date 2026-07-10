@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — explicit checkpoint-proven journal retention tests
+"""Real prune transactions, fail-closed refusal, and crash recovery."""
+
+import json
+from dataclasses import replace
+
+import pytest
+from synapse_channel.core.journal import EventKind
+from synapse_channel.core.persistence import StoredEvent
+
+from journal_test_support import manifest_path, segment_dir, segment_paths
+from synapse_fleet import journal_retention
+from synapse_fleet.journal_checkpoint import checkpoint_path
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_manifest import SegmentManifest
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_retention import prune_before_checkpoint, recover_prune
+from synapse_fleet.journal_retention_plan import (
+    PrunePlan,
+    prune_plan_path,
+    prune_quarantine_path,
+    write_prune_plan,
+)
+from synapse_fleet.journal_segments import read_manifest, write_manifest
+from synapse_fleet.peer_journal import PeerJournal
+
+
+def _event(seq):
+    return StoredEvent(
+        seq,
+        1000.0 + seq,
+        EventKind.LEDGER_TASK,
+        {"task_id": "task", "status": f"s{seq}"},
+    )
+
+
+def _segmented_journal(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    journal.append_events("hub-b", [_event(1)])
+    journal.append_events("hub-b", [_event(2)])
+    checkpoint = journal.create_checkpoint(clock=lambda: 2000.0)
+    return state, journal, checkpoint
+
+
+def _leave_source_transaction(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+
+    def fail_manifest(_segment_dir, _manifest):
+        raise JournalIntegrityError("injected manifest refusal")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(journal_retention, "write_manifest", fail_manifest)
+        with pytest.raises(JournalIntegrityError, match="injected manifest refusal"):
+            prune_before_checkpoint(journal)
+    return state, journal, checkpoint
+
+
+def _write_source_only_plan(state, journal, checkpoint):
+    peer_segments = segment_dir(state)
+    current = journal.segment_state("hub-b")
+    target, removed = current.manifest.prune_through(checkpoint.peers["hub-b"].sealed_chain_sha256)
+    plan = PrunePlan.create(
+        peer_id="hub-b",
+        source_manifest=manifest_path(state).read_bytes(),
+        target_manifest=target.to_bytes(),
+        filenames=tuple(record.filename for record in removed),
+    )
+    write_prune_plan(peer_segments, plan)
+    return peer_segments, plan
+
+
+def test_prune_requires_a_verified_checkpoint(tmp_path):
+    journal = PeerJournal(
+        tmp_path / "state",
+        policy=JournalPolicy(segment_max_bytes=1, segment_max_events=1),
+    )
+    journal.append_events("hub-b", [_event(1)])
+
+    with pytest.raises(JournalIntegrityError, match="requires a verified checkpoint"):
+        prune_before_checkpoint(journal)
+
+
+def test_prune_removes_only_checkpoint_prefix_and_append_uses_compact_base(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    journal.append_events("hub-b", [_event(3)])
+    before = segment_paths(state)
+    removed_bytes = sum(path.stat().st_size for path in before[:2])
+    assert len(before) == 3
+
+    report = prune_before_checkpoint(journal)[0]
+
+    assert report.to_dict() == {
+        "peer_id": "hub-b",
+        "checkpoint_cursor": 2,
+        "segments_removed": 2,
+        "segment_bytes_removed": removed_bytes,
+        "base_last_seq": 2,
+        "remaining_segments": 1,
+        "changed": True,
+    }
+    assert "removed_segments=2" in report.render()
+    assert segment_paths(state) == before[2:]
+    assert [event.seq for event in journal.read_events("hub-b")] == [3]
+    assert journal.verified_checkpoint() == checkpoint
+    assert journal.append_events("hub-b", [_event(4)]) == 4
+    assert [event.seq for event in journal.replay_plan().suffixes["hub-b"]] == [3, 4]
+
+    unchanged = prune_before_checkpoint(journal, ["hub-b"])[0]
+    assert unchanged.changed is False
+    assert unchanged.segments_removed == 0
+
+
+def test_prune_refuses_corrupt_checkpoint_and_uncovered_peer(tmp_path):
+    state, journal, _checkpoint = _segmented_journal(tmp_path)
+    with pytest.raises(JournalIntegrityError, match="not covered"):
+        prune_before_checkpoint(journal, ["hub-c"])
+
+    document = json.loads(checkpoint_path(state).read_bytes())
+    document["checkpoint"]["created_at"] = 3000.0
+    checkpoint_path(state).write_text(json.dumps(document))
+    with pytest.raises(JournalIntegrityError, match="checksum"):
+        prune_before_checkpoint(journal)
+
+
+def test_source_manifest_failure_rolls_quarantined_segments_back(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    retained = segment_paths(state)
+
+    def fail_manifest(_segment_dir, _manifest):
+        raise JournalIntegrityError("injected manifest refusal")
+
+    monkeypatch.setattr(journal_retention, "write_manifest", fail_manifest)
+    with pytest.raises(JournalIntegrityError, match="injected manifest refusal"):
+        prune_before_checkpoint(journal)
+
+    peer_segments = segment_dir(state)
+    assert prune_plan_path(peer_segments).exists()
+    assert len(list(prune_quarantine_path(peer_segments).iterdir())) == 2
+    assert recover_prune(peer_segments, "hub-b") is True
+    assert segment_paths(state) == retained
+    assert journal.verified_checkpoint() == checkpoint
+
+
+def test_target_manifest_failure_finishes_quarantine_cleanup(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    original_unlink = journal_retention.durable_unlink
+
+    def fail_first_segment(path, *, label, missing_ok=False):
+        if label.startswith("pruned segment"):
+            raise JournalIntegrityError("injected unlink refusal")
+        return original_unlink(path, label=label, missing_ok=missing_ok)
+
+    monkeypatch.setattr(journal_retention, "durable_unlink", fail_first_segment)
+    with pytest.raises(JournalIntegrityError, match="injected unlink refusal"):
+        prune_before_checkpoint(journal)
+
+    peer_segments = segment_dir(state)
+    assert prune_plan_path(peer_segments).exists()
+    monkeypatch.setattr(journal_retention, "durable_unlink", original_unlink)
+    assert recover_prune(peer_segments, "hub-b") is True
+    assert segment_paths(state) == []
+    assert journal.verified_checkpoint() == checkpoint
+    assert journal.append_events("hub-b", [_event(3)]) == 3
+
+
+def test_orphaned_quarantine_fails_closed(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    quarantine = prune_quarantine_path(segment_dir(state))
+    quarantine.mkdir(parents=True, mode=0o700)
+
+    with pytest.raises(JournalIntegrityError, match="orphaned"):
+        journal.segment_state("hub-b")
+
+
+def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+
+    assert recover_prune(peer_segments, "hub-b") is True
+    assert len(segment_paths(state)) == 2
+    assert journal.verified_checkpoint() == checkpoint
+
+
+@pytest.mark.parametrize(
+    ("fault", "match"),
+    [
+        ("wrong-peer", "peer does not match"),
+        ("both", "both locations"),
+        ("neither", "neither location"),
+        ("mode", "mode must be 0700"),
+        ("not-directory", "not a directory"),
+        ("extra", "unplanned entries"),
+        ("non-regular", "not a regular file"),
+    ],
+)
+def test_source_transaction_corruption_fails_closed(tmp_path, monkeypatch, fault, match):
+    state, _journal, _checkpoint = _leave_source_transaction(tmp_path, monkeypatch)
+    peer_segments = segment_dir(state)
+    quarantine = prune_quarantine_path(peer_segments)
+    held = next(quarantine.iterdir())
+    peer_id = "hub-c" if fault == "wrong-peer" else "hub-b"
+    if fault == "both":
+        retained = peer_segments / held.name
+        retained.write_bytes(held.read_bytes())
+        retained.chmod(0o400)
+    elif fault == "neither":
+        held.unlink()
+    elif fault == "mode":
+        quarantine.chmod(0o755)
+    elif fault == "not-directory":
+        for entry in quarantine.iterdir():
+            entry.unlink()
+        quarantine.rmdir()
+        quarantine.write_text("not a directory")
+    elif fault == "extra":
+        (quarantine / "unexpected").write_text("x")
+    elif fault == "non-regular":
+        held.unlink()
+        held.mkdir()
+
+    with pytest.raises(JournalIntegrityError, match=match):
+        recover_prune(peer_segments, peer_id)
+
+
+def test_target_transaction_refuses_a_removed_file_outside_quarantine(tmp_path, monkeypatch):
+    state, journal, _checkpoint = _segmented_journal(tmp_path)
+    original_unlink = journal_retention.durable_unlink
+
+    def fail_first_segment(path, *, label, missing_ok=False):
+        if label.startswith("pruned segment"):
+            raise JournalIntegrityError("injected unlink refusal")
+        return original_unlink(path, label=label, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(journal_retention, "durable_unlink", fail_first_segment)
+        with pytest.raises(JournalIntegrityError, match="injected unlink refusal"):
+            prune_before_checkpoint(journal)
+    peer_segments = segment_dir(state)
+    held = next(prune_quarantine_path(peer_segments).iterdir())
+    retained = peer_segments / held.name
+    retained.write_bytes(held.read_bytes())
+    retained.chmod(0o400)
+
+    with pytest.raises(JournalIntegrityError, match="still retains"):
+        recover_prune(peer_segments, "hub-b")
+
+
+def test_recovery_refuses_manifest_outside_source_and_target_states(tmp_path, monkeypatch):
+    state, _journal, _checkpoint = _leave_source_transaction(tmp_path, monkeypatch)
+    peer_segments = segment_dir(state)
+    source, _raw = read_manifest(peer_segments, "hub-b")
+    third = SegmentManifest(
+        peer_id=source.peer_id,
+        base_last_seq=source.base_last_seq,
+        base_chain_sha256=source.base_chain_sha256,
+        next_ordinal=source.next_ordinal + 1,
+        segments=source.segments,
+    )
+    write_manifest(peer_segments, third)
+
+    with pytest.raises(JournalIntegrityError, match="neither transaction state"):
+        recover_prune(peer_segments, "hub-b")
+
+
+def test_prune_rejects_duplicate_selection_and_changed_source(tmp_path, monkeypatch):
+    state, journal, _checkpoint = _segmented_journal(tmp_path)
+    with pytest.raises(JournalIntegrityError, match="selection contains duplicates"):
+        prune_before_checkpoint(journal, ["hub-b", "hub-b"])
+
+    source, _raw = read_manifest(segment_dir(state), "hub-b")
+    monkeypatch.setattr(journal_retention, "read_manifest", lambda *_args: (source, b""))
+    with pytest.raises(JournalIntegrityError, match="source changed"):
+        prune_before_checkpoint(journal)
+
+
+def test_prune_verifies_the_committed_manifest_postcondition(tmp_path, monkeypatch):
+    state, journal, _checkpoint = _segmented_journal(tmp_path)
+    original_read = journal_retention.read_segment_state
+    calls = 0
+
+    def wrong_second_read(*args):
+        nonlocal calls
+        calls += 1
+        result = original_read(*args)
+        if calls == 2:
+            return replace(result, manifest=SegmentManifest(peer_id="hub-b"))
+        return result
+
+    monkeypatch.setattr(journal_retention, "read_segment_state", wrong_second_read)
+    with pytest.raises(JournalIntegrityError, match="postcondition failed"):
+        prune_before_checkpoint(journal)

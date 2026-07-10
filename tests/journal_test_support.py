@@ -37,3 +37,18 @@ def journal_path(state_dir: Path, peer_id: str = "hub-b") -> Path:
 def cursor_path(state_dir: Path, peer_id: str = "hub-b") -> Path:
     """Return one peer's cursor path."""
     return state_dir / "cursor" / f"{peer_id}.cursor"
+
+
+def segment_dir(state_dir: Path, peer_id: str = "hub-b") -> Path:
+    """Return one peer's immutable segment directory."""
+    return state_dir / "journal" / "segments" / peer_id
+
+
+def manifest_path(state_dir: Path, peer_id: str = "hub-b") -> Path:
+    """Return one peer's segment manifest path."""
+    return segment_dir(state_dir, peer_id) / "manifest.json"
+
+
+def segment_paths(state_dir: Path, peer_id: str = "hub-b") -> list[Path]:
+    """Return the peer's immutable JSONL segment paths in name order."""
+    return sorted(segment_dir(state_dir, peer_id).glob("*.jsonl"))

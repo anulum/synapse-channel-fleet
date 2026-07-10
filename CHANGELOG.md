@@ -13,6 +13,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-08 bounded journal segments, versioned observed-state checkpoints,
+  and explicit checkpoint-proven retention. Per-peer active JSONL files rotate
+  at configured byte/event limits into owner-read-only immutable segments with
+  content and chain SHA-256 proofs. Restart verifies the checkpoint and segment
+  ancestry, seeds Core's fold from minimal order-preserving anchors, and replays
+  only the retained suffix. `journal verify` exposes disk, oldest-segment,
+  checkpoint, replay, and prunable-prefix telemetry; `journal checkpoint`
+  force-seals covered bytes; `journal prune --before-checkpoint` is the sole
+  deletion surface. A durable plan plus same-filesystem quarantine rolls back
+  before manifest commit or completes cleanup afterward. Real live-hub restart,
+  byte-identical observed-view parity, corruption/reordering/refusal cases,
+  failure injection, and repeated bounded-state checkpoint/prune cycles cover
+  the production paths.
 - FBL-FLEET-07 per-peer wire compatibility observation. Fleet now carries
   Core's authoritative local, advertised peer, and effective negotiated
   versions plus its bounded warning into daemon status and doctor reports.

@@ -1,0 +1,128 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Bounded journal segments and explicit retention
+
+Fleet bounds each mutable peer journal by rotating it into immutable,
+owner-read-only JSONL segments. Rotation limits bound the active file; they do
+not delete evidence. A versioned checkpoint makes restart work proportional to
+the verified suffix, and an operator may explicitly remove only the segment
+prefix proven by that checkpoint.
+
+## Durable layout
+
+Each peer uses these surfaces below the daemon state directory:
+
+```text
+journal/<peer>.jsonl                         mutable active suffix
+journal/segments/<peer>/manifest.json       checksummed ordered chain
+journal/segments/<peer>/<range>.jsonl       immutable mode-0400 segment
+cursor/<peer>.cursor                        exact durable tail
+checkpoint/observed-v1.json                 checksummed global fold basis
+```
+
+The manifest records every segment's sequence range, byte count, content
+SHA-256, and prior chain SHA-256. Missing, extra, reordered, writable, or
+checksum-mismatched segments fail closed. The compact manifest base retains
+the last pruned sequence and chain digest, so a checkpoint can continue to
+prove the retained suffix after raw prefix files are removed.
+
+The optional configuration object sets positive integer rotation limits:
+
+```json
+"journal": {
+  "segment_max_bytes": 16777216,
+  "segment_max_events": 50000
+}
+```
+
+These are the defaults when `journal` is omitted. Reaching either limit seals
+the active file. No configuration in version 1 schedules deletion, and the
+daemon never invokes prune automatically.
+
+## Checkpoint and restart contract
+
+Stop the daemon before maintenance so the command can acquire its writer lock:
+
+```bash
+systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal checkpoint \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+Checkpoint creation first verifies every cursor and segment chain, then force
+seals each non-empty active suffix. It stores per-peer cursors and chain
+proofs, cumulative event counts, and the minimal order-preserving event basis
+needed to reproduce Core's observed-state fold. It atomically replaces the
+owner-only checkpoint and verifies the persisted result.
+
+On restart, Fleet verifies the checkpoint and its segment ancestry, seeds the
+Core follower from the checkpoint anchors/cursors, and decodes only events
+after those cursors. A missing checkpointed peer, invalid checkpoint, broken
+chain, or cursor disagreement stops startup.
+
+## Verify and prune
+
+Verify before and after any retention action:
+
+```bash
+synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+
+synapse-fleet journal prune \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --before-checkpoint --json
+
+synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+Add repeatable `--peer PEER_ID` arguments to prune a subset. The explicit
+`--before-checkpoint` confirmation is mandatory. Prune refuses a missing,
+corrupt, stale, or ancestry-mismatched checkpoint. It removes no active suffix
+and no segment after the checkpoint's proven head. Repeating it against the
+same checkpoint is a verified no-op.
+
+The verify report includes `retained_bytes`, `sealed_segment_count`,
+`oldest_segment_at`, `base_last_seq`, `checkpoint_cursor`,
+`replay_suffix_events`, and `prunable_segments`. Disk capacity planning must
+include every peer and the checkpoint itself.
+
+## Interrupted prune recovery
+
+Prune is a per-peer filesystem transaction:
+
+1. write and fsync a checksummed plan naming the exact source manifest,
+   target manifest, and segment files;
+2. durably rename the covered files into a same-filesystem owner-only
+   quarantine;
+3. atomically install and fsync the compact target manifest; and
+4. delete the quarantined files, directory, and plan with directory fsyncs.
+
+Every normal journal read checks for an interrupted plan first. If the source
+manifest is still current, Fleet restores every quarantined segment. If the
+target manifest is current, it finishes deletion. If the manifest matches
+neither state, a file exists in both/neither locations, the plan is corrupt,
+or quarantine contains an unplanned entry, recovery fails closed.
+
+Preserve a filesystem-level copy of the complete state directory before the
+first production prune. Do not hand-edit manifests, checkpoints, plans, or
+quarantine contents.
+
+## What is bounded
+
+Rotation bounds the active JSONL file. Checkpoint plus explicit prune bounds
+raw retained history and restart replay for a bounded logical state. The
+operator's checkpoint/prune cadence determines the maximum number of sealed
+segments retained between maintenance windows.
+
+Some coordination state is intentionally grow-only, such as progress notes.
+Its checkpoint anchors remain evidence and therefore grow with real semantic
+history. Retention does not discard that state or promise constant disk use
+for an unbounded logical dataset.

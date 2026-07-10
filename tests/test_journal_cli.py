@@ -9,8 +9,9 @@
 
 import json
 
-from journal_test_support import cursor_path, event, journal_path
+from journal_test_support import cursor_path, event, journal_path, segment_paths
 from synapse_fleet import cli
+from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -35,18 +36,25 @@ def test_verify_reports_healthy_text_and_json(tmp_path, capsys):
 
     assert _command("verify", state, "--peer", "hub-b", "--json") == 0
     report = json.loads(capsys.readouterr().out)
-    assert report == [
-        {
-            "cursor": 1,
-            "detail": "cursor equals the strictly decoded journal tail",
-            "event_count": 1,
-            "healthy": True,
-            "peer_id": "hub-b",
-            "repairable": False,
-            "status": "healthy",
-            "tail": 1,
-        }
-    ]
+    assert len(report) == 1
+    assert report[0] == {
+        "base_last_seq": 0,
+        "checkpoint_cursor": None,
+        "cursor": 1,
+        "detail": "cursor equals the strictly decoded journal tail",
+        "event_count": 1,
+        "healthy": True,
+        "oldest_segment_at": None,
+        "peer_id": "hub-b",
+        "prunable_segments": 0,
+        "repairable": False,
+        "replay_suffix_events": 1,
+        "retained_bytes": report[0]["retained_bytes"],
+        "sealed_segment_count": 0,
+        "status": "healthy",
+        "tail": 1,
+    }
+    assert report[0]["retained_bytes"] > 0
 
 
 def test_verify_empty_state_is_healthy(tmp_path, capsys):
@@ -105,6 +113,73 @@ def test_maintenance_refuses_a_live_daemon_lock(tmp_path, capsys):
         assert _command("verify", state) == 1
 
     assert "live writer" in capsys.readouterr().err
+
+
+def test_checkpoint_verify_and_explicit_prune_run_through_real_cli(tmp_path, capsys):
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    journal.append_events("hub-b", [event(1)])
+    journal.append_events("hub-b", [event(2)])
+
+    assert _command("checkpoint", state, "--json") == 0
+    checkpoint = json.loads(capsys.readouterr().out)
+    assert checkpoint["anchor_count"] == 0
+    assert checkpoint["peers"]["hub-b"] == {
+        "cursor": 2,
+        "event_count": 2,
+        "sealed_last_seq": 2,
+    }
+
+    assert _command("checkpoint", state) == 0
+    checkpoint_text = capsys.readouterr().out
+    assert "checkpoint created_at=" in checkpoint_text
+    assert "hub-b: cursor=2 events=2 sealed_tail=2" in checkpoint_text
+
+    journal.append_events("hub-b", [event(3)])
+    assert _command("verify", state, "--json") == 0
+    before = json.loads(capsys.readouterr().out)[0]
+    assert before["sealed_segment_count"] == 3
+    assert before["checkpoint_cursor"] == 2
+    assert before["replay_suffix_events"] == 1
+    assert before["prunable_segments"] == 2
+    assert before["oldest_segment_at"] == 1001.0
+
+    assert _command("prune", state, "--before-checkpoint", "--json") == 0
+    pruned = json.loads(capsys.readouterr().out)[0]
+    assert pruned["segments_removed"] == 2
+    assert pruned["base_last_seq"] == 2
+    assert pruned["remaining_segments"] == 1
+    assert len(segment_paths(state)) == 1
+
+    assert _command("prune", state, "--before-checkpoint") == 0
+    assert "hub-b: removed_segments=0" in capsys.readouterr().out
+
+    assert _command("verify", state, "--json") == 0
+    after = json.loads(capsys.readouterr().out)[0]
+    assert after["base_last_seq"] == 2
+    assert after["sealed_segment_count"] == 1
+    assert after["prunable_segments"] == 0
+    assert after["oldest_segment_at"] == 1003.0
+
+
+def test_prune_cli_refuses_state_without_checkpoint(tmp_path, capsys):
+    state = tmp_path / "state"
+    PeerJournal(state).append_events("hub-b", [event(1)])
+
+    assert _command("prune", state, "--before-checkpoint") == 1
+    assert "requires a verified checkpoint" in capsys.readouterr().err
+
+
+def test_empty_checkpoint_and_prune_render_bounded_text(tmp_path, capsys):
+    state = tmp_path / "state"
+
+    assert _command("checkpoint", state) == 0
+    assert "peers=0 anchors=0" in capsys.readouterr().out
+    assert _command("prune", state, "--before-checkpoint") == 0
+    assert capsys.readouterr().out.strip() == "no checkpoint-covered peer journals found"
 
 
 def test_verify_rejects_an_unsafe_explicit_peer_id(tmp_path, capsys):

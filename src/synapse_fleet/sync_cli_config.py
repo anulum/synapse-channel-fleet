@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
+from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.peer_drain import (
     DEFAULT_MAX_DRAIN_EVENTS,
     DEFAULT_MAX_DRAIN_PAGES,
@@ -48,6 +49,8 @@ class ResolvedSyncConfig:
         Per-cycle work limits.
     max_concurrency : int
         Shared peer-worker ceiling.
+    journal_policy : JournalPolicy
+        Immutable-segment rotation limits.
     once : bool
         Whether the daemon exits after its first cycle.
     """
@@ -58,6 +61,7 @@ class ResolvedSyncConfig:
     trust_by_peer: Mapping[str, FederationTrust]
     drain_budget: DrainBudget
     max_concurrency: int
+    journal_policy: JournalPolicy
     once: bool
 
 
@@ -149,6 +153,7 @@ def _runtime_from_config(config: FleetConfig, *, once: bool) -> ResolvedSyncConf
             max_seconds=scheduler.max_peer_seconds,
         ),
         max_concurrency=scheduler.max_concurrency,
+        journal_policy=config.journal,
         once=once,
     )
 
@@ -219,6 +224,7 @@ def _runtime_from_legacy(args: argparse.Namespace) -> ResolvedSyncConfig:
             max_seconds=max_seconds,
         ),
         max_concurrency=max_concurrency,
+        journal_policy=JournalPolicy(),
         once=args.once,
     )
 

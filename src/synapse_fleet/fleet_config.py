@@ -18,11 +18,15 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+from synapse_fleet.journal_policy import JournalPolicy
+
 FLEET_CONFIG_VERSION = 1
 """Current Fleet runtime-configuration schema version."""
 
-_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "peers"})
+_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "journal", "peers"})
+_REQUIRED_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "peers"})
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
+_JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
 _PEER_FIELDS = frozenset({"id", "uri", "token_file", "interval", "limit", "trust"})
 _REQUIRED_PEER_FIELDS = frozenset({"id", "uri", "interval", "limit"})
 _TRUST_FIELDS = frozenset({"config", "federation_store"})
@@ -105,6 +109,8 @@ class FleetConfig:
         Durable journal and status directory.
     scheduler : SchedulerConfig
         Global bounded-work settings.
+    journal : JournalPolicy
+        Immutable-segment rotation limits.
     peers : tuple[PeerConfig, ...]
         Non-empty, unique peer entries in operator order.
     """
@@ -113,6 +119,7 @@ class FleetConfig:
     local_id: str
     state_dir: Path
     scheduler: SchedulerConfig
+    journal: JournalPolicy
     peers: tuple[PeerConfig, ...]
 
 
@@ -244,6 +251,23 @@ def _parse_scheduler(value: object) -> SchedulerConfig:
     )
 
 
+def _parse_journal(value: object) -> JournalPolicy:
+    """Parse optional immutable-segment rotation limits."""
+    if not isinstance(value, dict):
+        raise FleetConfigError("journal must be an object")
+    journal = cast("dict[str, object]", value)
+    _require_fields(
+        journal,
+        allowed=_JOURNAL_FIELDS,
+        required=_JOURNAL_FIELDS,
+        label="journal",
+    )
+    return JournalPolicy(
+        segment_max_bytes=_positive_int(journal["segment_max_bytes"], "segment_max_bytes"),
+        segment_max_events=_positive_int(journal["segment_max_events"], "segment_max_events"),
+    )
+
+
 def _parse_trust(
     value: object,
     *,
@@ -367,7 +391,7 @@ def parse_fleet_config(
     _require_fields(
         document,
         allowed=_TOP_LEVEL_FIELDS,
-        required=_TOP_LEVEL_FIELDS,
+        required=_REQUIRED_TOP_LEVEL_FIELDS,
         label="fleet config",
     )
     version = document["version"]
@@ -399,6 +423,7 @@ def parse_fleet_config(
         local_id=_nonempty_string(document["local_id"], "local_id"),
         state_dir=_resolve_path(document["state_dir"], "state_dir", base=base),
         scheduler=_parse_scheduler(document["scheduler"]),
+        journal=_parse_journal(document["journal"]) if "journal" in document else JournalPolicy(),
         peers=peers,
     )
 

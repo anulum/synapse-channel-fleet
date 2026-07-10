@@ -41,187 +41,26 @@ from synapse_fleet.cert_lifecycle import (
     remove_signing_key,
     set_revoked,
 )
-from synapse_fleet.claim_forward_cli import configure_forward_parser, run_forward_command
+from synapse_fleet.claim_forward_cli import run_forward_command
 from synapse_fleet.doctor import (
-    DEFAULT_CLOCK_SKEW_WARN_SECONDS,
     TlsProber,
     default_tls_prober,
     diagnose,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import FleetConfigError
-from synapse_fleet.journal_cli import configure_journal_parser, run_journal_command
+from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
-from synapse_fleet.sync_cli_config import (
-    configure_config_parser,
-    configure_sync_config_parser,
-    resolve_sync_config,
-    run_config_command,
-)
-from synapse_fleet.sync_cli_scheduling import (
-    configure_sync_scheduling_parser,
-)
+from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
 from synapse_fleet.token_source import StaticTokenSource, TokenSourceError
 from synapse_fleet.wire_compatibility import render_wire_compatibility
-
-
-def _parse_peer(value: str) -> tuple[str, str]:
-    """Split a ``PEER_ID=WS_URI`` argument.
-
-    Parameters
-    ----------
-    value : str
-        Raw argument.
-
-    Returns
-    -------
-    tuple[str, str]
-        Peer id and URI.
-
-    Raises
-    ------
-    argparse.ArgumentTypeError
-        If the argument lacks the ``=`` separator.
-    """
-    peer_id, separator, uri = value.partition("=")
-    if not separator or not peer_id or not uri:
-        raise argparse.ArgumentTypeError(f"expected PEER_ID=WS_URI, got {value!r}")
-    return peer_id, uri
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    """Construct the argument parser.
-
-    Returns
-    -------
-    argparse.ArgumentParser
-        Parser with the ``sync`` command group.
-    """
-    parser = argparse.ArgumentParser(
-        prog="synapse-fleet",
-        description="SYNAPSE fleet fabric operations (commercial tier)",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-    configure_config_parser(commands)
-    configure_forward_parser(commands)
-
-    sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")
-    actions = sync.add_subparsers(dest="action", required=True)
-
-    run = actions.add_parser("run", help="run the sync daemon")
-    configure_sync_config_parser(run)
-    run.add_argument("--state-dir", default=None, help="deprecated daemon state directory")
-    run.add_argument("--local-id", default=None, help="deprecated identity presented to peers")
-    run.add_argument(
-        "--peer",
-        action="append",
-        default=None,
-        type=_parse_peer,
-        metavar="PEER_ID=WS_URI",
-        help="deprecated peer hub to follow (repeatable)",
-    )
-    run.add_argument(
-        "--token",
-        default=None,
-        help="deprecated inline bearer token (process-visible; use config token_file)",
-    )
-    run.add_argument("--limit", type=int, default=None, help="deprecated events per poll page")
-    run.add_argument(
-        "--interval", type=float, default=None, help="deprecated seconds between cycles"
-    )
-    configure_sync_scheduling_parser(run)
-    run.add_argument("--once", action="store_true", help="one replay+cycle, then exit")
-    run.add_argument(
-        "--federation-store",
-        default=None,
-        help="federation store file (required with --trust-config to gate each poll)",
-    )
-    run.add_argument(
-        "--trust-config",
-        default=None,
-        help="operator trust config enabling the deny-by-default per-poll authoriser",
-    )
-
-    status = actions.add_parser("status", help="print the daemon's last snapshot")
-    status.add_argument("--state-dir", required=True, help="daemon state directory")
-    status.add_argument("--json", action="store_true", help="raw JSON output")
-
-    doctor = commands.add_parser("doctor", help="diagnose the fleet deployment")
-    doctor.add_argument("--state-dir", required=True, help="daemon state directory")
-    doctor.add_argument("--local-id", required=True, help="fleet identity to diagnose")
-    doctor.add_argument(
-        "--peer",
-        action="append",
-        required=True,
-        type=_parse_peer,
-        metavar="PEER_ID=WS_URI",
-        help="peer hub to diagnose (repeatable)",
-    )
-    doctor.add_argument("--token", default=None, help="bearer token for the peer hubs")
-    doctor.add_argument(
-        "--max-clock-skew",
-        type=float,
-        default=DEFAULT_CLOCK_SKEW_WARN_SECONDS,
-        metavar="SECONDS",
-        help="absolute peer clock skew, in seconds, past which the doctor warns",
-    )
-    doctor.add_argument(
-        "--federation-store", default=None, help="federation store file for peering checks"
-    )
-    doctor.add_argument(
-        "--trust-config",
-        default=None,
-        help="operator trust config; pinned peers are probed through their pinned certificate",
-    )
-    doctor.add_argument("--json", action="store_true", help="raw JSON output")
-
-    observed = commands.add_parser(
-        "observed", help="render peers' coordination state from the local mirror (advisory)"
-    )
-    observed.add_argument("--state-dir", required=True, help="daemon state directory")
-    observed.add_argument("--json", action="store_true", help="raw JSON output")
-
-    federation = commands.add_parser(
-        "federation", help="key/certificate lifecycle for the federation store"
-    )
-    fed_actions = federation.add_subparsers(dest="fed_action", required=True)
-
-    fed_list = fed_actions.add_parser("list", help="show each peering's rotation state")
-    fed_list.add_argument("--federation-store", required=True, help="federation store file")
-    fed_list.add_argument("--json", action="store_true", help="raw JSON output")
-
-    for name, help_text in (
-        ("add-pin", "accept a new certificate pin (rotation step one)"),
-        ("remove-pin", "drop a certificate pin (rotation step three)"),
-    ):
-        action = fed_actions.add_parser(name, help=help_text)
-        action.add_argument("--federation-store", required=True, help="federation store file")
-        action.add_argument("--domain", required=True, help="peer trust-domain id")
-        group = action.add_mutually_exclusive_group(required=True)
-        group.add_argument("--certfile", help="certificate file to pin")
-        group.add_argument("--pin", help="explicit sha256:<hex> pin")
-
-    for name, help_text in (
-        ("add-key", "accept a new signing-key id (key rotation step one)"),
-        ("remove-key", "drop a signing-key id (key rotation step three)"),
-        ("revoke", "revoke the peering (denied at the next poll of every follower)"),
-        ("reinstate", "clear the peering's revocation"),
-    ):
-        action = fed_actions.add_parser(name, help=help_text)
-        action.add_argument("--federation-store", required=True, help="federation store file")
-        action.add_argument("--domain", required=True, help="peer trust-domain id")
-        if name in ("add-key", "remove-key"):
-            action.add_argument("--key-id", required=True, help="signing-key id")
-
-    journal = commands.add_parser("journal", help="verify or repair the durable peer mirror")
-    configure_journal_parser(journal)
-    return parser
 
 
 def _default_fetcher_factory(
@@ -571,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         daemon = SyncDaemon(
             local_id=runtime.local_id,
             links=runtime.links,
-            journal=PeerJournal(runtime.state_dir),
+            journal=PeerJournal(runtime.state_dir, policy=runtime.journal_policy),
             fetcher_factory=_default_fetcher_factory(
                 runtime.local_id,
                 None,

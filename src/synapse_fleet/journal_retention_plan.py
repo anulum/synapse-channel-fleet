@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — durable journal-prune transaction plan
+"""Persist enough intent to roll back or finish an interrupted prune."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NoReturn, cast
+
+from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+from synapse_fleet.journal_codec import JournalIntegrityError
+
+PRUNE_PLAN_FILE_NAME = "prune-plan-v1.json"
+"""Transaction-plan filename inside one peer segment directory."""
+
+PRUNE_QUARANTINE_DIRECTORY = ".prune-quarantine-v1"
+"""Fixed same-filesystem quarantine used while a prune is in flight."""
+
+_PLAN_VERSION = 1
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+_PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_SEGMENT_NAME_PATTERN = re.compile(r"[0-9]{20}-[0-9]{20}-[0-9]{20}-[0-9a-f]{16}\.jsonl")
+_PLAN_FIELDS = frozenset(
+    {
+        "version",
+        "peer_id",
+        "source_manifest_sha256",
+        "target_manifest_sha256",
+        "filenames",
+    }
+)
+_ENVELOPE_FIELDS = frozenset({"plan", "sha256"})
+
+
+class _DuplicateField(ValueError):
+    """Internal signal carrying one duplicate JSON field."""
+
+
+def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one JSON object while rejecting duplicate keys."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateField(key)
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> NoReturn:
+    """Reject NaN and infinity spellings outside strict JSON."""
+    raise ValueError(f"non-finite JSON constant {value!r}")
+
+
+def _canonical_bytes(value: object) -> bytes:
+    """Return deterministic strict JSON bytes for prune metadata."""
+    try:
+        rendered = json.dumps(
+            value,
+            allow_nan=False,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    except (RecursionError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError(f"journal prune plan is not strict JSON: {exc}") from exc
+    return rendered.encode("ascii")
+
+
+def _sha256(data: bytes) -> str:
+    """Return one lowercase SHA-256 digest."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _digest(value: object, label: str) -> str:
+    """Return one exact lowercase SHA-256 digest."""
+    if not isinstance(value, str) or _SHA256_PATTERN.fullmatch(value) is None:
+        raise JournalIntegrityError(f"{label} must be a lowercase SHA-256 digest")
+    return value
+
+
+@dataclass(frozen=True)
+class PrunePlan:
+    """One recoverable source-manifest to target-manifest transition."""
+
+    peer_id: str
+    source_manifest_sha256: str
+    target_manifest_sha256: str
+    filenames: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        """Validate identity, distinct manifests, and canonical file order."""
+        if not isinstance(self.peer_id, str) or _PEER_ID_PATTERN.fullmatch(self.peer_id) is None:
+            raise JournalIntegrityError("journal prune plan peer_id is invalid")
+        source = _digest(self.source_manifest_sha256, "source manifest sha256")
+        target = _digest(self.target_manifest_sha256, "target manifest sha256")
+        if source == target:
+            raise JournalIntegrityError("journal prune source and target manifests must differ")
+        if not isinstance(self.filenames, tuple) or not self.filenames:
+            raise JournalIntegrityError("journal prune filenames must be a non-empty tuple")
+        if len(set(self.filenames)) != len(self.filenames):
+            raise JournalIntegrityError("journal prune filenames must be unique")
+        if self.filenames != tuple(sorted(self.filenames)):
+            raise JournalIntegrityError("journal prune filenames must be in canonical order")
+        if any(
+            not isinstance(filename, str) or _SEGMENT_NAME_PATTERN.fullmatch(filename) is None
+            for filename in self.filenames
+        ):
+            raise JournalIntegrityError("journal prune filename is not canonical")
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        peer_id: str,
+        source_manifest: bytes,
+        target_manifest: bytes,
+        filenames: tuple[str, ...],
+    ) -> PrunePlan:
+        """Build a plan from exact persisted manifest representations."""
+        return cls(
+            peer_id=peer_id,
+            source_manifest_sha256=_sha256(source_manifest),
+            target_manifest_sha256=_sha256(target_manifest),
+            filenames=filenames,
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the strict version-one plan mapping."""
+        return {
+            "version": _PLAN_VERSION,
+            "peer_id": self.peer_id,
+            "source_manifest_sha256": self.source_manifest_sha256,
+            "target_manifest_sha256": self.target_manifest_sha256,
+            "filenames": list(self.filenames),
+        }
+
+    def to_bytes(self) -> bytes:
+        """Return one checksummed canonical JSON plan."""
+        body = self.to_dict()
+        return _canonical_bytes({"plan": body, "sha256": _sha256(_canonical_bytes(body))}) + b"\n"
+
+
+def decode_prune_plan(raw: bytes) -> PrunePlan:
+    """Decode and self-verify one strict version-one prune plan."""
+    try:
+        decoded: object = json.loads(
+            raw,
+            object_pairs_hook=_object_without_duplicates,
+            parse_constant=_reject_constant,
+        )
+    except _DuplicateField as exc:
+        raise JournalIntegrityError(f"journal prune plan repeats field {exc.args[0]!r}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise JournalIntegrityError(f"journal prune plan is invalid JSON: {exc}") from None
+    if not isinstance(decoded, dict) or set(decoded) != _ENVELOPE_FIELDS:
+        raise JournalIntegrityError("journal prune plan envelope fields are invalid")
+    envelope = cast("dict[str, object]", decoded)
+    body = envelope["plan"]
+    if not isinstance(body, dict) or set(body) != _PLAN_FIELDS:
+        raise JournalIntegrityError("journal prune plan fields are invalid")
+    if _digest(envelope["sha256"], "journal prune plan sha256") != _sha256(_canonical_bytes(body)):
+        raise JournalIntegrityError("journal prune plan checksum does not match its content")
+    plan = cast("dict[str, object]", body)
+    version = plan["version"]
+    if isinstance(version, bool) or not isinstance(version, int) or version != _PLAN_VERSION:
+        raise JournalIntegrityError(f"unsupported journal prune plan version {version!r}")
+    filenames = plan["filenames"]
+    if not isinstance(filenames, list):
+        raise JournalIntegrityError("journal prune plan filenames must be a list")
+    return PrunePlan(
+        peer_id=cast("str", plan["peer_id"]),
+        source_manifest_sha256=_digest(plan["source_manifest_sha256"], "source manifest sha256"),
+        target_manifest_sha256=_digest(plan["target_manifest_sha256"], "target manifest sha256"),
+        filenames=tuple(cast("list[str]", filenames)),
+    )
+
+
+def prune_plan_path(segment_dir: Path) -> Path:
+    """Return the canonical prune-plan path for one peer."""
+    return segment_dir / PRUNE_PLAN_FILE_NAME
+
+
+def prune_quarantine_path(segment_dir: Path) -> Path:
+    """Return the fixed same-filesystem prune quarantine path."""
+    return segment_dir / PRUNE_QUARANTINE_DIRECTORY
+
+
+def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
+    """Load an owner-only plan or return ``None`` when no prune is active."""
+    path = prune_plan_path(segment_dir)
+    try:
+        raw = path.read_bytes()
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
+    if mode != 0o600:
+        raise JournalIntegrityError(f"journal prune plan mode must be 0600, got {mode:04o}")
+    return decode_prune_plan(raw)
+
+
+def write_prune_plan(segment_dir: Path, plan: PrunePlan) -> Path:
+    """Create one owner-only durable plan without replacing unfinished work."""
+    ensure_owner_directory(segment_dir, label=f"segment directory for {plan.peer_id!r}")
+    path = prune_plan_path(segment_dir)
+    if path.exists():
+        raise JournalIntegrityError(f"unfinished journal prune plan exists for {plan.peer_id!r}")
+    atomic_replace_bytes(path, plan.to_bytes(), label=f"journal prune plan for {plan.peer_id!r}")
+    return path

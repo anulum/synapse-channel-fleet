@@ -30,10 +30,18 @@ The root object has exactly these fields:
 | `local_id` | Non-empty identity presented to every peer. |
 | `state_dir` | Durable mirror/status directory; relative paths resolve beside the JSON file. |
 | `scheduler` | Exact bounded-work object described below. |
+| `journal` | Optional exact rotation limits; bounded defaults apply when omitted. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
 
 `scheduler` requires positive `max_concurrency`, `max_pages`, `max_events`,
 and finite positive `max_peer_seconds`. No string or boolean coercion occurs.
+
+`journal`, when present, requires positive integer `segment_max_bytes` and
+`segment_max_events`. Fleet seals the active peer journal when either limit is
+reached. Omitting the object uses 16 MiB and 50,000 events. Rotation never
+deletes evidence; checkpoint creation and prune are explicit maintenance
+commands documented in
+[Bounded journal segments and explicit retention](journal-retention.md).
 
 Each peer requires:
 

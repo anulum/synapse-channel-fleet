@@ -14,9 +14,10 @@ import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
-from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
+from synapse_channel.core.multihub_fold import ObservedState
+from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.peer_journal import PeerJournal
@@ -27,6 +28,16 @@ DEFAULT_MAX_DRAIN_SECONDS = 10.0
 
 DrainExhaustion = Literal["pages", "events", "wall_time"]
 ElapsedClock = Callable[[], float]
+
+
+class ObservedFollower(Protocol):
+    """Follower surface required by bounded durable peer drains."""
+
+    async def poll(self, peer_id: str, fetch: EventFetcher) -> ObservedState:
+        """Consume one fetched peer suffix and return the observed fold."""
+
+    def cursor(self, peer_id: str) -> int:
+        """Return the highest peer sequence consumed so far."""
 
 
 class PeerDrainProtocolError(RuntimeError):
@@ -134,7 +145,7 @@ def _result(
 
 
 async def _poll_before_deadline(
-    follower: MultiHubFollower,
+    follower: ObservedFollower,
     peer_id: str,
     fetcher: EventFetcher,
     timeout: float,
@@ -157,7 +168,7 @@ async def drain_peer(
     *,
     peer_id: str,
     batch_limit: int,
-    follower: MultiHubFollower,
+    follower: ObservedFollower,
     journal: PeerJournal,
     fetcher: EventFetcher,
     budget: DrainBudget,
@@ -176,7 +187,7 @@ async def drain_peer(
         Peer journal and follower key.
     batch_limit : int
         Configured maximum events in one transport page.
-    follower : MultiHubFollower
+    follower : ObservedFollower
         In-memory observed-state follower.
     journal : PeerJournal
         Crash-consistent durable mirror.

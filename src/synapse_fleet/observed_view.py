@@ -23,9 +23,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.core.multihub_follower import MultiHubFollower
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import read_status
 
@@ -165,7 +165,8 @@ async def build_observed_view(
         mirror rather than render half a view).
     """
     journal = PeerJournal(state_dir)
-    follower = MultiHubFollower()
+    plan = journal.replay_plan()
+    follower = JournalReplayFollower.from_checkpoint(plan.checkpoint)
     snapshot = read_status(state_dir)
     snapshot_peers: dict[str, dict[str, object]] = {}
     if snapshot is not None:
@@ -177,14 +178,20 @@ async def build_observed_view(
 
     peer_rows: list[PeerMirrorRow] = []
     for peer_id in journal.peers():
-        events = journal.read_events(peer_id)
+        events = plan.suffixes[peer_id]
 
         async def replay_fetch(
-            after_seq: int, _events: list[StoredEvent] = events
-        ) -> list[StoredEvent]:
-            return [event for event in _events if event.seq > after_seq]
+            after_seq: int, _events: tuple[StoredEvent, ...] = events
+        ) -> tuple[StoredEvent, ...]:
+            return tuple(event for event in _events if event.seq > after_seq)
 
         await follower.poll(peer_id, replay_fetch)
+        checkpoint_peer = (
+            plan.checkpoint.peers.get(peer_id) if plan.checkpoint is not None else None
+        )
+        event_count = (checkpoint_peer.event_count if checkpoint_peer is not None else 0) + len(
+            events
+        )
         state = snapshot_peers.get(peer_id, {})
         last_success = state.get("last_success_at")
         failures = state.get("consecutive_failures", 0)
@@ -192,7 +199,7 @@ async def build_observed_view(
             PeerMirrorRow(
                 peer_id=peer_id,
                 cursor=journal.cursor(peer_id),
-                events=len(events),
+                events=event_count,
                 last_success_at=float(last_success)
                 if isinstance(last_success, int | float)
                 else None,

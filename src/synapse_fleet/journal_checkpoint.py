@@ -1,0 +1,441 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — versioned observed-state journal checkpoint
+"""Persist a self-verifying Core fold plus order-preserving replay anchors."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import stat
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NoReturn, cast
+
+from synapse_channel.core.journal import EventKind
+from synapse_channel.core.multihub_fold import fold_observed_state
+from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
+
+CHECKPOINT_VERSION = 1
+"""Current observed-state checkpoint schema version."""
+
+CHECKPOINT_FILE_NAME = "observed-v1.json"
+"""Current checkpoint filename beneath the state checkpoint directory."""
+
+_CLAIM_KINDS = frozenset({EventKind.CLAIM, EventKind.TASK_UPDATE, EventKind.RELEASE})
+_SHA256_CHARS = frozenset("0123456789abcdef")
+_PEER_FIELDS = frozenset(
+    {
+        "cursor",
+        "base_last_seq",
+        "base_chain_sha256",
+        "sealed_last_seq",
+        "sealed_chain_sha256",
+        "event_count",
+    }
+)
+_ANCHOR_FIELDS = frozenset({"hub_id", "seq", "ts", "kind", "payload"})
+_STATE_FIELDS = frozenset({"board", "progress", "observed_claims"})
+_CHECKPOINT_FIELDS = frozenset({"version", "created_at", "peers", "anchors", "observed_state"})
+_ENVELOPE_FIELDS = frozenset({"checkpoint", "sha256"})
+
+
+class _DuplicateField(ValueError):
+    """Internal signal carrying one duplicate JSON field."""
+
+
+def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one object while rejecting duplicate keys at every depth."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateField(key)
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> NoReturn:
+    """Reject NaN and infinity spellings outside strict JSON."""
+    raise ValueError(f"non-finite JSON constant {value!r}")
+
+
+def _canonical_bytes(value: object) -> bytes:
+    """Return strict deterministic JSON bytes."""
+    try:
+        rendered = json.dumps(
+            value,
+            allow_nan=False,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    except (RecursionError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError(f"journal checkpoint is not strict JSON: {exc}") from exc
+    return rendered.encode("ascii")
+
+
+def _sha256(data: bytes) -> str:
+    """Return one lowercase SHA-256 digest."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _integer(value: object, label: str) -> int:
+    """Return one exact non-negative integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise JournalIntegrityError(f"{label} must be a non-negative integer")
+    return value
+
+
+def _finite_float(value: object, label: str) -> float:
+    """Return one exact finite numeric value."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise JournalIntegrityError(f"{label} must be a finite number")
+    return float(value)
+
+
+def _digest(value: object, label: str, *, optional: bool = False) -> str | None:
+    """Return one lowercase SHA-256 digest."""
+    if optional and value is None:
+        return None
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(character not in _SHA256_CHARS for character in value)
+    ):
+        raise JournalIntegrityError(f"{label} must be a lowercase SHA-256 digest")
+    return value
+
+
+def _task_id(event: HubEvent) -> str:
+    """Return one anchor candidate's stripped task identifier."""
+    return str(event.payload.get("task_id", "")).strip()
+
+
+def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
+    """Reduce a full event union to the exact anchors needed for future folds.
+
+    Parameters
+    ----------
+    events : Iterable[HubEvent]
+        Existing checkpoint anchors plus newly retained suffix events.
+
+    Returns
+    -------
+    tuple[HubEvent, ...]
+        Latest board event per task, every grow-only progress event, and the
+        latest claim-or-release event per task, in Core's deterministic order.
+    """
+    board: dict[str, HubEvent] = {}
+    claims: dict[str, HubEvent] = {}
+    progress: list[HubEvent] = []
+    for event in merge_event_logs(events):
+        task_id = _task_id(event)
+        if event.kind == EventKind.LEDGER_TASK and task_id:
+            board[task_id] = event
+        elif event.kind == EventKind.LEDGER_PROGRESS:
+            progress.append(event)
+        elif event.kind in _CLAIM_KINDS and task_id:
+            claims[task_id] = event
+    return merge_event_logs(board.values(), progress, claims.values())
+
+
+@dataclass(frozen=True)
+class CheckpointPeer:
+    """One peer cursor and the segment-chain range proven by a checkpoint."""
+
+    cursor: int
+    base_last_seq: int
+    base_chain_sha256: str | None
+    sealed_last_seq: int
+    sealed_chain_sha256: str | None
+    event_count: int = 0
+
+    def __post_init__(self) -> None:
+        """Validate cursor ordering and paired sequence/digest fields."""
+        _integer(self.cursor, "checkpoint peer cursor")
+        _integer(self.base_last_seq, "checkpoint peer base_last_seq")
+        _integer(self.sealed_last_seq, "checkpoint peer sealed_last_seq")
+        _integer(self.event_count, "checkpoint peer event_count")
+        base_chain = _digest(
+            self.base_chain_sha256,
+            "checkpoint peer base_chain_sha256",
+            optional=True,
+        )
+        sealed_chain = _digest(
+            self.sealed_chain_sha256,
+            "checkpoint peer sealed_chain_sha256",
+            optional=True,
+        )
+        if (self.base_last_seq == 0) != (base_chain is None):
+            raise JournalIntegrityError("checkpoint peer base sequence and chain disagree")
+        if (self.sealed_last_seq == 0) != (sealed_chain is None):
+            raise JournalIntegrityError("checkpoint peer sealed sequence and chain disagree")
+        if not self.base_last_seq <= self.sealed_last_seq <= self.cursor:
+            raise JournalIntegrityError("checkpoint peer sequence bounds are out of order")
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the strict peer proof mapping."""
+        return {
+            "cursor": self.cursor,
+            "base_last_seq": self.base_last_seq,
+            "base_chain_sha256": self.base_chain_sha256,
+            "sealed_last_seq": self.sealed_last_seq,
+            "sealed_chain_sha256": self.sealed_chain_sha256,
+            "event_count": self.event_count,
+        }
+
+    @classmethod
+    def from_dict(cls, value: object) -> CheckpointPeer:
+        """Decode one exact peer proof mapping."""
+        if not isinstance(value, dict) or set(value) != _PEER_FIELDS:
+            raise JournalIntegrityError("checkpoint peer fields are invalid")
+        peer = cast("dict[str, object]", value)
+        return cls(
+            cursor=_integer(peer["cursor"], "checkpoint peer cursor"),
+            base_last_seq=_integer(peer["base_last_seq"], "checkpoint peer base_last_seq"),
+            base_chain_sha256=_digest(
+                peer["base_chain_sha256"],
+                "checkpoint peer base_chain_sha256",
+                optional=True,
+            ),
+            sealed_last_seq=_integer(peer["sealed_last_seq"], "checkpoint peer sealed_last_seq"),
+            sealed_chain_sha256=_digest(
+                peer["sealed_chain_sha256"],
+                "checkpoint peer sealed_chain_sha256",
+                optional=True,
+            ),
+            event_count=_integer(peer["event_count"], "checkpoint peer event_count"),
+        )
+
+
+@dataclass(frozen=True)
+class JournalCheckpoint:
+    """Version-one Core-observed state plus exact replay anchors."""
+
+    created_at: float
+    peers: Mapping[str, CheckpointPeer]
+    anchors: tuple[HubEvent, ...]
+    observed_state: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        """Verify anchor order/types, cursors, minimality, and folded state."""
+        _finite_float(self.created_at, "checkpoint created_at")
+        if not isinstance(self.peers, Mapping):
+            raise JournalIntegrityError("checkpoint peers must be an object")
+        peers = dict(self.peers)
+        if any(not isinstance(peer_id, str) or not peer_id for peer_id in peers):
+            raise JournalIntegrityError("checkpoint peer ids must be non-empty strings")
+        if any(not isinstance(peer, CheckpointPeer) for peer in peers.values()):
+            raise JournalIntegrityError("checkpoint peer proofs are invalid")
+        if tuple(merge_event_logs(self.anchors)) != self.anchors:
+            raise JournalIntegrityError("checkpoint anchors are duplicated or reordered")
+        grouped: dict[str, list[StoredEvent]] = {}
+        for anchor in self.anchors:
+            peer = peers.get(anchor.hub_id)
+            if peer is None or anchor.seq > peer.cursor:
+                raise JournalIntegrityError("checkpoint anchor exceeds its peer cursor")
+            grouped.setdefault(anchor.hub_id, []).append(
+                StoredEvent(
+                    seq=anchor.seq,
+                    ts=anchor.ts,
+                    kind=anchor.kind,
+                    payload=dict(anchor.payload),
+                )
+            )
+        for peer_id, events in grouped.items():
+            encode_event_batch(peer_id, events, after_seq=0)
+        if checkpoint_anchors(self.anchors) != self.anchors:
+            raise JournalIntegrityError("checkpoint anchors are not a minimal fold basis")
+        if (
+            not isinstance(self.observed_state, Mapping)
+            or set(self.observed_state) != _STATE_FIELDS
+        ):
+            raise JournalIntegrityError("checkpoint observed_state fields are invalid")
+        expected_state = fold_observed_state(self.anchors).to_dict()
+        if _canonical_bytes(self.observed_state) != _canonical_bytes(expected_state):
+            raise JournalIntegrityError("checkpoint observed_state does not match its anchors")
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        created_at: float,
+        peers: Mapping[str, CheckpointPeer],
+        events: Iterable[HubEvent],
+    ) -> JournalCheckpoint:
+        """Build a checkpoint from prior anchors plus verified suffix events.
+
+        Parameters
+        ----------
+        created_at : float
+            Checkpoint wall-clock creation time.
+        peers : Mapping[str, CheckpointPeer]
+            Current per-peer cursors and segment proofs.
+        events : Iterable[HubEvent]
+            Prior anchors and new suffix events.
+
+        Returns
+        -------
+        JournalCheckpoint
+            Minimal anchors with the exact Core fold captured alongside them.
+        """
+        anchors = checkpoint_anchors(events)
+        return cls(
+            created_at=created_at,
+            peers=dict(peers),
+            anchors=anchors,
+            observed_state=fold_observed_state(anchors).to_dict(),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the strict version-one checkpoint mapping."""
+        return {
+            "version": CHECKPOINT_VERSION,
+            "created_at": self.created_at,
+            "peers": {peer_id: peer.to_dict() for peer_id, peer in sorted(self.peers.items())},
+            "anchors": [
+                {
+                    "hub_id": event.hub_id,
+                    "seq": event.seq,
+                    "ts": event.ts,
+                    "kind": event.kind,
+                    "payload": dict(event.payload),
+                }
+                for event in self.anchors
+            ],
+            "observed_state": dict(self.observed_state),
+        }
+
+    def to_bytes(self) -> bytes:
+        """Return the checksummed canonical JSON checkpoint."""
+        body = self.to_dict()
+        return (
+            _canonical_bytes({"checkpoint": body, "sha256": _sha256(_canonical_bytes(body))})
+            + b"\n"
+        )
+
+
+def _decode_anchor(value: object) -> HubEvent:
+    """Decode one exact hub-tagged anchor mapping."""
+    if not isinstance(value, dict) or set(value) != _ANCHOR_FIELDS:
+        raise JournalIntegrityError("checkpoint anchor fields are invalid")
+    anchor = cast("dict[str, object]", value)
+    hub_id = anchor["hub_id"]
+    kind = anchor["kind"]
+    payload = anchor["payload"]
+    if not isinstance(hub_id, str) or not hub_id:
+        raise JournalIntegrityError("checkpoint anchor hub_id must be non-empty")
+    if not isinstance(kind, str):
+        raise JournalIntegrityError("checkpoint anchor kind must be a string")
+    if not isinstance(payload, dict):
+        raise JournalIntegrityError("checkpoint anchor payload must be an object")
+    return HubEvent(
+        hub_id=hub_id,
+        seq=_integer(anchor["seq"], "checkpoint anchor seq"),
+        ts=_finite_float(anchor["ts"], "checkpoint anchor ts"),
+        kind=kind,
+        payload=cast("dict[str, object]", payload),
+    )
+
+
+def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
+    """Decode and self-verify a version-one journal checkpoint.
+
+    Parameters
+    ----------
+    raw : bytes
+        Exact checkpoint bytes.
+
+    Returns
+    -------
+    JournalCheckpoint
+        Verified segment proofs, anchors, and Core fold.
+    """
+    try:
+        decoded: object = json.loads(
+            raw,
+            object_pairs_hook=_object_without_duplicates,
+            parse_constant=_reject_constant,
+        )
+    except _DuplicateField as exc:
+        raise JournalIntegrityError(f"journal checkpoint repeats field {exc.args[0]!r}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise JournalIntegrityError(f"journal checkpoint is invalid JSON: {exc}") from None
+    if not isinstance(decoded, dict) or set(decoded) != _ENVELOPE_FIELDS:
+        raise JournalIntegrityError("journal checkpoint envelope fields are invalid")
+    envelope = cast("dict[str, object]", decoded)
+    body = envelope["checkpoint"]
+    if not isinstance(body, dict) or set(body) != _CHECKPOINT_FIELDS:
+        raise JournalIntegrityError("journal checkpoint fields are invalid")
+    if _digest(envelope["sha256"], "journal checkpoint sha256") != _sha256(_canonical_bytes(body)):
+        raise JournalIntegrityError("journal checkpoint checksum does not match its content")
+    checkpoint = cast("dict[str, object]", body)
+    version = _integer(checkpoint["version"], "journal checkpoint version")
+    if version != CHECKPOINT_VERSION:
+        raise JournalIntegrityError(f"unsupported journal checkpoint version {version}")
+    raw_peers = checkpoint["peers"]
+    raw_anchors = checkpoint["anchors"]
+    observed_state = checkpoint["observed_state"]
+    if not isinstance(raw_peers, dict):
+        raise JournalIntegrityError("journal checkpoint peers must be an object")
+    if not isinstance(raw_anchors, list):
+        raise JournalIntegrityError("journal checkpoint anchors must be a list")
+    if not isinstance(observed_state, dict):
+        raise JournalIntegrityError("journal checkpoint observed_state must be an object")
+    return JournalCheckpoint(
+        created_at=_finite_float(checkpoint["created_at"], "checkpoint created_at"),
+        peers={str(peer_id): CheckpointPeer.from_dict(peer) for peer_id, peer in raw_peers.items()},
+        anchors=tuple(_decode_anchor(anchor) for anchor in raw_anchors),
+        observed_state=cast("dict[str, object]", observed_state),
+    )
+
+
+def checkpoint_path(state_dir: str | Path) -> Path:
+    """Return the canonical version-one checkpoint path."""
+    return Path(state_dir) / "checkpoint" / CHECKPOINT_FILE_NAME
+
+
+def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
+    """Read the current checkpoint or return ``None`` before creation."""
+    path = checkpoint_path(state_dir)
+    try:
+        raw = path.read_bytes()
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+    if mode != 0o600:
+        raise JournalIntegrityError(f"journal checkpoint mode must be 0600, got {mode:04o}")
+    return decode_checkpoint(raw)
+
+
+def write_checkpoint(state_dir: str | Path, checkpoint: JournalCheckpoint) -> Path:
+    """Atomically persist one owner-only versioned checkpoint.
+
+    Parameters
+    ----------
+    state_dir : str | Path
+        Fleet daemon state directory.
+    checkpoint : JournalCheckpoint
+        Fully self-verified replacement checkpoint.
+
+    Returns
+    -------
+    Path
+        Canonical checkpoint path.
+    """
+    path = checkpoint_path(state_dir)
+    ensure_owner_directory(path.parent, label="journal checkpoint directory")
+    atomic_replace_bytes(path, checkpoint.to_bytes(), label="journal checkpoint")
+    return path

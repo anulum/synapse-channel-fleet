@@ -8,6 +8,10 @@
     "max_events": 5000,
     "max_peer_seconds": 10.0
   },
+  "journal": {
+    "segment_max_bytes": 16777216,
+    "segment_max_events": 50000
+  },
   "peers": [
     {
       "id": "hubB",

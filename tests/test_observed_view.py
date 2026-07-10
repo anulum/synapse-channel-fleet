@@ -7,9 +7,13 @@
 # SYNAPSE Fleet — tests for the observed fleet view
 """Fold of REAL core event kinds from the mirror; advisory rendering."""
 
+import json
+
 import pytest
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.observed_view import (
     ADVISORY_NOTICE,
     build_observed_view,
@@ -250,3 +254,31 @@ async def test_to_dict_carries_the_advisory_notice(state):
     payload = view.to_dict()
     assert payload["advisory"] == ADVISORY_NOTICE
     assert payload["tasks"][0]["task_id"] == "t1"
+
+
+async def test_checkpoint_suffix_view_is_byte_identical_before_and_after_prune(state):
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    journal.append_events(
+        "hub-b",
+        [_ledger_task(1, "t1", "open", "bounded"), _claim(2, "t1", "alice")],
+    )
+    journal.append_events(
+        "hub-c",
+        [_ledger_task(1, "t1", "done", "bounded"), _release(2, "t1")],
+    )
+    journal.create_checkpoint(clock=lambda: NOW - 2.0)
+    journal.append_events("hub-b", [_progress(3, "suffix")])
+    before = await build_observed_view(state, clock=lambda: NOW)
+    before_bytes = json.dumps(before.to_dict(), separators=(",", ":"), sort_keys=True).encode()
+
+    reports = prune_before_checkpoint(journal)
+    after = await build_observed_view(state, clock=lambda: NOW)
+    after_bytes = json.dumps(after.to_dict(), separators=(",", ":"), sort_keys=True).encode()
+
+    assert sum(report.segments_removed for report in reports) == 2
+    assert after_bytes == before_bytes
+    assert after.peers[0].events == 3
+    assert after.peers[1].events == 2

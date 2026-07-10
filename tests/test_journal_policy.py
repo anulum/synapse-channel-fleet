@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for bounded journal segment policy
+"""Validate defaults, exact counter types, and both rotation limits."""
+
+import pytest
+
+from synapse_fleet.journal_policy import (
+    DEFAULT_SEGMENT_MAX_BYTES,
+    DEFAULT_SEGMENT_MAX_EVENTS,
+    JournalPolicy,
+)
+
+
+def test_defaults_are_positive_and_bound_both_segment_dimensions():
+    policy = JournalPolicy()
+
+    assert policy.segment_max_bytes == DEFAULT_SEGMENT_MAX_BYTES
+    assert policy.segment_max_events == DEFAULT_SEGMENT_MAX_EVENTS
+    assert policy.should_seal(byte_count=DEFAULT_SEGMENT_MAX_BYTES - 1, event_count=0) is False
+    assert policy.should_seal(byte_count=DEFAULT_SEGMENT_MAX_BYTES, event_count=0) is True
+    assert policy.should_seal(byte_count=0, event_count=DEFAULT_SEGMENT_MAX_EVENTS) is True
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("segment_max_bytes", 0),
+        ("segment_max_bytes", True),
+        ("segment_max_bytes", 1.5),
+        ("segment_max_events", -1),
+        ("segment_max_events", False),
+        ("segment_max_events", "10"),
+    ],
+)
+def test_policy_rejects_non_positive_or_coerced_limits(field, value):
+    values = {"segment_max_bytes": 100, "segment_max_events": 10}
+    values[field] = value
+    with pytest.raises(ValueError, match=field):
+        JournalPolicy(**values)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("byte_count", -1),
+        ("byte_count", True),
+        ("byte_count", 1.5),
+        ("event_count", -1),
+        ("event_count", False),
+        ("event_count", "1"),
+    ],
+)
+def test_policy_rejects_invalid_live_counters(field, value):
+    counters = {"byte_count": 0, "event_count": 0}
+    counters[field] = value
+    with pytest.raises(ValueError, match=field):
+        JournalPolicy().should_seal(**counters)

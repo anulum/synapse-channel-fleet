@@ -26,11 +26,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 
 from synapse_channel.core.clock_skew import ClockSkew
-from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
+from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
-from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_scheduler import BoundedScheduler
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.token_source import TokenSource
@@ -241,7 +242,7 @@ class SyncDaemon:
         self._scheduler = BoundedScheduler[PeerLink](max_concurrency)
         self._clock = clock
         self._elapsed_clock = elapsed_clock
-        self._follower = MultiHubFollower()
+        self._follower = JournalReplayFollower()
         self._fetchers: dict[str, EventFetcher] = {}
         self._peer_locks = {link.peer_id: asyncio.Lock() for link in links}
         self._due_at: dict[str, float | None] = {link.peer_id: None for link in links}
@@ -257,17 +258,22 @@ class SyncDaemon:
         follower so its cursors equal the mirror and network polling
         resumes exactly past it.
         """
-        for link in self._links:
-            events = self._journal.read_events(link.peer_id)
-            if not events:
-                continue
+        plan = self._journal.replay_plan()
+        self._follower = JournalReplayFollower.from_checkpoint(plan.checkpoint)
+        for peer_id, events in sorted(plan.suffixes.items()):
 
             async def replay_fetch(
-                after_seq: int, _events: list[StoredEvent] = events
-            ) -> list[StoredEvent]:
-                return [event for event in _events if event.seq > after_seq]
+                after_seq: int, _events: tuple[StoredEvent, ...] = events
+            ) -> tuple[StoredEvent, ...]:
+                return tuple(event for event in _events if event.seq > after_seq)
 
-            await self._follower.poll(link.peer_id, replay_fetch)
+            await self._follower.poll(peer_id, replay_fetch)
+            durable_cursor = self._journal.cursor(peer_id)
+            if self._follower.cursor(peer_id) != durable_cursor:
+                raise JournalIntegrityError(
+                    f"checkpoint replay for {peer_id!r} ended at "
+                    f"{self._follower.cursor(peer_id)}, expected {durable_cursor}"
+                )
 
     def _peer_clock_skew_seconds(self, peer_id: str) -> float | None:
         """Return the peer's last observed clock skew, if the transport measured one.

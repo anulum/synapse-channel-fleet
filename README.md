@@ -28,10 +28,13 @@ production grade.
   and elapsed-time budgets make large backlogs resumable partial successes;
   one slow peer cannot serially block every healthy peer. The daemon holds one
   kernel-backed writer lock for the state directory. It validates a complete
-  page before I/O, fsyncs the append-only journal before replacing its
-  owner-only cursor, and refuses startup unless the strict journal tail equals
-  that cursor. A failed poll never advances the cursor (fail-closed). The
-  core's optional per-poll authoriser passes through untouched.
+  page before I/O, fsyncs the active journal before replacing its owner-only
+  cursor, rotates bounded immutable checksum-chained segments, and refuses
+  startup unless the strict segmented tail equals that cursor. Versioned
+  observed-state checkpoints make restart replay proportional to the verified
+  suffix; evidence deletion remains an explicit checkpoint-proven operator
+  action. A failed poll never advances the cursor (fail-closed). The core's
+  optional per-poll authoriser passes through untouched.
 - **Live trust reload** — `trust_config` strictly decodes the versioned
   operator schema, `trust_policy` validates federation and certificate
   material, `federation_trust` assembles immutable generations, and
@@ -39,7 +42,7 @@ production grade.
   changed generation can open a socket. Invalid live updates deny that poll;
   the daemon never falls back to a cached allow generation.
 - **Versioned per-peer configuration** — one strict JSON document carries the
-  local/state settings, bounded scheduler policy, and each peer's URI,
+  local/state settings, bounded scheduler and journal-rotation policy, and each peer's URI,
   cadence, page limit, token-file reference, and trust references. Bearer
   values are forbidden in JSON. Owner-only files are re-read just in time;
   different peers never share a global token, rotations rebuild only that
@@ -55,9 +58,11 @@ production grade.
   claim tagged `observed@<hub>` (advisory, never local authority), and
   `federation` manages the key/certificate lifecycle (zero-downtime
   add-new-then-revoke-old pin/key rotation, revoke/reinstate, list).
-  `journal verify` reports strict mirror/cursor health; the explicit
-  `journal repair-cursor` action can only move an ahead cursor backward to
-  the verified journal tail.
+  `journal verify` reports strict mirror/cursor, disk, segment-age, checkpoint,
+  replay-suffix, and prunable-prefix health. `journal checkpoint` persists the
+  verified fold basis; `journal prune --before-checkpoint` is the only deletion
+  path. The explicit `journal repair-cursor` action can only move an ahead
+  cursor backward to the verified journal tail.
 - **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
   one configured owner and reads its current token/trust generation. Exact
   request bodies share an in-flight call or a verified live grant through a
@@ -122,12 +127,20 @@ Verify durable state while the daemon is stopped:
 ```bash
 synapse-fleet journal verify \
   --state-dir /var/lib/synapse-fleet/hubA --json
+synapse-fleet journal checkpoint \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+synapse-fleet journal prune \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --before-checkpoint --json
 ```
 
-The verifier refuses a live daemon lock, malformed events, non-monotonic
-sequences, non-finite timestamps, and any cursor/tail mismatch. See
-[Journal integrity and recovery](docs/journal-recovery.md) before taking a
-repair action.
+The commands refuse a live daemon lock. Verification rejects malformed events,
+non-monotonic sequences, non-finite timestamps, broken segment chains, invalid
+checkpoints, and any cursor/tail mismatch. Prune never runs automatically and
+removes only the immutable prefix proven by the current checkpoint. See
+[Journal integrity and recovery](docs/journal-recovery.md) and
+[Bounded journal segments and explicit retention](docs/journal-retention.md)
+before taking a repair or retention action.
 
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See

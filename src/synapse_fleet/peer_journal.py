@@ -10,21 +10,36 @@
 from __future__ import annotations
 
 import re
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_atomic import ensure_owner_directory
+from synapse_fleet.journal_checkpoint import JournalCheckpoint
+from synapse_fleet.journal_checkpoint_ops import (
+    make_replay_plan,
+    persist_checkpoint,
+    verify_checkpoint,
+)
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
-    decode_journal,
     encode_event_batch,
 )
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
-from synapse_fleet.journal_recovery import JournalReport
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_recovery import JournalReport, enrich_journal_report
+from synapse_fleet.journal_replay import JournalReplayPlan
+from synapse_fleet.journal_retention import recover_prune
+from synapse_fleet.journal_segments import (
+    SegmentState,
+    read_segment_state,
+    seal_active_segment,
+)
 from synapse_fleet.journal_storage import (
     append_journal,
     read_cursor,
-    read_journal,
     replace_cursor,
 )
 
@@ -73,7 +88,7 @@ class PeerJournal:
         If the state layout cannot be created.
     """
 
-    def __init__(self, state_dir: str | Path) -> None:
+    def __init__(self, state_dir: str | Path, *, policy: JournalPolicy | None = None) -> None:
         """Create the journal layout under the retained state directory.
 
         Parameters
@@ -88,12 +103,15 @@ class PeerJournal:
         """
         self._root = Path(state_dir)
         self._journal_dir = self._root / "journal"
+        self._segment_root = self._journal_dir / "segments"
         self._cursor_dir = self._root / "cursor"
+        self._policy = policy or JournalPolicy()
         try:
             self._journal_dir.mkdir(parents=True, exist_ok=True)
             self._cursor_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise JournalIntegrityError(f"cannot create peer-journal layout: {exc}") from exc
+        ensure_owner_directory(self._segment_root, label="journal segment root")
 
     @property
     def state_dir(self) -> Path:
@@ -113,6 +131,10 @@ class PeerJournal:
     def _cursor_path(self, peer_id: str) -> Path:
         _validate_peer_id(peer_id)
         return self._cursor_dir / f"{peer_id}.cursor"
+
+    def _segment_dir(self, peer_id: str) -> Path:
+        _validate_peer_id(peer_id)
+        return self._segment_root / peer_id
 
     def writer_lock(self, owner: str) -> StateDirectoryLock:
         """Return the daemon-lifetime exclusive writer lock.
@@ -165,14 +187,115 @@ class PeerJournal:
         """
         journal_peers = {path.stem for path in self._journal_dir.glob("*.jsonl")}
         cursor_peers = {path.stem for path in self._cursor_dir.glob("*.cursor")}
-        return sorted(journal_peers | cursor_peers)
+        segment_peers: set[str] = set()
+        try:
+            segment_entries = list(self._segment_root.iterdir())
+        except OSError as exc:
+            raise JournalIntegrityError(f"journal segment root is unreadable: {exc}") from exc
+        for entry in segment_entries:
+            if not entry.is_dir():
+                raise JournalIntegrityError(
+                    f"journal segment root contains unexpected entry {entry.name!r}"
+                )
+            _validate_peer_id(entry.name)
+            segment_peers.add(entry.name)
+        return sorted(journal_peers | cursor_peers | segment_peers)
 
-    def _inspect_with_events(self, peer_id: str) -> tuple[JournalReport, list[StoredEvent]]:
+    def segment_state(self, peer_id: str) -> SegmentState:
+        """Return the strictly verified segment chain and active suffix.
+
+        Parameters
+        ----------
+        peer_id : str
+            Peer journal key.
+
+        Returns
+        -------
+        SegmentState
+            Retained immutable segments, active suffix, and telemetry.
+        """
+        segment_dir = self._segment_dir(peer_id)
+        recover_prune(segment_dir, peer_id)
+        return read_segment_state(self._journal_path(peer_id), segment_dir, peer_id)
+
+    def seal_active(self, peer_id: str, *, force: bool = False) -> SegmentState:
+        """Seal one non-empty active suffix when forced or policy-bounded.
+
+        Parameters
+        ----------
+        peer_id : str
+            Peer journal key.
+        force : bool
+            Seal below thresholds for checkpoint creation.
+
+        Returns
+        -------
+        SegmentState
+            Verified postcondition state.
+        """
+        return seal_active_segment(
+            self._journal_path(peer_id),
+            self._segment_dir(peer_id),
+            peer_id,
+            self._policy,
+            force=force,
+        )
+
+    def verified_checkpoint(self) -> JournalCheckpoint | None:
+        """Load the checkpoint only when every segment proof still matches.
+
+        Returns
+        -------
+        JournalCheckpoint | None
+            Self-verified current checkpoint, or ``None`` before creation.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If raw segments, cursor agreement, or checkpoint chain ancestry is
+            invalid. A pruned manifest without its proving checkpoint fails.
+        """
+        return verify_checkpoint(self)
+
+    def replay_plan(self) -> JournalReplayPlan:
+        """Return the verified checkpoint plus only events after its cursors.
+
+        Returns
+        -------
+        JournalReplayPlan
+            Seed checkpoint and strict per-peer suffixes needed for startup.
+        """
+        return make_replay_plan(self)
+
+    def create_checkpoint(
+        self,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> JournalCheckpoint:
+        """Seal active suffixes and persist a new global observed-state fold.
+
+        Parameters
+        ----------
+        clock : Callable[[], float]
+            UNIX clock stamped into the new checkpoint.
+
+        Returns
+        -------
+        JournalCheckpoint
+            Atomically persisted and post-verified checkpoint.
+        """
+        return persist_checkpoint(self, clock=clock)
+
+    def _inspect_with_events(
+        self,
+        peer_id: str,
+        checkpoint: JournalCheckpoint | None = None,
+    ) -> tuple[JournalReport, list[StoredEvent]]:
         """Return a report plus decoded events without raising on corruption."""
-        journal_path = self._journal_path(peer_id)
         cursor_path = self._cursor_path(peer_id)
         try:
-            events = decode_journal(peer_id, read_journal(journal_path, peer_id))
+            state = self.segment_state(peer_id)
+            events = list(state.events)
         except JournalIntegrityError as exc:
             try:
                 cursor: int | None = read_cursor(cursor_path, peer_id)
@@ -190,32 +313,41 @@ class PeerJournal:
                 ),
                 [],
             )
-        tail = events[-1].seq if events else 0
+        tail = state.tail
+        proof = checkpoint.peers.get(peer_id) if checkpoint is not None else None
         try:
             cursor = read_cursor(cursor_path, peer_id)
         except JournalIntegrityError as exc:
             return (
-                JournalReport(
-                    peer_id=peer_id,
-                    status="corrupt",
-                    cursor=None,
-                    tail=tail,
-                    event_count=len(events),
-                    repairable=False,
-                    detail=str(exc)[:300],
+                enrich_journal_report(
+                    JournalReport(
+                        peer_id=peer_id,
+                        status="corrupt",
+                        cursor=None,
+                        tail=tail,
+                        event_count=len(events),
+                        repairable=False,
+                        detail=str(exc)[:300],
+                    ),
+                    state,
+                    proof,
                 ),
                 events,
             )
         if cursor == tail:
             return (
-                JournalReport(
-                    peer_id=peer_id,
-                    status="healthy",
-                    cursor=cursor,
-                    tail=tail,
-                    event_count=len(events),
-                    repairable=False,
-                    detail="cursor equals the strictly decoded journal tail",
+                enrich_journal_report(
+                    JournalReport(
+                        peer_id=peer_id,
+                        status="healthy",
+                        cursor=cursor,
+                        tail=tail,
+                        event_count=len(events),
+                        repairable=False,
+                        detail="cursor equals the strictly decoded journal tail",
+                    ),
+                    state,
+                    proof,
                 ),
                 events,
             )
@@ -234,32 +366,43 @@ class PeerJournal:
             status = "cursor_behind"
             repairable = False
         return (
-            JournalReport(
-                peer_id=peer_id,
-                status=status,
-                cursor=cursor,
-                tail=tail,
-                event_count=len(events),
-                repairable=repairable,
-                detail=detail,
+            enrich_journal_report(
+                JournalReport(
+                    peer_id=peer_id,
+                    status=status,
+                    cursor=cursor,
+                    tail=tail,
+                    event_count=len(events),
+                    repairable=repairable,
+                    detail=detail,
+                ),
+                state,
+                proof,
             ),
             events,
         )
 
-    def inspect(self, peer_id: str) -> JournalReport:
+    def inspect(
+        self,
+        peer_id: str,
+        *,
+        checkpoint: JournalCheckpoint | None = None,
+    ) -> JournalReport:
         """Inspect one peer without hiding corruption behind an exception.
 
         Parameters
         ----------
         peer_id : str
             Peer identifier.
+        checkpoint : JournalCheckpoint | None
+            Verified checkpoint used to derive replay and prune telemetry.
 
         Returns
         -------
         JournalReport
             Bounded health, tail, cursor, and repairability report.
         """
-        report, _events = self._inspect_with_events(peer_id)
+        report, _events = self._inspect_with_events(peer_id, checkpoint)
         return report
 
     def read_events(self, peer_id: str) -> list[StoredEvent]:
@@ -307,13 +450,14 @@ class PeerJournal:
             journal-write, fsync, cursor-write, replace, or directory-fsync
             boundary fails. The cursor is never written before journal fsync.
         """
-        existing = self.read_events(peer_id)
-        current = existing[-1].seq if existing else 0
+        self.read_events(peer_id)
+        current = self.cursor(peer_id)
         if not events:
             return current
         encoded, last = encode_event_batch(peer_id, events, after_seq=current)
         append_journal(self._journal_path(peer_id), peer_id, encoded)
         replace_cursor(self._cursor_path(peer_id), peer_id, last)
+        self.seal_active(peer_id)
         return last
 
     def repair_cursor(self, peer_id: str) -> JournalReport:

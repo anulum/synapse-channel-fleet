@@ -13,8 +13,10 @@ import argparse
 import json
 import sys
 
+from synapse_fleet.journal_checkpoint import JournalCheckpoint, load_checkpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_recovery import JournalReport
+from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -46,6 +48,32 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
     repair.add_argument("--peer", required=True, help="peer id to repair")
     repair.add_argument("--json", action="store_true", help="render the post-repair JSON report")
 
+    checkpoint = actions.add_parser(
+        "checkpoint",
+        help="seal current suffixes and persist a verified observed-state checkpoint",
+    )
+    checkpoint.add_argument("--state-dir", required=True, help="daemon state directory")
+    checkpoint.add_argument("--json", action="store_true", help="render checkpoint JSON summary")
+
+    prune = actions.add_parser(
+        "prune",
+        help="explicitly remove only segments proven by the current checkpoint",
+    )
+    prune.add_argument("--state-dir", required=True, help="daemon state directory")
+    prune.add_argument(
+        "--before-checkpoint",
+        action="store_true",
+        required=True,
+        help="confirm the checkpoint-bounded retention boundary",
+    )
+    prune.add_argument(
+        "--peer",
+        action="append",
+        default=None,
+        help="checkpointed peer to prune (repeatable; defaults to all)",
+    )
+    prune.add_argument("--json", action="store_true", help="render JSON retention reports")
+
 
 def _render_reports(reports: list[JournalReport], *, as_json: bool) -> None:
     """Render stable JSON or one concise line per peer."""
@@ -54,6 +82,51 @@ def _render_reports(reports: list[JournalReport], *, as_json: bool) -> None:
         return
     if not reports:
         print("no peer journals found")
+        return
+    for report in reports:
+        print(report.render())
+
+
+def _checkpoint_summary(checkpoint: JournalCheckpoint) -> dict[str, object]:
+    """Return a bounded checkpoint summary without embedding the full fold."""
+    return {
+        "created_at": checkpoint.created_at,
+        "anchor_count": len(checkpoint.anchors),
+        "peers": {
+            peer_id: {
+                "cursor": peer.cursor,
+                "event_count": peer.event_count,
+                "sealed_last_seq": peer.sealed_last_seq,
+            }
+            for peer_id, peer in sorted(checkpoint.peers.items())
+        },
+    }
+
+
+def _render_checkpoint(checkpoint: JournalCheckpoint, *, as_json: bool) -> None:
+    """Render a stable JSON or concise text checkpoint summary."""
+    summary = _checkpoint_summary(checkpoint)
+    if as_json:
+        print(json.dumps(summary, sort_keys=True))
+        return
+    print(
+        f"checkpoint created_at={checkpoint.created_at:.6f} "
+        f"peers={len(checkpoint.peers)} anchors={len(checkpoint.anchors)}"
+    )
+    for peer_id, peer in sorted(checkpoint.peers.items()):
+        print(
+            f"{peer_id}: cursor={peer.cursor} events={peer.event_count} "
+            f"sealed_tail={peer.sealed_last_seq}"
+        )
+
+
+def _render_prune_reports(reports: list[PruneReport], *, as_json: bool) -> None:
+    """Render deterministic JSON or one concise line per pruned peer."""
+    if as_json:
+        print(json.dumps([report.to_dict() for report in reports], sort_keys=True))
+        return
+    if not reports:
+        print("no checkpoint-covered peer journals found")
         return
     for report in reports:
         print(report.render())
@@ -78,9 +151,24 @@ def run_journal_command(args: argparse.Namespace) -> int:
         if args.journal_action == "verify":
             peer_ids = journal.peers() if args.peer is None else args.peer
             with journal.writer_lock("journal-verify"):
-                reports = [journal.inspect(peer_id) for peer_id in peer_ids]
+                checkpoint = load_checkpoint(args.state_dir)
+                reports = [journal.inspect(peer_id, checkpoint=checkpoint) for peer_id in peer_ids]
+                if all(report.healthy for report in reports):
+                    journal.verified_checkpoint()
             _render_reports(reports, as_json=args.json)
             return 0 if all(report.healthy for report in reports) else 1
+
+        if args.journal_action == "checkpoint":
+            with journal.writer_lock("journal-checkpoint"):
+                checkpoint = journal.create_checkpoint()
+            _render_checkpoint(checkpoint, as_json=args.json)
+            return 0
+
+        if args.journal_action == "prune":
+            with journal.writer_lock("journal-prune"):
+                prune_reports = prune_before_checkpoint(journal, args.peer)
+            _render_prune_reports(prune_reports, as_json=args.json)
+            return 0
 
         with journal.writer_lock("journal-repair"):
             report = journal.repair_cursor(args.peer)

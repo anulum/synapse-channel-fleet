@@ -54,11 +54,12 @@ systemctl enable --now synapse-fleet-sync@hubA
   --state-dir /var/lib/synapse-fleet/hubA --json
 ```
 
-State (mirror + cursors + status) lives under
+State (segmented mirror + checkpoint + cursors + status) lives under
 `/var/lib/synapse-fleet/<identity>/`, managed by systemd `StateDirectory`.
 A daemon-lifetime kernel lock refuses a second writer for the same directory.
-On restart, the daemon strictly decodes every retained event and resumes only
-when each cursor equals its journal tail.
+On restart, the daemon verifies the checkpoint and checksum-chained segments,
+decodes only the suffix after each checkpoint cursor, and resumes only when
+each cursor equals its segmented journal tail.
 
 The unit loads `/etc/synapse-fleet/credentials/<identity>/` through systemd
 `LoadCredential=`. Its read-only, service-private copies appear under
@@ -164,6 +165,22 @@ The command moves the cursor backward to the verified tail and never edits the
 journal. It refuses behind cursors and corrupt files. Preserve the entire state
 directory before any recovery action, then follow
 [the journal recovery runbook](../docs/journal-recovery.md).
+
+Rotation bounds the active file but retains every immutable segment by
+default. After preserving the state directory, create a verified checkpoint
+and explicitly prune only its covered prefix:
+
+```bash
+/opt/synapse-fleet/.venv/bin/synapse-fleet journal checkpoint \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+/opt/synapse-fleet/.venv/bin/synapse-fleet journal prune \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --before-checkpoint --json
+```
+
+The daemon never prunes automatically. See
+[the journal retention runbook](../docs/journal-retention.md) for segment
+telemetry, checkpoint proof, and interrupted-transaction recovery.
 
 ## Deny-by-default federation gate (mutual-TLS peers)
 

@@ -35,6 +35,10 @@ def _write_config(tmp_path, peers=None):
             "max_events": 20,
             "max_peer_seconds": 1.0,
         },
+        "journal": {
+            "segment_max_bytes": 4096,
+            "segment_max_events": 17,
+        },
         "peers": peers
         or [
             {
@@ -264,6 +268,8 @@ def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, 
     ]
     assert runtime.trust_by_peer == {"hub-b": sentinel, "hub-c": sentinel}
     assert runtime.links[2].token_source is None
+    assert runtime.journal_policy.segment_max_bytes == 4096
+    assert runtime.journal_policy.segment_max_events == 17
     assert runtime.once is True
 
 
@@ -304,3 +310,74 @@ def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values():
 
     assert (defaults.max_pages, defaults.max_events, defaults.max_seconds) == (16, 5000, 10.0)
     assert (explicit.max_pages, explicit.max_events, explicit.max_seconds) == (2, 3, 4.0)
+
+
+def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
+    runtime = resolve_sync_config(
+        Namespace(
+            config=None,
+            state_dir=str(tmp_path / "state"),
+            local_id="fleet-a",
+            peer=[("hub-b", "ws://peer:8876")],
+            token=None,
+            limit=None,
+            interval=None,
+            federation_store=None,
+            trust_config=None,
+            max_concurrency=None,
+            max_pages=None,
+            max_events=None,
+            max_peer_seconds=None,
+            once=True,
+        )
+    )
+
+    assert runtime.journal_policy.segment_max_bytes == 16 * 1024 * 1024
+    assert runtime.journal_policy.segment_max_events == 50_000
+
+
+def test_legacy_runtime_preserves_explicit_limits_and_paired_trust(tmp_path, monkeypatch):
+    sentinel = object()
+    calls = []
+
+    def load(**kwargs):
+        calls.append(kwargs)
+        return sentinel
+
+    monkeypatch.setattr("synapse_fleet.sync_cli_config.FederationTrust.load", load)
+    values = {
+        "config": None,
+        "state_dir": str(tmp_path / "state"),
+        "local_id": "fleet-a",
+        "peer": [("hub-b", "wss://peer:8876")],
+        "token": None,
+        "limit": 23,
+        "interval": 2,
+        "federation_store": str(tmp_path / "federation.json"),
+        "trust_config": str(tmp_path / "trust.json"),
+        "max_concurrency": 3,
+        "max_pages": 4,
+        "max_events": 5,
+        "max_peer_seconds": 6,
+        "once": True,
+    }
+
+    runtime = resolve_sync_config(Namespace(**values))
+
+    assert runtime.links[0].batch_limit == 23
+    assert runtime.links[0].poll_interval == 2.0
+    assert runtime.max_concurrency == 3
+    assert runtime.drain_budget.max_pages == 4
+    assert runtime.drain_budget.max_events == 5
+    assert runtime.drain_budget.max_seconds == 6.0
+    assert runtime.trust_by_peer == {"hub-b": sentinel}
+    assert calls == [
+        {
+            "federation_store": str(tmp_path / "federation.json"),
+            "trust_config": str(tmp_path / "trust.json"),
+        }
+    ]
+
+    values["federation_store"] = None
+    with pytest.raises(FleetConfigError, match="must be used together"):
+        resolve_sync_config(Namespace(**values))

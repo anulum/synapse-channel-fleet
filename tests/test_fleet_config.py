@@ -12,6 +12,10 @@ import json
 import pytest
 
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config, parse_fleet_config
+from synapse_fleet.journal_policy import (
+    DEFAULT_SEGMENT_MAX_BYTES,
+    DEFAULT_SEGMENT_MAX_EVENTS,
+)
 
 
 def _document():
@@ -62,6 +66,8 @@ def test_valid_config_preserves_distinct_peer_settings_and_relative_paths(tmp_pa
     assert config.scheduler.max_pages == 4
     assert config.scheduler.max_events == 100
     assert config.scheduler.max_peer_seconds == 1.5
+    assert config.journal.segment_max_bytes == DEFAULT_SEGMENT_MAX_BYTES
+    assert config.journal.segment_max_events == DEFAULT_SEGMENT_MAX_EVENTS
     first, second = config.peers
     assert first.peer_id == "hub-b"
     assert first.token_file == tmp_path / "tokens/hub-b.token"
@@ -184,6 +190,39 @@ def test_scheduler_unknown_and_missing_fields_are_rejected(tmp_path):
     document = _document()
     document["scheduler"].pop("max_pages")
     with pytest.raises(FleetConfigError, match="missing fields: max_pages"):
+        _parse(tmp_path, document)
+
+
+def test_explicit_journal_rotation_limits_are_strict_and_preserved(tmp_path):
+    document = _document()
+    document["journal"] = {
+        "segment_max_bytes": 4096,
+        "segment_max_events": 17,
+    }
+
+    config = _parse(tmp_path, document)
+
+    assert config.journal.segment_max_bytes == 4096
+    assert config.journal.segment_max_events == 17
+
+
+@pytest.mark.parametrize(
+    ("journal", "match"),
+    [
+        ([], "journal must be an object"),
+        ({"segment_max_bytes": 1}, "missing fields: segment_max_events"),
+        (
+            {"segment_max_bytes": 1, "segment_max_events": 1, "extra": 1},
+            "unknown fields: extra",
+        ),
+        ({"segment_max_bytes": 0, "segment_max_events": 1}, "positive integer"),
+        ({"segment_max_bytes": 1, "segment_max_events": True}, "positive integer"),
+    ],
+)
+def test_journal_rotation_schema_rejects_unbounded_or_coerced_values(tmp_path, journal, match):
+    document = _document()
+    document["journal"] = journal
+    with pytest.raises(FleetConfigError, match=match):
         _parse(tmp_path, document)
 
 

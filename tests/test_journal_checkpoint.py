@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for versioned observed-state checkpoints
+"""Core-fold parity, late ordering, tombstones, strict codec, and real files."""
+
+import hashlib
+import json
+import stat
+
+import pytest
+from synapse_channel.core.journal import EventKind
+from synapse_channel.core.multihub_fold import fold_observed_state
+from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
+
+from synapse_fleet.journal_checkpoint import (
+    CheckpointPeer,
+    JournalCheckpoint,
+    checkpoint_anchors,
+    checkpoint_path,
+    decode_checkpoint,
+    load_checkpoint,
+    write_checkpoint,
+)
+from synapse_fleet.journal_codec import JournalIntegrityError
+
+
+def _hub_event(hub_id, seq, ts, kind, **payload):
+    return HubEvent(hub_id=hub_id, seq=seq, ts=ts, kind=kind, payload=payload)
+
+
+def _peer(cursor):
+    return CheckpointPeer(
+        cursor=cursor,
+        base_last_seq=0,
+        base_chain_sha256=None,
+        sealed_last_seq=0,
+        sealed_chain_sha256=None,
+    )
+
+
+def _prefix_events():
+    return [
+        _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t1", status="open"),
+        _hub_event("hub-b", 1, 20.0, EventKind.LEDGER_TASK, task_id="t1", status="done"),
+        _hub_event("hub-a", 2, 25.0, EventKind.LEDGER_PROGRESS, task_id="t1", text="one"),
+        _hub_event("hub-b", 2, 26.0, EventKind.LEDGER_PROGRESS, task_id="t1", text="two"),
+        _hub_event("hub-a", 3, 30.0, EventKind.CLAIM, task_id="t1", owner="alice"),
+        _hub_event("hub-b", 3, 40.0, EventKind.RELEASE, task_id="t1"),
+        _hub_event("hub-a", 4, 50.0, EventKind.CHAT, payload="ignored"),
+    ]
+
+
+def test_checkpoint_is_a_minimal_basis_with_exact_core_fold():
+    events = _prefix_events()
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=events,
+    )
+
+    assert checkpoint.observed_state == fold_observed_state(merge_event_logs(events)).to_dict()
+    assert [(event.kind, event.seq) for event in checkpoint.anchors] == [
+        (EventKind.LEDGER_TASK, 1),
+        (EventKind.LEDGER_PROGRESS, 2),
+        (EventKind.LEDGER_PROGRESS, 2),
+        (EventKind.RELEASE, 3),
+    ]
+    assert checkpoint.observed_state["observed_claims"] == {}
+    assert len(checkpoint.observed_state["progress"]) == 2
+
+
+def test_late_suffix_order_and_release_tombstone_match_full_replay():
+    prefix = _prefix_events()
+    first = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=prefix,
+    )
+    suffix = [
+        _hub_event("hub-a", 5, 15.0, EventKind.LEDGER_TASK, task_id="t1", status="middle"),
+        _hub_event("hub-a", 6, 35.0, EventKind.CLAIM, task_id="t1", owner="late-alice"),
+    ]
+
+    advanced = JournalCheckpoint.create(
+        created_at=200.0,
+        peers={"hub-a": _peer(6), "hub-b": _peer(3)},
+        events=(*first.anchors, *suffix),
+    )
+
+    full_state = fold_observed_state(merge_event_logs(prefix, suffix)).to_dict()
+    assert advanced.observed_state == full_state
+    assert advanced.observed_state["board"]["t1"]["status"] == "done"
+    assert advanced.observed_state["observed_claims"] == {}
+    assert any(event.kind == EventKind.RELEASE for event in advanced.anchors)
+
+
+def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=_prefix_events(),
+    )
+
+    path = write_checkpoint(tmp_path, checkpoint)
+
+    assert path == checkpoint_path(tmp_path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert load_checkpoint(tmp_path) == checkpoint
+    assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
+
+
+def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
+    assert load_checkpoint(tmp_path) is None
+    checkpoint = JournalCheckpoint.create(
+        created_at=1.0,
+        peers={},
+        events=[],
+    )
+    path = write_checkpoint(tmp_path, checkpoint)
+    path.chmod(0o644)
+    with pytest.raises(JournalIntegrityError, match="mode must be 0600"):
+        load_checkpoint(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("values", "match"),
+    [
+        ({"cursor": True}, "cursor"),
+        ({"base_last_seq": 1}, "base sequence"),
+        ({"base_chain_sha256": "a" * 64}, "base sequence"),
+        ({"sealed_last_seq": 1}, "sealed sequence"),
+        ({"sealed_chain_sha256": "b" * 64}, "sealed sequence"),
+        (
+            {
+                "cursor": 2,
+                "base_last_seq": 3,
+                "base_chain_sha256": "a" * 64,
+                "sealed_last_seq": 3,
+                "sealed_chain_sha256": "a" * 64,
+            },
+            "out of order",
+        ),
+    ],
+)
+def test_peer_proof_rejects_invalid_pairs_and_bounds(values, match):
+    fields = _peer(3).to_dict()
+    fields.update(values)
+    with pytest.raises(JournalIntegrityError, match=match):
+        CheckpointPeer(**fields)
+
+
+def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors():
+    events = _prefix_events()
+    valid = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=events,
+    )
+    with pytest.raises(JournalIntegrityError, match="duplicated or reordered"):
+        JournalCheckpoint(
+            created_at=valid.created_at,
+            peers=valid.peers,
+            anchors=tuple(reversed(valid.anchors)),
+            observed_state=valid.observed_state,
+        )
+    old_and_new_board = checkpoint_anchors(events) + (events[0],)
+    ordered = merge_event_logs(old_and_new_board)
+    with pytest.raises(JournalIntegrityError, match="minimal fold basis"):
+        JournalCheckpoint(
+            created_at=valid.created_at,
+            peers=valid.peers,
+            anchors=ordered,
+            observed_state=fold_observed_state(ordered).to_dict(),
+        )
+    excessive = HubEvent(
+        hub_id="hub-a",
+        seq=99,
+        ts=99.0,
+        kind=EventKind.LEDGER_PROGRESS,
+        payload={"task_id": "t1"},
+    )
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        JournalCheckpoint.create(
+            created_at=100.0,
+            peers=valid.peers,
+            events=(*valid.anchors, excessive),
+        )
+    with pytest.raises(JournalIntegrityError, match="does not match"):
+        JournalCheckpoint(
+            created_at=valid.created_at,
+            peers=valid.peers,
+            anchors=valid.anchors,
+            observed_state={"board": {}, "progress": [], "observed_claims": {}},
+        )
+
+
+def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes():
+    with pytest.raises(JournalIntegrityError, match="created_at"):
+        JournalCheckpoint(float("nan"), {}, (), {})
+    with pytest.raises(JournalIntegrityError, match="peer ids"):
+        JournalCheckpoint(1.0, {"": _peer(0)}, (), {})
+    with pytest.raises(JournalIntegrityError, match="peer proofs"):
+        JournalCheckpoint(1.0, {"hub-a": "bad"}, (), {})
+    with pytest.raises(JournalIntegrityError, match="peers must be an object"):
+        JournalCheckpoint(1.0, [], (), {})
+    with pytest.raises(JournalIntegrityError, match="observed_state fields"):
+        JournalCheckpoint(1.0, {}, (), {})
+    with pytest.raises(JournalIntegrityError, match="not strict JSON"):
+        JournalCheckpoint(
+            1.0,
+            {},
+            (),
+            {"board": {"bad": {1}}, "progress": [], "observed_claims": {}},
+        )
+
+
+def _tampered(checkpoint, mutate):
+    document = json.loads(checkpoint.to_bytes())
+    mutate(document)
+    return json.dumps(document).encode()
+
+
+def _encode_checkpoint_body(body):
+    body_bytes = json.dumps(
+        body,
+        allow_nan=False,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("ascii")
+    envelope = {"checkpoint": body, "sha256": hashlib.sha256(body_bytes).hexdigest()}
+    return json.dumps(
+        envelope,
+        allow_nan=False,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("ascii")
+
+
+def test_decoder_rejects_checksum_peer_anchor_and_schema_tampering():
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=_prefix_events(),
+    )
+    with pytest.raises(JournalIntegrityError, match="checksum"):
+        decode_checkpoint(
+            _tampered(checkpoint, lambda document: document["checkpoint"].update(created_at=101))
+        )
+    with pytest.raises(JournalIntegrityError, match="envelope fields"):
+        decode_checkpoint(_tampered(checkpoint, lambda document: document.update(extra=1)))
+    with pytest.raises(JournalIntegrityError, match="checkpoint fields"):
+        decode_checkpoint(
+            _tampered(checkpoint, lambda document: document["checkpoint"].update(extra=1))
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda body: body.update(version=2), "unsupported"),
+        (lambda body: body.update(peers=[]), "peers must be an object"),
+        (lambda body: body.update(anchors={}), "anchors must be a list"),
+        (lambda body: body.update(observed_state=[]), "observed_state must be an object"),
+        (lambda body: body.update(peers={"hub-a": {}}), "peer fields"),
+        (lambda body: body["anchors"][0].pop("seq"), "anchor fields"),
+        (lambda body: body["anchors"][0].update(hub_id=""), "hub_id"),
+        (lambda body: body["anchors"][0].update(kind=3), "kind must be a string"),
+        (lambda body: body["anchors"][0].update(payload=[]), "payload must be an object"),
+    ],
+)
+def test_decoder_rejects_checksummed_schema_and_anchor_drift(mutate, match):
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=_prefix_events(),
+    )
+    body = checkpoint.to_dict()
+    mutate(body)
+
+    with pytest.raises(JournalIntegrityError, match=match):
+        decode_checkpoint(_encode_checkpoint_body(body))
+
+
+def test_decoder_rejects_invalid_envelope_digest_and_peer_digest():
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=_prefix_events(),
+    )
+    document = json.loads(checkpoint.to_bytes())
+    document["sha256"] = "bad"
+    with pytest.raises(JournalIntegrityError, match="SHA-256"):
+        decode_checkpoint(json.dumps(document).encode())
+
+    body = checkpoint.to_dict()
+    body["peers"]["hub-a"]["base_last_seq"] = 1
+    body["peers"]["hub-a"]["base_chain_sha256"] = "bad"
+    with pytest.raises(JournalIntegrityError, match="base_chain_sha256"):
+        decode_checkpoint(_encode_checkpoint_body(body))
+
+
+def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    path = write_checkpoint(tmp_path, checkpoint)
+    path_type = type(path)
+    original_read = path_type.read_bytes
+
+    def fail_checkpoint_read(candidate):
+        if candidate == path:
+            raise OSError("injected checkpoint read refusal")
+        return original_read(candidate)
+
+    monkeypatch.setattr(path_type, "read_bytes", fail_checkpoint_read)
+    with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):
+        load_checkpoint(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        (b"{", "invalid JSON"),
+        (b'{"checkpoint":{},"checkpoint":{},"sha256":"' + b"0" * 64 + b'"}', "repeats field"),
+        (b'{"checkpoint":NaN,"sha256":"' + b"0" * 64 + b'"}', "invalid JSON"),
+    ],
+)
+def test_decoder_rejects_malformed_duplicate_and_nonfinite_json(raw, match):
+    with pytest.raises(JournalIntegrityError, match=match):
+        decode_checkpoint(raw)
