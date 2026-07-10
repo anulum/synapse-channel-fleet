@@ -13,6 +13,14 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-07 per-peer wire compatibility observation. Fleet now carries
+  Core's authoritative local, advertised peer, and effective negotiated
+  versions plus its bounded warning into daemon status and doctor reports.
+  Text surfaces label the observation age; JSON adds optional nested fields.
+  Failed transports preserve the last successful observation, while doctor
+  reports legacy, older, and newer warnings without misclassifying a reachable
+  peer as a transport failure. Deterministic matching/legacy/older/newer
+  coverage and a live Core hub poll exercise the production path.
 - FBL-FLEET-06 lease-correct claim forwarding and operator CLI. Exact canonical
   request bodies now deduplicate only while in flight or inside a verified
   lease/local-TTL bound held by a bounded LRU. Deep owner-result snapshots

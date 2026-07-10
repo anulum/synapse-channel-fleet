@@ -12,6 +12,7 @@ import asyncio
 import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
+from synapse_channel.core.protocol import negotiate_protocol_version
 
 from journal_test_support import cursor_path
 from synapse_fleet.peer_journal import JournalIntegrityError, JournalLockError, PeerJournal
@@ -377,6 +378,68 @@ class SkewedFetch:
         return [e for e in self.events if e.seq > after_seq]
 
 
+class NegotiatedPeer:
+    """Scripted peer carrying Core's authoritative negotiation result."""
+
+    def __init__(self, peer_version):
+        self.last_protocol_negotiation = negotiate_protocol_version(peer_version)
+        self.fail = False
+
+    def fetcher(self, _link):
+        return self
+
+    async def __call__(self, _after_seq):
+        if self.fail:
+            raise ConnectionError("peer unreachable")
+        return []
+
+
+@pytest.mark.parametrize(
+    ("peer_version", "effective_version", "warning_fragment"),
+    [
+        (2, 2, None),
+        (None, 1, "did not advertise"),
+        (1, 1, "older than local"),
+        (3, 2, "newer than local"),
+    ],
+)
+async def test_run_cycle_records_core_wire_negotiation(
+    tmp_path, peer_version, effective_version, warning_fragment
+):
+    peer = NegotiatedPeer(peer_version)
+    daemon, _journal, _link = _daemon(tmp_path, peer)
+
+    status = await daemon.run_cycle()
+
+    observation = status.peers[0].wire_compatibility
+    assert observation is not None
+    assert observation.local_version == 2
+    assert observation.peer_version == peer_version
+    assert observation.effective_version == effective_version
+    if warning_fragment is None:
+        assert observation.warning is None
+    else:
+        assert warning_fragment in observation.warning
+    assert observation.observed_at == status.peers[0].last_success_at
+
+
+async def test_a_failed_poll_keeps_the_last_wire_observation(tmp_path):
+    clock = FakeClock()
+    peer = NegotiatedPeer(1)
+    daemon, _journal, _link = _daemon(tmp_path, peer, clock=clock)
+    first = await daemon.run_cycle()
+    observation = first.peers[0].wire_compatibility
+    assert observation is not None
+
+    peer.fail = True
+    clock.now += 6.0
+    second = await daemon.run_cycle()
+
+    assert second.peers[0].consecutive_failures == 1
+    assert second.peers[0].wire_compatibility == observation
+    assert second.peers[0].wire_compatibility.age_seconds(clock.now) == 6.0
+
+
 async def test_run_cycle_records_the_transport_clock_skew(tmp_path):
     from synapse_channel.core.clock_skew import ClockSkew
 
@@ -471,3 +534,9 @@ async def test_real_hub_poll_measures_the_injected_clock_offset(tmp_path):
     assert peer.consecutive_failures == 0
     assert peer.clock_skew_seconds is not None
     assert 3.0 < peer.clock_skew_seconds < 7.0
+    assert peer.wire_compatibility is not None
+    assert peer.wire_compatibility.local_version == 2
+    assert peer.wire_compatibility.peer_version == 2
+    assert peer.wire_compatibility.effective_version == 2
+    assert peer.wire_compatibility.warning is None
+    assert peer.wire_compatibility.observed_at == peer.last_success_at

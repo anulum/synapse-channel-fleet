@@ -34,6 +34,7 @@ from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_scheduler import BoundedScheduler
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.token_source import TokenSource
+from synapse_fleet.wire_compatibility import capture_or_retain_wire_compatibility
 
 FetcherFactory = Callable[["PeerLink"], EventFetcher]
 AsyncSleeper = Callable[[float], Awaitable[None]]
@@ -332,6 +333,7 @@ class SyncDaemon:
                     last_error=f"{type(exc).__name__}: {exc}"[:200],
                     next_attempt_at=self._clock() + delay,
                     clock_skew_seconds=state.clock_skew_seconds,
+                    wire_compatibility=state.wire_compatibility,
                     caught_up=False,
                 )
                 return
@@ -339,6 +341,9 @@ class SyncDaemon:
             finished_at = self._clock()
             self._due_at[link.peer_id] = self._elapsed_clock() + link.poll_interval
             measured_skew = self._peer_clock_skew_seconds(link.peer_id)
+            observed_wire = capture_or_retain_wire_compatibility(
+                self._fetchers.get(link.peer_id), finished_at, state.wire_compatibility
+            )
             self._states[link.peer_id] = PeerSyncStatus(
                 peer_id=link.peer_id,
                 cursor=self._journal.cursor(link.peer_id),
@@ -349,6 +354,7 @@ class SyncDaemon:
                 clock_skew_seconds=(
                     measured_skew if measured_skew is not None else state.clock_skew_seconds
                 ),
+                wire_compatibility=observed_wire,
                 caught_up=result.caught_up,
                 budget_exhausted_reason=result.exhausted_reason,
                 last_cycle_pages=result.pages,

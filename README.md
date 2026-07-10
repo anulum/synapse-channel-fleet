@@ -47,7 +47,8 @@ production grade.
 - **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
   is untouched): `sync run` operates the daemon, `sync status [--json]`
   reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
-  drift measured from each poll), `doctor` runs a read-only federation
+  drift and Core-negotiated local/peer/effective wire versions with observation
+  age), `doctor` runs a read-only federation
   health pass (reachability + RTT, cursor lag, mirror integrity, TLS
   certificate expiry, per-peering revocation/expiry), `observed`
   renders peers' coordination state OFFLINE from the mirror with every
@@ -63,6 +64,11 @@ production grade.
   bounded LRU/TTL; denials and malformed, mismatched, or expired verdicts are
   never cached. `forward status` exposes cumulative forwarded, granted,
   denied, failed, retry, and deduplication counters.
+- **Per-peer wire compatibility** — each successful poll carries Core's
+  authoritative `ProtocolNegotiation` into status and doctor. Matching,
+  legacy/absent, older, and newer peers remain distinguishable without
+  redefining Core's negotiate-down policy. Failed polls preserve the last
+  successful observation and expose its age.
 
 ## Build boundary
 
@@ -127,6 +133,13 @@ repair action.
 the last page/event counts per peer. See
 [Fair scheduling and bounded drains](docs/sync-scheduling.md) for exact
 semantics and tuning.
+
+The same status reports Core's negotiated local, advertised peer, and effective
+wire versions. Legacy/absent, older, and newer advertisements retain Core's
+bounded warning; transport failures retain the last successful observation and
+its increasing age. See
+[Per-peer wire compatibility](docs/wire-compatibility.md) for the JSON and
+doctor contracts.
 
 Trust config version 1 uses `signing_key_ids` and `certfiles` arrays so
 old and new material can overlap during rotation. Each poll captures and

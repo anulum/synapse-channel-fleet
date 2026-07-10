@@ -32,6 +32,12 @@ from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import read_status
+from synapse_fleet.wire_compatibility import (
+    WireCompatibility,
+    capture_or_retain_wire_compatibility,
+    recorded_wire_compatibilities,
+    wire_compatibility_warnings,
+)
 
 CERT_EXPIRY_WARN_DAYS = 30.0
 DEFAULT_CLOCK_SKEW_WARN_SECONDS = 2.0
@@ -73,6 +79,8 @@ class PeerDiagnosis:
     clock_skew_seconds : float | None
         Local-minus-peer clock skew measured from the probe connection's
         welcome timestamp; ``None`` when unmeasured.
+    wire_compatibility : WireCompatibility | None
+        Current probe negotiation or the last successful daemon observation.
     peering_state : str | None
         ``active`` / ``revoked`` / ``expired`` / ``unknown-peer`` when a
         federation store was supplied.
@@ -90,6 +98,7 @@ class PeerDiagnosis:
     journal_ok: bool = True
     tls_not_after: float | None = None
     clock_skew_seconds: float | None = None
+    wire_compatibility: WireCompatibility | None = None
     peering_state: str | None = None
     warnings: tuple[str, ...] = ()
     error: str | None = None
@@ -144,6 +153,14 @@ class DoctorReport:
                     "journal_ok": p.journal_ok,
                     "tls_not_after": p.tls_not_after,
                     "clock_skew_seconds": p.clock_skew_seconds,
+                    "wire_compatibility": (
+                        p.wire_compatibility.to_dict() if p.wire_compatibility is not None else None
+                    ),
+                    "wire_compatibility_age_seconds": (
+                        p.wire_compatibility.age_seconds(self.generated_at)
+                        if p.wire_compatibility is not None
+                        else None
+                    ),
                     "peering_state": p.peering_state,
                     "warnings": list(p.warnings),
                     "error": p.error,
@@ -290,6 +307,7 @@ async def diagnose(
         written_at = snapshot.get("written_at")
         if isinstance(written_at, int | float):
             status_age = max(0.0, now - float(written_at))
+    recorded_wire = recorded_wire_compatibilities(snapshot)
 
     diagnoses: list[PeerDiagnosis] = []
     for link in links:
@@ -309,6 +327,7 @@ async def diagnose(
         rtt_ms: float | None = None
         pending: int | None = None
         clock_skew_seconds: float | None = None
+        wire_compatibility = recorded_wire.get(link.peer_id)
         fetch = fetcher_factory(link)
         started = monotonic()
         try:
@@ -328,10 +347,14 @@ async def diagnose(
                         f"clock skew {clock_skew_seconds:+.1f}s exceeds "
                         f"±{max_clock_skew_seconds:.1f}s"
                     )
+            wire_compatibility = capture_or_retain_wire_compatibility(
+                fetch, now, wire_compatibility
+            )
             if pending >= _LAG_PROBE_LIMIT:
                 warnings.append(f"cursor lag at least {pending} events")
             elif pending > 0:
                 warnings.append(f"cursor lag {pending} events")
+        warnings.extend(wire_compatibility_warnings(wire_compatibility))
 
         tls_not_after: float | None = None
         parsed = urlparse(link.uri)
@@ -364,6 +387,7 @@ async def diagnose(
                 journal_ok=journal_ok,
                 tls_not_after=tls_not_after,
                 clock_skew_seconds=clock_skew_seconds,
+                wire_compatibility=wire_compatibility,
                 peering_state=peering_state,
                 warnings=tuple(warnings),
                 error=error,

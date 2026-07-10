@@ -7,6 +7,8 @@
 # SYNAPSE Fleet — tests for the doctor health checks
 """Diagnosis over injected probes, real journal/store files."""
 
+import json
+
 import pytest
 from synapse_channel.core.federation import FederationPeer
 from synapse_channel.core.federation_store import (
@@ -15,6 +17,7 @@ from synapse_channel.core.federation_store import (
     save_store,
 )
 from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.core.protocol import negotiate_protocol_version
 
 from synapse_fleet.doctor import (
     CERT_EXPIRY_WARN_DAYS,
@@ -25,6 +28,7 @@ from synapse_fleet.doctor import (
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.wire_compatibility import WireCompatibility
 
 NOW = 1_000_000.0
 
@@ -124,6 +128,38 @@ async def test_malformed_status_written_at_is_ignored(tmp_path):
     (state / "status.json").write_text('{"local_id": "fleet-a", "written_at": "soon", "peers": []}')
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
     assert report.status_age_s is None
+
+
+@pytest.mark.parametrize(
+    "peers",
+    [
+        "not-a-peer-list",
+        [
+            None,
+            {
+                "peer_id": 7,
+                "wire_compatibility": {
+                    "local_version": 2,
+                    "peer_version": 2,
+                    "effective_version": 2,
+                    "warning": None,
+                    "observed_at": NOW,
+                },
+            },
+            {"peer_id": "hub-b", "wire_compatibility": {"local_version": "two"}},
+        ],
+    ],
+)
+async def test_malformed_recorded_wire_status_is_ignored(tmp_path, peers):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "status.json").write_text(
+        json.dumps({"local_id": "fleet-a", "written_at": NOW, "peers": peers})
+    )
+
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+
+    assert report.peers[0].wire_compatibility is None
 
 
 async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path):
@@ -290,6 +326,78 @@ class _SkewProbeFetch:
 
     async def __call__(self, after_seq):
         return []
+
+
+class _NegotiatedProbeFetch:
+    """Probe carrying Core's negotiate-down result through the doctor path."""
+
+    def __init__(self, peer_version):
+        self.last_protocol_negotiation = negotiate_protocol_version(peer_version)
+
+    async def __call__(self, _after_seq):
+        return []
+
+
+@pytest.mark.parametrize(
+    ("peer_version", "effective_version", "warning_fragment"),
+    [
+        (2, 2, None),
+        (None, 1, "did not advertise"),
+        (1, 1, "older than local"),
+        (3, 2, "newer than local"),
+    ],
+)
+async def test_doctor_reports_wire_compatibility_without_transport_failure(
+    tmp_path, peer_version, effective_version, warning_fragment
+):
+    fetch = _NegotiatedProbeFetch(peer_version)
+    report = await _diagnose(tmp_path, fetcher_factory=lambda _link: fetch)
+
+    peer = report.peers[0]
+    assert peer.reachable is True
+    assert peer.error is None
+    assert peer.wire_compatibility is not None
+    assert peer.wire_compatibility.local_version == 2
+    assert peer.wire_compatibility.peer_version == peer_version
+    assert peer.wire_compatibility.effective_version == effective_version
+    payload = report.to_dict()["peers"][0]
+    assert payload["wire_compatibility"]["peer_version"] == peer_version
+    assert payload["wire_compatibility_age_seconds"] == 0.0
+    if warning_fragment is None:
+        assert peer.warnings == ()
+        assert report.healthy is True
+    else:
+        assert any(warning_fragment in warning for warning in peer.warnings)
+        assert report.healthy is False
+
+
+async def test_unreachable_doctor_probe_retains_status_wire_observation(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    observation = WireCompatibility(
+        local_version=2,
+        peer_version=1,
+        effective_version=1,
+        warning="peer wire protocol version 1 is older than local version 2",
+        observed_at=NOW - 75.0,
+    )
+    write_status(
+        state,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=NOW - 10.0,
+            peers=[PeerSyncStatus(peer_id="hub-b", cursor=0, wire_compatibility=observation)],
+        ),
+    )
+
+    report = await _diagnose(tmp_path, fetcher_factory=_unreachable_fetcher())
+
+    peer = report.peers[0]
+    assert peer.reachable is False
+    assert peer.wire_compatibility == observation
+    assert "peer unreachable" in peer.warnings
+    assert any("wire compatibility" in warning for warning in peer.warnings)
+    assert report.to_dict()["peers"][0]["wire_compatibility_age_seconds"] == 75.0
 
 
 async def test_doctor_warns_past_the_clock_skew_threshold(tmp_path):

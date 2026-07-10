@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — tests for sync status command presentation
+"""Human and JSON rendering over persisted current and legacy status files."""
+
+import json
+
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.sync_status_cli import run_sync_status
+from synapse_fleet.wire_compatibility import WireCompatibility
+
+
+def test_missing_snapshot_exits_one(tmp_path, capsys):
+    assert run_sync_status(tmp_path, json_output=False) == 1
+    assert "no status snapshot" in capsys.readouterr().err
+
+
+def test_json_output_preserves_the_additive_wire_object(tmp_path, capsys):
+    observation = WireCompatibility(2, 2, 2, None, 1000.0)
+    write_status(
+        tmp_path,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=1001.0,
+            peers=[PeerSyncStatus(peer_id="hub-b", cursor=3, wire_compatibility=observation)],
+        ),
+    )
+
+    assert run_sync_status(tmp_path, json_output=True) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["peers"][0]["wire_compatibility"] == observation.to_dict()
+
+
+def test_human_output_renders_skew_progress_wire_age_and_warning(tmp_path, capsys):
+    warning = "peer wire protocol version 1 is older than local version 2"
+    write_status(
+        tmp_path,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=1001.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b",
+                    cursor=3,
+                    clock_skew_seconds=1.5,
+                    wire_compatibility=WireCompatibility(2, 1, 1, warning, 1000.0),
+                    caught_up=False,
+                    budget_exhausted_reason="pages",
+                    last_cycle_pages=4,
+                    last_cycle_events=80,
+                    last_cycle_elapsed_seconds=1.25,
+                ),
+                PeerSyncStatus(
+                    peer_id="hub-c",
+                    cursor=7,
+                    wire_compatibility=WireCompatibility(2, 2, 2, None, 1005.0),
+                    caught_up=True,
+                ),
+            ],
+        ),
+    )
+
+    assert run_sync_status(tmp_path, json_output=False, clock=lambda: 1025.0) == 0
+
+    out = capsys.readouterr().out
+    assert "local_id: fleet-a" in out
+    assert "skew=+1.5s" in out
+    assert "wire=local:2/peer:1/effective:1 age=25s" in out
+    assert "wire=local:2/peer:2/effective:2 age=20s" in out
+    assert "caught_up=false budget=pages pages=4 events=80" in out
+    assert f"! wire compatibility: {warning}" in out
+
+
+def test_human_output_accepts_a_legacy_snapshot_without_wire_fields(tmp_path, capsys):
+    (tmp_path / "status.json").write_text(
+        json.dumps(
+            {
+                "local_id": "fleet-a",
+                "written_at": 1000.0,
+                "peers": [
+                    {
+                        "peer_id": "hub-b",
+                        "cursor": 0,
+                        "consecutive_failures": 0,
+                        "last_error": None,
+                        "clock_skew_seconds": True,
+                    }
+                ],
+            }
+        )
+    )
+
+    assert run_sync_status(tmp_path, json_output=False, clock=lambda: 1025.0) == 0
+
+    out = capsys.readouterr().out
+    assert "hub-b: cursor=0 failures=0 last_error=None" in out
+    assert "wire=" not in out
+    assert "skew=" not in out

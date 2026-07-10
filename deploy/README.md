@@ -121,6 +121,26 @@ backoff. Inspect the additive fields with `sync status --json`. Each peer's
 flags remain only as one deprecated compatibility path. See
 [the scheduling contract](../docs/sync-scheduling.md).
 
+## Wire compatibility status
+
+Every successful peer poll records Core's negotiated local, advertised peer,
+and effective wire versions. Inspect the additive status object and its source
+timestamp with:
+
+```bash
+/opt/synapse-fleet/.venv/bin/synapse-fleet sync status \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+/opt/synapse-fleet/.venv/bin/synapse-fleet doctor \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --local-id hubA --peer hubB=wss://hub-b.example:8876
+```
+
+Matching peers have no wire warning. An omitted legacy advertisement, older
+peer, or newer peer carries Core's negotiate-down warning while remaining
+independently reachable. A transport failure retains the last successful
+observation; use its age before treating the version as current. See
+[the wire compatibility contract](../docs/wire-compatibility.md).
+
 ## Journal integrity and recovery
 
 Stop the daemon before maintenance; the verifier deliberately refuses its live

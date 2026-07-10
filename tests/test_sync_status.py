@@ -13,6 +13,7 @@ from synapse_fleet.sync_status import (
     read_status,
     write_status,
 )
+from synapse_fleet.wire_compatibility import WireCompatibility
 
 
 def _snapshot():
@@ -25,6 +26,13 @@ def _snapshot():
                 cursor=42,
                 last_success_at=12340.0,
                 next_attempt_at=12345.0,
+                wire_compatibility=WireCompatibility(
+                    local_version=2,
+                    peer_version=1,
+                    effective_version=1,
+                    warning="peer wire protocol version 1 is older than local version 2",
+                    observed_at=12340.0,
+                ),
                 caught_up=False,
                 budget_exhausted_reason="pages",
                 last_cycle_pages=4,
@@ -57,6 +65,13 @@ def test_round_trip_preserves_every_field(tmp_path):
                 "last_error": None,
                 "next_attempt_at": 12345.0,
                 "clock_skew_seconds": None,
+                "wire_compatibility": {
+                    "local_version": 2,
+                    "peer_version": 1,
+                    "effective_version": 1,
+                    "warning": "peer wire protocol version 1 is older than local version 2",
+                    "observed_at": 12340.0,
+                },
                 "caught_up": False,
                 "budget_exhausted_reason": "pages",
                 "last_cycle_pages": 4,
@@ -71,6 +86,7 @@ def test_round_trip_preserves_every_field(tmp_path):
                 "last_error": "ConnectionError: refused",
                 "next_attempt_at": 12400.0,
                 "clock_skew_seconds": None,
+                "wire_compatibility": None,
                 "caught_up": None,
                 "budget_exhausted_reason": None,
                 "last_cycle_pages": 0,

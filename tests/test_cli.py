@@ -112,6 +112,7 @@ def test_status_human_and_json(tmp_path, fake_transport, capsys):
     assert cli.main(["sync", "status", "--state-dir", str(state), "--json"]) == 0
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["peers"][0]["peer_id"] == "hub-b"
+    assert parsed["peers"][0]["wire_compatibility"] is None
 
 
 def test_status_without_snapshot_exits_one(tmp_path, capsys):
@@ -1006,17 +1007,45 @@ def test_doctor_parser_carries_the_clock_skew_threshold():
     assert tightened.max_clock_skew == 0.5
 
 
-def test_status_renders_the_recorded_clock_skew(tmp_path, capsys):
+def test_doctor_renders_stored_wire_warning_without_unreachable_label(
+    tmp_path, fake_transport, capsys
+):
     from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+    from synapse_fleet.wire_compatibility import WireCompatibility
 
+    fake_transport["events"] = []
+    state = tmp_path / "state"
+    state.mkdir()
+    warning = "peer did not advertise a wire protocol version; using compatibility version 1"
     write_status(
-        tmp_path,
+        state,
         SyncStatus(
             local_id="fleet-a",
             written_at=1000.0,
-            peers=[PeerSyncStatus(peer_id="hub-b", cursor=3, clock_skew_seconds=1.5)],
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b",
+                    cursor=0,
+                    wire_compatibility=WireCompatibility(2, None, 1, warning, 1000.0),
+                )
+            ],
         ),
     )
-    assert cli.main(["sync", "status", "--state-dir", str(tmp_path)]) == 0
+
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+        ]
+    )
+
     out = capsys.readouterr().out
-    assert "skew=+1.5s" in out
+    assert code == 1
+    assert "wire=local:2/peer:legacy/effective:1 age=" in out
+    assert f"! wire compatibility: {warning}" in out
+    assert "UNREACHABLE" not in out

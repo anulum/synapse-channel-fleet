@@ -23,7 +23,6 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from functools import partial
-from typing import cast
 from urllib.parse import urlparse
 
 from synapse_channel.core.federation_store import FederationRecord
@@ -65,11 +64,11 @@ from synapse_fleet.sync_cli_config import (
 )
 from synapse_fleet.sync_cli_scheduling import (
     configure_sync_scheduling_parser,
-    render_sync_progress,
 )
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
-from synapse_fleet.sync_status import read_status
+from synapse_fleet.sync_status_cli import run_sync_status
 from synapse_fleet.token_source import StaticTokenSource, TokenSourceError
+from synapse_fleet.wire_compatibility import render_wire_compatibility
 
 
 def _parse_peer(value: str) -> tuple[str, str]:
@@ -414,7 +413,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 if peer.clock_skew_seconds is not None
                 else ""
             )
-            print(f"  {peer.peer_id}: {reach} cursor={peer.cursor}{skew}")
+            wire = render_wire_compatibility(peer.wire_compatibility, now=report.generated_at)
+            print(f"  {peer.peer_id}: {reach} cursor={peer.cursor}{skew}{wire}")
             for warning in peer.warnings:
                 print(f"    ! {warning}")
     return 0 if report.healthy else 1
@@ -510,6 +510,32 @@ def _run_federation(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_observed(args: argparse.Namespace) -> int:
+    """Render the persisted observed coordination view.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed ``observed`` command arguments.
+
+    Returns
+    -------
+    int
+        ``0`` after rendering, or ``1`` when journal integrity prevents a
+        trustworthy view.
+    """
+    try:
+        view = asyncio.run(build_observed_view(args.state_dir))
+    except JournalIntegrityError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(view.to_dict(), sort_keys=True))
+    else:
+        sys.stdout.write(render_observed_view(view))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one fleet CLI action.
 
@@ -536,35 +562,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "journal":
         return run_journal_command(args)
     if args.command == "observed":
-        try:
-            view = asyncio.run(build_observed_view(args.state_dir))
-        except JournalIntegrityError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-        if args.json:
-            print(json.dumps(view.to_dict(), sort_keys=True))
-        else:
-            sys.stdout.write(render_observed_view(view))
-        return 0
+        return _run_observed(args)
     if args.action == "status":
-        snapshot = read_status(args.state_dir)
-        if snapshot is None:
-            print("no status snapshot yet (daemon not run?)", file=sys.stderr)
-            return 1
-        if args.json:
-            print(json.dumps(snapshot, sort_keys=True))
-        else:
-            print(f"local_id: {snapshot['local_id']}")
-            peers = cast("list[dict[str, object]]", snapshot["peers"])
-            for peer in peers:
-                skew_value = peer.get("clock_skew_seconds")
-                skew = f" skew={skew_value:+.1f}s" if isinstance(skew_value, int | float) else ""
-                print(
-                    f"  {peer['peer_id']}: cursor={peer['cursor']}"
-                    f" failures={peer['consecutive_failures']}"
-                    f" last_error={peer['last_error']}{skew}{render_sync_progress(peer)}"
-                )
-        return 0
+        return run_sync_status(args.state_dir, json_output=args.json)
 
     try:
         runtime = resolve_sync_config(args)

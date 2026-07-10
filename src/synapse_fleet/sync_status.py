@@ -19,6 +19,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from synapse_fleet.wire_compatibility import WireCompatibility
+
 STATUS_FILE_NAME = "status.json"
 
 
@@ -49,6 +51,9 @@ class PeerSyncStatus:
         measurement or when the peer advertises no usable timestamp; a
         failed poll keeps the last measured value, like
         ``last_success_at``.
+    wire_compatibility : WireCompatibility | None
+        Core's last successful wire negotiation with this peer, including
+        its observation time. A failed poll preserves the prior observation.
     caught_up : bool | None
         Whether the last completed drain saw a short page. ``False`` includes
         budget-limited partial success and failed attempts; ``None`` means no
@@ -71,6 +76,7 @@ class PeerSyncStatus:
     last_error: str | None = None
     next_attempt_at: float | None = None
     clock_skew_seconds: float | None = None
+    wire_compatibility: WireCompatibility | None = None
     caught_up: bool | None = None
     budget_exhausted_reason: str | None = None
     last_cycle_pages: int = 0
@@ -116,6 +122,11 @@ class SyncStatus:
                     "last_error": peer.last_error,
                     "next_attempt_at": peer.next_attempt_at,
                     "clock_skew_seconds": peer.clock_skew_seconds,
+                    "wire_compatibility": (
+                        peer.wire_compatibility.to_dict()
+                        if peer.wire_compatibility is not None
+                        else None
+                    ),
                     "caught_up": peer.caught_up,
                     "budget_exhausted_reason": peer.budget_exhausted_reason,
                     "last_cycle_pages": peer.last_cycle_pages,
