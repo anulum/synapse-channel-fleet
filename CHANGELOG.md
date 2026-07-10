@@ -23,6 +23,14 @@ Contact: www.anulum.li | protoscience@anulum.li
   proxy's certificate), the operator pin ceremony, doctor validation, and
   zero-downtime rotation.
 
+### Changed
+
+- Raise the pinned core to `synapse-channel==0.98.25` (from `0.98.24`):
+  the dashboard handler decomposition (`dashboard_feed_serving`,
+  `dashboard_operator_writes`) and the `encrypt-key` CLI domain split —
+  behaviour-preserving core refactors; no wire or API change consumed
+  by the fleet.
+
 ## [0.7.0] - 2026-07-10
 
 ### Added
