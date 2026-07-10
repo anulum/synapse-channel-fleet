@@ -1,7 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "local_id": "hubA",
   "state_dir": "/var/lib/synapse-fleet/hubA",
+  "licence_file": "credential:peer_fleet.licence.json",
+  "licence_trust_store": "/etc/synapse-fleet/licence-trust.json",
   "scheduler": {
     "max_concurrency": 4,
     "max_pages": 16,

@@ -47,6 +47,11 @@ production grade.
   values are forbidden in JSON. Owner-only files are re-read just in time;
   different peers never share a global token, rotations rebuild only that
   peer's transport, and reflected credential text is redacted before status.
+- **Offline licence admission** — configured daemon and claim-forward starts
+  verify a strict Ed25519-signed named-licensee document against local public
+  keys before reading peer credentials or opening sockets. Product, tier,
+  validity interval, signing-key revocation, and local-plus-peer hub count fail
+  closed. Verification is local: no account lookup, telemetry, or phone-home.
 - **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
   is untouched): `sync run` operates the daemon, `sync status [--json]`
   reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
@@ -101,9 +106,12 @@ synapse-fleet sync run --config /etc/synapse-fleet/hubA.json
 ```
 
 See [`deploy/fleet.example.json`](deploy/fleet.example.json) and
-[Versioned Fleet configuration](docs/fleet-configuration.md). The former
-global flags remain as one explicitly deprecated compatibility path; an
-inline `--token` is process-visible and is never used by the systemd unit.
+[Versioned Fleet configuration](docs/fleet-configuration.md). The signed
+document and trust-store contracts are in
+[Offline Fleet licence verification](docs/licence-verification.md). The former
+global flags remain as one explicitly deprecated compatibility path, still
+requiring explicit licence inputs; an inline `--token` is process-visible and
+is never used by the systemd unit.
 
 Forward one operator claim through its configured owner and inspect the
 durable counters:

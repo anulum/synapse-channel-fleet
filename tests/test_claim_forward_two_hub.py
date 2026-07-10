@@ -68,6 +68,7 @@ from claim_forward_test_support import (
 from claim_forward_test_support import (
     write_peer_certificate as _write_peer_certificate,
 )
+from licence_test_support import write_licence_material
 from synapse_fleet.claim_forward_cache import LeaseGrantCache
 from synapse_fleet.claim_forward_transport import PeerClaimTransport
 from synapse_fleet.claim_forwarding import ResilientClaimForwarder, RetryPolicy
@@ -105,13 +106,16 @@ async def test_live_two_hub_forwarding_is_lease_correct_and_bounded(tmp_path: Pa
 
     async with _running_hub(owner) as owner_uri:
         cli_state = tmp_path / "cli-state"
+        licence = write_licence_material(tmp_path, hub_limit=2)
         config_path = tmp_path / "fleet.json"
         config_path.write_text(
             json.dumps(
                 {
-                    "version": 1,
+                    "version": 2,
                     "local_id": _CLI,
                     "state_dir": str(cli_state),
+                    "licence_file": str(licence.licence_path),
+                    "licence_trust_store": str(licence.trust_path),
                     "scheduler": {
                         "max_concurrency": 1,
                         "max_pages": 1,

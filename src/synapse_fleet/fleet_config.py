@@ -20,11 +20,21 @@ from urllib.parse import urlsplit
 
 from synapse_fleet.journal_policy import JournalPolicy
 
-FLEET_CONFIG_VERSION = 1
+FLEET_CONFIG_VERSION = 2
 """Current Fleet runtime-configuration schema version."""
 
-_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "journal", "peers"})
-_REQUIRED_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "peers"})
+_REQUIRED_TOP_LEVEL_FIELDS = frozenset(
+    {
+        "version",
+        "local_id",
+        "state_dir",
+        "licence_file",
+        "licence_trust_store",
+        "scheduler",
+        "peers",
+    }
+)
+_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal"}
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
 _PEER_FIELDS = frozenset({"id", "uri", "token_file", "interval", "limit", "trust"})
@@ -107,6 +117,10 @@ class FleetConfig:
         Identity presented to peer hubs.
     state_dir : Path
         Durable journal and status directory.
+    licence_file : Path
+        Owner-only offline signed licence document.
+    licence_trust_store : Path
+        Operator-controlled licence-signing public keys.
     scheduler : SchedulerConfig
         Global bounded-work settings.
     journal : JournalPolicy
@@ -118,6 +132,8 @@ class FleetConfig:
     path: Path
     local_id: str
     state_dir: Path
+    licence_file: Path
+    licence_trust_store: Path
     scheduler: SchedulerConfig
     journal: JournalPolicy
     peers: tuple[PeerConfig, ...]
@@ -203,7 +219,7 @@ def _resolve_path(value: object, label: str, *, base: Path) -> Path:
     return configured if configured.is_absolute() else base / configured
 
 
-def _resolve_token_file(
+def _resolve_credential_file(
     value: object,
     label: str,
     *,
@@ -338,7 +354,7 @@ def _parse_peer(
         )
     token_file = None
     if "token_file" in peer:
-        token_file = _resolve_token_file(
+        token_file = _resolve_credential_file(
             peer["token_file"],
             f"peer {peer_id!r} token_file",
             base=base,
@@ -365,7 +381,7 @@ def parse_fleet_config(
     *,
     credentials_directory: Path | None = None,
 ) -> FleetConfig:
-    """Parse one version-one Fleet runtime configuration.
+    """Parse one version-two Fleet runtime configuration.
 
     Parameters
     ----------
@@ -422,6 +438,17 @@ def parse_fleet_config(
         path=path,
         local_id=_nonempty_string(document["local_id"], "local_id"),
         state_dir=_resolve_path(document["state_dir"], "state_dir", base=base),
+        licence_file=_resolve_credential_file(
+            document["licence_file"],
+            "licence_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        ),
+        licence_trust_store=_resolve_path(
+            document["licence_trust_store"],
+            "licence_trust_store",
+            base=base,
+        ),
         scheduler=_parse_scheduler(document["scheduler"]),
         journal=_parse_journal(document["journal"]) if "journal" in document else JournalPolicy(),
         peers=peers,

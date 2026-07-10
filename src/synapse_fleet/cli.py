@@ -51,6 +51,7 @@ from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import FleetConfigError
 from synapse_fleet.journal_cli import run_journal_command
+from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
@@ -425,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         JournalIntegrityError,
         FleetTrustError,
         FleetConfigError,
+        LicenceError,
         TokenSourceError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)

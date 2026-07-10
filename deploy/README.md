@@ -26,6 +26,10 @@ python3 -m venv /opt/synapse-fleet/.venv
 install -d -m 0750 /etc/synapse-fleet
 install -d -m 0700 /etc/synapse-fleet/credentials/hubA
 install -m 0640 deploy/fleet.example.json /etc/synapse-fleet/hubA.json
+install -m 0644 /secure-delivery/licence-trust.json \
+  /etc/synapse-fleet/licence-trust.json
+install -m 0600 /secure-delivery/fleet.licence.json \
+  /etc/synapse-fleet/credentials/hubA/fleet.licence.json
 install -m 0600 /dev/null /etc/synapse-fleet/credentials/hubA/hubB.token
 install -m 0600 /dev/null /etc/synapse-fleet/credentials/hubA/hubC.token
 # Write each peer's distinct bearer into its matching file through your
@@ -39,6 +43,8 @@ install -m 0400 /etc/synapse-fleet/credentials/hubA/hubB.token \
   "$check_dir/peer_hubB.token"
 install -m 0400 /etc/synapse-fleet/credentials/hubA/hubC.token \
   "$check_dir/peer_hubC.token"
+install -m 0400 /etc/synapse-fleet/credentials/hubA/fleet.licence.json \
+  "$check_dir/peer_fleet.licence.json"
 /opt/synapse-fleet/.venv/bin/synapse-fleet config validate \
   /etc/synapse-fleet/hubA.json --credentials-dir "$check_dir"
 rm -rf "$check_dir"
@@ -69,6 +75,13 @@ never enter `ExecStart`, an environment value, status, or diagnostics. Replace
 a direct owner-only `token_file` atomically for live reload. A systemd-managed
 credential is snapshotted at unit start, so replace its source and restart the
 unit to activate that rotation.
+
+The same credential directory carries `fleet.licence.json`. Startup verifies
+its Ed25519 signature, validity interval, key revocation, product, and the local
+hub plus configured peer count before reading bearer files or opening sockets.
+Renewal or scope changes require an atomic source replacement and service
+restart. The verification is local and sends no licence or usage data. See
+[Offline Fleet licence verification](../docs/licence-verification.md).
 
 ## Forwarding an operator claim
 
@@ -184,8 +197,8 @@ telemetry, checkpoint proof, and interrupted-transaction recovery.
 
 ## Deny-by-default federation gate (mutual-TLS peers)
 
-For cross-organisation or WAN peers, gate every poll: install the `[mtls]`
-extra and give that peer a `trust` object containing `federation_store` (the
+For cross-organisation or WAN peers, gate every poll: give that peer a `trust`
+object containing `federation_store` (the
 operator-confirmed peered-domain policy) plus `config`. The referenced trust
 config pins each peer's certificate and the domain/namespace/signing-key it is
 followed under:

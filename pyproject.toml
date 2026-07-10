@@ -12,7 +12,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapse-channel-fleet"
-version = "0.7.0"
+version = "0.8.0"
 description = "Multi-machine fleet fabric for SYNAPSE CHANNEL: durable hub-to-hub sync daemon, fleet operations tooling (commercial tier)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,13 +28,12 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 dependencies = [
+  "cryptography>=49.0.0",
   "synapse-channel==0.98.26",
 ]
 
 [project.optional-dependencies]
-mtls = [
-  "cryptography>=42.0",
-]
+mtls = []
 dev = [
   "ruff>=0.15.9",
   "mypy>=1.20.0",
@@ -42,7 +41,7 @@ dev = [
   "pytest-cov>=5.0",
   "pytest-asyncio>=0.23",
   "bandit>=1.7",
-  "cryptography>=42.0",
+  "cryptography>=49.0.0",
 ]
 
 [project.scripts]

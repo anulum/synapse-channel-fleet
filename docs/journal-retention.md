@@ -43,8 +43,8 @@ The optional configuration object sets positive integer rotation limits:
 ```
 
 These are the defaults when `journal` is omitted. Reaching either limit seals
-the active file. No configuration in version 1 schedules deletion, and the
-daemon never invokes prune automatically.
+the active file. No Fleet configuration schedules deletion, and the daemon
+never invokes prune automatically.
 
 ## Checkpoint and restart contract
 

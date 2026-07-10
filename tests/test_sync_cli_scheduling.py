@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from synapse_channel.core.persistence import StoredEvent
 
+from licence_test_support import write_licence_material
 from synapse_fleet import cli
 from synapse_fleet.fleet_config import load_fleet_config
 
@@ -38,6 +39,7 @@ def two_event_transport(monkeypatch):
 
 def test_budget_flags_report_resumable_partial_progress(tmp_path, two_event_transport, capsys):
     state = tmp_path / "state"
+    licence = write_licence_material(tmp_path, hub_limit=2)
     argv = [
         "sync",
         "run",
@@ -47,6 +49,10 @@ def test_budget_flags_report_resumable_partial_progress(tmp_path, two_event_tran
         "fleet-a",
         "--peer",
         "hub-b=ws://peer:8876",
+        "--licence-file",
+        str(licence.licence_path),
+        "--licence-trust-store",
+        str(licence.trust_path),
         "--max-concurrency",
         "2",
         "--max-pages",
@@ -93,6 +99,7 @@ def test_budget_flags_report_resumable_partial_progress(tmp_path, two_event_tran
     ],
 )
 def test_invalid_scheduler_limits_exit_two(tmp_path, capsys, flag, value, match):
+    licence = write_licence_material(tmp_path, hub_limit=2)
     code = cli.main(
         [
             "sync",
@@ -103,6 +110,10 @@ def test_invalid_scheduler_limits_exit_two(tmp_path, capsys, flag, value, match)
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
+            "--licence-file",
+            str(licence.licence_path),
+            "--licence-trust-store",
+            str(licence.trust_path),
             flag,
             value,
             "--once",
@@ -147,6 +158,7 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
     example = json.loads((ROOT / "deploy" / "fleet.example.json").read_text(encoding="utf-8"))
 
     assert "LoadCredential=peer:/etc/synapse-fleet/credentials/%i" in unit
+    assert "signed licence" in unit
     assert "--config /etc/synapse-fleet/%i.json" in unit
     assert "FLEET_TOKEN" not in unit
     assert "EnvironmentFile=" not in unit
@@ -158,9 +170,14 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
         "max_events": 5000,
         "max_peer_seconds": 10.0,
     }
+    assert example["version"] == 2
+    assert example["licence_file"] == "credential:peer_fleet.licence.json"
+    assert example["licence_trust_store"] == "/etc/synapse-fleet/licence-trust.json"
     parsed = load_fleet_config(
         ROOT / "deploy/fleet.example.json",
         credentials_directory=tmp_path / "runtime-credentials",
     )
     assert [peer.peer_id for peer in parsed.peers] == ["hubB", "hubC"]
+    assert parsed.licence_file == tmp_path / "runtime-credentials/peer_fleet.licence.json"
+    assert str(parsed.licence_trust_store) == "/etc/synapse-fleet/licence-trust.json"
     assert parsed.peers[0].token_file == tmp_path / "runtime-credentials/peer_hubB.token"

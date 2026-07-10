@@ -20,15 +20,17 @@ The complete deployable example is
 [`deploy/fleet.example.json`](../deploy/fleet.example.json). JSON is
 non-secret: a bearer value is never valid in this document.
 
-## Version 1 schema
+## Version 2 schema
 
 The root object has exactly these fields:
 
 | Field | Contract |
 | --- | --- |
-| `version` | Integer `1`; booleans and unknown versions fail. |
+| `version` | Integer `2`; booleans and unknown versions fail. |
 | `local_id` | Non-empty identity presented to every peer. |
 | `state_dir` | Durable mirror/status directory; relative paths resolve beside the JSON file. |
+| `licence_file` | Owner-only offline signed licence; a path or `credential:NAME`. |
+| `licence_trust_store` | Operator-controlled Ed25519 public-key trust store. |
 | `scheduler` | Exact bounded-work object described below. |
 | `journal` | Optional exact rotation limits; bounded defaults apply when omitted. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
@@ -66,6 +68,12 @@ Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,
 `password`, or `bearer` fail before daemon construction. Diagnostics name the
 field and peer, never its value.
+
+Before token or trust inputs are read, Fleet verifies the licence signature,
+product, tier, validity interval, signing-key revocation, and configured hub
+count entirely offline. See
+[Offline Fleet licence verification](licence-verification.md) for the exact
+signed format, file modes, key rotation, and failure behaviour.
 
 ## Token-file contract
 
@@ -107,6 +115,13 @@ source is `hubB.token`, configure:
 "token_file": "credential:peer_hubB.token"
 ```
 
+The same directory carries the named-licensee licence. If the source is
+`fleet.licence.json`, configure:
+
+```json
+"licence_file": "credential:peer_fleet.licence.json"
+```
+
 `credential:NAME` resolves only inside systemd's
 `$CREDENTIALS_DIRECTORY` (or the explicit `--credentials-dir` used by
 `config validate`). It cannot contain a slash or escape that directory. The
@@ -122,8 +137,10 @@ deployment requirement.
 
 The old `sync run --state-dir ... --local-id ... --peer ...` flags remain for
 one compatibility window and pass through one converter. It emits a
-deprecation warning. Global `--interval`, `--limit`, trust flags, scheduler
-flags, and especially inline `--token` cannot be mixed with `--config`.
+deprecation warning and requires explicit `--licence-file` plus
+`--licence-trust-store`; licence enforcement cannot be bypassed through the
+legacy path. Global `--interval`, `--limit`, trust flags, scheduler flags, and
+especially inline `--token` cannot be mixed with `--config`.
 
 An inline legacy token is process-visible by definition. Do not use that path
 for a service. The systemd unit and all new examples use only versioned config

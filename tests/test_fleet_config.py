@@ -20,9 +20,11 @@ from synapse_fleet.journal_policy import (
 
 def _document():
     return {
-        "version": 1,
+        "version": 2,
         "local_id": "fleet-a",
         "state_dir": "state",
+        "licence_file": "fleet.licence.json",
+        "licence_trust_store": "licence-trust.json",
         "scheduler": {
             "max_concurrency": 2,
             "max_pages": 4,
@@ -62,6 +64,8 @@ def test_valid_config_preserves_distinct_peer_settings_and_relative_paths(tmp_pa
 
     assert config.local_id == "fleet-a"
     assert config.state_dir == tmp_path / "state"
+    assert config.licence_file == tmp_path / "fleet.licence.json"
+    assert config.licence_trust_store == tmp_path / "licence-trust.json"
     assert config.scheduler.max_concurrency == 2
     assert config.scheduler.max_pages == 4
     assert config.scheduler.max_events == 100
@@ -83,6 +87,7 @@ def test_absolute_paths_are_not_rebased(tmp_path):
     document = _document()
     document["state_dir"] = str(tmp_path / "absolute-state")
     document["peers"][0]["token_file"] = str(tmp_path / "token")
+    document["licence_file"] = str(tmp_path / "fleet.licence.json")
 
     config = _parse(tmp_path, document)
 
@@ -93,13 +98,16 @@ def test_absolute_paths_are_not_rebased(tmp_path):
 def test_systemd_credential_reference_uses_explicit_or_environment_directory(tmp_path, monkeypatch):
     document = _document()
     document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+    document["licence_file"] = "credential:fleet.licence.json"
 
     explicit = _parse(tmp_path, document, credentials_directory=tmp_path / "explicit")
     assert explicit.peers[0].token_file == tmp_path / "explicit/peer_hub-b.token"
+    assert explicit.licence_file == tmp_path / "explicit/fleet.licence.json"
 
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path / "environment"))
     inherited = _parse(tmp_path, document)
     assert inherited.peers[0].token_file == tmp_path / "environment/peer_hub-b.token"
+    assert inherited.licence_file == tmp_path / "environment/fleet.licence.json"
 
 
 def test_systemd_credential_reference_requires_a_safe_runtime_directory(tmp_path, monkeypatch):
@@ -147,7 +155,9 @@ def test_duplicate_peer_ids_and_json_fields_are_rejected(tmp_path):
     [
         (lambda document: document.update(extra=True), "unknown fields: extra"),
         (lambda document: document.pop("state_dir"), "missing fields: state_dir"),
-        (lambda document: document.update(version=2), "unsupported fleet config version"),
+        (lambda document: document.pop("licence_file"), "missing fields: licence_file"),
+        (lambda document: document.update(version=1), "unsupported fleet config version"),
+        (lambda document: document.update(version=3), "unsupported fleet config version"),
         (lambda document: document.update(version=True), "unsupported fleet config version"),
         (lambda document: document.update(local_id=" "), "local_id"),
         (lambda document: document.update(scheduler=[]), "scheduler must be an object"),

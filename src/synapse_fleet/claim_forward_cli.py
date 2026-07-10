@@ -34,6 +34,7 @@ from synapse_fleet.claim_forwarding import (
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
+from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
@@ -125,6 +126,11 @@ def _find_peer(
 ) -> tuple[FleetConfig, PeerConfig]:
     """Load strict config and return the selected unique peer."""
     config = load_fleet_config(config_path, credentials_directory=credentials_dir)
+    verify_licence(
+        config.licence_file,
+        config.licence_trust_store,
+        required_hubs=len(config.peers) + 1,
+    )
     peer = next((candidate for candidate in config.peers if candidate.peer_id == peer_id), None)
     if peer is None:
         raise ForwardCommandError(f"fleet config has no peer {peer_id!r}")
@@ -219,6 +225,7 @@ def _run_claim(args: argparse.Namespace) -> int:
         FleetConfigError,
         FleetTrustError,
         ForwardCommandError,
+        LicenceError,
         PinnedTransportError,
         TokenSourceError,
         ValueError,

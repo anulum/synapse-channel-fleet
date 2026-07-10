@@ -12,11 +12,22 @@ import json
 import pytest
 from synapse_channel.core.persistence import StoredEvent
 
+from licence_test_support import write_licence_material
 from synapse_fleet import cli
 
 
 def _event(seq):
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload={"n": seq})
+
+
+def _licence_args(tmp_path, *, hub_limit=8):
+    material = write_licence_material(tmp_path, hub_limit=hub_limit)
+    return [
+        "--licence-file",
+        str(material.licence_path),
+        "--licence-trust-store",
+        str(material.trust_path),
+    ]
 
 
 @pytest.fixture()
@@ -50,6 +61,7 @@ def test_sync_run_once_mirrors_and_writes_status(tmp_path, fake_transport):
             "hub-b=ws://peer:8876",
             "--token",
             "secret-token",
+            *_licence_args(tmp_path),
             "--once",
         ]
     )
@@ -76,6 +88,7 @@ def test_sync_run_resumes_on_second_invocation(tmp_path, fake_transport):
         "fleet-a",
         "--peer",
         "hub-b=ws://peer:8876",
+        *_licence_args(tmp_path),
         "--once",
     ]
     assert cli.main(argv) == 0
@@ -99,6 +112,7 @@ def test_status_human_and_json(tmp_path, fake_transport, capsys):
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
+            *_licence_args(tmp_path),
             "--once",
         ]
     )
@@ -294,6 +308,7 @@ def test_sync_run_requires_both_trust_flags_together(tmp_path, fake_transport, c
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
+            *_licence_args(tmp_path),
             "--once",
             "--trust-config",
             str(tmp_path / "t.json"),
@@ -394,6 +409,7 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch,
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
+            *_licence_args(tmp_path),
             "--once",
             "--federation-store",
             str(store),
@@ -429,6 +445,7 @@ def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
+            *_licence_args(tmp_path),
             "--once",
         ]
     )
@@ -699,6 +716,7 @@ def test_multiple_peers_are_followed(tmp_path, monkeypatch):
             "hub-b=ws://b:8876",
             "--peer",
             "hub-c=ws://c:8876",
+            *_licence_args(tmp_path, hub_limit=3),
             "--once",
         ]
     )

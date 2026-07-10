@@ -7,10 +7,10 @@
 # SYNAPSE Fleet — per-peer sync daemon (systemd template unit)
 #
 # Instance name = the local fleet identity. Non-secret runtime settings come
-# from /etc/synapse-fleet/%i.json. Peer bearer files under
-# /etc/synapse-fleet/credentials/%i are copied into systemd's protected,
-# read-only credential directory with the `peer_` prefix. No secret is placed
-# in the environment or ExecStart argv.
+# from /etc/synapse-fleet/%i.json. Peer bearer files and the signed licence
+# under /etc/synapse-fleet/credentials/%i are copied into systemd's protected,
+# read-only credential directory with the `peer_` prefix. No credential is
+# placed in the environment or ExecStart argv.
 [Unit]
 Description=SYNAPSE fleet sync daemon (%i)
 After=network-online.target

@@ -78,6 +78,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="deprecated inline bearer token (process-visible; use config token_file)",
     )
+    run.add_argument(
+        "--licence-file",
+        default=None,
+        help="deprecated path to an owner-only signed Fleet licence",
+    )
+    run.add_argument(
+        "--licence-trust-store",
+        default=None,
+        help="deprecated path to licence-signing public keys",
+    )
     run.add_argument("--limit", type=int, default=None, help="deprecated events per poll page")
     run.add_argument(
         "--interval", type=float, default=None, help="deprecated seconds between cycles"

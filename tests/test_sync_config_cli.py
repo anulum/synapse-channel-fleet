@@ -9,9 +9,11 @@
 
 import json
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
+from licence_test_support import write_licence_material
 from synapse_fleet import cli
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.sync_cli_config import _runtime_from_config, resolve_sync_config
@@ -25,10 +27,22 @@ def _write_token(path, value, mode=0o600):
 
 
 def _write_config(tmp_path, peers=None):
+    configured_peers = peers or [
+        {
+            "id": "hub-b",
+            "uri": "ws://peer-b:8876",
+            "token_file": str(tmp_path / "hub-b.token"),
+            "interval": 2.0,
+            "limit": 5,
+        }
+    ]
+    licence = write_licence_material(tmp_path, hub_limit=len(configured_peers) + 1)
     document = {
-        "version": 1,
+        "version": 2,
         "local_id": "fleet-a",
         "state_dir": str(tmp_path / "state"),
+        "licence_file": str(licence.licence_path),
+        "licence_trust_store": str(licence.trust_path),
         "scheduler": {
             "max_concurrency": 2,
             "max_pages": 3,
@@ -39,16 +53,7 @@ def _write_config(tmp_path, peers=None):
             "segment_max_bytes": 4096,
             "segment_max_events": 17,
         },
-        "peers": peers
-        or [
-            {
-                "id": "hub-b",
-                "uri": "ws://peer-b:8876",
-                "token_file": str(tmp_path / "hub-b.token"),
-                "interval": 2.0,
-                "limit": 5,
-            }
-        ],
+        "peers": configured_peers,
     }
     path = tmp_path / "fleet.json"
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -80,7 +85,7 @@ def test_config_validate_and_sync_run_use_only_per_peer_token_files(
 
     assert cli.main(["config", "validate", str(config_path)]) == 0
     validation = capsys.readouterr()
-    assert "valid fleet config version 1" in validation.out
+    assert "valid fleet config version 2" in validation.out
     assert secret not in validation.out + validation.err
 
     assert cli.main(["sync", "run", "--config", str(config_path), "--once"]) == 0
@@ -153,6 +158,7 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
     tmp_path, recording_transport, capsys
 ):
     secret = "legacy-secret"
+    licence = write_licence_material(tmp_path, hub_limit=2)
     assert (
         cli.main(
             [
@@ -166,6 +172,10 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
                 "hub-b=ws://peer-b:8876",
                 "--token",
                 secret,
+                "--licence-file",
+                str(licence.licence_path),
+                "--licence-trust-store",
+                str(licence.trust_path),
                 "--once",
             ]
         )
@@ -182,6 +192,26 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
 def test_legacy_mode_reports_missing_required_fields(tmp_path, capsys):
     assert cli.main(["sync", "run", "--state-dir", str(tmp_path), "--once"]) == 2
     assert "require --state-dir, --local-id" in capsys.readouterr().err
+
+
+def test_legacy_mode_cannot_bypass_licence_admission(tmp_path, capsys):
+    assert (
+        cli.main(
+            [
+                "sync",
+                "run",
+                "--state-dir",
+                str(tmp_path / "state"),
+                "--local-id",
+                "fleet-a",
+                "--peer",
+                "hub-b=ws://peer:8876",
+                "--once",
+            ]
+        )
+        == 2
+    )
+    assert "require --licence-file and --licence-trust-store" in capsys.readouterr().err
 
 
 def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
@@ -209,7 +239,12 @@ def test_systemd_credential_reference_is_validated_via_cli_override(
     credential_dir.mkdir()
     _write_token(credential_dir / "peer_hub-b.token", "credential-secret")
     config_path, document = _write_config(tmp_path)
+    source_licence = Path(document["licence_file"])
+    runtime_licence = credential_dir / "fleet.licence.json"
+    runtime_licence.write_bytes(source_licence.read_bytes())
+    runtime_licence.chmod(0o400)
     document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+    document["licence_file"] = "credential:fleet.licence.json"
     config_path.write_text(json.dumps(document), encoding="utf-8")
 
     assert (
@@ -313,6 +348,7 @@ def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values():
 
 
 def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
+    licence = write_licence_material(tmp_path, hub_limit=2)
     runtime = resolve_sync_config(
         Namespace(
             config=None,
@@ -320,6 +356,8 @@ def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
             local_id="fleet-a",
             peer=[("hub-b", "ws://peer:8876")],
             token=None,
+            licence_file=str(licence.licence_path),
+            licence_trust_store=str(licence.trust_path),
             limit=None,
             interval=None,
             federation_store=None,
@@ -337,6 +375,7 @@ def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
 
 
 def test_legacy_runtime_preserves_explicit_limits_and_paired_trust(tmp_path, monkeypatch):
+    licence = write_licence_material(tmp_path, hub_limit=2)
     sentinel = object()
     calls = []
 
@@ -351,6 +390,8 @@ def test_legacy_runtime_preserves_explicit_limits_and_paired_trust(tmp_path, mon
         "local_id": "fleet-a",
         "peer": [("hub-b", "wss://peer:8876")],
         "token": None,
+        "licence_file": str(licence.licence_path),
+        "licence_trust_store": str(licence.trust_path),
         "limit": 23,
         "interval": 2,
         "federation_store": str(tmp_path / "federation.json"),

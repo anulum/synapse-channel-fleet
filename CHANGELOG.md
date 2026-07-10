@@ -13,6 +13,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- Offline Ed25519 licence admission for configured daemon and claim-forward
+  starts. Strict signed documents bind the product, named licensee, team or
+  enterprise tier, validity interval, and hub-count limit. A versioned local
+  public-key store supports overlap rotation and immediate revocation; unsafe
+  file modes, duplicate or unknown JSON fields, untrusted keys, bad signatures,
+  clock violations, and undersized hub grants fail before peer credentials or
+  network work. `config validate` exercises the same no-phone-home gate used at
+  runtime, and the systemd example loads the licence through its protected
+  credential directory. Mandatory licence references advance the Fleet runtime
+  configuration schema to version 2; version 1 is rejected explicitly instead
+  of being silently reinterpreted.
 - FBL-FLEET-08 bounded journal segments, versioned observed-state checkpoints,
   and explicit checkpoint-proven retention. Per-peer active JSONL files rotate
   at configured byte/event limits into owner-read-only immutable segments with

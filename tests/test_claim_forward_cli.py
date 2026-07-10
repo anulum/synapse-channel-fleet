@@ -14,19 +14,23 @@ import pytest
 from synapse_channel.core.multihub_claim_transport import ClaimForwardError
 from synapse_channel.core.multihub_claim_wire import ClaimForwardResult
 
+from licence_test_support import write_licence_material
 from synapse_fleet import claim_forward_cli, cli
 from trust_test_support import make_certificate, make_federation_store, write_trust_file
 
 
 def _setup(tmp_path, *, with_token=True):
+    licence = write_licence_material(tmp_path, hub_limit=2)
     token_path = tmp_path / "owner.token"
     if with_token:
         token_path.write_text("OWNER-SECRET", encoding="utf-8")
         token_path.chmod(0o600)
     document = {
-        "version": 1,
+        "version": 2,
         "local_id": "edge",
         "state_dir": str(tmp_path / "state"),
+        "licence_file": str(licence.licence_path),
+        "licence_trust_store": str(licence.trust_path),
         "scheduler": {
             "max_concurrency": 1,
             "max_pages": 1,

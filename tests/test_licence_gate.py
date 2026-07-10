@@ -1,0 +1,390 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — offline licence verification tests
+"""Exercise signed scope, trust rotation, file safety, and refusal paths."""
+
+import base64
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from licence_test_support import (
+    licence_document,
+    sign_document,
+    trust_document,
+    write_json,
+    write_licence_material,
+)
+from synapse_fleet.licence_gate import LicenceError, verify_licence
+
+NOW = 2_000_000_000
+
+
+def _rewrite_licence(material, document):
+    write_json(material.licence_path, document, 0o600)
+
+
+def _rewrite_trust(material, document):
+    write_json(material.trust_path, document, 0o644)
+
+
+def test_valid_signed_scope_is_detached_and_perpetual_expiry_is_supported(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW, hub_limit=3, expires_at=None)
+
+    verified = verify_licence(
+        material.licence_path,
+        material.trust_path,
+        required_hubs=3,
+        clock=lambda: NOW,
+    )
+
+    assert verified.licence_id == "lic-test-001"
+    assert verified.licensee_id == "licensee-test"
+    assert verified.tier == "team"
+    assert verified.issued_at == verified.not_before == NOW
+    assert verified.expires_at is None
+    assert verified.hub_limit == 3
+    assert verified.key_id == material.key_id
+
+
+def test_payload_tampering_and_a_different_signing_key_fail_closed(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW)
+    tampered = dict(material.document)
+    tampered["hub_limit"] = 100
+    _rewrite_licence(material, tampered)
+    with pytest.raises(LicenceError, match="signature does not verify"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=2,
+            clock=lambda: NOW,
+        )
+
+    other = Ed25519PrivateKey.generate()
+    _rewrite_licence(material, licence_document(other, now=NOW))
+    with pytest.raises(LicenceError, match="signature key is not trusted"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=2,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda document: document.update(product="other"), "different product"),
+        (lambda document: document.update(tier="indie"), "tier is unsupported"),
+        (lambda document: document.update(version=2), "schema version"),
+        (
+            lambda document: document.update(issued_at=NOW + 301, not_before=NOW + 301),
+            "issued_at is in the future",
+        ),
+        (lambda document: document.update(not_before=NOW + 301), "not yet valid"),
+        (
+            lambda document: document.update(
+                issued_at=NOW - 1000,
+                not_before=NOW - 1000,
+                expires_at=NOW - 301,
+            ),
+            "has expired",
+        ),
+        (
+            lambda document: document.update(issued_at=NOW, not_before=NOW - 1),
+            "not_before must not precede",
+        ),
+        (
+            lambda document: document.update(not_before=NOW, expires_at=NOW),
+            "expires_at must be later",
+        ),
+        (lambda document: document.update(hub_limit=0), "hub_limit must be a positive integer"),
+        (lambda document: document.update(hub_limit=True), "hub_limit must be a positive integer"),
+    ],
+)
+def test_resigned_invalid_scope_is_refused_for_its_exact_reason(tmp_path, mutate, match):
+    material = write_licence_material(tmp_path, now=NOW)
+    document = dict(material.document)
+    mutate(document)
+    _rewrite_licence(material, sign_document(document, material.private_key))
+
+    with pytest.raises(LicenceError, match=match):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+def test_configured_fleet_cannot_exceed_the_signed_hub_limit(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW, hub_limit=2)
+    with pytest.raises(LicenceError, match="hub limit is below"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=3,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize("required_hubs", [0, -1, True, 1.5])
+def test_required_hub_count_must_be_an_exact_positive_integer(tmp_path, required_hubs):
+    material = write_licence_material(tmp_path, now=NOW)
+    with pytest.raises(LicenceError, match="required_hubs"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=required_hubs,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize("clock_value", [float("nan"), float("inf"), True, "now"])
+def test_verification_clock_must_be_finite(tmp_path, clock_value):
+    material = write_licence_material(tmp_path, now=NOW)
+    with pytest.raises(LicenceError, match="clock must be finite"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: clock_value,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda trust: trust.update(version=2), "trust-store version"),
+        (lambda trust: trust.update(version=True), "trust-store version"),
+        (lambda trust: trust.update(keys=[]), "non-empty list"),
+        (lambda trust: trust.update(keys=["bad"]), "key 0 must be an object"),
+        (lambda trust: trust["keys"][0].update(extra=1), "unknown fields: extra"),
+        (lambda trust: trust["keys"][0].pop("key_id"), "missing fields: key_id"),
+        (lambda trust: trust["keys"][0].update(algorithm="rsa"), "unsupported algorithm"),
+        (lambda trust: trust["keys"][0].update(revoked="false"), "must be a boolean"),
+        (lambda trust: trust["keys"][0].update(key_id="sha256:" + "0" * 64), "does not match"),
+        (lambda trust: trust["keys"][0].update(public_key="!"), "valid base64"),
+        (
+            lambda trust: trust["keys"][0].update(
+                public_key=base64.b64encode(b"short").decode("ascii")
+            ),
+            "decode to 32 bytes",
+        ),
+    ],
+)
+def test_trust_store_schema_and_key_material_are_strict(tmp_path, mutate, match):
+    material = write_licence_material(tmp_path, now=NOW)
+    trust = trust_document(material.private_key)
+    mutate(trust)
+    _rewrite_trust(material, trust)
+
+    with pytest.raises(LicenceError, match=match):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+def test_revoked_and_duplicate_trust_keys_are_refused(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW, revoked=True)
+    with pytest.raises(LicenceError, match="signature key is revoked"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    trust = trust_document(material.private_key)
+    trust["keys"].append(dict(trust["keys"][0]))
+    _rewrite_trust(material, trust)
+    with pytest.raises(LicenceError, match="duplicate key_id"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda document: document.update(extra=1), "unknown fields: extra"),
+        (lambda document: document.pop("licence_id"), "missing fields: licence_id"),
+        (lambda document: document.update(licence_id=""), "licence_id must be"),
+        (lambda document: document.update(licensee_id="x\n"), "control characters"),
+        (lambda document: document.update(issued_at=True), "issued_at must be"),
+        (lambda document: document.update(not_before=-1), "not_before must be"),
+        (lambda document: document.update(expires_at=True), "expires_at must be"),
+        (lambda document: document.update(signature=[]), "signature must be an object"),
+    ],
+)
+def test_licence_schema_is_exact_without_coercion(tmp_path, mutate, match):
+    material = write_licence_material(tmp_path, now=NOW)
+    document = dict(material.document)
+    mutate(document)
+    if "signature" in document and isinstance(document["signature"], dict):
+        document = sign_document(document, material.private_key)
+    _rewrite_licence(material, document)
+
+    with pytest.raises(LicenceError, match=match):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda signature: signature.update(extra=1), "unknown fields: extra"),
+        (lambda signature: signature.pop("key_id"), "missing fields: key_id"),
+        (lambda signature: signature.update(version=2), "signature version"),
+        (lambda signature: signature.update(version=True), "signature version"),
+        (lambda signature: signature.update(algorithm="rsa"), "unsupported algorithm"),
+        (lambda signature: signature.update(key_id=""), "key_id must be"),
+        (lambda signature: signature.update(value="!"), "valid base64"),
+        (
+            lambda signature: signature.update(value=base64.b64encode(b"short").decode("ascii")),
+            "decode to 64 bytes",
+        ),
+        (
+            lambda signature: signature.update(value=base64.b64encode(b"x" * 64).decode("ascii")),
+            "does not verify",
+        ),
+    ],
+)
+def test_signature_envelope_is_strict_and_verified(tmp_path, mutate, match):
+    material = write_licence_material(tmp_path, now=NOW)
+    document = dict(material.document)
+    signature = dict(document["signature"])
+    mutate(signature)
+    document["signature"] = signature
+    _rewrite_licence(material, document)
+
+    with pytest.raises(LicenceError, match=match):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+@pytest.mark.parametrize("target", ["licence", "trust"])
+def test_duplicate_json_fields_and_non_object_roots_are_rejected(tmp_path, target):
+    material = write_licence_material(tmp_path, now=NOW)
+    path = material.licence_path if target == "licence" else material.trust_path
+    path.write_text('{"version":1,"version":1}', encoding="utf-8")
+    path.chmod(0o600 if target == "licence" else 0o644)
+    with pytest.raises(LicenceError, match="repeats field"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(LicenceError, match="must be a JSON object"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+def test_file_modes_symlinks_size_and_availability_are_enforced(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW)
+    trust_directory = tmp_path / "trust-directory"
+    trust_directory.mkdir()
+    with pytest.raises(LicenceError, match="must be a regular file"):
+        verify_licence(
+            material.licence_path,
+            trust_directory,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    material.licence_path.chmod(0o644)
+    with pytest.raises(LicenceError, match="mode 0400 or 0600"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    material.licence_path.chmod(0o600)
+    material.trust_path.chmod(0o666)
+    with pytest.raises(LicenceError, match="not group/world-writable"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    material.trust_path.chmod(0o644)
+    material.licence_path.unlink()
+    material.licence_path.symlink_to(material.trust_path)
+    with pytest.raises(LicenceError, match="licence file is unavailable"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    material.licence_path.unlink()
+    material.licence_path.write_bytes(b"x" * (256 * 1024 + 1))
+    material.licence_path.chmod(0o600)
+    with pytest.raises(LicenceError, match="exceeds"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    material.licence_path.unlink()
+    with pytest.raises(LicenceError, match="licence file is unavailable"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
+def test_invalid_utf8_and_unreadable_trust_mode_are_rejected(tmp_path):
+    material = write_licence_material(tmp_path, now=NOW)
+    material.licence_path.write_bytes(b"\xff")
+    with pytest.raises(LicenceError, match="not valid UTF-8 JSON"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+    _rewrite_licence(material, material.document)
+    material.trust_path.chmod(0o200)
+    with pytest.raises(LicenceError, match="trust store is unavailable"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )

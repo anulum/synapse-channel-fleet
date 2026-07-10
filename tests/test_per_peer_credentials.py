@@ -19,6 +19,8 @@ from synapse_channel.core.auth import TokenAuthenticator
 from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.persistence import EventStore
 
+from licence_test_support import write_licence_material
+
 
 def _free_port():
     with socket.socket() as probe:
@@ -93,13 +95,16 @@ async def test_real_process_uses_distinct_tokens_without_argv_status_or_log_leak
                 }
             )
         state_dir = tmp_path / "state"
+        licence = write_licence_material(tmp_path, hub_limit=3)
         config_path = tmp_path / "fleet.json"
         config_path.write_text(
             json.dumps(
                 {
-                    "version": 1,
+                    "version": 2,
                     "local_id": "fleet-process",
                     "state_dir": str(state_dir),
+                    "licence_file": str(licence.licence_path),
+                    "licence_trust_store": str(licence.trust_path),
                     "scheduler": {
                         "max_concurrency": 2,
                         "max_pages": 4,

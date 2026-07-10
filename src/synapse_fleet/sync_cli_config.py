@@ -15,8 +15,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
-from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
+from synapse_fleet.fleet_config import (
+    FLEET_CONFIG_VERSION,
+    FleetConfig,
+    FleetConfigError,
+    load_fleet_config,
+)
 from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.peer_drain import (
     DEFAULT_MAX_DRAIN_EVENTS,
     DEFAULT_MAX_DRAIN_PAGES,
@@ -123,6 +129,11 @@ def _load_peer_trust(config: FleetConfig) -> dict[str, FederationTrust]:
 
 def _runtime_from_config(config: FleetConfig, *, once: bool) -> ResolvedSyncConfig:
     """Validate live inputs and project strict config into daemon wiring."""
+    verify_licence(
+        config.licence_file,
+        config.licence_trust_store,
+        required_hubs=len(config.peers) + 1,
+    )
     links: list[PeerLink] = []
     for peer in config.peers:
         token_source = (
@@ -200,6 +211,15 @@ def _runtime_from_legacy(args: argparse.Namespace) -> ResolvedSyncConfig:
         )
         for peer_id, uri in args.peer
     )
+    licence_file = getattr(args, "licence_file", None)
+    licence_trust_store = getattr(args, "licence_trust_store", None)
+    if not licence_file or not licence_trust_store:
+        raise FleetConfigError("legacy sync flags require --licence-file and --licence-trust-store")
+    verify_licence(
+        licence_file,
+        licence_trust_store,
+        required_hubs=len(links) + 1,
+    )
     if bool(args.trust_config) != bool(args.federation_store):
         raise FleetConfigError("--trust-config and --federation-store must be used together")
     trust_by_peer: dict[str, FederationTrust] = {}
@@ -240,6 +260,8 @@ def _configured_legacy_flags(args: argparse.Namespace) -> list[str]:
         "interval",
         "federation_store",
         "trust_config",
+        "licence_file",
+        "licence_trust_store",
         "max_concurrency",
         "max_pages",
         "max_events",
@@ -292,10 +314,11 @@ def run_config_command(args: argparse.Namespace) -> int:
     try:
         config = load_fleet_config(args.path, credentials_directory=args.credentials_dir)
         runtime = _runtime_from_config(config, once=False)
-    except (FleetConfigError, FleetTrustError, TokenSourceError, ValueError) as exc:
+    except (FleetConfigError, FleetTrustError, LicenceError, TokenSourceError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(
-        f"valid fleet config version 1: local_id={runtime.local_id!r}, peers={len(runtime.links)}"
+        f"valid fleet config version {FLEET_CONFIG_VERSION}: "
+        f"local_id={runtime.local_id!r}, peers={len(runtime.links)}"
     )
     return 0
