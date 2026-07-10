@@ -28,7 +28,7 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 dependencies = [
-  "synapse-channel==0.98.25",
+  "synapse-channel==0.98.26",
 ]
 
 [project.optional-dependencies]

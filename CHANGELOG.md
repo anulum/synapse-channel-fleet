@@ -44,6 +44,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned core to `synapse-channel==0.98.26` (from `0.98.25`):
+  Fleet now consumes the released owner-only atomic federation-store writer,
+  strict deny-by-default store decoder, and epoch-expiry contract used by live
+  trust reload. The release's waiter surfacing and identity-binding repairs are
+  outside Fleet's import surface; no Fleet-consumed journal, follower,
+  transport, TLS, claim-forwarding, or wire-protocol module changed.
 - Replace the unversioned single-value trust fields `signing_key_id` and
   `certfile` with strict version-1 arrays `signing_key_ids` and
   `certfiles`. This permits explicit old/new overlap and rejects unknown
