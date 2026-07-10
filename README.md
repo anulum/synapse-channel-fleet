@@ -57,8 +57,12 @@ production grade.
   `journal verify` reports strict mirror/cursor health; the explicit
   `journal repair-cursor` action can only move an ahead cursor backward to
   the verified journal tail.
-- **`ResilientClaimForwarder`** (library) — retry + idempotency + metrics
-  around the core claim-forward seam for cross-hub claim routing.
+- **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
+  one configured owner and reads its current token/trust generation. Exact
+  request bodies share an in-flight call or a verified live grant through a
+  bounded LRU/TTL; denials and malformed, mismatched, or expired verdicts are
+  never cached. `forward status` exposes cumulative forwarded, granted,
+  denied, failed, retry, and deduplication counters.
 
 ## Build boundary
 
@@ -89,6 +93,23 @@ See [`deploy/fleet.example.json`](deploy/fleet.example.json) and
 [Versioned Fleet configuration](docs/fleet-configuration.md). The former
 global flags remain as one explicitly deprecated compatibility path; an
 inline `--token` is process-visible and is never used by the systemd unit.
+
+Forward one operator claim through its configured owner and inspect the
+durable counters:
+
+```bash
+synapse-fleet forward claim \
+  --config /etc/synapse-fleet/hubA.json \
+  --peer hubB --namespace PROJ --claimant PROJ/operator-1 \
+  --task-id RELEASE-2026-07-10 --claim-file /run/synapse-fleet/claim.json \
+  --json
+synapse-fleet forward status \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+See [Lease-correct claim forwarding](docs/claim-forwarding.md) for exact
+fingerprints, lease/release invalidation, retries, exit codes, and status
+semantics.
 
 Verify durable state while the daemon is stopped:
 

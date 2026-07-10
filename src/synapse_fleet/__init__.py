@@ -14,7 +14,10 @@ and fleet status surfaces. The wire protocol and federation primitives
 stay in the open-source core — this package operates them.
 """
 
+from synapse_fleet.claim_forward_cache import LeaseGrantCache
+from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
 from synapse_fleet.claim_forwarding import (
+    ClaimForwardExhausted,
     ClaimForwardMetrics,
     ResilientClaimForwarder,
     RetryPolicy,
@@ -28,12 +31,15 @@ __version__ = "0.7.0"
 
 __all__ = [
     "BackoffPolicy",
+    "ClaimForwardExhausted",
     "ClaimForwardMetrics",
+    "ClaimForwardProtocolError",
     "DoctorReport",
     "ObservedFleetView",
     "PeerDiagnosis",
     "PeerJournal",
     "PeerLink",
+    "LeaseGrantCache",
     "ResilientClaimForwarder",
     "RetryPolicy",
     "SyncDaemon",

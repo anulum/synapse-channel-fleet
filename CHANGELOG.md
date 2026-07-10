@@ -13,6 +13,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-06 lease-correct claim forwarding and operator CLI. Exact canonical
+  request bodies now deduplicate only while in flight or inside a verified
+  lease/local-TTL bound held by a bounded LRU. Deep owner-result snapshots
+  prevent caller mutation; denials and malformed, mismatched, wrong-owner, or
+  expired results fail closed and never cache. `synapse-fleet forward claim`
+  uses the selected peer's current token and pinned trust generation, while
+  `forward status` persists six cumulative counters atomically. A real secured
+  owner plus non-owning edge acceptance covers the actual CLI subprocess,
+  transport retry, exact retry, competing denial, changed body, early release,
+  explicit invalidation, expiry, successful reclaim, and bounded churn.
 - FBL-FLEET-05 strict version-1 per-peer runtime configuration and
   credential-file transport refresh. `sync run --config` and `config validate`
   reject duplicate IDs/JSON keys, unknown versions/fields, non-finite values,

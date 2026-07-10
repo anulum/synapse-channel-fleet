@@ -5,7 +5,9 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the resilient forwarded-claim client
-"""Retry, idempotency, and metrics over the core forward seam (faked)."""
+"""Exercise retry, exact deduplication, cancellation, and fail-closed metrics."""
+
+import asyncio
 
 import pytest
 from synapse_channel.core.multihub_claim_transport import (
@@ -14,6 +16,8 @@ from synapse_channel.core.multihub_claim_transport import (
     ClaimForwardResult,
 )
 
+from synapse_fleet.claim_forward_cache import LeaseGrantCache
+from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
 from synapse_fleet.claim_forwarding import (
     ClaimForwardExhausted,
     ResilientClaimForwarder,
@@ -21,20 +25,28 @@ from synapse_fleet.claim_forwarding import (
 )
 
 
-def _request(task_id="t1", claimant="alice", namespace="PROJ"):
+def _request(task_id="t1", claimant="alice", namespace="PROJ", note="x"):
     return ClaimForwardRequest(
-        namespace=namespace, claimant=claimant, task_id=task_id, claim={"note": "x"}
+        namespace=namespace,
+        claimant=claimant,
+        task_id=task_id,
+        claim={"task_id": task_id, "note": note},
     )
 
 
-def _granted(task_id="t1", namespace="PROJ"):
+def _granted(task_id="t1", namespace="PROJ", claimant="alice", expiry=1100.0):
     return ClaimForwardResult(
         granted=True,
         task_id=task_id,
         namespace=namespace,
         owner_hub_id="hub-owner",
         detail="granted",
-        grant={"owner": "alice", "lease": 60},
+        grant={
+            "task_id": task_id,
+            "owner": claimant,
+            "lease_expires_at": expiry,
+            "status": "claimed",
+        },
     )
 
 
@@ -68,12 +80,14 @@ async def _sleeper_noop(_delay):
     return None
 
 
-def _forwarder(script, **policy):
+def _forwarder(script, *, clock=None, expected_owner="hub-owner", **policy):
     forward = _Forward(script)
     fwd = ResilientClaimForwarder(
         forward=forward,
         policy=RetryPolicy(**policy) if policy else RetryPolicy(),
         sleeper=_sleeper_noop,
+        expected_owner_hub_id=expected_owner,
+        cache=LeaseGrantCache(clock=clock or (lambda: 1000.0)),
     )
     return fwd, forward
 
@@ -129,8 +143,9 @@ async def test_idempotent_regrant_skips_the_network():
     fwd, forward = _forwarder([_granted()])
     first = await fwd.forward_claim(_request())
     second = await fwd.forward_claim(_request())
-    assert first is second
-    assert len(forward.calls) == 1, "same (namespace, task, claimant) must not re-forward"
+    assert first == second
+    assert first is not second
+    assert len(forward.calls) == 1, "the same exact request must not re-forward"
     assert fwd.metrics.deduplicated == 1
     assert fwd.metrics.forwarded == 1
 
@@ -163,6 +178,7 @@ async def test_backoff_delays_are_scheduled_between_retries():
         forward=forward,
         policy=RetryPolicy(attempts=3, initial_backoff=1.0, factor=2.0, max_backoff=10.0),
         sleeper=recording_sleeper,
+        cache=LeaseGrantCache(clock=lambda: 1000.0),
     )
     await fwd.forward_claim(_request())
     assert delays == [1.0, 2.0]
@@ -173,15 +189,25 @@ def test_backoff_sequence_is_capped():
     assert [policy.backoff(n) for n in range(1, 5)] == [1.0, 3.0, 9.0, 9.0]
     with pytest.raises(ValueError, match="retry_index"):
         policy.backoff(0)
+    with pytest.raises(ValueError, match="retry_index"):
+        policy.backoff(True)
+    assert policy.backoff(10_000) == 9.0
 
 
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
         ({"attempts": 0}, "attempts"),
+        ({"attempts": True}, "attempts"),
         ({"initial_backoff": 0.0}, "initial_backoff"),
+        ({"initial_backoff": float("nan")}, "initial_backoff"),
+        ({"initial_backoff": True}, "initial_backoff"),
         ({"factor": 0.5}, "factor"),
+        ({"factor": float("inf")}, "factor"),
+        ({"factor": True}, "factor"),
         ({"initial_backoff": 5.0, "max_backoff": 1.0}, "max_backoff"),
+        ({"max_backoff": float("inf")}, "max_backoff"),
+        ({"max_backoff": True}, "max_backoff"),
     ],
 )
 def test_invalid_policies_are_rejected(kwargs, match):
@@ -195,3 +221,166 @@ async def test_single_attempt_policy_does_not_retry():
         await fwd.forward_claim(_request())
     assert len(forward.calls) == 1
     assert fwd.metrics.retries == 0
+
+
+async def test_changed_claim_body_is_not_deduplicated():
+    fwd, forward = _forwarder([_granted(), _granted()])
+
+    await fwd.forward_claim(_request(note="first"))
+    await fwd.forward_claim(_request(note="changed"))
+
+    assert len(forward.calls) == 2
+    assert fwd.metrics.deduplicated == 0
+
+
+async def test_cache_expires_at_remote_lease_and_reforwards():
+    clock = [1000.0]
+    fwd, forward = _forwarder(
+        [_granted(expiry=1010.0), _granted(expiry=1030.0)],
+        clock=lambda: clock[0],
+    )
+
+    first = await fwd.forward_claim(_request())
+    cached = await fwd.forward_claim(_request())
+    assert cached == first
+    assert cached is not first
+    clock[0] = 1011.0
+    second = await fwd.forward_claim(_request())
+
+    assert second is not first
+    assert len(forward.calls) == 2
+    assert fwd.metrics.deduplicated == 1
+
+
+async def test_observed_release_invalidation_forces_successful_reclaim():
+    fwd, forward = _forwarder([_granted(expiry=1100.0), _granted(expiry=1150.0)])
+
+    await fwd.forward_claim(_request())
+    assert fwd.invalidate("PROJ", "t1", "alice") == 1
+    reclaimed = await fwd.forward_claim(_request())
+
+    assert reclaimed.granted is True
+    assert len(forward.calls) == 2
+    assert fwd.invalidate("PROJ", "missing") == 0
+
+
+async def test_concurrent_exact_requests_share_one_inflight_transport():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+
+    async def forward(_request):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await release.wait()
+        return _granted()
+
+    fwd = ResilientClaimForwarder(
+        forward=forward,
+        expected_owner_hub_id="hub-owner",
+        cache=LeaseGrantCache(clock=lambda: 1000.0),
+    )
+    first = asyncio.create_task(fwd.forward_claim(_request()))
+    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    second = asyncio.create_task(fwd.forward_claim(_request()))
+    await asyncio.sleep(0)
+    assert fwd.inflight_size == 1
+    release.set()
+    first_result, second_result = await asyncio.gather(first, second)
+    await asyncio.sleep(0)
+
+    assert first_result is second_result
+    assert calls == 1
+    assert fwd.metrics.deduplicated == 1
+    assert fwd.inflight_size == 0
+
+
+async def test_cancelling_one_waiter_does_not_cancel_shared_forward():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def forward(_request):
+        entered.set()
+        await release.wait()
+        return _granted()
+
+    fwd = ResilientClaimForwarder(
+        forward=forward,
+        expected_owner_hub_id="hub-owner",
+        cache=LeaseGrantCache(clock=lambda: 1000.0),
+    )
+    cancelled = asyncio.create_task(fwd.forward_claim(_request()))
+    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    survivor = asyncio.create_task(fwd.forward_claim(_request()))
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    release.set()
+
+    assert (await survivor).granted is True
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        _granted(task_id="wrong"),
+        _granted(namespace="WRONG"),
+        ClaimForwardResult(
+            granted=True,
+            task_id="t1",
+            namespace="PROJ",
+            owner_hub_id="wrong-owner",
+            grant={"task_id": "t1", "owner": "alice", "lease_expires_at": 1100.0},
+        ),
+        _granted(claimant="bob"),
+        _granted(expiry=float("nan")),
+        _granted(expiry=999.0),
+        ClaimForwardResult(
+            granted=True,
+            task_id="t1",
+            namespace="PROJ",
+            owner_hub_id="hub-owner",
+            grant=None,
+        ),
+        ClaimForwardResult(
+            granted=False,
+            task_id="t1",
+            namespace="PROJ",
+            owner_hub_id="hub-owner",
+            grant={"task_id": "t1"},
+        ),
+    ],
+)
+async def test_malformed_or_mismatched_owner_result_fails_closed(result):
+    fwd, _forward = _forwarder([result])
+
+    with pytest.raises(ClaimForwardProtocolError):
+        await fwd.forward_claim(_request())
+
+    assert fwd.metrics.failed == 1
+    assert fwd.metrics.granted == 0
+    assert fwd.cache_size == 0
+
+
+async def test_invalid_request_and_unexpected_failure_count_as_failed():
+    fwd, _forward = _forwarder([])
+    with pytest.raises(ClaimForwardProtocolError):
+        await fwd.forward_claim(_request(note=float("nan")))
+    assert fwd.metrics.failed == 1
+
+    async def broken(_request):
+        raise RuntimeError("bug")
+
+    broken_forwarder = ResilientClaimForwarder(
+        forward=broken,
+        cache=LeaseGrantCache(clock=lambda: 1000.0),
+    )
+    with pytest.raises(RuntimeError, match="bug"):
+        await broken_forwarder.forward_claim(_request())
+    assert broken_forwarder.metrics.failed == 1
+
+
+def test_empty_expected_owner_is_rejected():
+    with pytest.raises(ValueError, match="expected_owner_hub_id"):
+        ResilientClaimForwarder(forward=_Forward([]), expected_owner_hub_id="")

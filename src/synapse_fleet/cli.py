@@ -42,6 +42,7 @@ from synapse_fleet.cert_lifecycle import (
     remove_signing_key,
     set_revoked,
 )
+from synapse_fleet.claim_forward_cli import configure_forward_parser, run_forward_command
 from synapse_fleet.doctor import (
     DEFAULT_CLOCK_SKEW_WARN_SECONDS,
     TlsProber,
@@ -109,6 +110,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     configure_config_parser(commands)
+    configure_forward_parser(commands)
 
     sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")
     actions = sync.add_subparsers(dest="action", required=True)
@@ -525,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "config":
         return run_config_command(args)
+    if args.command == "forward":
+        return run_forward_command(args)
     if args.command == "doctor":
         return _run_doctor(args)
     if args.command == "federation":

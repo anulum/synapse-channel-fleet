@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — strict claim-forward protocol tests
+"""Prove canonical fingerprints and detached owner-verdict validation."""
+
+import pytest
+from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
+
+from synapse_fleet.claim_forward_protocol import (
+    ClaimForwardProtocolError,
+    fingerprint_request,
+    validate_owner_result,
+)
+
+
+def _request(task="t1", claimant="alice", claim=None):
+    return ClaimForwardRequest(
+        namespace="PROJ",
+        claimant=claimant,
+        task_id=task,
+        claim=claim or {"task_id": task, "note": "x", "nested": {"b": 2, "a": 1}},
+    )
+
+
+def _result(request=None, *, expiry=1100.0, grant=None):
+    request = request or _request()
+    return ClaimForwardResult(
+        granted=True,
+        task_id=request.task_id,
+        namespace=request.namespace,
+        owner_hub_id="owner",
+        grant=grant
+        or {
+            "task_id": request.task_id,
+            "owner": request.claimant,
+            "lease_expires_at": expiry,
+        },
+    )
+
+
+def test_fingerprint_is_order_independent_but_covers_the_complete_body():
+    mutable = {"task_id": "t1", "nested": {"a": 1, "b": 2}, "note": "x"}
+    first = fingerprint_request(_request(claim=mutable))
+    reordered = fingerprint_request(
+        _request(claim={"note": "x", "nested": {"b": 2, "a": 1}, "task_id": "t1"})
+    )
+    changed = fingerprint_request(_request(claim={**mutable, "note": "changed"}))
+    mutable["nested"]["a"] = 99
+
+    assert first.digest == reordered.digest
+    assert first.digest != changed.digest
+    assert first.request.claim["nested"] == {"a": 1, "b": 2}
+    assert first.identity == ("PROJ", "t1", "alice")
+
+
+@pytest.mark.parametrize(
+    "claim_request",
+    [
+        ClaimForwardRequest(namespace="", claimant="alice", task_id="t1", claim={}),
+        _request(claim={"value": float("nan")}),
+        _request(claim={"value": object()}),
+        _request(claim={1: "non-string-key"}),
+        _request(claim={"tuple": (1, 2)}),
+    ],
+)
+def test_non_json_or_invalid_requests_fail_closed(claim_request):
+    with pytest.raises(ClaimForwardProtocolError):
+        fingerprint_request(claim_request)
+
+
+def test_shared_and_circular_containers_are_handled_without_recursion():
+    shared_mapping = {"value": 1}
+    shared_list = [shared_mapping]
+    fingerprint = fingerprint_request(
+        _request(
+            claim={"a": shared_mapping, "b": shared_mapping, "c": shared_list, "d": shared_list}
+        )
+    )
+    assert fingerprint.request.claim["a"] == fingerprint.request.claim["b"]
+
+    circular: list[object] = []
+    circular.append(circular)
+    with pytest.raises(ClaimForwardProtocolError, match="finite JSON"):
+        fingerprint_request(_request(claim={"cycle": circular}))
+
+
+def test_validated_grant_and_denial_shapes_are_detached():
+    request = _request()
+    nested = ["original"]
+    grant = _result(
+        request,
+        grant={
+            "task_id": "t1",
+            "owner": "alice",
+            "lease_expires_at": 1100.0,
+            "nested": nested,
+        },
+    )
+    denial = ClaimForwardResult(
+        granted=False,
+        task_id="t1",
+        namespace="PROJ",
+        owner_hub_id="owner",
+        grant=None,
+    )
+
+    snapshot, expiry = validate_owner_result(
+        request,
+        grant,
+        now=1000.0,
+        expected_owner_hub_id="owner",
+    )
+    denied_snapshot, denied_expiry = validate_owner_result(
+        request,
+        denial,
+        now=1000.0,
+        expected_owner_hub_id=None,
+    )
+    nested.append("mutated")
+
+    assert expiry == 1100.0
+    assert snapshot.grant is not None
+    assert snapshot.grant["nested"] == ["original"]
+    assert denied_snapshot == denial
+    assert denied_expiry is None
+
+
+@pytest.mark.parametrize(
+    ("result", "now", "match"),
+    [
+        (
+            ClaimForwardResult(
+                granted=1,
+                task_id="t1",
+                namespace="PROJ",
+                owner_hub_id="owner",
+                grant=None,
+            ),
+            1000.0,
+            "boolean",
+        ),
+        (
+            ClaimForwardResult(
+                granted=False,
+                task_id="t1",
+                namespace="PROJ",
+                owner_hub_id=" ",
+                grant=None,
+            ),
+            1000.0,
+            "identifier",
+        ),
+        (_result(expiry=True), 1000.0, "expiry"),
+        (_result(expiry=float("inf")), 1000.0, "finite JSON"),
+        (_result(grant={"task_id": "t1", "owner": "alice", 1: "bad"}), 1000.0, "keys"),
+        (
+            ClaimForwardResult(
+                granted=True,
+                task_id="t1",
+                namespace="PROJ",
+                owner_hub_id="owner",
+                detail=1,
+                grant={"task_id": "t1", "owner": "alice", "lease_expires_at": 1100.0},
+            ),
+            1000.0,
+            "detail",
+        ),
+        (
+            ClaimForwardResult(
+                granted=True,
+                task_id="t1",
+                namespace="PROJ",
+                owner_hub_id="owner",
+                grant=[],
+            ),
+            1000.0,
+            "grant",
+        ),
+        (_result(), float("nan"), "clock"),
+        (_result(), True, "clock"),
+    ],
+)
+def test_invalid_verdict_primitives_fail_closed(result, now, match):
+    with pytest.raises(ClaimForwardProtocolError, match=match):
+        validate_owner_result(
+            _request(),
+            result,
+            now=now,
+            expected_owner_hub_id=None,
+        )

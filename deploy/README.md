@@ -69,6 +69,34 @@ a direct owner-only `token_file` atomically for live reload. A systemd-managed
 credential is snapshotted at unit start, so replace its source and restart the
 unit to activate that rotation.
 
+## Forwarding an operator claim
+
+Use the same versioned peer configuration for an explicit owner-authorised
+claim. Put only the non-secret claim body in an owner-controlled runtime file:
+
+```bash
+/opt/synapse-fleet/.venv/bin/synapse-fleet forward claim \
+  --config /etc/synapse-fleet/hubA.json \
+  --peer hubB \
+  --namespace PROJ \
+  --claimant PROJ/operator-1 \
+  --task-id RELEASE-2026-07-10 \
+  --claim-file /run/synapse-fleet/release-claim.json \
+  --json
+
+/opt/synapse-fleet/.venv/bin/synapse-fleet forward status \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --json
+```
+
+The command re-reads the selected peer's credential before every transport
+attempt and uses its optional pinned trust snapshot. It exits zero only for a
+verified owner grant. Denial or exhausted transport exits one; invalid input,
+protocol data, configuration/trust preparation, or status-write failure exits
+two. See
+[the claim-forwarding contract](../docs/claim-forwarding.md) for cache and
+early-release invalidation semantics.
+
 ## Fair scheduling and drain budgets
 
 Each peer receives its own next-attempt timestamp. Success schedules that peer

@@ -1,0 +1,117 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Lease-correct claim forwarding
+
+Fleet asks the configured owning hub to decide a claim. The owner remains the
+only authority: Fleet never converts a transport failure, malformed response,
+wrong-hub response, or expired grant into a successful lease.
+
+## Operator command
+
+The claim body is a JSON object. Fleet injects `task_id`; a body that already
+contains a different value is rejected. Duplicate JSON fields, non-object
+documents, non-finite/non-JSON values, and files larger than 1 MiB fail before
+network use.
+
+```json
+{
+  "note": "deploy release 2026-07-10",
+  "ttl": 900,
+  "worktree": "/srv/app",
+  "paths": ["deploy/release.json"]
+}
+```
+
+```bash
+synapse-fleet forward claim \
+  --config /etc/synapse-fleet/hubA.json \
+  --peer hubB \
+  --namespace PROJ \
+  --claimant PROJ/operator-1 \
+  --task-id RELEASE-2026-07-10 \
+  --claim-file /run/synapse-fleet/release-claim.json \
+  --json
+```
+
+The selected peer supplies its URI, token-file reference, and optional pinned
+trust references. The token file is read immediately before every transport
+attempt, so an atomic replacement is effective on the next retry. Bearers never
+belong in the claim file, versioned config, environment, or command line.
+
+Exit status is `0` for a verified grant, `1` for an authoritative denial or
+exhausted transport attempts, and `2` for invalid input, invalid/mismatched
+protocol data, unsafe configuration/trust preparation, or status persistence
+failure.
+
+## Exact deduplication and lease bounds
+
+`ResilientClaimForwarder` fingerprints the complete canonical request:
+namespace, claimant, task id, and every claim-body field. Reordering JSON object
+keys keeps the fingerprint; changing any value produces a new request. Owner
+results are deep-snapshotted so caller mutation cannot alter a cached grant.
+
+Only two states deduplicate:
+
+1. concurrent copies of one exact request share its in-flight transport task;
+2. a verified grant may be reused until the earlier of its authoritative
+   `lease_expires_at` and the local cache TTL.
+
+The default cache holds at most 1,024 entries and applies a 300-second local
+TTL. LRU eviction bounds memory under request churn. Denials, missing/expired
+leases, non-finite fields, mismatched task/namespace/claimant fields, and
+unexpected owner identities never enter the cache.
+
+The CLI constructs a fresh forwarder for each invocation, so it retains no
+grant across processes. A long-lived library consumer must call:
+
+```python
+forwarder.invalidate("PROJ", "RELEASE-2026-07-10", "PROJ/operator-1")
+```
+
+immediately after it observes an authoritative early release. Omitting the
+claimant invalidates every cached body/claimant for that namespace and task.
+This explicit hook is required because an early release ends a lease before
+the expiry carried by the earlier grant; the cache cannot infer an event it has
+not observed.
+
+## Retry and status semantics
+
+Only transport failures retry. Owner denials return immediately. The retry
+policy validates finite positive delays and caps exponential backoff.
+Cancellation of one waiter does not cancel a shared in-flight request.
+
+Each CLI invocation atomically adds six counters to
+`<state_dir>/claim-forward-status.json` under an owner-only lock:
+
+- `forwarded`: uncached operations begun;
+- `granted`: verified owner grants;
+- `denied`: authoritative owner denials;
+- `failed`: transport exhaustion, protocol refusal, or internal failure;
+- `retries`: additional transport attempts;
+- `deduplicated`: live-cache hits and shared in-flight waiters.
+
+```bash
+synapse-fleet forward status \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --json
+```
+
+The status writer uses a separate kernel lock, an owner-only temporary file,
+file `fsync`, atomic replacement, and directory `fsync`. Corrupt status fails
+closed; it is never silently reset.
+
+## Acceptance boundary
+
+The focused two-hub acceptance starts a secured owning hub and a non-owning
+edge hub over real loopback WebSockets. It exercises the real Fleet subprocess,
+versioned config, token file, owner serving policy, transport retry, exact
+retry, competing denial, changed request body, public release, explicit cache
+invalidation, deterministic lease expiry, successful reclaim, and bounded LRU
+churn.

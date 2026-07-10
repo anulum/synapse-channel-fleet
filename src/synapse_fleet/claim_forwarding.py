@@ -5,31 +5,33 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — resilient forwarded-claim client
-"""Retry, idempotency, and metrics around the core claim-forward seam.
+"""Lease-correct retry, exact deduplication, and metrics over Core forwarding.
 
-The open-source core forwards one claim to its owning hub and fails
-closed on any transport error. Production forwarding needs more: a
-transport blip should be retried with backoff, a re-sent request for a
-claim already granted this run must not forward a second time (the grant
-is idempotent on the owner, but a duplicate round-trip is waste and a
-double operator log), a timeout must surface an operator-visible reason,
-and the fleet console needs forwarded/granted/denied/failed counts.
-
-A DENIAL is authoritative and is never retried — only transport failures
-(``ClaimForwardError``) are. The idempotency key is
-``(namespace, task_id, claimant)``: the same tuple returns the cached
-grant without a second network call; a different claimant is a distinct
-forward.
+Transport failures alone are retried. Exact canonical requests share one
+in-flight task and may reuse a strictly correlated grant only while its verified
+lease and the local bounded TTL remain live. Denials and malformed verdicts are
+never cached. Consumers call :meth:`ResilientClaimForwarder.invalidate` when an
+observed release arrives, so a released task is re-authorised by its owner.
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 
 from synapse_channel.core.multihub_claim_transport import ClaimForwardError
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
+
+from synapse_fleet.claim_forward_cache import LeaseGrantCache
+from synapse_fleet.claim_forward_protocol import (
+    ClaimForwardProtocolError,
+    FingerprintedRequest,
+    fingerprint_request,
+    validate_owner_result,
+)
 
 ForwardFn = Callable[[ClaimForwardRequest], Awaitable[ClaimForwardResult]]
 AsyncSleeper = Callable[[float], Awaitable[None]]
@@ -76,14 +78,31 @@ class RetryPolicy:
         ValueError
             If any field is out of range.
         """
+        if isinstance(self.attempts, bool) or not isinstance(self.attempts, int):
+            raise ValueError("attempts must be a positive integer")
         if self.attempts < 1:
             raise ValueError("attempts must be >= 1")
-        if self.initial_backoff <= 0:
-            raise ValueError("initial_backoff must be positive")
-        if self.factor < 1:
-            raise ValueError("factor must be >= 1")
-        if self.max_backoff < self.initial_backoff:
-            raise ValueError("max_backoff must be >= initial_backoff")
+        if (
+            isinstance(self.initial_backoff, bool)
+            or not isinstance(self.initial_backoff, (int, float))
+            or not math.isfinite(self.initial_backoff)
+            or self.initial_backoff <= 0
+        ):
+            raise ValueError("initial_backoff must be positive and finite")
+        if (
+            isinstance(self.factor, bool)
+            or not isinstance(self.factor, (int, float))
+            or not math.isfinite(self.factor)
+            or self.factor < 1
+        ):
+            raise ValueError("factor must be finite and >= 1")
+        if (
+            isinstance(self.max_backoff, bool)
+            or not isinstance(self.max_backoff, (int, float))
+            or not math.isfinite(self.max_backoff)
+            or self.max_backoff < self.initial_backoff
+        ):
+            raise ValueError("max_backoff must be finite and >= initial_backoff")
 
     def backoff(self, retry_index: int) -> float:
         """Return the delay before retry ``retry_index`` (1-based).
@@ -103,9 +122,13 @@ class RetryPolicy:
         ValueError
             If ``retry_index`` < 1.
         """
-        if retry_index < 1:
+        if isinstance(retry_index, bool) or not isinstance(retry_index, int) or retry_index < 1:
             raise ValueError("retry_index must be >= 1")
-        return min(self.initial_backoff * self.factor ** (retry_index - 1), self.max_backoff)
+        try:
+            candidate = self.initial_backoff * self.factor ** (retry_index - 1)
+        except OverflowError:
+            return self.max_backoff
+        return min(candidate, self.max_backoff)
 
 
 @dataclass
@@ -121,11 +144,12 @@ class ClaimForwardMetrics:
     denied : int
         Forwards the owner authoritatively denied.
     failed : int
-        Forwards that exhausted retries on transport failure.
+        Forwards that failed on transport exhaustion, invalid protocol data,
+        or an unexpected internal exception.
     retries : int
         Individual retry attempts made across all forwards.
     deduplicated : int
-        Requests served from the idempotency cache without a network call.
+        Requests served from the live cache or joined to an in-flight request.
     """
 
     forwarded: int = 0
@@ -147,14 +171,9 @@ class ClaimForwardMetrics:
         }
 
 
-def _key(request: ClaimForwardRequest) -> tuple[str, str, str]:
-    """Return the idempotency key of a request."""
-    return (request.namespace, request.task_id, request.claimant)
-
-
 @dataclass
 class ResilientClaimForwarder:
-    """Retry + idempotency + metrics wrapper over the core forward.
+    """Retry plus exact in-flight/lease dedupe over the Core forward.
 
     Parameters
     ----------
@@ -165,16 +184,83 @@ class ResilientClaimForwarder:
         Retry/backoff policy for transport failures.
     sleeper : AsyncSleeper
         Awaited between retries; injected so tests drive time.
+    expected_owner_hub_id : str | None
+        Configured authoritative owner used to reject mismatched results.
+    cache : LeaseGrantCache
+        Bounded LRU of exact requests with verified live leases.
     """
 
-    forward: ForwardFn
+    forward: ForwardFn = field(repr=False)
     policy: RetryPolicy = field(default_factory=RetryPolicy)
-    sleeper: AsyncSleeper = asyncio.sleep
+    sleeper: AsyncSleeper = field(default=asyncio.sleep, repr=False)
+    expected_owner_hub_id: str | None = None
+    cache: LeaseGrantCache = field(default_factory=LeaseGrantCache, repr=False)
     metrics: ClaimForwardMetrics = field(default_factory=ClaimForwardMetrics)
-    _granted: dict[tuple[str, str, str], ClaimForwardResult] = field(default_factory=dict)
+    _inflight: dict[bytes, asyncio.Task[ClaimForwardResult]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+
+    def __post_init__(self) -> None:
+        """Reject an empty configured owner identity."""
+        if self.expected_owner_hub_id is not None and not self.expected_owner_hub_id.strip():
+            raise ValueError("expected_owner_hub_id must be non-empty when supplied")
+
+    def _discard_inflight(
+        self,
+        digest: bytes,
+        completed: asyncio.Task[ClaimForwardResult],
+    ) -> None:
+        """Remove only the completed task still registered for this digest."""
+        if self._inflight.get(digest) is completed:
+            del self._inflight[digest]
+        try:
+            completed.exception()
+        except asyncio.CancelledError:
+            pass
+
+    async def _forward_uncached(
+        self,
+        fingerprint: FingerprintedRequest,
+    ) -> ClaimForwardResult:
+        """Run one authoritative forward with bounded transport retries."""
+        self.metrics.forwarded += 1
+        last_error = ""
+        for attempt in range(1, self.policy.attempts + 1):
+            try:
+                result = await self.forward(fingerprint.request)
+            except ClaimForwardError as exc:
+                last_error = str(exc)
+                if attempt < self.policy.attempts:
+                    self.metrics.retries += 1
+                    await self.sleeper(self.policy.backoff(attempt))
+                continue
+            except Exception:
+                self.metrics.failed += 1
+                raise
+            try:
+                result, lease_expires_at = validate_owner_result(
+                    fingerprint.request,
+                    result,
+                    now=self.cache.clock(),
+                    expected_owner_hub_id=self.expected_owner_hub_id,
+                )
+                if lease_expires_at is None:
+                    self.metrics.denied += 1
+                    return result
+                self.cache.put(fingerprint, result)
+            except ClaimForwardProtocolError:
+                self.metrics.failed += 1
+                raise
+            self.metrics.granted += 1
+            return result
+
+        self.metrics.failed += 1
+        raise ClaimForwardExhausted(self.policy.attempts, last_error)
 
     async def forward_claim(self, request: ClaimForwardRequest) -> ClaimForwardResult:
-        """Forward one claim, retrying transport failures, deduping grants.
+        """Forward one claim with exact in-flight and live-lease deduplication.
 
         Parameters
         ----------
@@ -192,30 +278,44 @@ class ResilientClaimForwarder:
         ClaimForwardExhausted
             If every attempt failed on transport (fail-closed — the claim
             was not granted).
+        ClaimForwardProtocolError
+            If the request is not finite JSON or the owner verdict is malformed,
+            mismatched, expired, or from an unexpected hub.
         """
-        key = _key(request)
-        cached = self._granted.get(key)
+        try:
+            fingerprint = fingerprint_request(request)
+            cached = self.cache.get(fingerprint)
+        except ClaimForwardProtocolError:
+            self.metrics.failed += 1
+            raise
         if cached is not None:
             self.metrics.deduplicated += 1
             return cached
+        task = self._inflight.get(fingerprint.digest)
+        if task is None:
+            task = asyncio.create_task(self._forward_uncached(fingerprint))
+            self._inflight[fingerprint.digest] = task
+            task.add_done_callback(partial(self._discard_inflight, fingerprint.digest))
+        else:
+            self.metrics.deduplicated += 1
+        return await asyncio.shield(task)
 
-        self.metrics.forwarded += 1
-        last_error = ""
-        for attempt in range(1, self.policy.attempts + 1):
-            try:
-                result = await self.forward(request)
-            except ClaimForwardError as exc:
-                last_error = str(exc)
-                if attempt < self.policy.attempts:
-                    self.metrics.retries += 1
-                    await self.sleeper(self.policy.backoff(attempt))
-                continue
-            if result.granted:
-                self.metrics.granted += 1
-                self._granted[key] = result
-            else:
-                self.metrics.denied += 1
-            return result
+    def invalidate(self, namespace: str, task_id: str, claimant: str | None = None) -> int:
+        """Invalidate cached grants after an observed release.
 
-        self.metrics.failed += 1
-        raise ClaimForwardExhausted(self.policy.attempts, last_error)
+        Returns
+        -------
+        int
+            Number of matching live cache entries removed.
+        """
+        return self.cache.invalidate(namespace, task_id, claimant)
+
+    @property
+    def cache_size(self) -> int:
+        """Return the bounded live grant count."""
+        return self.cache.size
+
+    @property
+    def inflight_size(self) -> int:
+        """Return the exact requests currently being forwarded."""
+        return len(self._inflight)
