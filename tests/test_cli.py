@@ -355,14 +355,15 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch,
     trust.write_text(
         json.dumps(
             {
+                "version": 1,
                 "peers": {
                     "hub-b": {
                         "domain_id": "hub-b",
                         "namespace": "PROJ",
-                        "signing_key_id": "key-b",
-                        "certfile": str(certfile),
+                        "signing_key_ids": ["key-b"],
+                        "certfiles": [str(certfile)],
                     }
-                }
+                },
             }
         )
     )
@@ -767,14 +768,15 @@ def _pinned_setup(tmp_path, *, expires_at=None):
     trust.write_text(
         json.dumps(
             {
+                "version": 1,
                 "peers": {
                     "hub-b": {
                         "domain_id": "hub-b",
                         "namespace": "PROJ",
-                        "signing_key_id": "key-b",
-                        "certfile": str(certfile),
+                        "signing_key_ids": ["key-b"],
+                        "certfiles": [str(certfile)],
                     }
-                }
+                },
             }
         )
     )
@@ -782,6 +784,9 @@ def _pinned_setup(tmp_path, *, expires_at=None):
 
 
 def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatch):
+    import asyncio
+
+    from synapse_fleet import live_trust_fetcher
     from synapse_fleet.federation_trust import FederationTrust
     from synapse_fleet.pinned_transport import PinnedTransportError
     from synapse_fleet.sync_daemon import PeerLink
@@ -798,9 +803,10 @@ def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatc
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_network_fetcher)
     factory = cli._default_fetcher_factory("fleet-a", None, trust=trust)
-    factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
+    fetcher = factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
+    asyncio.run(fetcher(0))
     connector = captured["connector"]
     assert connector is not None
     # The pinned connector is fail-closed: a plaintext URI for a pinned
@@ -850,7 +856,7 @@ def test_dispatching_prober_is_none_without_trust():
     assert cli._trust_dispatching_prober([], None) is None
 
 
-async def test_dispatching_prober_routes_pinned_default_and_skips(tmp_path, monkeypatch):
+async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monkeypatch):
     from synapse_fleet.federation_trust import FederationTrust
     from synapse_fleet.sync_daemon import PeerLink
 
@@ -858,7 +864,7 @@ async def test_dispatching_prober_routes_pinned_default_and_skips(tmp_path, monk
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
     calls = []
 
-    def fake_pinned_prober(certfile):
+    def fake_pinned_prober(certificate_pem, *, source):
         async def probe(host, port):
             calls.append(("pinned", host, port))
             return 123.0
@@ -869,16 +875,27 @@ async def test_dispatching_prober_routes_pinned_default_and_skips(tmp_path, monk
         calls.append(("default", host, port))
         return 456.0
 
-    monkeypatch.setattr(cli, "pinned_tls_prober", fake_pinned_prober)
+    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
     monkeypatch.setattr(cli, "default_tls_prober", fake_default)
-    links = [
-        PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"),
-        PeerLink(peer_id="hub-x", uri="wss://other:9999"),
-    ]
+    links = [PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890")]
     probe = cli._trust_dispatching_prober(links, trust)
     assert await probe("127.0.0.1", 8890) == 123.0
     assert await probe("other", 9999) == 456.0
     assert calls == [("pinned", "127.0.0.1", 8890), ("default", "other", 9999)]
+
+
+def test_dispatching_prober_denies_an_unconfigured_link(tmp_path):
+    from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+    from synapse_fleet.sync_daemon import PeerLink
+
+    _certfile, store, trust_path = _pinned_setup(tmp_path)
+    trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
+
+    with pytest.raises(FleetTrustError, match="not in the trust config"):
+        cli._trust_dispatching_prober(
+            [PeerLink(peer_id="hub-x", uri="wss://other:9999")],
+            trust,
+        )
 
 
 async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkeypatch):
@@ -932,21 +949,21 @@ def test_doctor_bad_trust_config_exits_two(tmp_path, capsys):
         ]
     )
     assert code == 2
-    assert "trust config not found" in capsys.readouterr().err
+    assert "trust config unreadable" in capsys.readouterr().err
 
 
 def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_transport):
     _certfile, store, trust_path = _pinned_setup(tmp_path)
     probed = []
 
-    def fake_pinned_prober(certfile):
+    def fake_pinned_prober(certificate_pem, *, source):
         async def probe(host, port):
             probed.append((host, port))
             return 1e12  # far future: no expiry warning
 
         return probe
 
-    monkeypatch.setattr(cli, "pinned_tls_prober", fake_pinned_prober)
+    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
     state = tmp_path / "state"
     code = cli.main(
         [

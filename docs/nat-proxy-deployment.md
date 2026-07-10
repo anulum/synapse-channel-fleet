@@ -71,12 +71,13 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
 
    ```json
    {
+     "version": 1,
      "peers": {
        "hubA": {
          "domain_id": "hub-a.example",
          "namespace": "SYNAPSE-CHANNEL",
-         "signing_key_id": "ed25519:hub-a-2026",
-         "certfile": "/etc/synapse-fleet/pins/hub-a.pem"
+         "signing_key_ids": ["ed25519:hub-a-2026"],
+         "certfiles": ["/etc/synapse-fleet/pins/hub-a.pem"]
        }
      }
    }
@@ -109,18 +110,22 @@ failure and `doctor` names the certificate error.
 
 ## 4. Rotating the proxy certificate
 
-Rotation is the standard zero-downtime pin ceremony (a peering accepts a
-SET of pins) — accept the incoming certificate alongside the current one,
-swap it on the proxy, then drop the retired pin:
+Rotation keeps old and new policy plus certificate files in explicit overlap:
 
 ```bash
-synapse-fleet federation add-pin    --federation-store F --domain hub-a --certfile new.pem
-# deploy new.pem/new.key on the proxy, reload Caddy
+# 1. accept the incoming material in the federation store
+synapse-fleet federation add-pin --federation-store F --domain hub-a --certfile new.pem
+synapse-fleet federation add-key --federation-store F --domain hub-a --key-id new-key
+# 2. add new.pem/new-key beside old.pem/old-key in trust.json
+# 3. deploy new.pem/new.key on the proxy and reload Caddy
+# 4. retire the old store material, then remove it from trust.json
 synapse-fleet federation remove-pin --federation-store F --domain hub-a --certfile old.pem
+synapse-fleet federation remove-key --federation-store F --domain hub-a --key-id old-key
 ```
 
-Sync never pauses: polls made while both pins are accepted succeed with
-either certificate.
+The running daemon detects each generation change before its next request.
+Polls made during overlap accept either certificate; after step 4 the retired
+certificate and signing key are denied without a restart.
 
 ## Validation in this repository
 
@@ -130,6 +135,9 @@ reverse proxy presenting the pinned certificate, and the fleet's pinned
 transport dialling through it. It proves the sync pull drains the hub
 through the middlebox, that the per-peer clock-skew record survives
 proxying, and that a mispinned proxy certificate fails the pull closed.
+`tests/test_live_trust_reload.py` adds one persistent daemon and rotates the
+live proxy certificate plus policy/key material while that daemon remains
+running; it also proves corrupt and unreadable updates fail closed.
 The proxy in the test is a python stand-in with the same TLS-termination
 shape as the Caddyfile above; running against a real Caddy binary changes
 nothing in the fleet configuration.

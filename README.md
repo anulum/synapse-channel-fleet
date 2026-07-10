@@ -27,6 +27,12 @@ production grade.
   after every cycle. Every fetched page is journalled before the cursor
   advances; a failed poll never advances the cursor (fail-closed). The
   core's optional per-poll authoriser passes through untouched.
+- **Live trust reload** — `trust_config` strictly decodes the versioned
+  operator schema, `trust_policy` validates federation and certificate
+  material, `federation_trust` assembles immutable generations, and
+  `live_trust_fetcher` rebuilds authorisation plus pinned TLS before a
+  changed generation can open a socket. Invalid live updates deny that poll;
+  the daemon never falls back to a cached allow generation.
 - **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
   is untouched): `sync run` operates the daemon, `sync status [--json]`
   reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
@@ -47,7 +53,7 @@ Builds against a pinned released core (`synapse-channel==0.98.25` in
 each OSS release. Wire types and federation logic are consumed, never
 redefined — interoperability stays in the open-source core.
 
-## Development
+## Getting Started
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -55,6 +61,25 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/mypy
 .venv/bin/pytest --cov
 ```
+
+## Usage
+
+Run a WAN peer through the deny-by-default gate:
+
+```bash
+synapse-fleet sync run \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --local-id hubA \
+  --peer hubB=wss://hub-b.example:8876 \
+  --federation-store /etc/synapse-fleet/federation.json \
+  --trust-config /etc/synapse-fleet/trust.json
+```
+
+Trust config version 1 uses `signing_key_ids` and `certfiles` arrays so
+old and new material can overlap during rotation. Each poll captures and
+validates the config, federation store, and certificate bytes as one
+generation. See [deploy/README.md](deploy/README.md) for the schema and
+rotation order.
 
 Deployment (systemd, headless): see `deploy/README.md`. Hub behind NAT or
 a TLS-terminating reverse proxy (Caddy, pinned certificate):

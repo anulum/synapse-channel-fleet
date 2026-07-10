@@ -93,14 +93,15 @@ def _trust_config(tmp_path, certfile):
     path.write_text(
         json.dumps(
             {
+                "version": 1,
                 "peers": {
                     DOMAIN: {
                         "domain_id": DOMAIN,
                         "namespace": NAMESPACE,
-                        "signing_key_id": KEY_ID,
-                        "certfile": str(certfile),
+                        "signing_key_ids": [KEY_ID],
+                        "certfiles": [str(certfile)],
                     }
-                }
+                },
             }
         )
     )

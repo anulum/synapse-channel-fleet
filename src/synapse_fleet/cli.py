@@ -23,7 +23,7 @@ import sys
 import time
 from collections.abc import Callable
 from functools import partial
-from typing import Any, cast
+from typing import cast
 from urllib.parse import urlparse
 
 from synapse_channel.core.federation_store import FederationRecord
@@ -49,9 +49,10 @@ from synapse_fleet.doctor import (
     diagnose,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
-from synapse_fleet.pinned_transport import pinned_connector, pinned_tls_prober
+from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
 
@@ -229,23 +230,19 @@ def _default_fetcher_factory(
     """
 
     def factory(link: PeerLink) -> EventFetcher:
-        authoriser = None if trust is None else trust.authoriser_for(link.peer_id, clock)
-        certfile = None if trust is None else trust.certfile_for(link.peer_id)
-        if certfile is not None:
-            return network_fetcher(
-                link.uri,
+        if trust is not None:
+            return LiveTrustFetcher(
+                link=link,
                 local_id=local_id,
                 token=token,
-                limit=link.batch_limit,
-                authoriser=authoriser,
-                connector=cast("Any", pinned_connector(certfile)),
+                trust=trust,
+                authorisation_clock=clock,
             )
         return network_fetcher(
             link.uri,
             local_id=local_id,
             token=token,
             limit=link.batch_limit,
-            authoriser=authoriser,
         )
 
     return factory
@@ -288,27 +285,34 @@ def _trust_dispatching_prober(
     links : list[PeerLink]
         Diagnosed peers; each link's URI host/port keys the dispatch.
     trust : FederationTrust | None
-        Operator trust config; peers it pins are probed through their
-        pinned certificate, all others through the system trust store.
+        Operator trust config. Every supplied link must have a valid live
+        snapshot; configured peers are probed through the certificates
+        captured in that snapshot.
 
     Returns
     -------
     TlsProber | None
-        Dispatching prober, or ``None`` without a trust config (the
+        Dispatching prober, or None without a trust config (the
         doctor then keeps its default prober).
+
+    Raises
+    ------
+    FleetTrustError
+        If any supplied peer is absent, revoked, inaccessible, or invalid.
     """
     if trust is None:
         return None
     pinned: dict[tuple[str, int], TlsProber] = {}
     for link in links:
-        certfile = trust.certfile_for(link.peer_id)
-        if certfile is None:
-            continue
+        snapshot = trust.snapshot_for(link.peer_id)
         parsed = urlparse(link.uri)
         if parsed.hostname is None:
             continue
         key = (parsed.hostname, parsed.port or 443)
-        pinned[key] = pinned_tls_prober(certfile)
+        pinned[key] = pinned_tls_prober_from_pem(
+            snapshot.certificate_pem,
+            source=", ".join(snapshot.peer.certfiles),
+        )
 
     async def _probe(host: str, port: int) -> float | None:
         prober = pinned.get((host, port))
@@ -346,6 +350,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 federation_store=args.federation_store, trust_config=args.trust_config
             )
         links = [PeerLink(peer_id=peer_id, uri=uri, token=args.token) for peer_id, uri in args.peer]
+        tls_prober = _trust_dispatching_prober(links, trust)
     except (ValueError, FleetTrustError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -356,7 +361,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
             state_dir=args.state_dir,
             fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
             federation_store=args.federation_store,
-            tls_prober=_trust_dispatching_prober(links, trust),
+            tls_prober=tls_prober,
             max_clock_skew_seconds=args.max_clock_skew,
         )
     )

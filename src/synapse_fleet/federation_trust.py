@@ -4,221 +4,346 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — operator trust config for the deny-by-default pull gate
-"""Build the per-poll authoriser from an operator trust file.
+# SYNAPSE Fleet — versioned live trust snapshots for deny-by-default pulls
+"""Assemble one immutable trust snapshot before every peer poll.
 
-The open-source core carries the deny-by-default federation gate
-(``peer_authoriser`` composing the federation bundle, the mutual-TLS pin
-bundle, and a per-peer credential). The core loads the federation side
-from a store file but leaves the mutual-TLS side to the operator; this
-module is that operator ceremony: one JSON trust file naming, per peer,
-the pinned certificate and the domain/namespace/signing-key it is
-followed under. When the daemon is given a trust config, every poll of
-every peer is re-authorised (expiry and revocation re-sampled per call);
-a peer absent from the config is refused rather than followed openly
-(fail-closed).
+The operator config, federation store, and selected certificates are captured
+as exact bytes. A changed generation rebuilds policy and transport before the
+request; an inaccessible or invalid input denies that poll without stale-state
+fallback.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.core.federation_store import bundle_from_store
+from synapse_channel.core.federation import FederationBundle
 from synapse_channel.core.multihub_federation import (
+    MultiHubAuthorisation,
     MultiHubAuthoriser,
-    MultiHubPeerCredential,
-    peer_authoriser,
+    authorise_multihub_peer,
+)
+from synapse_channel.core.tls import MTLSPeerTrustBundle, MTLSTrustedPeer
+
+from synapse_fleet.trust_config import (
+    TRUST_CONFIG_VERSION,
+    FleetTrustError,
+    PeerTrust,
+    parse_trust_config,
+    read_trust_bytes,
+)
+from synapse_fleet.trust_policy import (
+    certificate_material,
+    generation_digest,
+    parse_federation_store,
 )
 
-_REQUIRED_PEER_FIELDS = ("domain_id", "namespace", "signing_key_id", "certfile")
-
-
-class FleetTrustError(RuntimeError):
-    """The operator trust config is malformed, incomplete, or unusable."""
+__all__ = [
+    "TRUST_CONFIG_VERSION",
+    "FederationTrust",
+    "FleetTrustError",
+    "PeerTrust",
+    "TrustSnapshot",
+]
 
 
 @dataclass(frozen=True)
-class PeerTrust:
-    """The pinned trust material for one followed peer.
+class TrustSnapshot:
+    """One immutable policy, credential, and certificate generation.
 
     Parameters
     ----------
-    domain_id : str
-        The peer's trust-domain id (looked up in both bundles).
-    namespace : str
-        The local namespace whose log is pulled; the peering must grant it.
+    generation : str
+        SHA-256 digest over the exact config, store, and certificate bytes.
+    federation : FederationBundle
+        Parsed federation policy from this generation.
+    peer : PeerTrust
+        Selected peer credential from this generation.
+    certificate_pins : frozenset[str]
+        Configured certificate pins still accepted by the federation policy.
+    certificate_pem : str
+        Normalised PEM certificates used to build the matching TLS context.
     signing_key_id : str
-        The peer's event-signing key id both bundles must accept.
-    certfile : str
-        Path to the peer's pinned PEM/DER certificate.
-    revoked : bool
-        Operator kill switch; a revoked entry always denies.
+        Deterministic accepted key used by the pre-connect policy gate.
     """
 
-    domain_id: str
-    namespace: str
+    generation: str
+    federation: FederationBundle
+    peer: PeerTrust
+    certificate_pins: frozenset[str]
+    certificate_pem: str
     signing_key_id: str
-    certfile: str
-    revoked: bool = False
 
-
-class FederationTrust:
-    """Operator trust config that yields per-peer authorisers.
-
-    Parameters
-    ----------
-    federation_store : str | Path
-        Federation store file (the peered-domain policy).
-    peers : dict[str, PeerTrust]
-        Trust material keyed by peer id.
-
-    Raises
-    ------
-    FleetTrustError
-        If the federation store cannot be loaded.
-    """
-
-    def __init__(self, federation_store: str | Path, peers: dict[str, PeerTrust]) -> None:
-        """Load the federation bundle once and hold the peer trust map."""
-        try:
-            self._federation = bundle_from_store(federation_store)
-        except Exception as exc:
-            raise FleetTrustError(f"federation store unusable: {exc}") from exc
-        self._peers = peers
-
-    @classmethod
-    def load(cls, *, federation_store: str | Path, trust_config: str | Path) -> FederationTrust:
-        """Load a trust config from its JSON file.
+    def authoriser(self, clock: Callable[[], float]) -> MultiHubAuthoriser:
+        """Bind this immutable generation into the core authorisation gate.
 
         Parameters
         ----------
-        federation_store : str | Path
-            Federation store file.
-        trust_config : str | Path
-            JSON file with a top-level ``peers`` mapping.
-
-        Returns
-        -------
-        FederationTrust
-            Ready to issue authorisers.
-
-        Raises
-        ------
-        FleetTrustError
-            If the file is missing, not JSON, or any peer entry omits a
-            required field.
-        """
-        path = Path(trust_config)
-        try:
-            document = json.loads(path.read_text())
-        except FileNotFoundError as exc:
-            raise FleetTrustError(f"trust config not found: {path}") from exc
-        except json.JSONDecodeError as exc:
-            raise FleetTrustError(f"trust config is not valid JSON: {exc}") from exc
-        raw_peers = document.get("peers")
-        if not isinstance(raw_peers, dict) or not raw_peers:
-            raise FleetTrustError("trust config must have a non-empty 'peers' mapping")
-        peers: dict[str, PeerTrust] = {}
-        for peer_id, entry in raw_peers.items():
-            if not isinstance(entry, dict):
-                raise FleetTrustError(f"peer {peer_id!r} entry must be an object")
-            missing = [field for field in _REQUIRED_PEER_FIELDS if not entry.get(field)]
-            if missing:
-                raise FleetTrustError(f"peer {peer_id!r} missing fields: {', '.join(missing)}")
-            peers[peer_id] = PeerTrust(
-                domain_id=str(entry["domain_id"]),
-                namespace=str(entry["namespace"]),
-                signing_key_id=str(entry["signing_key_id"]),
-                certfile=str(entry["certfile"]),
-                revoked=bool(entry.get("revoked", False)),
-            )
-        return cls(federation_store, peers)
-
-    def certfile_for(self, peer_id: str) -> str | None:
-        """Return the pinned certificate path for one configured peer.
-
-        Parameters
-        ----------
-        peer_id : str
-            Peer to look up.
-
-        Returns
-        -------
-        str | None
-            Path to the peer's pinned PEM certificate, or ``None`` when
-            the peer is not in the trust config (the caller's transport
-            then stays on its default; the per-poll authoriser still
-            refuses the unconfigured peer).
-        """
-        trust = self._peers.get(peer_id)
-        return None if trust is None else trust.certfile
-
-    def authoriser_for(self, peer_id: str, clock: Callable[[], float]) -> MultiHubAuthoriser:
-        """Return the deny-by-default authoriser for one peer.
-
-        Parameters
-        ----------
-        peer_id : str
-            Peer to authorise; must be present in the trust config.
         clock : Callable[[], float]
-            Wall clock in UNIX epoch seconds, re-sampled by the authoriser
-            on every call to match persisted peering ``expires_at`` values.
+            UNIX epoch clock sampled before every request.
 
         Returns
         -------
         MultiHubAuthoriser
-            Zero-argument gate the transport consults before each fetch.
+            Gate evaluating only the policy and certificate in this snapshot.
+        """
+        peer = self.peer
+        certificate_pin = min(self.certificate_pins)
+        mtls = MTLSPeerTrustBundle(
+            peers={
+                peer.domain_id: MTLSTrustedPeer(
+                    peer_id=peer.domain_id,
+                    certificate_pins=self.certificate_pins,
+                    signing_key_ids=frozenset({self.signing_key_id}),
+                    projects=frozenset({peer.namespace}),
+                )
+            }
+        )
+
+        def authorise() -> MultiHubAuthorisation:
+            return authorise_multihub_peer(
+                federation=self.federation,
+                mtls=mtls,
+                certificate_pin=certificate_pin,
+                domain_id=peer.domain_id,
+                namespace=peer.namespace,
+                signing_key_id=self.signing_key_id,
+                now=clock(),
+            )
+
+        return authorise
+
+
+class FederationTrust:
+    """Load live trust from retained authoritative paths.
+
+    Parameters
+    ----------
+    federation_store : str | Path
+        Versioned federation policy file.
+    trust_config : str | Path
+        Versioned operator trust configuration.
+    """
+
+    def __init__(self, federation_store: str | Path, trust_config: str | Path) -> None:
+        """Retain paths and initialise an empty per-peer snapshot cache.
+
+        Parameters
+        ----------
+        federation_store : str | Path
+            Versioned federation policy file.
+        trust_config : str | Path
+            Versioned operator trust configuration.
+        """
+        self._federation_store = Path(federation_store).expanduser()
+        self._trust_config = Path(trust_config).expanduser()
+        self._snapshots: dict[str, TrustSnapshot] = {}
+
+    @property
+    def federation_store_path(self) -> Path:
+        """Return the retained federation-store path.
+
+        Returns
+        -------
+        Path
+            Path read for every live snapshot attempt.
+        """
+        return self._federation_store
+
+    @property
+    def trust_config_path(self) -> Path:
+        """Return the retained operator trust-config path.
+
+        Returns
+        -------
+        Path
+            Path read for every live snapshot attempt.
+        """
+        return self._trust_config
+
+    @classmethod
+    def load(cls, *, federation_store: str | Path, trust_config: str | Path) -> FederationTrust:
+        """Validate the policy and configuration before retaining their paths.
+
+        Certificate material is validated immediately before the first transport
+        build, so later deletion or permission loss still denies the next poll.
+
+        Parameters
+        ----------
+        federation_store : str | Path
+            Versioned federation policy file.
+        trust_config : str | Path
+            Versioned operator trust configuration.
+
+        Returns
+        -------
+        FederationTrust
+            Live loader with no cached peer snapshots.
 
         Raises
         ------
         FleetTrustError
-            If the peer is absent (fail-closed — an unconfigured peer is
-            never followed openly), if the peer is revoked, or if the
-            mutual-TLS support (``cryptography``) is not installed.
+            If either JSON document is inaccessible or invalid.
         """
-        trust = self._peers.get(peer_id)
-        if trust is None:
+        trust = cls(federation_store, trust_config)
+        config_raw = read_trust_bytes(trust._trust_config, "trust config")
+        store_raw = read_trust_bytes(trust._federation_store, "federation store")
+        parse_trust_config(config_raw, trust._trust_config)
+        parse_federation_store(store_raw)
+        return trust
+
+    def certfile_for(self, peer_id: str) -> str | None:
+        """Return the first currently configured certificate path.
+
+        Parameters
+        ----------
+        peer_id : str
+            Fleet peer id.
+
+        Returns
+        -------
+        str | None
+            First resolved certificate path, or ``None`` for an absent peer.
+
+        Raises
+        ------
+        FleetTrustError
+            If the current config cannot be read or validated.
+        """
+        peers = parse_trust_config(
+            read_trust_bytes(self._trust_config, "trust config"), self._trust_config
+        )
+        peer = peers.get(peer_id)
+        return None if peer is None else peer.certfiles[0]
+
+    def certfiles_for(self, peer_id: str) -> tuple[str, ...]:
+        """Return every currently configured certificate path.
+
+        Parameters
+        ----------
+        peer_id : str
+            Fleet peer id.
+
+        Returns
+        -------
+        tuple[str, ...]
+            Resolved certificate paths, or an empty tuple for an absent peer.
+
+        Raises
+        ------
+        FleetTrustError
+            If the current config cannot be read or validated.
+        """
+        peers = parse_trust_config(
+            read_trust_bytes(self._trust_config, "trust config"), self._trust_config
+        )
+        peer = peers.get(peer_id)
+        return () if peer is None else peer.certfiles
+
+    def snapshot_for(self, peer_id: str) -> TrustSnapshot:
+        """Load or reuse one internally consistent peer trust generation.
+
+        Every invocation reads all authoritative inputs. Exact unchanged bytes
+        reuse the parsed snapshot. Any read or parse failure is raised; the cache
+        is never returned as a fallback for that poll.
+
+        Parameters
+        ----------
+        peer_id : str
+            Fleet peer id selected for the next poll.
+
+        Returns
+        -------
+        TrustSnapshot
+            Validated immutable policy, credential, and certificate material.
+
+        Raises
+        ------
+        FleetTrustError
+            If an input is inaccessible, invalid, revoked, or has no common
+            certificate and signing key with the federation policy.
+        """
+        config_raw = read_trust_bytes(self._trust_config, "trust config")
+        peers = parse_trust_config(config_raw, self._trust_config)
+        peer = peers.get(peer_id)
+        if peer is None:
             raise FleetTrustError(
                 f"peer {peer_id!r} is not in the trust config; refusing to follow it"
             )
-        if trust.revoked:
+        if peer.revoked:
             raise FleetTrustError(f"peer {peer_id!r} is revoked in the trust config")
-        try:
-            from synapse_channel.core.tls import (
-                MTLSPeerTrustBundle,
-                MTLSTrustedPeer,
-                certificate_sha256_pin,
+
+        store_raw = read_trust_bytes(self._federation_store, "federation store")
+        certificate_inputs = [
+            (Path(certfile), read_trust_bytes(Path(certfile), f"peer {peer_id!r} certificate"))
+            for certfile in peer.certfiles
+        ]
+        generation = generation_digest(
+            config_raw,
+            store_raw,
+            *(certificate_raw for _path, certificate_raw in certificate_inputs),
+        )
+        cached = self._snapshots.get(peer_id)
+        if cached is not None and cached.generation == generation:
+            return cached
+
+        federation, federation_peers = parse_federation_store(store_raw)
+        policy_peer = federation_peers.get(peer.domain_id)
+        if policy_peer is None:
+            raise FleetTrustError(
+                f"peer {peer_id!r} domain {peer.domain_id!r} is absent from the federation store"
+            )
+        accepted_keys = sorted(set(peer.signing_key_ids) & policy_peer.signing_key_ids)
+        if not accepted_keys:
+            raise FleetTrustError(
+                f"peer {peer_id!r} has no configured signing key accepted by the federation store"
+            )
+        accepted_certificates: list[tuple[str, str]] = []
+        for cert_path, certificate_raw in certificate_inputs:
+            certificate_pem, certificate_pin = certificate_material(certificate_raw, cert_path)
+            if certificate_pin in policy_peer.certificate_pins:
+                accepted_certificates.append((certificate_pem, certificate_pin))
+        if not accepted_certificates:
+            raise FleetTrustError(
+                f"peer {peer_id!r} has no configured certificate accepted by the federation store"
             )
 
-            pin = certificate_sha256_pin(trust.certfile)
-        except ModuleNotFoundError as exc:
-            raise FleetTrustError(
-                "mutual-TLS support requires the optional 'cryptography' dependency;"
-                " install synapse-channel-fleet[mtls]"
-            ) from exc
-        except (OSError, ValueError) as exc:
-            raise FleetTrustError(
-                f"peer {peer_id!r} certificate unusable ({trust.certfile}): {exc}"
-            ) from exc
-        mtls = MTLSPeerTrustBundle(
-            peers={
-                trust.domain_id: MTLSTrustedPeer(
-                    peer_id=trust.domain_id,
-                    certificate_pins=frozenset({pin}),
-                    signing_key_ids=frozenset({trust.signing_key_id}),
-                    projects=frozenset({trust.namespace}),
-                )
-            }
+        snapshot = TrustSnapshot(
+            generation=generation,
+            federation=federation,
+            peer=peer,
+            certificate_pins=frozenset(pin for _pem, pin in accepted_certificates),
+            certificate_pem="".join(pem for pem, _pin in accepted_certificates),
+            signing_key_id=accepted_keys[0],
         )
-        credential = MultiHubPeerCredential(
-            domain_id=trust.domain_id,
-            namespace=trust.namespace,
-            signing_key_id=trust.signing_key_id,
-            certfile=trust.certfile,
-        )
-        return peer_authoriser(
-            federation=self._federation, mtls=mtls, credential=credential, clock=clock
-        )
+        self._snapshots[peer_id] = snapshot
+        return snapshot
+
+    def authoriser_for(self, peer_id: str, clock: Callable[[], float]) -> MultiHubAuthoriser:
+        """Return a gate that reloads the selected peer before each decision.
+
+        Parameters
+        ----------
+        peer_id : str
+            Fleet peer id.
+        clock : Callable[[], float]
+            UNIX epoch clock sampled by the immutable snapshot authoriser.
+
+        Returns
+        -------
+        MultiHubAuthoriser
+            Zero-argument gate that denies invalid live updates.
+
+        Raises
+        ------
+        FleetTrustError
+            If the initial peer snapshot cannot be loaded.
+        """
+        self.snapshot_for(peer_id)
+
+        def authorise() -> MultiHubAuthorisation:
+            return self.snapshot_for(peer_id).authoriser(clock)()
+
+        return authorise

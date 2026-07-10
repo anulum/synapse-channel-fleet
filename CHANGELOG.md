@@ -13,6 +13,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-02 live trust reload: each peer poll captures a strict,
+  versioned operator config, federation policy, accepted signing keys, and
+  certificate bytes as one immutable generation. A changed generation
+  rebuilds the core authoriser and pinned TLS connector before network I/O;
+  an unreadable, malformed, revoked, or disjoint update denies the poll
+  without falling back to a cached allow state. A real persistent-daemon
+  acceptance test covers CLI revoke/reinstate, add-new-before-retire
+  key/certificate rotation across a live TLS proxy, retired-material denial,
+  and corrupt/unreadable recovery without daemon restart.
 - C3 NAT/proxy deployment validation + runbook: an end-to-end test
   (`tests/test_proxy_deployment.py`) pulls a live hub through a real
   TLS-terminating WebSocket reverse proxy with the fleet's pinned
@@ -25,6 +34,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Replace the unversioned single-value trust fields `signing_key_id` and
+  `certfile` with strict version-1 arrays `signing_key_ids` and
+  `certfiles`. This permits explicit old/new overlap and rejects unknown
+  versions, fields, coerced booleans/numbers, duplicate federation domains,
+  non-finite values, and invalid certificate material.
 - Raise the pinned core to `synapse-channel==0.98.25` (from `0.98.24`):
   the dashboard handler decomposition (`dashboard_feed_serving`,
   `dashboard_operator_writes`) and the `encrypt-key` CLI domain split —

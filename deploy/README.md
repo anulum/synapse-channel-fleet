@@ -55,20 +55,29 @@ under:
 
 ```json
 {
+  "version": 1,
   "peers": {
     "hubB": {
       "domain_id": "hub-b.example",
       "namespace": "SYNAPSE-CHANNEL",
-      "signing_key_id": "ed25519:hub-b-2026",
-      "certfile": "/etc/synapse-fleet/pins/hub-b.pem"
+      "signing_key_ids": ["ed25519:hub-b-2026"],
+      "certfiles": ["/etc/synapse-fleet/pins/hub-b.pem"]
     }
   }
 }
 ```
 
-Every poll re-authorises the peer (expiry and revocation re-sampled per
-call); a denied poll fails closed (cursor unadvanced, backoff) and a peer
-absent from the trust config is refused rather than followed openly.
+Every poll hashes and validates the current config, federation store, and
+configured certificates. A changed generation rebuilds the authoriser and
+TLS context before network I/O. An unreadable or malformed update fails that
+poll closed (cursor unadvanced, bounded error, backoff); the daemon never uses
+the previous allow snapshot as a fallback. A peer absent from the trust config
+is refused rather than followed openly.
+
+Replace trust config and certificate files atomically; do not overwrite a
+certificate path in place during rotation. Federation-store mutations must
+likewise use an owner-only atomic replacement.
+
 Without these flags the daemon runs ungated — appropriate only for a
 single hub or a trusted LAN.
 
@@ -77,11 +86,14 @@ single hub or a trusted LAN.
 Because a peering accepts a SET of pins, rotate with no sync interruption:
 
 ```bash
-# 1. accept the incoming certificate alongside the current one
+# 1. accept the incoming certificate and key in the federation store
 synapse-fleet federation add-pin --federation-store F --domain hub-b --certfile new.pem
-# 2. deploy new.pem on the peer hub
-# 3. drop the retired pin
+synapse-fleet federation add-key --federation-store F --domain hub-b --key-id new-key
+# 2. add new.pem/new-key alongside the old entries in trust.json
+# 3. deploy the new certificate/key on the peer hub
+# 4. retire the old store material, then remove it from trust.json
 synapse-fleet federation remove-pin --federation-store F --domain hub-b --certfile old.pem
+synapse-fleet federation remove-key --federation-store F --domain hub-b --key-id old-key
 ```
 
 Signing keys rotate the same way (`add-key`/`remove-key`). `revoke`

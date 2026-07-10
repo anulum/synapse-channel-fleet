@@ -41,13 +41,29 @@ __all__ = [
     "Connector",
     "PinnedTransportError",
     "pinned_connector",
+    "pinned_connector_from_pem",
     "pinned_ssl_context",
+    "pinned_ssl_context_from_pem",
     "pinned_tls_prober",
+    "pinned_tls_prober_from_pem",
 ]
 
 
 class PinnedTransportError(RuntimeError):
     """The pinned certificate cannot back a TLS connection."""
+
+
+def _verifying_context(
+    *, cafile: str | None = None, certificate_pem: str | None = None, source: str
+) -> ssl.SSLContext:
+    """Build one certificate-anchored client context."""
+    try:
+        context = ssl.create_default_context(cafile=cafile, cadata=certificate_pem)
+    except (OSError, ssl.SSLError) as exc:
+        raise PinnedTransportError(f"pinned certificate unusable: {source}: {exc}") from exc
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
 
 
 def pinned_ssl_context(certfile: str | Path) -> ssl.SSLContext:
@@ -75,13 +91,45 @@ def pinned_ssl_context(certfile: str | Path) -> ssl.SSLContext:
         If the certificate file is missing, unreadable, or not a
         loadable certificate.
     """
-    try:
-        context = ssl.create_default_context(cafile=str(certfile))
-    except (OSError, ssl.SSLError) as exc:
-        raise PinnedTransportError(f"pinned certificate unusable: {certfile}: {exc}") from exc
-    context.check_hostname = True
-    context.verify_mode = ssl.CERT_REQUIRED
-    return context
+    return _verifying_context(cafile=str(certfile), source=str(certfile))
+
+
+def pinned_ssl_context_from_pem(certificate_pem: str, *, source: str) -> ssl.SSLContext:
+    """Build a client context from certificate bytes captured in a trust snapshot.
+
+    Parameters
+    ----------
+    certificate_pem : str
+        Normalised PEM certificate from the same trust generation as the
+        authorisation policy.
+    source : str
+        Operator-facing certificate source shown in failures.
+
+    Returns
+    -------
+    ssl.SSLContext
+        Verifying client context independent of later file changes.
+
+    Raises
+    ------
+    PinnedTransportError
+        If the captured PEM cannot be loaded as a trust anchor.
+    """
+    return _verifying_context(certificate_pem=certificate_pem, source=source)
+
+
+def _connector_for_context(context: ssl.SSLContext) -> Connector:
+    """Bind one immutable TLS context into the core connector seam."""
+
+    def _connect(uri: str) -> AbstractAsyncContextManager[object]:
+        if not uri.startswith("wss://"):
+            raise PinnedTransportError(f"pinned peer must be reached over wss://, refusing {uri!r}")
+        return cast(
+            "AbstractAsyncContextManager[object]",
+            connect(uri, ssl=context, ping_interval=PING_INTERVAL),
+        )
+
+    return _connect
 
 
 def pinned_connector(
@@ -111,17 +159,30 @@ def pinned_connector(
         If the certificate cannot back a context (raised eagerly, not
         on first connect).
     """
-    context = pinned_ssl_context(certfile)
+    return _connector_for_context(pinned_ssl_context(certfile))
 
-    def _connect(uri: str) -> AbstractAsyncContextManager[object]:
-        if not uri.startswith("wss://"):
-            raise PinnedTransportError(f"pinned peer must be reached over wss://, refusing {uri!r}")
-        return cast(
-            "AbstractAsyncContextManager[object]",
-            connect(uri, ssl=context, ping_interval=PING_INTERVAL),
-        )
 
-    return _connect
+def pinned_connector_from_pem(certificate_pem: str, *, source: str) -> Connector:
+    """Return a pinned connector from one captured trust-snapshot certificate.
+
+    Parameters
+    ----------
+    certificate_pem : str
+        Normalised PEM certificate captured with the policy generation.
+    source : str
+        Operator-facing certificate source shown in failures.
+
+    Returns
+    -------
+    Connector
+        Connector whose TLS context cannot drift if the source file changes.
+
+    Raises
+    ------
+    PinnedTransportError
+        If the captured PEM cannot be loaded as a trust anchor.
+    """
+    return _connector_for_context(pinned_ssl_context_from_pem(certificate_pem, source=source))
 
 
 def pinned_tls_prober(
@@ -151,7 +212,34 @@ def pinned_tls_prober(
     PinnedTransportError
         If the certificate cannot back a context (raised eagerly).
     """
-    context = pinned_ssl_context(certfile)
+    return _tls_prober_for_context(pinned_ssl_context(certfile))
+
+
+def pinned_tls_prober_from_pem(certificate_pem: str, *, source: str) -> TlsProber:
+    """Return a TLS prober from certificates captured in a trust snapshot.
+
+    Parameters
+    ----------
+    certificate_pem : str
+        One or more normalised PEM certificates accepted by the generation.
+    source : str
+        Operator-facing certificate sources shown in failures.
+
+    Returns
+    -------
+    TlsProber
+        Async expiry prober using the same anchors as the live fetcher.
+
+    Raises
+    ------
+    PinnedTransportError
+        If the captured PEM cannot be loaded as a trust anchor.
+    """
+    return _tls_prober_for_context(pinned_ssl_context_from_pem(certificate_pem, source=source))
+
+
+def _tls_prober_for_context(context: ssl.SSLContext) -> TlsProber:
+    """Bind one immutable TLS context into the doctor prober seam."""
 
     async def _probe(host: str, port: int) -> float | None:
         reader, writer = await asyncio.open_connection(

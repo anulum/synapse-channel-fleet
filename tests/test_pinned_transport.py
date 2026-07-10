@@ -17,8 +17,11 @@ from synapse_fleet import pinned_transport
 from synapse_fleet.pinned_transport import (
     PinnedTransportError,
     pinned_connector,
+    pinned_connector_from_pem,
     pinned_ssl_context,
+    pinned_ssl_context_from_pem,
     pinned_tls_prober,
+    pinned_tls_prober_from_pem,
 )
 
 
@@ -84,6 +87,20 @@ def test_pinned_context_is_verifying(pinned_cert):
     assert context.cert_store_stats()["x509_ca"] == 1
 
 
+def test_snapshot_context_accepts_every_certificate_in_a_rotation_overlap(pinned_cert, other_cert):
+    first, _first_key = pinned_cert
+    second, _second_key = other_cert
+    certificate_pem = first.read_text() + second.read_text()
+    context = pinned_ssl_context_from_pem(certificate_pem, source="rotation overlap")
+    connector = pinned_connector_from_pem(certificate_pem, source="rotation overlap")
+
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.cert_store_stats()["x509_ca"] == 2
+    with pytest.raises(PinnedTransportError, match="wss://"):
+        connector("ws://peer:8876")
+
+
 def test_missing_certfile_raises(tmp_path):
     with pytest.raises(PinnedTransportError, match="unusable"):
         pinned_ssl_context(tmp_path / "absent.pem")
@@ -130,6 +147,22 @@ async def test_pinned_prober_reads_expiry_from_a_live_pinned_server(pinned_cert)
     finally:
         server.close()
         await server.wait_closed()
+    assert isinstance(not_after, int | float)
+    assert not_after > 0
+
+
+async def test_snapshot_prober_uses_captured_pem_after_source_path_is_removed(pinned_cert):
+    cert, key = pinned_cert
+    certificate_pem = cert.read_text()
+    server, port = await _pinned_tls_server(cert, key)
+    cert.unlink()
+    try:
+        probe = pinned_tls_prober_from_pem(certificate_pem, source=str(cert))
+        not_after = await probe("127.0.0.1", port)
+    finally:
+        server.close()
+        await server.wait_closed()
+
     assert isinstance(not_after, int | float)
     assert not_after > 0
 

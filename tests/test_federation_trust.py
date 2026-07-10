@@ -4,98 +4,43 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — tests for the operator trust config
-"""Build real deny-by-default authorisers from a real cert + store."""
+# SYNAPSE Fleet — live trust snapshot orchestration tests
+"""Exercise immutable live snapshots against real certificates and stores."""
 
 import json
-import subprocess  # nosec B404
 from dataclasses import replace
 
 import pytest
-from synapse_channel.core.federation import FederationPeer, ScopeGrant
-from synapse_channel.core.federation_store import (
-    FederationRecord,
-    PeerProvenance,
-    load_store,
-    save_store,
-)
-from synapse_channel.core.tls import certificate_sha256_pin
+from synapse_channel.core.federation_store import load_store, save_store
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
-
-DOMAIN = "hub-b"
-NAMESPACE = "PROJ"
-KEY_ID = "key-b"
-NOW = 1_000_000.0
+from trust_test_support import (
+    DOMAIN,
+    NOW,
+    make_certificate,
+    make_federation_store,
+    write_trust_file,
+)
 
 
 @pytest.fixture()
 def certfile(tmp_path):
-    path = tmp_path / "peer.pem"
-    key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-keyout",
-            str(key),
-            "-out",
-            str(path),
-            "-days",
-            "2",
-            "-nodes",
-            "-subj",
-            f"/CN={DOMAIN}",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return path
+    return make_certificate(tmp_path)
 
 
 @pytest.fixture()
 def federation_store(tmp_path, certfile):
-    pin = certificate_sha256_pin(certfile)
-    peer = FederationPeer(
-        domain_id=DOMAIN,
-        namespaces=frozenset({NAMESPACE}),
-        certificate_pins=frozenset({pin}),
-        signing_key_ids=frozenset({KEY_ID}),
-        scope_grants=(ScopeGrant(verb="read", namespace=NAMESPACE),),
-    )
-    record = FederationRecord(
-        peer=peer,
-        provenance=PeerProvenance(source="test", imported_at=NOW, confirmed_by="op"),
-    )
-    path = tmp_path / "federation.json"
-    save_store(path, [record])
-    return path
-
-
-def _trust_file(tmp_path, certfile, *, peer_id="hub-b", revoked=False, drop=None):
-    entry = {
-        "domain_id": DOMAIN,
-        "namespace": NAMESPACE,
-        "signing_key_id": KEY_ID,
-        "certfile": str(certfile),
-        "revoked": revoked,
-    }
-    if drop:
-        entry.pop(drop)
-    path = tmp_path / "trust.json"
-    path.write_text(json.dumps({"peers": {peer_id: entry}}))
-    return path
+    return make_federation_store(tmp_path, certfile)
 
 
 def test_authoriser_allows_a_correctly_pinned_peer(tmp_path, certfile, federation_store):
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile),
+        trust_config=write_trust_file(tmp_path, certfile),
     )
+
     decision = trust.authoriser_for("hub-b", lambda: NOW)()
+
     assert decision.allowed is True
 
 
@@ -107,7 +52,7 @@ def test_authoriser_rechecks_epoch_expiry_on_every_call(tmp_path, certfile, fede
     )
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile),
+        trust_config=write_trust_file(tmp_path, certfile),
     )
     current = [NOW]
     authorise = trust.authoriser_for("hub-b", lambda: current[0])
@@ -119,126 +64,162 @@ def test_authoriser_rechecks_epoch_expiry_on_every_call(tmp_path, certfile, fede
     assert decision.reason == "expired_peering"
 
 
-def test_authoriser_denies_when_pin_mismatches(tmp_path, certfile, federation_store):
-    other = tmp_path / "other.pem"
-    key = tmp_path / "other.key"
-    subprocess.run(  # nosec B603 B607
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-keyout",
-            str(key),
-            "-out",
-            str(other),
-            "-days",
-            "2",
-            "-nodes",
-            "-subj",
-            "/CN=impostor",
-        ],
-        check=True,
-        capture_output=True,
-    )
+def test_authoriser_reloads_store_revocation_and_reinstatement(
+    tmp_path, certfile, federation_store
+):
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, other),
+        trust_config=write_trust_file(tmp_path, certfile),
     )
-    decision = trust.authoriser_for("hub-b", lambda: NOW)()
-    assert decision.allowed is False
+    authorise = trust.authoriser_for("hub-b", lambda: NOW)
+    assert authorise().allowed is True
+
+    record = load_store(federation_store)[DOMAIN]
+    save_store(
+        federation_store,
+        [replace(record, peer=replace(record.peer, revoked=True))],
+    )
+    revoked = authorise()
+    assert revoked.allowed is False
+    assert revoked.reason == "revoked_peering"
+
+    save_store(federation_store, [record])
+    assert authorise().allowed is True
+
+
+def test_snapshot_cache_reuses_exact_bytes_and_changes_with_config(
+    tmp_path, certfile, federation_store
+):
+    trust_config = write_trust_file(tmp_path, certfile)
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=trust_config,
+    )
+
+    first = trust.snapshot_for("hub-b")
+    assert trust.snapshot_for("hub-b") is first
+    document = json.loads(trust_config.read_text())
+    trust_config.write_text(json.dumps(document, indent=2))
+    second = trust.snapshot_for("hub-b")
+
+    assert second is not first
+    assert second.generation != first.generation
+    assert second.certificate_pins == first.certificate_pins
+    assert trust.federation_store_path == federation_store
+    assert trust.trust_config_path == trust_config
+
+
+def test_invalid_update_never_falls_back_to_cached_allow_snapshot(
+    tmp_path, certfile, federation_store
+):
+    trust_config = write_trust_file(tmp_path, certfile)
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=trust_config,
+    )
+    cached = trust.snapshot_for("hub-b")
+    valid = trust_config.read_bytes()
+    trust_config.write_text("{")
+
+    with pytest.raises(FleetTrustError, match="not valid JSON"):
+        trust.snapshot_for("hub-b")
+
+    trust_config.write_bytes(valid)
+    assert trust.snapshot_for("hub-b") is cached
+
+
+def test_authoriser_denies_when_pin_mismatches(tmp_path, certfile, federation_store):
+    other = make_certificate(tmp_path, "other")
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=write_trust_file(tmp_path, other),
+    )
+
+    with pytest.raises(FleetTrustError, match="no configured certificate accepted"):
+        trust.authoriser_for("hub-b", lambda: NOW)
+
+
+@pytest.mark.parametrize(
+    "field,value,reason",
+    [
+        ("domain_id", "unregistered", "is absent from the federation store"),
+        ("signing_key_ids", ["retired-key"], "no configured signing key accepted"),
+    ],
+)
+def test_snapshot_requires_policy_domain_and_signing_key_overlap(
+    tmp_path,
+    certfile,
+    federation_store,
+    field,
+    value,
+    reason,
+):
+    trust_config = write_trust_file(tmp_path, certfile)
+    document = json.loads(trust_config.read_text())
+    document["peers"]["hub-b"][field] = value
+    trust_config.write_text(json.dumps(document))
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=trust_config,
+    )
+
+    with pytest.raises(FleetTrustError, match=reason):
+        trust.snapshot_for("hub-b")
 
 
 def test_unconfigured_peer_is_refused_fail_closed(tmp_path, certfile, federation_store):
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile),
+        trust_config=write_trust_file(tmp_path, certfile),
     )
+
     with pytest.raises(FleetTrustError, match="not in the trust config"):
         trust.authoriser_for("hub-unknown", lambda: NOW)
 
 
-def test_certfile_for_returns_the_pinned_path(tmp_path, certfile, federation_store):
+def test_certificate_path_accessors_reflect_the_current_config(
+    tmp_path, certfile, federation_store
+):
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile),
+        trust_config=write_trust_file(tmp_path, certfile),
     )
+
     assert trust.certfile_for("hub-b") == str(certfile)
     assert trust.certfile_for("hub-unknown") is None
+    assert trust.certfiles_for("hub-b") == (str(certfile),)
+    assert trust.certfiles_for("hub-unknown") == ()
 
 
-def test_revoked_peer_is_refused(tmp_path, certfile, federation_store):
+def test_relative_certificate_paths_resolve_from_the_trust_config(
+    tmp_path, certfile, federation_store
+):
+    trust_config = write_trust_file(tmp_path, certfile)
+    document = json.loads(trust_config.read_text())
+    document["peers"]["hub-b"]["certfiles"] = [certfile.name]
+    trust_config.write_text(json.dumps(document))
     trust = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile, revoked=True),
+        trust_config=trust_config,
+    )
+
+    assert trust.certfiles_for("hub-b") == (str(certfile),)
+    assert trust.snapshot_for("hub-b").peer.certfiles == (str(certfile),)
+
+
+def test_operator_revocation_and_missing_certificate_refuse_the_peer(
+    tmp_path, certfile, federation_store
+):
+    revoked = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=write_trust_file(tmp_path, certfile, revoked=True),
     )
     with pytest.raises(FleetTrustError, match="revoked"):
-        trust.authoriser_for("hub-b", lambda: NOW)
+        revoked.authoriser_for("hub-b", lambda: NOW)
 
-
-def test_missing_certificate_file_is_reported(tmp_path, federation_store):
-    trust = FederationTrust.load(
+    missing = FederationTrust.load(
         federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, tmp_path / "does-not-exist.pem"),
+        trust_config=write_trust_file(tmp_path, tmp_path / "does-not-exist.pem"),
     )
-    with pytest.raises(FleetTrustError, match="certificate unusable"):
-        trust.authoriser_for("hub-b", lambda: NOW)
-
-
-def test_trust_config_not_found(tmp_path, federation_store):
-    with pytest.raises(FleetTrustError, match="not found"):
-        FederationTrust.load(federation_store=federation_store, trust_config=tmp_path / "nope.json")
-
-
-def test_trust_config_not_json(tmp_path, federation_store):
-    bad = tmp_path / "trust.json"
-    bad.write_text("{not json")
-    with pytest.raises(FleetTrustError, match="not valid JSON"):
-        FederationTrust.load(federation_store=federation_store, trust_config=bad)
-
-
-def test_trust_config_without_peers(tmp_path, federation_store):
-    bad = tmp_path / "trust.json"
-    bad.write_text('{"peers": {}}')
-    with pytest.raises(FleetTrustError, match="non-empty 'peers'"):
-        FederationTrust.load(federation_store=federation_store, trust_config=bad)
-
-
-def test_peer_entry_missing_field(tmp_path, certfile, federation_store):
-    with pytest.raises(FleetTrustError, match="missing fields: signing_key_id"):
-        FederationTrust.load(
-            federation_store=federation_store,
-            trust_config=_trust_file(tmp_path, certfile, drop="signing_key_id"),
-        )
-
-
-def test_peer_entry_not_an_object(tmp_path, federation_store):
-    bad = tmp_path / "trust.json"
-    bad.write_text('{"peers": {"hub-b": "not-an-object"}}')
-    with pytest.raises(FleetTrustError, match="must be an object"):
-        FederationTrust.load(federation_store=federation_store, trust_config=bad)
-
-
-def test_missing_cryptography_is_reported(tmp_path, certfile, federation_store, monkeypatch):
-    import synapse_channel.core.tls as core_tls
-
-    def raise_missing(_certfile):
-        raise ModuleNotFoundError("No module named 'cryptography'")
-
-    monkeypatch.setattr(core_tls, "certificate_sha256_pin", raise_missing)
-    trust = FederationTrust.load(
-        federation_store=federation_store,
-        trust_config=_trust_file(tmp_path, certfile),
-    )
-    with pytest.raises(FleetTrustError, match=r"synapse-channel-fleet\[mtls\]"):
-        trust.authoriser_for("hub-b", lambda: NOW)
-
-
-def test_unusable_federation_store_is_reported(tmp_path, certfile):
-    bad_store = tmp_path / "fed.json"
-    bad_store.write_text("{not json")
-    with pytest.raises(FleetTrustError, match="federation store unusable"):
-        FederationTrust.load(
-            federation_store=bad_store, trust_config=_trust_file(tmp_path, certfile)
-        )
+    with pytest.raises(FleetTrustError, match="certificate unreadable"):
+        missing.authoriser_for("hub-b", lambda: NOW)
