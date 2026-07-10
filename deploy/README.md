@@ -43,7 +43,33 @@ systemctl enable --now synapse-fleet-sync@hubA
 
 State (mirror + cursors + status) lives under
 `/var/lib/synapse-fleet/<identity>/`, managed by systemd `StateDirectory`.
-A restart replays the mirror and resumes polling exactly past it.
+A daemon-lifetime kernel lock refuses a second writer for the same directory.
+On restart, the daemon strictly decodes every retained event and resumes only
+when each cursor equals its journal tail.
+
+## Journal integrity and recovery
+
+Stop the daemon before maintenance; the verifier deliberately refuses its live
+writer lock:
+
+```bash
+systemctl stop synapse-fleet-sync@hubA
+/opt/synapse-fleet/.venv/bin/synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+Exit zero means all strict journals and cursors agree. An ahead cursor is the
+only automatically repairable state:
+
+```bash
+/opt/synapse-fleet/.venv/bin/synapse-fleet journal repair-cursor \
+  --state-dir /var/lib/synapse-fleet/hubA --peer hubB
+```
+
+The command moves the cursor backward to the verified tail and never edits the
+journal. It refuses behind cursors and corrupt files. Preserve the entire state
+directory before any recovery action, then follow
+[the journal recovery runbook](../docs/journal-recovery.md).
 
 ## Deny-by-default federation gate (mutual-TLS peers)
 

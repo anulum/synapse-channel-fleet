@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — strict peer-journal codec tests
+"""Exercise exact batch and journal validation without filesystem I/O."""
+
+import json
+
+import pytest
+from synapse_channel.core.journal import EventKind
+from synapse_channel.core.persistence import StoredEvent
+
+from journal_test_support import event
+from synapse_fleet.journal_codec import (
+    JournalIntegrityError,
+    decode_journal,
+    encode_event_batch,
+)
+
+
+def _line(**changes):
+    body = {
+        "seq": 1,
+        "ts": 1001.0,
+        "kind": EventKind.TASK_UPDATE,
+        "payload": {"n": 1},
+    }
+    body.update(changes)
+    return (json.dumps(body) + "\n").encode()
+
+
+def test_valid_batch_round_trips_exactly():
+    events = [event(2, payload={"score": 1.25}), event(5, payload={"task": "T5"})]
+
+    encoded, tail = encode_event_batch("hub-b", events, after_seq=1)
+
+    assert tail == 5
+    assert decode_journal("hub-b", encoded) == events
+
+
+@pytest.mark.parametrize(
+    ("candidate", "after_seq", "reason"),
+    [
+        (StoredEvent(True, 1.0, EventKind.TASK_UPDATE, {}), 0, "integer seq"),
+        (event(1), 1, "non-monotonic"),
+        (StoredEvent(2, True, EventKind.TASK_UPDATE, {}), 1, "non-numeric ts"),
+        (event(2, ts=float("inf")), 1, "non-finite ts"),
+        (StoredEvent(2, 2.0, "unknown", {}), 1, "unknown kind"),
+        (StoredEvent(2, 2.0, EventKind.TASK_UPDATE, []), 1, "payload must be an object"),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {1: "not-string-key"}),
+            1,
+            "string keys",
+        ),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {"nested": [{1: "coerced"}]}),
+            1,
+            "string keys",
+        ),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {"tuple": (1, 2)}),
+            1,
+            "not strict JSON",
+        ),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {"nested": [float("nan")]}),
+            1,
+            "non-finite",
+        ),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {"value": object()}),
+            1,
+            "not strict JSON",
+        ),
+    ],
+)
+def test_encode_refuses_invalid_event_fields(candidate, after_seq, reason):
+    with pytest.raises(JournalIntegrityError, match=reason):
+        encode_event_batch("hub-b", [candidate], after_seq=after_seq)
+
+
+def test_encode_refuses_non_event_objects_and_duplicate_batch_sequences():
+    with pytest.raises(JournalIntegrityError, match="must be a StoredEvent"):
+        encode_event_batch("hub-b", [object()], after_seq=0)
+
+    with pytest.raises(JournalIntegrityError, match="non-monotonic"):
+        encode_event_batch("hub-b", [event(1), event(1)], after_seq=0)
+
+
+def test_encode_refuses_cyclic_payloads_without_recursion_failure():
+    payload = {}
+    payload["self"] = payload
+
+    with pytest.raises(JournalIntegrityError, match="cyclic"):
+        encode_event_batch(
+            "hub-b",
+            [StoredEvent(1, 1.0, EventKind.TASK_UPDATE, payload)],
+            after_seq=0,
+        )
+
+
+def test_encode_reports_json_depth_failure_as_an_integrity_error():
+    nested = "leaf"
+    for _index in range(10_000):
+        nested = [nested]
+
+    with pytest.raises(JournalIntegrityError, match="not strict JSON"):
+        encode_event_batch(
+            "hub-b",
+            [StoredEvent(1, 1.0, EventKind.TASK_UPDATE, {"nested": nested})],
+            after_seq=0,
+        )
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        (b"\xff", "not UTF-8"),
+        (b"{", "corrupt at line 1"),
+        (b"[]\n", "must contain only"),
+        (_line(extra=True), "must contain only"),
+        (
+            json.dumps(
+                {
+                    "seq": 1,
+                    "ts": 1.0,
+                    "kind": EventKind.TASK_UPDATE,
+                }
+            ).encode(),
+            "must contain only",
+        ),
+        (_line(seq=True), "integer seq"),
+        (_line(ts=True), "non-numeric ts"),
+        (_line(kind="unknown"), "unknown kind"),
+        (_line(payload=[]), "payload must be an object"),
+        (b'{"kind":"task_update","payload":{},"seq":1,"ts":NaN}\n', "non-finite"),
+    ],
+)
+def test_decode_refuses_corrupt_or_coerced_lines(raw, reason):
+    with pytest.raises(JournalIntegrityError, match=reason):
+        decode_journal("hub-b", raw)
+
+
+def test_decode_refuses_duplicate_and_out_of_order_sequences():
+    duplicate = _line(seq=2) + _line(seq=2)
+    out_of_order = _line(seq=3) + _line(seq=2)
+
+    with pytest.raises(JournalIntegrityError, match="non-monotonic"):
+        decode_journal("hub-b", duplicate)
+    with pytest.raises(JournalIntegrityError, match="non-monotonic"):
+        decode_journal("hub-b", out_of_order)
+
+
+def test_blank_lines_are_tolerated_between_strict_events():
+    raw = b"\n" + _line(seq=1) + b"  \n" + _line(seq=2)
+
+    assert [stored.seq for stored in decode_journal("hub-b", raw)] == [1, 2]

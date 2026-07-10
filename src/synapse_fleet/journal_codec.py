@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — strict peer-journal event codec
+"""Validate complete event batches before I/O and decode journals exactly."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Sequence
+from typing import NoReturn, cast
+
+from synapse_channel.core.journal import EventKind
+from synapse_channel.core.persistence import StoredEvent
+
+_EVENT_FIELDS = frozenset({"seq", "ts", "kind", "payload"})
+_EVENT_KINDS = frozenset(
+    value for name, value in vars(EventKind).items() if name.isupper() and isinstance(value, str)
+)
+
+
+class JournalIntegrityError(RuntimeError):
+    """The on-disk mirror or proposed event batch violates its contract."""
+
+
+def _reject_json_constant(value: str) -> NoReturn:
+    """Reject non-standard JSON constants such as NaN and Infinity."""
+    raise ValueError(f"non-finite JSON constant {value!r}")
+
+
+def _validate_json_payload(payload: dict[object, object], *, peer_id: str, location: str) -> None:
+    """Reject payload values that JSON would coerce or cannot represent exactly."""
+    stack: list[tuple[object, bool]] = [(payload, False)]
+    active_containers: set[int] = set()
+    while stack:
+        value, leaving = stack.pop()
+        if leaving:
+            active_containers.remove(id(value))
+            continue
+        if value is None or isinstance(value, (str, bool, int)):
+            continue
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                raise JournalIntegrityError(
+                    f"{location} for {peer_id!r} payload has a non-finite number"
+                )
+            continue
+        children: list[object]
+        if isinstance(value, dict):
+            mapping = cast("dict[object, object]", value)
+            if not all(isinstance(key, str) for key in mapping):
+                raise JournalIntegrityError(
+                    f"{location} for {peer_id!r} payload objects require string keys"
+                )
+            children = list(mapping.values())
+        elif isinstance(value, list):
+            children = cast("list[object]", value)
+        else:
+            raise JournalIntegrityError(
+                f"{location} for {peer_id!r} payload is not strict JSON: "
+                f"unsupported {type(value).__name__}"
+            )
+        identity = id(value)
+        if identity in active_containers:
+            raise JournalIntegrityError(f"{location} for {peer_id!r} payload is cyclic")
+        active_containers.add(identity)
+        stack.append((value, True))
+        stack.extend((child, False) for child in children)
+
+
+def _event_values(
+    *,
+    seq: object,
+    ts: object,
+    kind: object,
+    payload: object,
+    peer_id: str,
+    location: str,
+    after_seq: int,
+) -> StoredEvent:
+    """Validate one event without numeric or mapping coercion."""
+    if isinstance(seq, bool) or not isinstance(seq, int) or seq <= after_seq:
+        raise JournalIntegrityError(
+            f"{location} for {peer_id!r} has non-monotonic integer seq {seq!r} after {after_seq}"
+        )
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        raise JournalIntegrityError(f"{location} for {peer_id!r} has non-numeric ts {ts!r}")
+    timestamp = float(ts)
+    if not math.isfinite(timestamp):
+        raise JournalIntegrityError(f"{location} for {peer_id!r} has non-finite ts {ts!r}")
+    if not isinstance(kind, str) or kind not in _EVENT_KINDS:
+        raise JournalIntegrityError(f"{location} for {peer_id!r} has unknown kind {kind!r}")
+    if not isinstance(payload, dict):
+        raise JournalIntegrityError(
+            f"{location} for {peer_id!r} payload must be an object with string keys"
+        )
+    _validate_json_payload(
+        cast("dict[object, object]", payload), peer_id=peer_id, location=location
+    )
+    return StoredEvent(
+        seq=seq,
+        ts=timestamp,
+        kind=kind,
+        payload=cast("dict[str, object]", payload),
+    )
+
+
+def encode_event_batch(
+    peer_id: str,
+    events: Sequence[StoredEvent],
+    *,
+    after_seq: int,
+) -> tuple[bytes, int]:
+    """Validate and serialise a complete append batch.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer whose journal receives the events.
+    events : Sequence[StoredEvent]
+        Candidate events in strictly increasing sequence order.
+    after_seq : int
+        Verified current journal tail.
+
+    Returns
+    -------
+    tuple[bytes, int]
+        UTF-8 JSONL bytes and the final sequence number.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If any field, event kind, payload, timestamp, or sequence is invalid.
+        The caller can therefore refuse the entire batch before write I/O.
+    """
+    last = after_seq
+    lines: list[str] = []
+    for index, event in enumerate(events, start=1):
+        if not isinstance(event, StoredEvent):
+            raise JournalIntegrityError(
+                f"batch event {index} for {peer_id!r} must be a StoredEvent"
+            )
+        validated = _event_values(
+            seq=event.seq,
+            ts=event.ts,
+            kind=event.kind,
+            payload=event.payload,
+            peer_id=peer_id,
+            location=f"batch event {index}",
+            after_seq=last,
+        )
+        try:
+            line = json.dumps(
+                {
+                    "seq": validated.seq,
+                    "ts": validated.ts,
+                    "kind": validated.kind,
+                    "payload": validated.payload,
+                },
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        except (RecursionError, TypeError, ValueError) as exc:
+            raise JournalIntegrityError(
+                f"batch event {index} for {peer_id!r} is not strict JSON: {exc}"
+            ) from exc
+        lines.append(line + "\n")
+        last = validated.seq
+    return "".join(lines).encode("utf-8"), last
+
+
+def decode_journal(peer_id: str, raw: bytes) -> list[StoredEvent]:
+    """Decode a peer journal with exact types and monotonic ordering.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer named in operator-facing errors.
+    raw : bytes
+        Complete captured journal file.
+
+    Returns
+    -------
+    list[StoredEvent]
+        Events in strict file order.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If UTF-8, JSON, fields, types, event kinds, timestamps, payloads, or
+        sequence order are invalid.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is not UTF-8: {exc}") from exc
+    events: list[StoredEvent] = []
+    last = 0
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            decoded: object = json.loads(line, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise JournalIntegrityError(
+                f"journal for {peer_id!r} corrupt at line {line_number}: {exc}"
+            ) from exc
+        if not isinstance(decoded, dict) or set(decoded) != _EVENT_FIELDS:
+            raise JournalIntegrityError(
+                f"journal for {peer_id!r} line {line_number} must contain only "
+                "seq, ts, kind, and payload"
+            )
+        body = cast("dict[str, object]", decoded)
+        event = _event_values(
+            seq=body["seq"],
+            ts=body["ts"],
+            kind=body["kind"],
+            payload=body["payload"],
+            peer_id=peer_id,
+            location=f"journal line {line_number}",
+            after_seq=last,
+        )
+        events.append(event)
+        last = event.seq
+    return events

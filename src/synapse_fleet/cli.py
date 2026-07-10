@@ -49,6 +49,7 @@ from synapse_fleet.doctor import (
     diagnose,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.journal_cli import configure_journal_parser, run_journal_command
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -194,6 +195,9 @@ def _build_parser() -> argparse.ArgumentParser:
         action.add_argument("--domain", required=True, help="peer trust-domain id")
         if name in ("add-key", "remove-key"):
             action.add_argument("--key-id", required=True, help="signing-key id")
+
+    journal = commands.add_parser("journal", help="verify or repair the durable peer mirror")
+    configure_journal_parser(journal)
     return parser
 
 
@@ -492,6 +496,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_doctor(args)
     if args.command == "federation":
         return _run_federation(args)
+    if args.command == "journal":
+        return run_journal_command(args)
     if args.command == "observed":
         try:
             view = asyncio.run(build_observed_view(args.state_dir))

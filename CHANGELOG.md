@@ -13,6 +13,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-03 crash-consistent, single-writer peer journals. The daemon
+  holds a kernel-backed state-directory lock for its lifetime, validates a
+  complete event batch before I/O, fsyncs each journal append before an
+  owner-only unique cursor replacement, and fsyncs both directories. Startup
+  strictly rejects malformed fields, unknown event kinds, non-finite
+  timestamps, non-monotonic sequences, and cursor/tail mismatches. New
+  `journal verify` and narrowly bounded `journal repair-cursor` commands expose
+  recovery status without editing retained events; only an ahead cursor can
+  move backward to its verified tail. Failure-injection and process-kill tests
+  cover every write, fsync, replace, lock-contention, and restart boundary.
 - FBL-FLEET-02 live trust reload: each peer poll captures a strict,
   versioned operator config, federation policy, accepted signing keys, and
   certificate bytes as one immutable generation. A changed generation

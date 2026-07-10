@@ -8,13 +8,14 @@
 """Round-trips, monotonicity, corruption refusal on real files."""
 
 import pytest
-from synapse_channel.core.persistence import StoredEvent
 
+from journal_test_support import cursor_path, event, journal_path
+from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
 
 def _event(seq, kind="task_update", **payload):
-    return StoredEvent(seq=seq, ts=1000.0 + seq, kind=kind, payload=payload or {"n": seq})
+    return event(seq, kind=kind, payload=payload or {"n": seq})
 
 
 @pytest.fixture()
@@ -26,6 +27,15 @@ def test_fresh_journal_has_zero_cursor_and_no_events(journal):
     assert journal.cursor("hub-b") == 0
     assert journal.read_events("hub-b") == []
     assert journal.peers() == []
+    assert journal.state_dir.name == "state"
+
+
+def test_layout_creation_refuses_a_file_as_the_state_directory(tmp_path):
+    state = tmp_path / "not-a-directory"
+    state.write_text("occupied", encoding="utf-8")
+
+    with pytest.raises(JournalIntegrityError, match="cannot create peer-journal layout"):
+        PeerJournal(state)
 
 
 def test_append_read_round_trip_preserves_events(journal):
@@ -67,7 +77,7 @@ def test_stale_event_below_cursor_is_refused(journal):
 
 def test_corrupt_journal_line_refuses_loudly(journal, tmp_path):
     journal.append_events("hub-b", [_event(1)])
-    path = tmp_path / "state" / "journal" / "hub-b.jsonl"
+    path = journal_path(tmp_path / "state")
     path.write_text(path.read_text() + "this is not json\n")
     with pytest.raises(JournalIntegrityError, match="corrupt at line 2"):
         journal.read_events("hub-b")
@@ -75,14 +85,41 @@ def test_corrupt_journal_line_refuses_loudly(journal, tmp_path):
 
 def test_corrupt_cursor_file_refuses_loudly(journal, tmp_path):
     journal.append_events("hub-b", [_event(1)])
-    (tmp_path / "state" / "cursor" / "hub-b.cursor").write_text("NaN")
+    cursor_path(tmp_path / "state").write_text("NaN")
     with pytest.raises(JournalIntegrityError, match="cursor file"):
         journal.cursor("hub-b")
 
 
+def test_inspection_preserves_verified_tail_when_cursor_is_corrupt(journal, tmp_path):
+    journal.append_events("hub-b", [_event(1), _event(2)])
+    cursor_path(tmp_path / "state").write_text("NaN", encoding="ascii")
+
+    report = journal.inspect("hub-b")
+
+    assert report.status == "corrupt"
+    assert report.cursor is None
+    assert report.tail == 2
+    assert report.event_count == 2
+
+
+def test_unreadable_journal_and_cursor_fail_closed(journal, tmp_path):
+    journal.append_events("hub-b", [_event(1)])
+    state = tmp_path / "state"
+    durable_paths = (journal_path(state), cursor_path(state))
+
+    for path in durable_paths:
+        path.chmod(0)
+        try:
+            report = journal.inspect("hub-b")
+            assert report.status == "corrupt"
+            assert "unreadable" in report.detail
+        finally:
+            path.chmod(0o600)
+
+
 def test_blank_lines_are_tolerated(journal, tmp_path):
     journal.append_events("hub-b", [_event(1)])
-    path = tmp_path / "state" / "journal" / "hub-b.jsonl"
+    path = journal_path(tmp_path / "state")
     path.write_text(path.read_text() + "\n")
     assert [e.seq for e in journal.read_events("hub-b")] == [1]
 
@@ -97,3 +134,90 @@ def test_peer_id_max_length_enforced(journal):
     with pytest.raises(ValueError, match="peer_id must match"):
         journal.cursor("a" * 129)
     assert journal.cursor("a" * 128) == 0
+
+
+def test_cursor_ahead_is_reported_and_repaired_back_to_verified_tail(journal, tmp_path):
+    events = [_event(1), _event(2)]
+    journal.append_events("hub-b", events)
+    cursor_path(tmp_path / "state").write_text("9")
+
+    report = journal.inspect("hub-b")
+    assert report.status == "cursor_ahead"
+    assert report.cursor == 9
+    assert report.tail == 2
+    assert report.repairable is True
+    with pytest.raises(JournalIntegrityError, match="ahead"):
+        journal.read_events("hub-b")
+
+    repaired = journal.repair_cursor("hub-b")
+    assert repaired.healthy is True
+    assert repaired.cursor == repaired.tail == 2
+    assert journal.read_events("hub-b") == events
+
+
+def test_cursor_behind_refuses_reads_and_forward_repair(journal, tmp_path):
+    journal.append_events("hub-b", [_event(1), _event(2)])
+    cursor_path(tmp_path / "state").write_text("1")
+
+    report = journal.inspect("hub-b")
+    assert report.status == "cursor_behind"
+    assert report.repairable is False
+    with pytest.raises(JournalIntegrityError, match="behind"):
+        journal.read_events("hub-b")
+    with pytest.raises(JournalIntegrityError, match="forward repair is forbidden"):
+        journal.repair_cursor("hub-b")
+
+
+def test_cursor_only_peer_is_visible_and_can_repair_back_to_empty_tail(journal, tmp_path):
+    cursor_path(tmp_path / "state", "hub-c").write_text("4")
+
+    assert journal.peers() == ["hub-c"]
+    report = journal.inspect("hub-c")
+    assert report.status == "cursor_ahead"
+    assert report.tail == 0
+
+    assert journal.repair_cursor("hub-c").healthy is True
+    assert journal.cursor("hub-c") == 0
+
+
+@pytest.mark.parametrize("raw", ["-1", "+1", " 1", "1\n", "True"])
+def test_cursor_requires_exact_nonnegative_decimal(journal, tmp_path, raw):
+    path = cursor_path(tmp_path / "state")
+    path.write_text(raw)
+
+    with pytest.raises(JournalIntegrityError, match="cursor file"):
+        journal.cursor("hub-b")
+
+
+def test_inspection_reports_corrupt_journal_without_hiding_the_cursor(journal, tmp_path):
+    journal.append_events("hub-b", [_event(1)])
+    journal_path(tmp_path / "state").write_text("{")
+
+    report = journal.inspect("hub-b")
+    assert report.status == "corrupt"
+    assert report.cursor == 1
+    assert report.tail is None
+    assert report.event_count is None
+    assert report.repairable is False
+
+
+def test_inspection_hides_a_corrupt_cursor_when_the_journal_is_also_corrupt(journal, tmp_path):
+    journal.append_events("hub-b", [_event(1)])
+    state = tmp_path / "state"
+    journal_path(state).write_text("{", encoding="utf-8")
+    cursor_path(state).write_text("NaN", encoding="ascii")
+
+    report = journal.inspect("hub-b")
+
+    assert report.status == "corrupt"
+    assert report.cursor is None
+    assert report.tail is None
+
+
+def test_cursor_repair_verifies_its_own_postcondition(journal, tmp_path, monkeypatch):
+    journal.append_events("hub-b", [_event(1)])
+    cursor_path(tmp_path / "state").write_text("9", encoding="ascii")
+    monkeypatch.setattr(peer_journal_module, "replace_cursor", lambda *_args: None)
+
+    with pytest.raises(JournalIntegrityError, match="did not restore consistency"):
+        journal.repair_cursor("hub-b")

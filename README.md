@@ -24,9 +24,12 @@ production grade.
 - **`sync_daemon`** — the follower loop as a durable service: a persisted
   per-peer mirror (`peer_journal`) that survives restarts, bounded batch
   drains, exponential backoff per peer, and an atomic status snapshot
-  after every cycle. Every fetched page is journalled before the cursor
-  advances; a failed poll never advances the cursor (fail-closed). The
-  core's optional per-poll authoriser passes through untouched.
+  after every cycle. The daemon holds one kernel-backed writer lock for the
+  state directory. It validates a complete page before I/O, fsyncs the
+  append-only journal before replacing its owner-only cursor, and refuses
+  startup unless the strict journal tail equals that cursor. A failed poll
+  never advances the cursor (fail-closed). The core's optional per-poll
+  authoriser passes through untouched.
 - **Live trust reload** — `trust_config` strictly decodes the versioned
   operator schema, `trust_policy` validates federation and certificate
   material, `federation_trust` assembles immutable generations, and
@@ -43,6 +46,9 @@ production grade.
   claim tagged `observed@<hub>` (advisory, never local authority), and
   `federation` manages the key/certificate lifecycle (zero-downtime
   add-new-then-revoke-old pin/key rotation, revoke/reinstate, list).
+  `journal verify` reports strict mirror/cursor health; the explicit
+  `journal repair-cursor` action can only move an ahead cursor backward to
+  the verified journal tail.
 - **`ResilientClaimForwarder`** (library) — retry + idempotency + metrics
   around the core claim-forward seam for cross-hub claim routing.
 
@@ -74,6 +80,18 @@ synapse-fleet sync run \
   --federation-store /etc/synapse-fleet/federation.json \
   --trust-config /etc/synapse-fleet/trust.json
 ```
+
+Verify durable state while the daemon is stopped:
+
+```bash
+synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+The verifier refuses a live daemon lock, malformed events, non-monotonic
+sequences, non-finite timestamps, and any cursor/tail mismatch. See
+[Journal integrity and recovery](docs/journal-recovery.md) before taking a
+repair action.
 
 Trust config version 1 uses `signing_key_ids` and `certfiles` arrays so
 old and new material can overlap during rotation. Each poll captures and

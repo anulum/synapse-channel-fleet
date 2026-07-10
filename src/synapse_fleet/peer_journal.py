@@ -4,32 +4,38 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — durable per-peer event mirror
-"""Durable mirror of each peer hub's event log.
-
-The open-source follower keeps its cursors in memory; the fleet daemon
-must survive restarts. This journal is the daemon's source of truth: one
-append-only JSONL file per peer holding the fetched events, plus an
-atomically written cursor file with the highest mirrored ``seq``. On
-restart the daemon replays the journal through the follower and resumes
-network polling exactly past the mirror. Malformed or non-monotonic data
-refuses loudly (fail-closed) — a corrupt mirror is an operator restore,
-never a silent skip.
-"""
+# SYNAPSE Fleet — crash-consistent per-peer event mirror
+"""Coordinate strict journal decoding, durable writes, locking, and repair."""
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_codec import (
+    JournalIntegrityError,
+    decode_journal,
+    encode_event_batch,
+)
+from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
+from synapse_fleet.journal_recovery import JournalReport
+from synapse_fleet.journal_storage import (
+    append_journal,
+    read_cursor,
+    read_journal,
+    replace_cursor,
+)
+
 _PEER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
-
-class JournalIntegrityError(RuntimeError):
-    """The on-disk mirror is malformed or out of order."""
+__all__ = [
+    "JournalIntegrityError",
+    "JournalLockError",
+    "JournalReport",
+    "PeerJournal",
+]
 
 
 def _validate_peer_id(peer_id: str) -> None:
@@ -38,13 +44,13 @@ def _validate_peer_id(peer_id: str) -> None:
     Parameters
     ----------
     peer_id : str
-        Candidate peer id (used in file names).
+        Candidate peer id used in file names.
 
     Raises
     ------
     ValueError
-        If the id is empty, starts with a separator, or contains
-        characters outside ``[A-Za-z0-9._-]``.
+        If the id is empty, starts with punctuation, exceeds 128 characters,
+        or contains characters outside the safe set.
     """
     if not _PEER_ID_PATTERN.fullmatch(peer_id):
         raise ValueError(
@@ -58,17 +64,47 @@ class PeerJournal:
     Parameters
     ----------
     state_dir : str | Path
-        Daemon state directory; ``journal/`` and ``cursor/`` are created
+        Daemon state directory. Journal and cursor subdirectories are created
         beneath it.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the state layout cannot be created.
     """
 
     def __init__(self, state_dir: str | Path) -> None:
-        """Create the journal layout under ``state_dir``."""
-        root = Path(state_dir)
-        self._journal_dir = root / "journal"
-        self._cursor_dir = root / "cursor"
-        self._journal_dir.mkdir(parents=True, exist_ok=True)
-        self._cursor_dir.mkdir(parents=True, exist_ok=True)
+        """Create the journal layout under the retained state directory.
+
+        Parameters
+        ----------
+        state_dir : str | Path
+            Daemon state directory.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If required directories cannot be created.
+        """
+        self._root = Path(state_dir)
+        self._journal_dir = self._root / "journal"
+        self._cursor_dir = self._root / "cursor"
+        try:
+            self._journal_dir.mkdir(parents=True, exist_ok=True)
+            self._cursor_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise JournalIntegrityError(f"cannot create peer-journal layout: {exc}") from exc
+
+    @property
+    def state_dir(self) -> Path:
+        """Return the retained state directory.
+
+        Returns
+        -------
+        Path
+            Root containing journals, cursors, and the writer lock.
+        """
+        return self._root
 
     def _journal_path(self, peer_id: str) -> Path:
         _validate_peer_id(peer_id)
@@ -78,8 +114,28 @@ class PeerJournal:
         _validate_peer_id(peer_id)
         return self._cursor_dir / f"{peer_id}.cursor"
 
+    def writer_lock(self, owner: str) -> StateDirectoryLock:
+        """Return the daemon-lifetime exclusive writer lock.
+
+        Parameters
+        ----------
+        owner : str
+            Operator-facing daemon or maintenance identity.
+
+        Returns
+        -------
+        StateDirectoryLock
+            Unacquired context manager for this state directory.
+
+        Raises
+        ------
+        ValueError
+            If owner is empty.
+        """
+        return StateDirectoryLock(self._root, owner)
+
     def cursor(self, peer_id: str) -> int:
-        """Return the highest mirrored ``seq`` for a peer (0 if none).
+        """Return the exact persisted cursor, or zero when absent.
 
         Parameters
         ----------
@@ -89,86 +145,125 @@ class PeerJournal:
         Returns
         -------
         int
-            Persisted cursor value.
+            Non-negative persisted cursor.
 
         Raises
         ------
         JournalIntegrityError
-            If the cursor file exists but does not hold an integer.
+            If the cursor is unreadable or malformed. Use read_events or
+            inspect to also verify agreement with the journal tail.
         """
-        path = self._cursor_path(peer_id)
-        if not path.exists():
-            return 0
-        raw = path.read_text().strip()
-        try:
-            return int(raw)
-        except ValueError as exc:
-            raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}") from exc
+        return read_cursor(self._cursor_path(peer_id), peer_id)
 
     def peers(self) -> list[str]:
-        """Return every peer with a journal file, sorted.
+        """Return every peer with a journal or cursor file, sorted.
 
         Returns
         -------
         list[str]
-            Peer identifiers.
+            Peer identifiers represented by either durable surface.
         """
-        return sorted(path.stem for path in self._journal_dir.glob("*.jsonl"))
+        journal_peers = {path.stem for path in self._journal_dir.glob("*.jsonl")}
+        cursor_peers = {path.stem for path in self._cursor_dir.glob("*.cursor")}
+        return sorted(journal_peers | cursor_peers)
 
-    def append_events(self, peer_id: str, events: list[StoredEvent]) -> int:
-        """Mirror new events and advance the persisted cursor.
+    def _inspect_with_events(self, peer_id: str) -> tuple[JournalReport, list[StoredEvent]]:
+        """Return a report plus decoded events without raising on corruption."""
+        journal_path = self._journal_path(peer_id)
+        cursor_path = self._cursor_path(peer_id)
+        try:
+            events = decode_journal(peer_id, read_journal(journal_path, peer_id))
+        except JournalIntegrityError as exc:
+            try:
+                cursor: int | None = read_cursor(cursor_path, peer_id)
+            except JournalIntegrityError:
+                cursor = None
+            return (
+                JournalReport(
+                    peer_id=peer_id,
+                    status="corrupt",
+                    cursor=cursor,
+                    tail=None,
+                    event_count=None,
+                    repairable=False,
+                    detail=str(exc)[:300],
+                ),
+                [],
+            )
+        tail = events[-1].seq if events else 0
+        try:
+            cursor = read_cursor(cursor_path, peer_id)
+        except JournalIntegrityError as exc:
+            return (
+                JournalReport(
+                    peer_id=peer_id,
+                    status="corrupt",
+                    cursor=None,
+                    tail=tail,
+                    event_count=len(events),
+                    repairable=False,
+                    detail=str(exc)[:300],
+                ),
+                events,
+            )
+        if cursor == tail:
+            return (
+                JournalReport(
+                    peer_id=peer_id,
+                    status="healthy",
+                    cursor=cursor,
+                    tail=tail,
+                    event_count=len(events),
+                    repairable=False,
+                    detail="cursor equals the strictly decoded journal tail",
+                ),
+                events,
+            )
+        if cursor > tail:
+            detail = (
+                f"cursor {cursor} is ahead of verified journal tail {tail}; "
+                "stop the daemon and run journal repair-cursor"
+            )
+            status = "cursor_ahead"
+            repairable = True
+        else:
+            detail = (
+                f"cursor {cursor} is behind verified journal tail {tail}; "
+                "automatic forward repair is forbidden"
+            )
+            status = "cursor_behind"
+            repairable = False
+        return (
+            JournalReport(
+                peer_id=peer_id,
+                status=status,
+                cursor=cursor,
+                tail=tail,
+                event_count=len(events),
+                repairable=repairable,
+                detail=detail,
+            ),
+            events,
+        )
+
+    def inspect(self, peer_id: str) -> JournalReport:
+        """Inspect one peer without hiding corruption behind an exception.
 
         Parameters
         ----------
         peer_id : str
-            Peer the events came from.
-        events : list[StoredEvent]
-            Events in ascending ``seq`` order, all strictly newer than
-            the persisted cursor.
+            Peer identifier.
 
         Returns
         -------
-        int
-            The new cursor value (highest appended ``seq``); the current
-            cursor when ``events`` is empty.
-
-        Raises
-        ------
-        JournalIntegrityError
-            If any event's ``seq`` is not strictly greater than the one
-            before it (or the persisted cursor) — the batch is refused
-            whole, nothing is written.
+        JournalReport
+            Bounded health, tail, cursor, and repairability report.
         """
-        current = self.cursor(peer_id)
-        if not events:
-            return current
-        last = current
-        for event in events:
-            if event.seq <= last:
-                raise JournalIntegrityError(
-                    f"non-monotonic seq for {peer_id!r}: {event.seq} after {last}"
-                )
-            last = event.seq
-        lines = "".join(
-            json.dumps(
-                {"seq": e.seq, "ts": e.ts, "kind": e.kind, "payload": e.payload},
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            + "\n"
-            for e in events
-        )
-        with self._journal_path(peer_id).open("a", encoding="utf-8") as handle:
-            handle.write(lines)
-            handle.flush()
-        cursor_path = self._cursor_path(peer_id)
-        temporary = cursor_path.with_suffix(".cursor.new")
-        temporary.write_text(str(last))
-        temporary.replace(cursor_path)
-        return last
+        report, _events = self._inspect_with_events(peer_id)
+        return report
 
     def read_events(self, peer_id: str) -> list[StoredEvent]:
-        """Read the full mirrored log for one peer.
+        """Read a strict journal only when its cursor equals the tail.
 
         Parameters
         ----------
@@ -178,35 +273,77 @@ class PeerJournal:
         Returns
         -------
         list[StoredEvent]
-            Mirrored events in file order (ascending ``seq``); empty when
-            no journal exists.
+            Strictly decoded events in file order.
 
         Raises
         ------
         JournalIntegrityError
-            If a line is not valid JSON or lacks the event fields.
+            If the journal or cursor is invalid, non-monotonic, or mismatched.
         """
-        path = self._journal_path(peer_id)
-        if not path.exists():
-            return []
-        events: list[StoredEvent] = []
-        with path.open(encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, start=1):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    body = json.loads(line)
-                    events.append(
-                        StoredEvent(
-                            seq=int(body["seq"]),
-                            ts=float(body["ts"]),
-                            kind=str(body["kind"]),
-                            payload=dict(body["payload"]),
-                        )
-                    )
-                except (KeyError, TypeError, ValueError) as exc:
-                    raise JournalIntegrityError(
-                        f"journal for {peer_id!r} corrupt at line {line_number}: {exc}"
-                    ) from exc
+        report, events = self._inspect_with_events(peer_id)
+        if not report.healthy:
+            raise JournalIntegrityError(report.detail)
         return events
+
+    def append_events(self, peer_id: str, events: list[StoredEvent]) -> int:
+        """Durably append one fully validated batch before advancing its cursor.
+
+        Parameters
+        ----------
+        peer_id : str
+            Peer the events came from.
+        events : list[StoredEvent]
+            Complete candidate batch in strictly increasing sequence order.
+
+        Returns
+        -------
+        int
+            New verified journal tail, or the current tail for an empty batch.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If existing state is inconsistent, the batch is invalid, or any
+            journal-write, fsync, cursor-write, replace, or directory-fsync
+            boundary fails. The cursor is never written before journal fsync.
+        """
+        existing = self.read_events(peer_id)
+        current = existing[-1].seq if existing else 0
+        if not events:
+            return current
+        encoded, last = encode_event_batch(peer_id, events, after_seq=current)
+        append_journal(self._journal_path(peer_id), peer_id, encoded)
+        replace_cursor(self._cursor_path(peer_id), peer_id, last)
+        return last
+
+    def repair_cursor(self, peer_id: str) -> JournalReport:
+        """Move an ahead cursor back to the verified journal tail.
+
+        Parameters
+        ----------
+        peer_id : str
+            Peer identifier.
+
+        Returns
+        -------
+        JournalReport
+            Healthy post-repair report, or the unchanged healthy report.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If the journal is corrupt, the cursor is unreadable or behind, or
+            durable cursor replacement fails. No journal event is modified.
+        """
+        report, _events = self._inspect_with_events(peer_id)
+        if report.healthy:
+            return report
+        if not report.repairable or report.tail is None:
+            raise JournalIntegrityError(f"cursor repair refused for {peer_id!r}: {report.detail}")
+        replace_cursor(self._cursor_path(peer_id), peer_id, report.tail)
+        repaired = self.inspect(peer_id)
+        if not repaired.healthy:
+            raise JournalIntegrityError(
+                f"cursor repair did not restore consistency for {peer_id!r}: {repaired.detail}"
+            )
+        return repaired

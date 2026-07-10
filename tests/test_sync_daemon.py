@@ -5,13 +5,16 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the durable sync daemon
-"""Drain, restart-resume, backoff, and the real-EventStore contract."""
+"""Drain, restart-resume, writer locking, and the real-EventStore contract."""
+
+import asyncio
 
 import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
-from synapse_fleet.peer_journal import PeerJournal
+from journal_test_support import cursor_path
+from synapse_fleet.peer_journal import JournalIntegrityError, JournalLockError, PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
 
@@ -179,6 +182,82 @@ async def test_run_loops_and_sleeps_between_cycles(tmp_path):
 
     await daemon.run(state_dir=str(tmp_path / "state"), stop=stop, sleeper=sleeper)
     assert sleeps == [4.0], "one sleep of the shortest interval between the two cycles"
+
+
+async def test_run_holds_writer_lock_until_cancellation_then_releases_it(tmp_path):
+    state = tmp_path / "state"
+    peer_store = EventStore(tmp_path / "peer.db")
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876")
+
+    def build_daemon(local_id):
+        return SyncDaemon(
+            local_id=local_id,
+            links=[link],
+            journal=PeerJournal(state),
+            fetcher_factory=lambda _link: store_fetcher(peer_store),
+            clock=FakeClock(),
+        )
+
+    sleeping = asyncio.Event()
+
+    async def hold_cycle(_delay):
+        sleeping.set()
+        await asyncio.Event().wait()
+
+    first_task = asyncio.create_task(
+        build_daemon("fleet-first").run(
+            state_dir=str(state),
+            stop=lambda: False,
+            sleeper=hold_cycle,
+        )
+    )
+    try:
+        await asyncio.wait_for(sleeping.wait(), timeout=5.0)
+        with pytest.raises(JournalLockError, match="live writer.*fleet-first"):
+            await build_daemon("fleet-second").run(
+                state_dir=str(state),
+                stop=lambda: True,
+                sleeper=asyncio.sleep,
+            )
+    finally:
+        first_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first_task
+
+    await build_daemon("fleet-replacement").run(
+        state_dir=str(state),
+        stop=lambda: True,
+        sleeper=asyncio.sleep,
+    )
+    peer_store.close()
+
+
+async def test_run_refuses_cursor_mismatch_before_polling_or_status_write(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_event(1), _event(2)])
+    cursor_path(state).write_text("1", encoding="ascii")
+    peer_store = EventStore(tmp_path / "peer.db")
+    peer_store.append("task_update", {"source": "peer"})
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876")
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=journal,
+        fetcher_factory=lambda _link: store_fetcher(peer_store),
+        clock=FakeClock(),
+    )
+    try:
+        with pytest.raises(JournalIntegrityError, match="behind"):
+            await daemon.run(
+                state_dir=str(state),
+                stop=lambda: True,
+                sleeper=asyncio.sleep,
+            )
+    finally:
+        peer_store.close()
+
+    assert not (state / "status.json").exists()
 
 
 async def test_real_eventstore_contract(tmp_path):

@@ -343,12 +343,19 @@ class SyncDaemon:
         sleeper : AsyncSleeper
             Awaited with the shortest link interval between cycles
             (injected so tests drive time).
+
+        Raises
+        ------
+        JournalIntegrityError
+            If another live writer owns the state directory or replay finds
+            corrupt or cursor-mismatched journal state.
         """
-        await self.replay()
-        interval = min(link.poll_interval for link in self._links)
-        while True:
-            snapshot = await self.run_cycle()
-            write_status(state_dir, snapshot)
-            if stop():
-                return
-            await sleeper(interval)
+        with self._journal.writer_lock(self._local_id):
+            await self.replay()
+            interval = min(link.poll_interval for link in self._links)
+            while True:
+                snapshot = await self.run_cycle()
+                write_status(state_dir, snapshot)
+                if stop():
+                    return
+                await sleeper(interval)
