@@ -6,10 +6,11 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — per-peer sync daemon (systemd template unit)
 #
-# Instance name = the local fleet identity. Peers, URIs, and token come
-# from the instance environment file /etc/synapse-fleet/%i.env, which
-# defines FLEET_PEERS (repeatable --peer args), optional FLEET_TOKEN,
-# FLEET_TRUST, and non-secret FLEET_SCHEDULING limits.
+# Instance name = the local fleet identity. Non-secret runtime settings come
+# from /etc/synapse-fleet/%i.json. Peer bearer files under
+# /etc/synapse-fleet/credentials/%i are copied into systemd's protected,
+# read-only credential directory with the `peer_` prefix. No secret is placed
+# in the environment or ExecStart argv.
 [Unit]
 Description=SYNAPSE fleet sync daemon (%i)
 After=network-online.target
@@ -19,12 +20,10 @@ Wants=network-online.target
 Type=exec
 User=synapse-fleet
 Group=synapse-fleet
-EnvironmentFile=/etc/synapse-fleet/%i.env
+LoadCredential=peer:/etc/synapse-fleet/credentials/%i
 StateDirectory=synapse-fleet/%i
 ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
-  --state-dir /var/lib/synapse-fleet/%i \
-  --local-id %i \
-  $FLEET_PEERS $FLEET_TOKEN $FLEET_TRUST $FLEET_SCHEDULING
+  --config /etc/synapse-fleet/%i.json
 Restart=on-failure
 RestartSec=3
 

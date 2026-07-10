@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — strict runtime-configuration tests
+"""Prove schema exactness, per-peer values, and secret-free diagnostics."""
+
+import json
+
+import pytest
+
+from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config, parse_fleet_config
+
+
+def _document():
+    return {
+        "version": 1,
+        "local_id": "fleet-a",
+        "state_dir": "state",
+        "scheduler": {
+            "max_concurrency": 2,
+            "max_pages": 4,
+            "max_events": 100,
+            "max_peer_seconds": 1.5,
+        },
+        "peers": [
+            {
+                "id": "hub-b",
+                "uri": "wss://hub-b.example:8876",
+                "token_file": "tokens/hub-b.token",
+                "interval": 2.5,
+                "limit": 250,
+                "trust": {
+                    "config": "trust.json",
+                    "federation_store": "federation.json",
+                },
+            },
+            {
+                "id": "hub-c",
+                "uri": "ws://127.0.0.1:8877",
+                "interval": 7,
+                "limit": 500,
+            },
+        ],
+    }
+
+
+def _parse(tmp_path, document=None, *, credentials_directory=None):
+    path = tmp_path / "fleet.json"
+    raw = json.dumps(document or _document()).encode()
+    return parse_fleet_config(raw, path, credentials_directory=credentials_directory)
+
+
+def test_valid_config_preserves_distinct_peer_settings_and_relative_paths(tmp_path):
+    config = _parse(tmp_path)
+
+    assert config.local_id == "fleet-a"
+    assert config.state_dir == tmp_path / "state"
+    assert config.scheduler.max_concurrency == 2
+    assert config.scheduler.max_pages == 4
+    assert config.scheduler.max_events == 100
+    assert config.scheduler.max_peer_seconds == 1.5
+    first, second = config.peers
+    assert first.peer_id == "hub-b"
+    assert first.token_file == tmp_path / "tokens/hub-b.token"
+    assert first.interval == 2.5
+    assert first.limit == 250
+    assert first.trust_config == tmp_path / "trust.json"
+    assert first.federation_store == tmp_path / "federation.json"
+    assert second.token_file is None
+    assert second.trust_config is second.federation_store is None
+
+
+def test_absolute_paths_are_not_rebased(tmp_path):
+    document = _document()
+    document["state_dir"] = str(tmp_path / "absolute-state")
+    document["peers"][0]["token_file"] = str(tmp_path / "token")
+
+    config = _parse(tmp_path, document)
+
+    assert config.state_dir == tmp_path / "absolute-state"
+    assert config.peers[0].token_file == tmp_path / "token"
+
+
+def test_systemd_credential_reference_uses_explicit_or_environment_directory(tmp_path, monkeypatch):
+    document = _document()
+    document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+
+    explicit = _parse(tmp_path, document, credentials_directory=tmp_path / "explicit")
+    assert explicit.peers[0].token_file == tmp_path / "explicit/peer_hub-b.token"
+
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path / "environment"))
+    inherited = _parse(tmp_path, document)
+    assert inherited.peers[0].token_file == tmp_path / "environment/peer_hub-b.token"
+
+
+def test_systemd_credential_reference_requires_a_safe_runtime_directory(tmp_path, monkeypatch):
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    document = _document()
+    document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+    with pytest.raises(FleetConfigError, match="CREDENTIALS_DIRECTORY"):
+        _parse(tmp_path, document)
+
+    document["peers"][0]["token_file"] = "credential:../escape"
+    with pytest.raises(FleetConfigError, match="one filename"):
+        _parse(tmp_path, document, credentials_directory=tmp_path)
+
+    document["peers"][0]["token_file"] = "credential:.."
+    with pytest.raises(FleetConfigError, match="one filename"):
+        _parse(tmp_path, document, credentials_directory=tmp_path)
+
+
+@pytest.mark.parametrize("field", ["token", "secret", "password", "bearer"])
+def test_inline_secret_fields_are_rejected_without_rendering_the_value(tmp_path, field):
+    secret = "NEVER-PRINT-THIS-CREDENTIAL"
+    document = _document()
+    document["peers"][0][field] = secret
+
+    with pytest.raises(FleetConfigError) as failure:
+        _parse(tmp_path, document)
+
+    assert "forbidden inline secret" in str(failure.value)
+    assert secret not in str(failure.value)
+
+
+def test_duplicate_peer_ids_and_json_fields_are_rejected(tmp_path):
+    document = _document()
+    document["peers"][1]["id"] = "hub-b"
+    with pytest.raises(FleetConfigError, match="duplicate peer ids: hub-b"):
+        _parse(tmp_path, document)
+
+    raw = b'{"version":1,"version":1}'
+    with pytest.raises(FleetConfigError, match="duplicate field 'version'"):
+        parse_fleet_config(raw, tmp_path / "fleet.json")
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda document: document.update(extra=True), "unknown fields: extra"),
+        (lambda document: document.pop("state_dir"), "missing fields: state_dir"),
+        (lambda document: document.update(version=2), "unsupported fleet config version"),
+        (lambda document: document.update(version=True), "unsupported fleet config version"),
+        (lambda document: document.update(local_id=" "), "local_id"),
+        (lambda document: document.update(scheduler=[]), "scheduler must be an object"),
+        (lambda document: document.update(peers=[]), "non-empty list"),
+        (lambda document: document.update(peers={}), "non-empty list"),
+    ],
+)
+def test_top_level_schema_is_exact(tmp_path, mutate, match):
+    document = _document()
+    mutate(document)
+    with pytest.raises(FleetConfigError, match=match):
+        _parse(tmp_path, document)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("max_concurrency", 0, "positive integer"),
+        ("max_concurrency", True, "positive integer"),
+        ("max_pages", 1.5, "positive integer"),
+        ("max_events", 0, "positive integer"),
+        ("max_peer_seconds", float("nan"), "positive finite"),
+        ("max_peer_seconds", float("inf"), "positive finite"),
+        ("max_peer_seconds", True, "positive finite"),
+    ],
+)
+def test_scheduler_numbers_do_not_coerce_or_admit_nonfinite_values(tmp_path, field, value, match):
+    document = _document()
+    document["scheduler"][field] = value
+    with pytest.raises(FleetConfigError, match=match):
+        _parse(tmp_path, document)
+
+
+def test_scheduler_unknown_and_missing_fields_are_rejected(tmp_path):
+    document = _document()
+    document["scheduler"]["extra"] = 1
+    with pytest.raises(FleetConfigError, match="unknown fields: extra"):
+        _parse(tmp_path, document)
+
+    document = _document()
+    document["scheduler"].pop("max_pages")
+    with pytest.raises(FleetConfigError, match="missing fields: max_pages"):
+        _parse(tmp_path, document)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (lambda peer: peer.update(extra=1), "unknown fields: extra"),
+        (lambda peer: peer.pop("uri"), "missing fields: uri"),
+        (lambda peer: peer.update(id=""), "id must be a non-empty string"),
+        (lambda peer: peer.update(id="../escape"), "id must match"),
+        (lambda peer: peer.update(id="x" * 129), "id must match"),
+        (lambda peer: peer.update(uri="https://peer"), "ws:// or wss://"),
+        (lambda peer: peer.update(uri="ws://[broken"), "uri is malformed"),
+        (lambda peer: peer.update(uri="ws://peer:99999"), "uri is malformed"),
+        (lambda peer: peer.update(uri="ws://secret@peer"), "without userinfo"),
+        (lambda peer: peer.update(uri="ws://peer?token=secret"), "without userinfo"),
+        (lambda peer: peer.update(interval=0), "positive finite"),
+        (lambda peer: peer.update(interval=float("nan")), "positive finite"),
+        (lambda peer: peer.update(limit=True), "positive integer"),
+        (lambda peer: peer.update(limit=10_001), "must not exceed 10000"),
+        (lambda peer: peer.update(token_file=""), "token_file"),
+        (lambda peer: peer.update(trust=[]), "trust must be an object"),
+    ],
+)
+def test_peer_schema_is_exact(tmp_path, mutate, match):
+    document = _document()
+    mutate(document["peers"][0])
+    with pytest.raises(FleetConfigError, match=match):
+        _parse(tmp_path, document)
+
+
+def test_peer_entry_and_trust_fields_are_exact(tmp_path):
+    document = _document()
+    document["peers"][0] = []
+    with pytest.raises(FleetConfigError, match="peer entry 0 must be an object"):
+        _parse(tmp_path, document)
+
+    document = _document()
+    document["peers"][0]["trust"]["extra"] = "x"
+    with pytest.raises(FleetConfigError, match="unknown fields: extra"):
+        _parse(tmp_path, document)
+
+    document = _document()
+    document["peers"][0]["trust"].pop("config")
+    with pytest.raises(FleetConfigError, match="missing fields: config"):
+        _parse(tmp_path, document)
+
+
+@pytest.mark.parametrize("raw", [b"[]", b"{", b"\xff"])
+def test_invalid_json_and_root_types_fail_without_raw_content(tmp_path, raw):
+    with pytest.raises(FleetConfigError):
+        parse_fleet_config(raw, tmp_path / "fleet.json")
+
+
+def test_load_reports_missing_file_without_echoing_path_contents(tmp_path):
+    with pytest.raises(FleetConfigError, match="fleet config is unavailable"):
+        load_fleet_config(tmp_path / "missing.json")
+
+    path = tmp_path / "fleet.json"
+    path.write_text(json.dumps(_document()), encoding="utf-8")
+    loaded = load_fleet_config(path, credentials_directory=str(tmp_path / "credentials"))
+    assert loaded.path == path

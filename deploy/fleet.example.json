@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "local_id": "hubA",
+  "state_dir": "/var/lib/synapse-fleet/hubA",
+  "scheduler": {
+    "max_concurrency": 4,
+    "max_pages": 16,
+    "max_events": 5000,
+    "max_peer_seconds": 10.0
+  },
+  "peers": [
+    {
+      "id": "hubB",
+      "uri": "wss://hub-b.example:8876",
+      "token_file": "credential:peer_hubB.token",
+      "interval": 5.0,
+      "limit": 500,
+      "trust": {
+        "config": "/etc/synapse-fleet/trust.json",
+        "federation_store": "/etc/synapse-fleet/federation.json"
+      }
+    },
+    {
+      "id": "hubC",
+      "uri": "wss://hub-c.example:8876",
+      "token_file": "credential:peer_hubC.token",
+      "interval": 15.0,
+      "limit": 250,
+      "trust": {
+        "config": "/etc/synapse-fleet/trust.json",
+        "federation_store": "/etc/synapse-fleet/federation.json"
+      }
+    }
+  ]
+}

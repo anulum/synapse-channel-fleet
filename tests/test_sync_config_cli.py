@@ -1,0 +1,306 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — versioned config CLI tests
+"""Exercise preferred config, validation, redaction, and legacy conversion."""
+
+import json
+from argparse import Namespace
+
+import pytest
+
+from synapse_fleet import cli
+from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
+from synapse_fleet.sync_cli_config import _runtime_from_config, resolve_sync_config
+from synapse_fleet.sync_cli_scheduling import drain_budget_from_args
+from synapse_fleet.sync_daemon import PeerLink
+
+
+def _write_token(path, value, mode=0o600):
+    path.write_text(value, encoding="utf-8")
+    path.chmod(mode)
+
+
+def _write_config(tmp_path, peers=None):
+    document = {
+        "version": 1,
+        "local_id": "fleet-a",
+        "state_dir": str(tmp_path / "state"),
+        "scheduler": {
+            "max_concurrency": 2,
+            "max_pages": 3,
+            "max_events": 20,
+            "max_peer_seconds": 1.0,
+        },
+        "peers": peers
+        or [
+            {
+                "id": "hub-b",
+                "uri": "ws://peer-b:8876",
+                "token_file": str(tmp_path / "hub-b.token"),
+                "interval": 2.0,
+                "limit": 5,
+            }
+        ],
+    }
+    path = tmp_path / "fleet.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path, document
+
+
+@pytest.fixture()
+def recording_transport(monkeypatch):
+    built = []
+
+    def builder(uri, *, local_id, token=None, limit=None, **_kwargs):
+        built.append({"uri": uri, "local_id": local_id, "token": token, "limit": limit})
+
+        async def fetch(_after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", builder)
+    return built
+
+
+def test_config_validate_and_sync_run_use_only_per_peer_token_files(
+    tmp_path, recording_transport, capsys
+):
+    secret = "CONFIG-ONLY-SECRET"
+    _write_token(tmp_path / "hub-b.token", secret)
+    config_path, _document = _write_config(tmp_path)
+
+    assert cli.main(["config", "validate", str(config_path)]) == 0
+    validation = capsys.readouterr()
+    assert "valid fleet config version 1" in validation.out
+    assert secret not in validation.out + validation.err
+
+    assert cli.main(["sync", "run", "--config", str(config_path), "--once"]) == 0
+    output = capsys.readouterr()
+    assert "deprecated" not in output.err
+    assert secret not in output.out + output.err
+    assert recording_transport == [
+        {
+            "uri": "ws://peer-b:8876",
+            "local_id": "fleet-a",
+            "token": secret,
+            "limit": 5,
+        }
+    ]
+    status_text = (tmp_path / "state/status.json").read_text(encoding="utf-8")
+    assert secret not in status_text
+    status = json.loads(status_text)
+    assert status["local_id"] == "fleet-a"
+    assert status["peers"][0]["peer_id"] == "hub-b"
+
+
+@pytest.mark.parametrize("condition", ["missing", "too-open", "unreadable"])
+def test_config_validation_refuses_unsafe_token_files_without_secret(tmp_path, capsys, condition):
+    secret = "VALIDATION-MUST-NOT-LEAK"
+    token_path = tmp_path / "hub-b.token"
+    if condition != "missing":
+        _write_token(token_path, secret, mode=0o644 if condition == "too-open" else 0o000)
+    config_path, _document = _write_config(tmp_path)
+
+    assert cli.main(["config", "validate", str(config_path)]) == 2
+    diagnostic = capsys.readouterr().err
+    assert secret not in diagnostic
+    assert "token file for peer 'hub-b'" in diagnostic
+
+
+def test_config_diagnostic_never_echoes_an_inline_secret(tmp_path, capsys):
+    secret = "INLINE-SECRET-MUST-NOT-LEAK"
+    config_path, document = _write_config(tmp_path)
+    document["peers"][0]["token"] = secret
+    config_path.write_text(json.dumps(document), encoding="utf-8")
+
+    assert cli.main(["config", "validate", str(config_path)]) == 2
+    diagnostic = capsys.readouterr().err
+    assert "forbidden inline secret" in diagnostic
+    assert secret not in diagnostic
+
+
+def test_config_and_legacy_flags_cannot_be_mixed(tmp_path, capsys):
+    _write_token(tmp_path / "hub-b.token", "secret")
+    config_path, _document = _write_config(tmp_path)
+
+    assert (
+        cli.main(
+            [
+                "sync",
+                "run",
+                "--config",
+                str(config_path),
+                "--state-dir",
+                str(tmp_path / "other"),
+                "--once",
+            ]
+        )
+        == 2
+    )
+    assert "cannot be combined with legacy flags: --state-dir" in capsys.readouterr().err
+
+
+def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
+    tmp_path, recording_transport, capsys
+):
+    secret = "legacy-secret"
+    assert (
+        cli.main(
+            [
+                "sync",
+                "run",
+                "--state-dir",
+                str(tmp_path / "legacy-state"),
+                "--local-id",
+                "fleet-a",
+                "--peer",
+                "hub-b=ws://peer-b:8876",
+                "--token",
+                secret,
+                "--once",
+            ]
+        )
+        == 0
+    )
+
+    output = capsys.readouterr()
+    assert "legacy sync flags are deprecated" in output.err
+    assert secret not in output.err
+    assert recording_transport[0]["token"] == secret
+    assert recording_transport[0]["limit"] == 500
+
+
+def test_legacy_mode_reports_missing_required_fields(tmp_path, capsys):
+    assert cli.main(["sync", "run", "--state-dir", str(tmp_path), "--once"]) == 2
+    assert "require --state-dir, --local-id" in capsys.readouterr().err
+
+
+def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
+    captured = []
+
+    def builder(_uri, *, token, **_kwargs):
+        captured.append(token)
+
+        async def fetch(_after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", builder)
+    factory = cli._default_fetcher_factory("fleet-a", "wrong-global")
+    factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876", token="right-per-peer"))
+
+    assert captured == ["right-per-peer"]
+
+
+def test_systemd_credential_reference_is_validated_via_cli_override(
+    tmp_path, recording_transport, capsys
+):
+    credential_dir = tmp_path / "credentials"
+    credential_dir.mkdir()
+    _write_token(credential_dir / "peer_hub-b.token", "credential-secret")
+    config_path, document = _write_config(tmp_path)
+    document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+    config_path.write_text(json.dumps(document), encoding="utf-8")
+
+    assert (
+        cli.main(
+            [
+                "config",
+                "validate",
+                str(config_path),
+                "--credentials-dir",
+                str(credential_dir),
+            ]
+        )
+        == 0
+    )
+    assert "valid fleet config" in capsys.readouterr().out
+
+
+def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, monkeypatch):
+    peers = [
+        {
+            "id": peer_id,
+            "uri": f"wss://{peer_id}:8876",
+            "interval": 1.0,
+            "limit": 10,
+            "trust": {
+                "config": str(tmp_path / "trust.json"),
+                "federation_store": str(tmp_path / "federation.json"),
+            },
+        }
+        for peer_id in ("hub-b", "hub-c")
+    ]
+    peers.append(
+        {
+            "id": "open",
+            "uri": "ws://open:8876",
+            "interval": 1.0,
+            "limit": 10,
+        }
+    )
+    path, _document = _write_config(tmp_path, peers)
+    sentinel = object()
+    calls = []
+
+    def load(**kwargs):
+        calls.append(kwargs)
+        return sentinel
+
+    monkeypatch.setattr("synapse_fleet.sync_cli_config.FederationTrust.load", load)
+    runtime = _runtime_from_config(load_fleet_config(path), once=True)
+
+    assert calls == [
+        {
+            "federation_store": tmp_path / "federation.json",
+            "trust_config": tmp_path / "trust.json",
+        }
+    ]
+    assert runtime.trust_by_peer == {"hub-b": sentinel, "hub-c": sentinel}
+    assert runtime.links[2].token_source is None
+    assert runtime.once is True
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("limit", True, "--limit must be an integer"),
+        ("interval", "not-numeric", "--interval must be numeric"),
+    ],
+)
+def test_legacy_converter_defends_against_non_argparse_namespaces(tmp_path, field, value, match):
+    values = {
+        "config": None,
+        "state_dir": str(tmp_path),
+        "local_id": "fleet-a",
+        "peer": [("hub-b", "ws://peer:8876")],
+        "token": None,
+        "limit": None,
+        "interval": None,
+        "federation_store": None,
+        "trust_config": None,
+        "max_concurrency": None,
+        "max_pages": None,
+        "max_events": None,
+        "max_peer_seconds": None,
+        "once": True,
+    }
+    values[field] = value
+    with pytest.raises(FleetConfigError, match=match):
+        resolve_sync_config(Namespace(**values))
+
+
+def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values():
+    defaults = drain_budget_from_args(
+        Namespace(max_pages=None, max_events=None, max_peer_seconds=None)
+    )
+    explicit = drain_budget_from_args(Namespace(max_pages=2, max_events=3, max_peer_seconds=4.0))
+
+    assert (defaults.max_pages, defaults.max_events, defaults.max_seconds) == (16, 5000, 10.0)
+    assert (explicit.max_pages, explicit.max_events, explicit.max_seconds) == (2, 3, 4.0)

@@ -22,6 +22,12 @@ from synapse_channel.core.protocol import ProtocolNegotiation
 from synapse_fleet.federation_trust import FederationTrust, TrustSnapshot
 from synapse_fleet.pinned_transport import pinned_connector_from_pem
 from synapse_fleet.sync_daemon import PeerLink
+from synapse_fleet.token_source import (
+    TokenMaterial,
+    TokenSource,
+    no_token_material,
+    redacted_peer_error,
+)
 
 
 class LiveTrustFetcher:
@@ -33,8 +39,8 @@ class LiveTrustFetcher:
         Peer URI, id, and batch limit.
     local_id : str
         Identity presented to the peer hub.
-    token : str | None
-        Optional bearer token forwarded to the peer.
+    token_source : TokenSource | None
+        Optional just-in-time bearer source re-read before every poll.
     trust : FederationTrust
         Live loader retaining the config and store paths.
     authorisation_clock : Callable[[], float]
@@ -52,7 +58,7 @@ class LiveTrustFetcher:
         *,
         link: PeerLink,
         local_id: str,
-        token: str | None,
+        token_source: TokenSource | None,
         trust: FederationTrust,
         authorisation_clock: Callable[[], float] = time.time,
     ) -> None:
@@ -64,8 +70,8 @@ class LiveTrustFetcher:
             Peer URI, id, and page limit.
         local_id : str
             Identity presented to the peer hub.
-        token : str | None
-            Optional bearer token forwarded to the peer.
+        token_source : TokenSource | None
+            Optional just-in-time bearer source re-read before every poll.
         trust : FederationTrust
             Live loader retaining the authoritative config and store paths.
         authorisation_clock : Callable[[], float]
@@ -73,10 +79,11 @@ class LiveTrustFetcher:
         """
         self._link = link
         self._local_id = local_id
-        self._token = token
+        self._token_source = token_source
         self._trust = trust
         self._authorisation_clock = authorisation_clock
         self._generation: str | None = None
+        self._token_fingerprint: bytes | None = None
         self._fetcher: EventFetcher | None = None
         self.last_clock_skew: ClockSkew | None = None
         self.last_protocol_negotiation: ProtocolNegotiation | None = None
@@ -93,7 +100,13 @@ class LiveTrustFetcher:
         """
         return self._generation
 
-    def _build_fetcher(self, snapshot: TrustSnapshot) -> EventFetcher:
+    def _token_material(self) -> TokenMaterial:
+        """Read the current token or return stable open-peer material."""
+        if self._token_source is None:
+            return no_token_material()
+        return self._token_source.read()
+
+    def _build_fetcher(self, snapshot: TrustSnapshot, token: str | None) -> EventFetcher:
         """Build policy and TLS transport from one immutable generation."""
         connector = pinned_connector_from_pem(
             snapshot.certificate_pem,
@@ -102,19 +115,24 @@ class LiveTrustFetcher:
         return network_fetcher(
             self._link.uri,
             local_id=self._local_id,
-            token=self._token,
+            token=token,
             limit=self._link.batch_limit,
             authoriser=snapshot.authoriser(self._authorisation_clock),
             connector=cast("Any", connector),
         )
 
-    def _current_fetcher(self) -> EventFetcher:
-        """Return a fetcher for the latest valid generation or raise."""
+    def _current_fetcher(self, material: TokenMaterial) -> EventFetcher:
+        """Return a fetcher for the latest trust and token generations."""
         snapshot = self._trust.snapshot_for(self._link.peer_id)
-        if self._fetcher is None or self._generation != snapshot.generation:
-            fetcher = self._build_fetcher(snapshot)
+        if (
+            self._fetcher is None
+            or self._generation != snapshot.generation
+            or self._token_fingerprint != material.fingerprint
+        ):
+            fetcher = self._build_fetcher(snapshot, material.value)
             self._fetcher = fetcher
             self._generation = snapshot.generation
+            self._token_fingerprint = material.fingerprint
         return self._fetcher
 
     def _copy_observations(self, fetcher: EventFetcher) -> None:
@@ -126,7 +144,11 @@ class LiveTrustFetcher:
         self.last_protocol_negotiation = (
             negotiation if isinstance(negotiation, ProtocolNegotiation) else None
         )
-        self.last_log_end_seq = log_end_seq if isinstance(log_end_seq, int) else None
+        self.last_log_end_seq = (
+            log_end_seq
+            if isinstance(log_end_seq, int) and not isinstance(log_end_seq, bool)
+            else None
+        )
 
     async def __call__(self, after_seq: int) -> Sequence[StoredEvent]:
         """Fetch events using only the latest valid trust generation.
@@ -150,9 +172,22 @@ class LiveTrustFetcher:
             If captured certificate material cannot build a TLS context.
         MultiHubFetchError
             If authorisation, connection, or protocol validation fails.
+        RedactedPeerError
+            If a token was in scope; the original chain is replaced so no
+            reflected credential can reach status or logs.
         """
-        fetcher = self._current_fetcher()
+        material = self._token_material()
+        fetcher: EventFetcher | None = None
+        safe_failure: Exception | None = None
         try:
+            fetcher = self._current_fetcher(material)
             return await fetcher(after_seq)
+        except Exception as exc:
+            safe = redacted_peer_error(exc, material.value)
+            if safe is exc:
+                raise
+            safe_failure = safe
         finally:
-            self._copy_observations(fetcher)
+            if fetcher is not None:
+                self._copy_observations(fetcher)
+        raise safe_failure

@@ -23,7 +23,7 @@ import asyncio
 import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
@@ -33,6 +33,7 @@ from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_scheduler import BoundedScheduler
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.token_source import TokenSource
 
 FetcherFactory = Callable[["PeerLink"], EventFetcher]
 AsyncSleeper = Callable[[float], Awaitable[None]]
@@ -131,7 +132,10 @@ class PeerLink:
     uri : str
         Peer hub WebSocket URI (``ws://`` or ``wss://``).
     token : str | None
-        Optional bearer token for the peer hub.
+        Deprecated inline bearer token, hidden from representations.
+    token_source : TokenSource | None
+        Preferred just-in-time file-backed bearer source, hidden from
+        representations.
     batch_limit : int
         Maximum events fetched per poll page (1–10000).
     poll_interval : float
@@ -140,7 +144,8 @@ class PeerLink:
 
     peer_id: str
     uri: str
-    token: str | None = None
+    token: str | None = field(default=None, repr=False)
+    token_source: TokenSource | None = field(default=None, repr=False, compare=False)
     batch_limit: int = 500
     poll_interval: float = 5.0
 
@@ -156,6 +161,10 @@ class PeerLink:
         """
         if not (self.uri.startswith("ws://") or self.uri.startswith("wss://")):
             raise ValueError(f"uri must be ws:// or wss://, got {self.uri!r}")
+        if self.token is not None and (not isinstance(self.token, str) or not self.token):
+            raise ValueError("token must be a non-empty string when supplied")
+        if self.token is not None and self.token_source is not None:
+            raise ValueError("token and token_source are mutually exclusive")
         if (
             isinstance(self.batch_limit, bool)
             or not isinstance(self.batch_limit, int)

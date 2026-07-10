@@ -13,6 +13,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-05 strict version-1 per-peer runtime configuration and
+  credential-file transport refresh. `sync run --config` and `config validate`
+  reject duplicate IDs/JSON keys, unknown versions/fields, non-finite values,
+  inline secret fields, and unsafe token files. Each peer now carries its own
+  URI, token source, interval, page limit, and trust references; owner-only
+  token files are read before every poll and rebuild only the changed peer's
+  fetcher. Reflected credential text is removed before exceptions reach
+  status. The systemd unit uses `LoadCredential=` plus a non-secret config path
+  and contains no bearer-bearing environment or argv expansion. A real
+  two-secured-hub subprocess acceptance proves both distinct credentials work
+  while argv, status, config diagnostics, stdout, and stderr contain neither.
 - FBL-FLEET-04 fair per-peer scheduling and bounded drains. Successful peers
   now schedule their own next due time, failures back off independently, and
   due peers run through a Python-3.10-compatible shared concurrency ceiling
@@ -54,6 +65,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Route the former global sync flags through one deprecation-warning
+  compatibility converter. A per-link token now takes precedence over the old
+  factory fallback instead of being silently ignored.
 - Raise the pinned core to `synapse-channel==0.98.26` (from `0.98.25`):
   Fleet now consumes the released owner-only atomic federation-store writer,
   strict deny-by-default store decoder, and epoch-expiry contract used by live

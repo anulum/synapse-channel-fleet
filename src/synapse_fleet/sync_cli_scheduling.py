@@ -19,6 +19,9 @@ from synapse_fleet.peer_drain import (
     DrainBudget,
 )
 
+DEFAULT_MAX_CONCURRENCY = 4
+"""Default simultaneous-peer ceiling for the deprecated flag surface."""
+
 
 def configure_sync_scheduling_parser(parser: argparse.ArgumentParser) -> None:
     """Add bounded scheduler options to ``sync run``.
@@ -31,25 +34,25 @@ def configure_sync_scheduling_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--max-concurrency",
         type=int,
-        default=4,
+        default=None,
         help="maximum peers polled simultaneously",
     )
     parser.add_argument(
         "--max-pages",
         type=int,
-        default=DEFAULT_MAX_DRAIN_PAGES,
+        default=None,
         help="maximum pages drained from one peer per cycle",
     )
     parser.add_argument(
         "--max-events",
         type=int,
-        default=DEFAULT_MAX_DRAIN_EVENTS,
+        default=None,
         help="maximum new events journalled from one peer per cycle",
     )
     parser.add_argument(
         "--max-peer-seconds",
         type=float,
-        default=DEFAULT_MAX_DRAIN_SECONDS,
+        default=None,
         help="maximum elapsed seconds spent on one peer per cycle",
     )
 
@@ -74,9 +77,13 @@ def drain_budget_from_args(args: argparse.Namespace) -> DrainBudget:
         If any parsed limit is invalid.
     """
     return DrainBudget(
-        max_pages=args.max_pages,
-        max_events=args.max_events,
-        max_seconds=args.max_peer_seconds,
+        max_pages=args.max_pages if args.max_pages is not None else DEFAULT_MAX_DRAIN_PAGES,
+        max_events=args.max_events if args.max_events is not None else DEFAULT_MAX_DRAIN_EVENTS,
+        max_seconds=(
+            args.max_peer_seconds
+            if args.max_peer_seconds is not None
+            else DEFAULT_MAX_DRAIN_SECONDS
+        ),
     )
 
 

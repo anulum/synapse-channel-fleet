@@ -88,7 +88,8 @@ defaults and tune from status evidence. Increasing concurrency raises open
 connections and file-system pressure. Increasing budgets improves backlog
 throughput but lengthens one cycle's worst-case completion time.
 
-The legacy CLI applies one `--interval` and page `--limit` to every listed
-peer. A separately tracked versioned configuration surface will introduce
-per-peer values; the scheduler library already honours distinct `PeerLink`
-intervals.
+Version-1 Fleet JSON supplies `interval` and `limit` per peer; see
+[Versioned Fleet configuration](fleet-configuration.md). The legacy CLI still
+applies one `--interval` and page `--limit` to every listed peer, but it now
+passes through one deprecation-warning compatibility converter and cannot be
+mixed with `--config`.

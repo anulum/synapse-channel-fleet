@@ -21,7 +21,7 @@ import json
 import signal
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import cast
 from urllib.parse import urlparse
@@ -49,18 +49,26 @@ from synapse_fleet.doctor import (
     diagnose,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.fleet_config import FleetConfigError
 from synapse_fleet.journal_cli import configure_journal_parser, run_journal_command
+from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
+from synapse_fleet.sync_cli_config import (
+    configure_config_parser,
+    configure_sync_config_parser,
+    resolve_sync_config,
+    run_config_command,
+)
 from synapse_fleet.sync_cli_scheduling import (
     configure_sync_scheduling_parser,
-    drain_budget_from_args,
     render_sync_progress,
 )
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
+from synapse_fleet.token_source import StaticTokenSource, TokenSourceError
 
 
 def _parse_peer(value: str) -> tuple[str, str]:
@@ -100,24 +108,32 @@ def _build_parser() -> argparse.ArgumentParser:
         description="SYNAPSE fleet fabric operations (commercial tier)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    configure_config_parser(commands)
 
     sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")
     actions = sync.add_subparsers(dest="action", required=True)
 
     run = actions.add_parser("run", help="run the sync daemon")
-    run.add_argument("--state-dir", required=True, help="daemon state directory")
-    run.add_argument("--local-id", required=True, help="identity presented to peers")
+    configure_sync_config_parser(run)
+    run.add_argument("--state-dir", default=None, help="deprecated daemon state directory")
+    run.add_argument("--local-id", default=None, help="deprecated identity presented to peers")
     run.add_argument(
         "--peer",
         action="append",
-        required=True,
+        default=None,
         type=_parse_peer,
         metavar="PEER_ID=WS_URI",
-        help="peer hub to follow (repeatable)",
+        help="deprecated peer hub to follow (repeatable)",
     )
-    run.add_argument("--token", default=None, help="bearer token for the peer hubs")
-    run.add_argument("--limit", type=int, default=500, help="events per poll page")
-    run.add_argument("--interval", type=float, default=5.0, help="seconds between cycles")
+    run.add_argument(
+        "--token",
+        default=None,
+        help="deprecated inline bearer token (process-visible; use config token_file)",
+    )
+    run.add_argument("--limit", type=int, default=None, help="deprecated events per poll page")
+    run.add_argument(
+        "--interval", type=float, default=None, help="deprecated seconds between cycles"
+    )
     configure_sync_scheduling_parser(run)
     run.add_argument("--once", action="store_true", help="one replay+cycle, then exit")
     run.add_argument(
@@ -212,6 +228,7 @@ def _default_fetcher_factory(
     token: str | None,
     *,
     trust: FederationTrust | None = None,
+    trust_by_peer: Mapping[str, FederationTrust] | None = None,
     clock: Callable[[], float] = time.time,
 ) -> Callable[[PeerLink], EventFetcher]:
     """Return the production fetcher factory over the core transport.
@@ -221,13 +238,16 @@ def _default_fetcher_factory(
     local_id : str
         Identity presented to peers.
     token : str | None
-        Bearer token forwarded to every peer connection.
+        Deprecated global compatibility token. A link's token or token source
+        takes precedence.
     trust : FederationTrust | None
         When set, each link's fetcher carries the deny-by-default per-poll
         authoriser built for that peer, and a peer with a pinned
         certificate is reached only through the pinned TLS connector;
         without it the fetcher runs ungated (single-hub / trusted-LAN
         default).
+    trust_by_peer : Mapping[str, FederationTrust] | None
+        Preferred per-peer live trust loaders from the versioned config.
     clock : Callable[[], float]
         Wall clock in UNIX epoch seconds passed to the authoriser and
         re-sampled per poll. Persisted peering expiries use the same clock
@@ -240,19 +260,24 @@ def _default_fetcher_factory(
     """
 
     def factory(link: PeerLink) -> EventFetcher:
-        if trust is not None:
+        inline_token = link.token if link.token is not None else token
+        token_source = link.token_source
+        if token_source is None and inline_token is not None:
+            token_source = StaticTokenSource(inline_token)
+        peer_trust = trust_by_peer.get(link.peer_id) if trust_by_peer is not None else trust
+        if peer_trust is not None:
             return LiveTrustFetcher(
                 link=link,
                 local_id=local_id,
-                token=token,
-                trust=trust,
+                token_source=token_source,
+                trust=peer_trust,
                 authorisation_clock=clock,
             )
-        return network_fetcher(
-            link.uri,
+        return LiveTokenFetcher(
+            link=link,
             local_id=local_id,
-            token=token,
-            limit=link.batch_limit,
+            token_source=token_source,
+            fetcher_builder=network_fetcher,
         )
 
     return factory
@@ -498,6 +523,8 @@ def main(argv: list[str] | None = None) -> int:
         configuration.
     """
     args = _build_parser().parse_args(argv)
+    if args.command == "config":
+        return run_config_command(args)
     if args.command == "doctor":
         return _run_doctor(args)
     if args.command == "federation":
@@ -535,39 +562,28 @@ def main(argv: list[str] | None = None) -> int:
                 )
         return 0
 
-    if bool(args.trust_config) != bool(args.federation_store):
-        print(
-            "error: --trust-config and --federation-store must be used together",
-            file=sys.stderr,
-        )
-        return 2
-
     try:
-        trust: FederationTrust | None = None
-        if args.trust_config:
-            trust = FederationTrust.load(
-                federation_store=args.federation_store, trust_config=args.trust_config
-            )
-        links = [
-            PeerLink(
-                peer_id=peer_id,
-                uri=uri,
-                token=args.token,
-                batch_limit=args.limit,
-                poll_interval=args.interval,
-            )
-            for peer_id, uri in args.peer
-        ]
+        runtime = resolve_sync_config(args)
         daemon = SyncDaemon(
-            local_id=args.local_id,
-            links=links,
-            journal=PeerJournal(args.state_dir),
-            fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
-            drain_budget=drain_budget_from_args(args),
-            max_concurrency=args.max_concurrency,
+            local_id=runtime.local_id,
+            links=runtime.links,
+            journal=PeerJournal(runtime.state_dir),
+            fetcher_factory=_default_fetcher_factory(
+                runtime.local_id,
+                None,
+                trust_by_peer=runtime.trust_by_peer,
+            ),
+            drain_budget=runtime.drain_budget,
+            max_concurrency=runtime.max_concurrency,
         )
-        asyncio.run(_run_daemon(daemon, args.state_dir, args.once))
-    except (ValueError, JournalIntegrityError, FleetTrustError) as exc:
+        asyncio.run(_run_daemon(daemon, runtime.state_dir, runtime.once))
+    except (
+        ValueError,
+        JournalIntegrityError,
+        FleetTrustError,
+        FleetConfigError,
+        TokenSourceError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0

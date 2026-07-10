@@ -38,6 +38,12 @@ production grade.
   `live_trust_fetcher` rebuilds authorisation plus pinned TLS before a
   changed generation can open a socket. Invalid live updates deny that poll;
   the daemon never falls back to a cached allow generation.
+- **Versioned per-peer configuration** — one strict JSON document carries the
+  local/state settings, bounded scheduler policy, and each peer's URI,
+  cadence, page limit, token-file reference, and trust references. Bearer
+  values are forbidden in JSON. Owner-only files are re-read just in time;
+  different peers never share a global token, rotations rebuild only that
+  peer's transport, and reflected credential text is redacted before status.
 - **`synapse-fleet` CLI** — a separate binary (the OSS `synapse` surface
   is untouched): `sync run` operates the daemon, `sync status [--json]`
   reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
@@ -72,20 +78,17 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 ## Usage
 
-Run a WAN peer through the deny-by-default gate:
+Validate and run the versioned configuration:
 
 ```bash
-synapse-fleet sync run \
-  --state-dir /var/lib/synapse-fleet/hubA \
-  --local-id hubA \
-  --peer hubB=wss://hub-b.example:8876 \
-  --max-concurrency 4 \
-  --max-pages 16 \
-  --max-events 5000 \
-  --max-peer-seconds 10 \
-  --federation-store /etc/synapse-fleet/federation.json \
-  --trust-config /etc/synapse-fleet/trust.json
+synapse-fleet config validate /etc/synapse-fleet/hubA.json
+synapse-fleet sync run --config /etc/synapse-fleet/hubA.json
 ```
+
+See [`deploy/fleet.example.json`](deploy/fleet.example.json) and
+[Versioned Fleet configuration](docs/fleet-configuration.md). The former
+global flags remain as one explicitly deprecated compatibility path; an
+inline `--token` is process-visible and is never used by the systemd unit.
 
 Verify durable state while the daemon is stopped:
 

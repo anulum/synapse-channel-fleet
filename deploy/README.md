@@ -22,14 +22,26 @@ python3 -m venv /opt/synapse-fleet/.venv
   --index-url https://LICENSEE:TOKEN@remanentia.com/wheels/simple/ \
   synapse-channel-fleet
 
-# 2. per-identity environment file (once)
+# 2. non-secret config + owner-only source credentials (once)
 install -d -m 0750 /etc/synapse-fleet
-cat > /etc/synapse-fleet/hubA.env <<'ENV'
-FLEET_PEERS=--peer hubB=wss://hub-b.example:8876 --peer hubC=wss://hub-c.example:8876
-FLEET_TOKEN=--token REPLACE_WITH_PEER_TOKEN
-FLEET_SCHEDULING=--max-concurrency 4 --max-pages 16 --max-events 5000 --max-peer-seconds 10
-ENV
-chmod 0640 /etc/synapse-fleet/hubA.env
+install -d -m 0700 /etc/synapse-fleet/credentials/hubA
+install -m 0640 deploy/fleet.example.json /etc/synapse-fleet/hubA.json
+install -m 0600 /dev/null /etc/synapse-fleet/credentials/hubA/hubB.token
+install -m 0600 /dev/null /etc/synapse-fleet/credentials/hubA/hubC.token
+# Write each peer's distinct bearer into its matching file through your
+# credential manager. Never place a bearer in the JSON, environment, or argv.
+
+# Optional pre-start validation. LoadCredential prefixes directory entries
+# with `peer_`, so stage the same protected runtime names for the validator.
+check_dir=$(mktemp -d)
+chmod 0700 "$check_dir"
+install -m 0400 /etc/synapse-fleet/credentials/hubA/hubB.token \
+  "$check_dir/peer_hubB.token"
+install -m 0400 /etc/synapse-fleet/credentials/hubA/hubC.token \
+  "$check_dir/peer_hubC.token"
+/opt/synapse-fleet/.venv/bin/synapse-fleet config validate \
+  /etc/synapse-fleet/hubA.json --credentials-dir "$check_dir"
+rm -rf "$check_dir"
 
 # 3. systemd template instance (once)
 cp /opt/synapse-fleet/.venv/.../deploy/synapse-fleet-sync@.service \
@@ -48,6 +60,15 @@ A daemon-lifetime kernel lock refuses a second writer for the same directory.
 On restart, the daemon strictly decodes every retained event and resumes only
 when each cursor equals its journal tail.
 
+The unit loads `/etc/synapse-fleet/credentials/<identity>/` through systemd
+`LoadCredential=`. Its read-only, service-private copies appear under
+`$CREDENTIALS_DIRECTORY` as `peer_<source filename>`; the JSON resolves them
+with `credential:peer_<source filename>`. The source files and runtime copies
+never enter `ExecStart`, an environment value, status, or diagnostics. Replace
+a direct owner-only `token_file` atomically for live reload. A systemd-managed
+credential is snapshotted at unit start, so replace its source and restart the
+unit to activate that rotation.
+
 ## Fair scheduling and drain budgets
 
 Each peer receives its own next-attempt timestamp. Success schedules that peer
@@ -55,21 +76,22 @@ at its `poll_interval`; failure schedules only that peer through exponential
 backoff. Due peers run concurrently under one global ceiling, while a
 single-flight lock preserves page ordering for each peer.
 
-The service example sets the production defaults explicitly:
+The service JSON sets the production defaults explicitly:
 
-- `--max-concurrency 4` — simultaneous due peers;
-- `--max-pages 16` — completed pages per peer and cycle;
-- `--max-events 5000` — new durable events per peer and cycle;
-- `--max-peer-seconds 10` — elapsed time per peer and cycle, including a
+- `max_concurrency: 4` — simultaneous due peers;
+- `max_pages: 16` — completed pages per peer and cycle;
+- `max_events: 5000` — new durable events per peer and cycle;
+- `max_peer_seconds: 10` — elapsed time per peer and cycle, including a
   blocked transport fetch.
 
 A short page sets `caught_up=true`. Reaching a page, event, or wall-time budget
 sets `caught_up=false` with `budget_exhausted_reason`; it is a resumable partial
 success, clears the failure streak, and schedules the peer at its normal
 interval. A transport or protocol failure instead increments only that peer's
-backoff. Inspect the additive fields with `sync status --json`. The legacy CLI
-applies one `--interval` to all listed peers; versioned per-peer configuration
-lands separately. See [the scheduling contract](../docs/sync-scheduling.md).
+backoff. Inspect the additive fields with `sync status --json`. Each peer's
+`interval` and `limit` come from its own versioned config entry. The old global
+flags remain only as one deprecated compatibility path. See
+[the scheduling contract](../docs/sync-scheduling.md).
 
 ## Journal integrity and recovery
 
@@ -98,10 +120,10 @@ directory before any recovery action, then follow
 ## Deny-by-default federation gate (mutual-TLS peers)
 
 For cross-organisation or WAN peers, gate every poll: install the `[mtls]`
-extra and pass `--federation-store` (the operator-confirmed peered-domain
-policy) plus `--trust-config` to `sync run`. The trust config pins each
-peer's certificate and the domain/namespace/signing-key it is followed
-under:
+extra and give that peer a `trust` object containing `federation_store` (the
+operator-confirmed peered-domain policy) plus `config`. The referenced trust
+config pins each peer's certificate and the domain/namespace/signing-key it is
+followed under:
 
 ```json
 {
@@ -128,8 +150,10 @@ Replace trust config and certificate files atomically; do not overwrite a
 certificate path in place during rotation. Federation-store mutations must
 likewise use an owner-only atomic replacement.
 
-Without these flags the daemon runs ungated — appropriate only for a
-single hub or a trusted LAN.
+Without a peer's `trust` object that peer runs ungated — appropriate only for
+a single hub or a trusted LAN. See
+[Versioned Fleet configuration](../docs/fleet-configuration.md) for the exact
+schema, diagnostics, credential rotation, and legacy boundary.
 
 ### Rotating a peer's certificate without downtime
 

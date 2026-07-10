@@ -251,7 +251,11 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
     try:
         await _await_listening(hub_port)
         proxy, proxy_port = await _tls_terminating_proxy(old_cert, old_key, hub_uri)
-        link = PeerLink(peer_id="syn-peer", uri=f"wss://localhost:{proxy_port}")
+        link = PeerLink(
+            peer_id="syn-peer",
+            uri=f"wss://localhost:{proxy_port}",
+            poll_interval=1.0,
+        )
         trust = FederationTrust.load(
             federation_store=federation_store,
             trust_config=trust_config,
@@ -270,7 +274,12 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
             fetcher_factory=lambda _link: fetcher,
             backoff=BackoffPolicy(initial=1.0, maximum=1.0),
             clock=lambda: clock[0],
+            elapsed_clock=lambda: clock[0],
         )
+
+        async def run_due_cycle():
+            clock[0] += 2.0
+            return await daemon.run_cycle()
 
         initial = await daemon.run_cycle()
         assert initial.peers[0].cursor == 2
@@ -280,7 +289,7 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
 
         _append_progress(store, "revoked")
         _run_federation_command(federation_store, "revoke")
-        revoked = await daemon.run_cycle()
+        revoked = await run_due_cycle()
         assert revoked.peers[0].cursor == 2
         assert revoked.peers[0].consecutive_failures == 1
         assert "revoked_peering" in str(revoked.peers[0].last_error)
@@ -290,7 +299,7 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
 
         clock[0] += 2.0
         _run_federation_command(federation_store, "reinstate")
-        reinstated = await daemon.run_cycle()
+        reinstated = await run_due_cycle()
         assert reinstated.peers[0].cursor == 3
         assert reinstated.peers[0].consecutive_failures == 0
         assert fetcher.generation == initial_generation
@@ -303,26 +312,26 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
             [old_signing_key, new_signing_key],
         )
         _append_progress(store, "overlap-old-certificate")
-        overlap_old = await daemon.run_cycle()
+        overlap_old = await run_due_cycle()
         assert overlap_old.peers[0].cursor == 4
         assert overlap_old.peers[0].consecutive_failures == 0
 
         proxy = await _replace_proxy(proxy, new_cert, new_key, hub_uri, proxy_port)
         _append_progress(store, "overlap-new-certificate")
-        overlap_new = await daemon.run_cycle()
+        overlap_new = await run_due_cycle()
         assert overlap_new.peers[0].cursor == 5
         assert overlap_new.peers[0].consecutive_failures == 0
 
         _run_federation_command(federation_store, "remove-pin", "--certfile", str(old_cert))
         _run_federation_command(federation_store, "remove-key", "--key-id", old_signing_key)
         _append_progress(store, "retired-material-removed")
-        retired = await daemon.run_cycle()
+        retired = await run_due_cycle()
         assert retired.peers[0].cursor == 6
         assert retired.peers[0].consecutive_failures == 0
 
         proxy = await _replace_proxy(proxy, old_cert, old_key, hub_uri, proxy_port)
         _append_progress(store, "retired-certificate-refused")
-        retired_certificate = await daemon.run_cycle()
+        retired_certificate = await run_due_cycle()
         assert retired_certificate.peers[0].cursor == 6
         assert retired_certificate.peers[0].consecutive_failures == 1
         assert "certificate" in str(retired_certificate.peers[0].last_error).lower()
@@ -330,14 +339,14 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
         clock[0] += 2.0
         proxy = await _replace_proxy(proxy, new_cert, new_key, hub_uri, proxy_port)
         _write_trust_config(trust_config, [new_cert], [old_signing_key])
-        retired_key = await daemon.run_cycle()
+        retired_key = await run_due_cycle()
         assert retired_key.peers[0].cursor == 6
         assert retired_key.peers[0].consecutive_failures == 2
         assert "no configured signing key" in str(retired_key.peers[0].last_error)
 
         clock[0] += 2.0
         _write_trust_config(trust_config, [new_cert], [new_signing_key])
-        recovered_key = await daemon.run_cycle()
+        recovered_key = await run_due_cycle()
         assert recovered_key.peers[0].cursor == 7
         assert recovered_key.peers[0].consecutive_failures == 0
 
@@ -345,7 +354,7 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
         valid_config = trust_config.read_bytes()
         trust_config.write_text("{", encoding="utf-8")
         generation_before_corruption = fetcher.generation
-        corrupt = await daemon.run_cycle()
+        corrupt = await run_due_cycle()
         assert corrupt.peers[0].cursor == 7
         assert corrupt.peers[0].consecutive_failures == 1
         assert "not valid JSON" in str(corrupt.peers[0].last_error)
@@ -353,14 +362,14 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
 
         clock[0] += 2.0
         trust_config.write_bytes(valid_config)
-        recovered_config = await daemon.run_cycle()
+        recovered_config = await run_due_cycle()
         assert recovered_config.peers[0].cursor == 8
         assert recovered_config.peers[0].consecutive_failures == 0
 
         _append_progress(store, "unreadable-config-refused")
         trust_config.chmod(0o000)
         try:
-            unreadable = await daemon.run_cycle()
+            unreadable = await run_due_cycle()
         finally:
             trust_config.chmod(0o600)
         assert unreadable.peers[0].cursor == 8
@@ -368,7 +377,7 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
         assert "unreadable" in str(unreadable.peers[0].last_error)
 
         clock[0] += 2.0
-        recovered_permissions = await daemon.run_cycle()
+        recovered_permissions = await run_due_cycle()
         assert recovered_permissions.peers[0].cursor == 9
         assert recovered_permissions.peers[0].consecutive_failures == 0
     finally:

@@ -14,6 +14,7 @@ import pytest
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet import cli
+from synapse_fleet.fleet_config import load_fleet_config
 
 ROOT = Path(__file__).parents[1]
 
@@ -140,9 +141,26 @@ def test_legacy_status_without_progress_fields_still_renders(tmp_path, capsys):
     assert "caught_up" not in rendered
 
 
-def test_systemd_unit_passes_nonsecret_scheduler_limits():
+def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(tmp_path):
     unit = (ROOT / "deploy" / "synapse-fleet-sync@.service").read_text(encoding="utf-8")
     runbook = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+    example = json.loads((ROOT / "deploy" / "fleet.example.json").read_text(encoding="utf-8"))
 
-    assert "$FLEET_SCHEDULING" in unit
-    assert "FLEET_SCHEDULING=--max-concurrency 4" in runbook
+    assert "LoadCredential=peer:/etc/synapse-fleet/credentials/%i" in unit
+    assert "--config /etc/synapse-fleet/%i.json" in unit
+    assert "FLEET_TOKEN" not in unit
+    assert "EnvironmentFile=" not in unit
+    assert "$FLEET" not in unit
+    assert "never enter `ExecStart`" in runbook
+    assert example["scheduler"] == {
+        "max_concurrency": 4,
+        "max_pages": 16,
+        "max_events": 5000,
+        "max_peer_seconds": 10.0,
+    }
+    parsed = load_fleet_config(
+        ROOT / "deploy/fleet.example.json",
+        credentials_directory=tmp_path / "runtime-credentials",
+    )
+    assert [peer.peer_id for peer in parsed.peers] == ["hubB", "hubC"]
+    assert parsed.peers[0].token_file == tmp_path / "runtime-credentials/peer_hubB.token"

@@ -1,0 +1,439 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — strict versioned per-peer configuration
+"""Decode Fleet runtime configuration without coercion or inline secrets."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+from urllib.parse import urlsplit
+
+FLEET_CONFIG_VERSION = 1
+"""Current Fleet runtime-configuration schema version."""
+
+_TOP_LEVEL_FIELDS = frozenset({"version", "local_id", "state_dir", "scheduler", "peers"})
+_SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
+_PEER_FIELDS = frozenset({"id", "uri", "token_file", "interval", "limit", "trust"})
+_REQUIRED_PEER_FIELDS = frozenset({"id", "uri", "interval", "limit"})
+_TRUST_FIELDS = frozenset({"config", "federation_store"})
+_INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
+_PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+class FleetConfigError(RuntimeError):
+    """The versioned Fleet runtime configuration is invalid or inaccessible."""
+
+
+class _DuplicateJsonField(ValueError):
+    """Internal signal carrying one duplicate JSON object key."""
+
+
+@dataclass(frozen=True)
+class SchedulerConfig:
+    """Global bounded-scheduler settings.
+
+    Parameters
+    ----------
+    max_concurrency : int
+        Shared simultaneous-peer ceiling.
+    max_pages : int
+        Completed pages per peer and cycle.
+    max_events : int
+        Newly durable events per peer and cycle.
+    max_peer_seconds : float
+        Elapsed seconds per peer and cycle.
+    """
+
+    max_concurrency: int
+    max_pages: int
+    max_events: int
+    max_peer_seconds: float
+
+
+@dataclass(frozen=True)
+class PeerConfig:
+    """Strict configuration for one followed peer.
+
+    Parameters
+    ----------
+    peer_id : str
+        Unique peer identifier and journal key.
+    uri : str
+        Peer WebSocket URI.
+    token_file : Path | None
+        Owner-only token file, or ``None`` for an open peer.
+    interval : float
+        Successful-poll interval in seconds.
+    limit : int
+        Maximum events in one transport page.
+    trust_config : Path | None
+        Optional strict trust configuration reference.
+    federation_store : Path | None
+        Optional federation-store reference paired with ``trust_config``.
+    """
+
+    peer_id: str
+    uri: str
+    token_file: Path | None
+    interval: float
+    limit: int
+    trust_config: Path | None
+    federation_store: Path | None
+
+
+@dataclass(frozen=True)
+class FleetConfig:
+    """Validated runtime configuration for one Fleet daemon.
+
+    Parameters
+    ----------
+    path : Path
+        Source document path.
+    local_id : str
+        Identity presented to peer hubs.
+    state_dir : Path
+        Durable journal and status directory.
+    scheduler : SchedulerConfig
+        Global bounded-work settings.
+    peers : tuple[PeerConfig, ...]
+        Non-empty, unique peer entries in operator order.
+    """
+
+    path: Path
+    local_id: str
+    state_dir: Path
+    scheduler: SchedulerConfig
+    peers: tuple[PeerConfig, ...]
+
+
+def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one JSON object while rejecting duplicate keys."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJsonField(key)
+        result[key] = value
+    return result
+
+
+def _parse_json(raw: bytes) -> dict[str, object]:
+    """Decode one UTF-8 JSON object with duplicate-key detection."""
+    try:
+        document: object = json.loads(raw, object_pairs_hook=_object_without_duplicates)
+    except _DuplicateJsonField as exc:
+        raise FleetConfigError(f"fleet config contains duplicate field {exc.args[0]!r}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FleetConfigError(
+            f"fleet config is not valid JSON at line {getattr(exc, 'lineno', '?')}, "
+            f"column {getattr(exc, 'colno', '?')}"
+        ) from None
+    if not isinstance(document, dict):
+        raise FleetConfigError("fleet config must be a JSON object")
+    return cast("dict[str, object]", document)
+
+
+def _require_fields(
+    document: dict[str, object],
+    *,
+    allowed: frozenset[str],
+    required: frozenset[str],
+    label: str,
+) -> None:
+    """Reject unknown and missing fields without rendering their values."""
+    unknown = set(document) - allowed
+    secret_fields = unknown & _INLINE_SECRET_FIELDS
+    if secret_fields:
+        names = ", ".join(sorted(secret_fields))
+        raise FleetConfigError(f"{label} contains forbidden inline secret fields: {names}")
+    if unknown:
+        raise FleetConfigError(f"{label} has unknown fields: {', '.join(sorted(unknown))}")
+    missing = required - set(document)
+    if missing:
+        raise FleetConfigError(f"{label} is missing fields: {', '.join(sorted(missing))}")
+
+
+def _nonempty_string(value: object, label: str) -> str:
+    """Return one exact non-empty string without echoing bad input."""
+    if not isinstance(value, str) or not value.strip():
+        raise FleetConfigError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def _positive_int(value: object, label: str, *, maximum: int | None = None) -> int:
+    """Return one exact positive integer within an optional ceiling."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise FleetConfigError(f"{label} must be a positive integer")
+    if maximum is not None and value > maximum:
+        raise FleetConfigError(f"{label} must not exceed {maximum}")
+    return value
+
+
+def _positive_float(value: object, label: str) -> float:
+    """Return one positive finite numeric value without string coercion."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise FleetConfigError(f"{label} must be a positive finite number")
+    return float(value)
+
+
+def _resolve_path(value: object, label: str, *, base: Path) -> Path:
+    """Resolve one non-empty path relative to the configuration directory."""
+    configured = Path(_nonempty_string(value, label)).expanduser()
+    return configured if configured.is_absolute() else base / configured
+
+
+def _resolve_token_file(
+    value: object,
+    label: str,
+    *,
+    base: Path,
+    credentials_directory: Path | None,
+) -> Path:
+    """Resolve an ordinary path or a systemd ``credential:NAME`` reference."""
+    configured = _nonempty_string(value, label)
+    if not configured.startswith("credential:"):
+        return _resolve_path(configured, label, base=base)
+    credential_name = configured.removeprefix("credential:")
+    if (
+        not credential_name
+        or credential_name in {".", ".."}
+        or Path(credential_name).name != credential_name
+    ):
+        raise FleetConfigError(f"{label} credential reference must contain one filename")
+    runtime_directory = credentials_directory
+    if runtime_directory is None:
+        environment_path = os.environ.get("CREDENTIALS_DIRECTORY")
+        runtime_directory = Path(environment_path) if environment_path else None
+    if runtime_directory is None:
+        raise FleetConfigError(
+            f"{label} uses a systemd credential but CREDENTIALS_DIRECTORY is unavailable"
+        )
+    return runtime_directory / credential_name
+
+
+def _parse_scheduler(value: object) -> SchedulerConfig:
+    """Parse the exact bounded-scheduler object."""
+    if not isinstance(value, dict):
+        raise FleetConfigError("scheduler must be an object")
+    scheduler = cast("dict[str, object]", value)
+    _require_fields(
+        scheduler,
+        allowed=_SCHEDULER_FIELDS,
+        required=_SCHEDULER_FIELDS,
+        label="scheduler",
+    )
+    return SchedulerConfig(
+        max_concurrency=_positive_int(scheduler["max_concurrency"], "max_concurrency"),
+        max_pages=_positive_int(scheduler["max_pages"], "max_pages"),
+        max_events=_positive_int(scheduler["max_events"], "max_events"),
+        max_peer_seconds=_positive_float(scheduler["max_peer_seconds"], "max_peer_seconds"),
+    )
+
+
+def _parse_trust(
+    value: object,
+    *,
+    peer_id: str,
+    base: Path,
+) -> tuple[Path, Path]:
+    """Parse paired per-peer trust references."""
+    if not isinstance(value, dict):
+        raise FleetConfigError(f"peer {peer_id!r} trust must be an object")
+    trust = cast("dict[str, object]", value)
+    _require_fields(
+        trust,
+        allowed=_TRUST_FIELDS,
+        required=_TRUST_FIELDS,
+        label=f"peer {peer_id!r} trust",
+    )
+    return (
+        _resolve_path(trust["config"], f"peer {peer_id!r} trust config", base=base),
+        _resolve_path(
+            trust["federation_store"],
+            f"peer {peer_id!r} federation_store",
+            base=base,
+        ),
+    )
+
+
+def _parse_peer(
+    value: object,
+    *,
+    index: int,
+    base: Path,
+    credentials_directory: Path | None,
+) -> PeerConfig:
+    """Parse one strict peer entry."""
+    if not isinstance(value, dict):
+        raise FleetConfigError(f"peer entry {index} must be an object")
+    peer = cast("dict[str, object]", value)
+    _require_fields(
+        peer,
+        allowed=_PEER_FIELDS,
+        required=_REQUIRED_PEER_FIELDS,
+        label=f"peer entry {index}",
+    )
+    peer_id = _nonempty_string(peer["id"], f"peer entry {index} id")
+    if _PEER_ID_PATTERN.fullmatch(peer_id) is None:
+        raise FleetConfigError(
+            f"peer entry {index} id must match [A-Za-z0-9][A-Za-z0-9._-]* "
+            "with at most 128 characters"
+        )
+    uri = _nonempty_string(peer["uri"], f"peer {peer_id!r} uri")
+    try:
+        parsed_uri = urlsplit(uri)
+        hostname = parsed_uri.hostname
+        _port = parsed_uri.port
+    except ValueError:
+        raise FleetConfigError(f"peer {peer_id!r} uri is malformed") from None
+    if (
+        parsed_uri.scheme not in {"ws", "wss"}
+        or hostname is None
+        or parsed_uri.username is not None
+        or parsed_uri.password is not None
+        or bool(parsed_uri.query)
+        or bool(parsed_uri.fragment)
+    ):
+        raise FleetConfigError(
+            f"peer {peer_id!r} uri must be absolute ws:// or wss:// without "
+            "userinfo, query, or fragment"
+        )
+    token_file = None
+    if "token_file" in peer:
+        token_file = _resolve_token_file(
+            peer["token_file"],
+            f"peer {peer_id!r} token_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        )
+    trust_config = None
+    federation_store = None
+    if "trust" in peer:
+        trust_config, federation_store = _parse_trust(peer["trust"], peer_id=peer_id, base=base)
+    return PeerConfig(
+        peer_id=peer_id,
+        uri=uri,
+        token_file=token_file,
+        interval=_positive_float(peer["interval"], f"peer {peer_id!r} interval"),
+        limit=_positive_int(peer["limit"], f"peer {peer_id!r} limit", maximum=10_000),
+        trust_config=trust_config,
+        federation_store=federation_store,
+    )
+
+
+def parse_fleet_config(
+    raw: bytes,
+    path: Path,
+    *,
+    credentials_directory: Path | None = None,
+) -> FleetConfig:
+    """Parse one version-one Fleet runtime configuration.
+
+    Parameters
+    ----------
+    raw : bytes
+        Exact UTF-8 JSON document.
+    path : Path
+        Source path used to resolve relative references.
+    credentials_directory : Path | None
+        Optional systemd credential directory override for validation/tests.
+
+    Returns
+    -------
+    FleetConfig
+        Fully validated immutable configuration.
+
+    Raises
+    ------
+    FleetConfigError
+        If any schema, type, value, duplicate-id, path-reference, or inline
+        secret rule is violated.
+    """
+    document = _parse_json(raw)
+    _require_fields(
+        document,
+        allowed=_TOP_LEVEL_FIELDS,
+        required=_TOP_LEVEL_FIELDS,
+        label="fleet config",
+    )
+    version = document["version"]
+    if isinstance(version, bool) or not isinstance(version, int) or version != FLEET_CONFIG_VERSION:
+        raise FleetConfigError("unsupported fleet config version")
+    raw_peers = document["peers"]
+    if not isinstance(raw_peers, list) or not raw_peers:
+        raise FleetConfigError("peers must be a non-empty list")
+    base = path.parent
+    peers = tuple(
+        _parse_peer(
+            value,
+            index=index,
+            base=base,
+            credentials_directory=credentials_directory,
+        )
+        for index, value in enumerate(raw_peers)
+    )
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for peer in peers:
+        if peer.peer_id in seen:
+            duplicates.add(peer.peer_id)
+        seen.add(peer.peer_id)
+    if duplicates:
+        raise FleetConfigError(f"duplicate peer ids: {', '.join(sorted(duplicates))}")
+    return FleetConfig(
+        path=path,
+        local_id=_nonempty_string(document["local_id"], "local_id"),
+        state_dir=_resolve_path(document["state_dir"], "state_dir", base=base),
+        scheduler=_parse_scheduler(document["scheduler"]),
+        peers=peers,
+    )
+
+
+def load_fleet_config(
+    path: str | Path,
+    *,
+    credentials_directory: str | Path | None = None,
+) -> FleetConfig:
+    """Read and parse one Fleet configuration from disk.
+
+    Parameters
+    ----------
+    path : str | Path
+        Versioned JSON document.
+    credentials_directory : str | Path | None
+        Optional systemd credential-directory override.
+
+    Returns
+    -------
+    FleetConfig
+        Fully validated immutable configuration.
+
+    Raises
+    ------
+    FleetConfigError
+        If the file is unavailable or invalid.
+    """
+    config_path = Path(path).expanduser()
+    try:
+        raw = config_path.read_bytes()
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise FleetConfigError(f"fleet config is unavailable: {reason}") from None
+    credential_path = (
+        Path(credentials_directory).expanduser() if credentials_directory is not None else None
+    )
+    return parse_fleet_config(raw, config_path, credentials_directory=credential_path)
