@@ -706,7 +706,7 @@ def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     assert [p["peer_id"] for p in status["peers"]] == ["hub-b", "hub-c"]
 
 
-def _pinned_setup(tmp_path):
+def _pinned_setup(tmp_path, *, expires_at=None):
     """Build a matching certificate, federation store, and trust config."""
     import subprocess  # nosec B404
 
@@ -751,6 +751,7 @@ def _pinned_setup(tmp_path):
         certificate_pins=frozenset({pin}),
         signing_key_ids=frozenset({"key-b"}),
         scope_grants=(ScopeGrant(verb="read", namespace="PROJ"),),
+        expires_at=expires_at,
     )
     store = tmp_path / "fed.json"
     save_store(
@@ -806,6 +807,24 @@ def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatc
     # peer must be refused, never silently unprotected.
     with pytest.raises(PinnedTransportError, match="wss://"):
         connector("ws://127.0.0.1:8890")
+
+
+async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path):
+    import time
+
+    from synapse_channel.core.multihub_transport import MultiHubFetchError
+
+    from synapse_fleet.federation_trust import FederationTrust
+    from synapse_fleet.sync_daemon import PeerLink
+
+    _certfile, store, trust_path = _pinned_setup(tmp_path, expires_at=time.time() - 60.0)
+    trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
+    fetch = cli._default_fetcher_factory("fleet-a", None, trust=trust)(
+        PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:1")
+    )
+
+    with pytest.raises(MultiHubFetchError, match="expired_peering"):
+        await fetch(0)
 
 
 def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):

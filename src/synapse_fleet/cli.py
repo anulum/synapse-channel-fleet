@@ -201,7 +201,7 @@ def _default_fetcher_factory(
     token: str | None,
     *,
     trust: FederationTrust | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    clock: Callable[[], float] = time.time,
 ) -> Callable[[PeerLink], EventFetcher]:
     """Return the production fetcher factory over the core transport.
 
@@ -218,7 +218,9 @@ def _default_fetcher_factory(
         without it the fetcher runs ungated (single-hub / trusted-LAN
         default).
     clock : Callable[[], float]
-        Monotonic clock passed to the authoriser (re-sampled per poll).
+        Wall clock in UNIX epoch seconds passed to the authoriser and
+        re-sampled per poll. Persisted peering expiries use the same clock
+        domain; monotonic time is reserved for duration measurement.
 
     Returns
     -------

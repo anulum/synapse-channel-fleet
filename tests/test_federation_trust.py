@@ -9,12 +9,14 @@
 
 import json
 import subprocess  # nosec B404
+from dataclasses import replace
 
 import pytest
 from synapse_channel.core.federation import FederationPeer, ScopeGrant
 from synapse_channel.core.federation_store import (
     FederationRecord,
     PeerProvenance,
+    load_store,
     save_store,
 )
 from synapse_channel.core.tls import certificate_sha256_pin
@@ -95,6 +97,26 @@ def test_authoriser_allows_a_correctly_pinned_peer(tmp_path, certfile, federatio
     )
     decision = trust.authoriser_for("hub-b", lambda: NOW)()
     assert decision.allowed is True
+
+
+def test_authoriser_rechecks_epoch_expiry_on_every_call(tmp_path, certfile, federation_store):
+    record = load_store(federation_store)[DOMAIN]
+    save_store(
+        federation_store,
+        [replace(record, peer=replace(record.peer, expires_at=NOW + 10.0))],
+    )
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=_trust_file(tmp_path, certfile),
+    )
+    current = [NOW]
+    authorise = trust.authoriser_for("hub-b", lambda: current[0])
+
+    assert authorise().allowed is True
+    current[0] = NOW + 10.0
+    decision = authorise()
+    assert decision.allowed is False
+    assert decision.reason == "expired_peering"
 
 
 def test_authoriser_denies_when_pin_mismatches(tmp_path, certfile, federation_store):

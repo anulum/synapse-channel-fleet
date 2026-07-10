@@ -164,7 +164,8 @@ class FederationTrust:
         peer_id : str
             Peer to authorise; must be present in the trust config.
         clock : Callable[[], float]
-            Monotonic clock re-sampled by the authoriser on every call.
+            Wall clock in UNIX epoch seconds, re-sampled by the authoriser
+            on every call to match persisted peering ``expires_at`` values.
 
         Returns
         -------
