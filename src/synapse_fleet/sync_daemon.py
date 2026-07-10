@@ -244,6 +244,7 @@ class SyncDaemon:
         self._elapsed_clock = elapsed_clock
         self._follower = JournalReplayFollower()
         self._fetchers: dict[str, EventFetcher] = {}
+        self._warned_unknown_kinds: dict[str, set[str]] = {link.peer_id: set() for link in links}
         self._peer_locks = {link.peer_id: asyncio.Lock() for link in links}
         self._due_at: dict[str, float | None] = {link.peer_id: None for link in links}
         self._states: dict[str, PeerSyncStatus] = {
@@ -316,6 +317,7 @@ class SyncDaemon:
             fetcher=self._fetchers[link.peer_id],
             budget=self._drain_budget,
             elapsed_clock=self._elapsed_clock,
+            warned_unknown_kinds=self._warned_unknown_kinds[link.peer_id],
         )
 
     async def _sync_due_peer(self, link: PeerLink) -> None:

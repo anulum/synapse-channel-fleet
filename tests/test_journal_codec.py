@@ -15,9 +15,12 @@ from synapse_channel.core.persistence import StoredEvent
 
 from journal_test_support import event
 from synapse_fleet.journal_codec import (
+    KNOWN_EVENT_KINDS,
     JournalIntegrityError,
     decode_journal,
     encode_event_batch,
+    is_known_kind,
+    unknown_kinds,
 )
 
 
@@ -48,7 +51,8 @@ def test_valid_batch_round_trips_exactly():
         (event(1), 1, "non-monotonic"),
         (StoredEvent(2, True, EventKind.TASK_UPDATE, {}), 1, "non-numeric ts"),
         (event(2, ts=float("inf")), 1, "non-finite ts"),
-        (StoredEvent(2, 2.0, "unknown", {}), 1, "unknown kind"),
+        (StoredEvent(2, 2.0, "", {}), 1, "non-string or empty kind"),
+        (StoredEvent(2, 2.0, 7, {}), 1, "non-string or empty kind"),
         (StoredEvent(2, 2.0, EventKind.TASK_UPDATE, []), 1, "payload must be an object"),
         (
             StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {1: "not-string-key"}),
@@ -134,7 +138,8 @@ def test_encode_reports_json_depth_failure_as_an_integrity_error():
         ),
         (_line(seq=True), "integer seq"),
         (_line(ts=True), "non-numeric ts"),
-        (_line(kind="unknown"), "unknown kind"),
+        (_line(kind=""), "non-string or empty kind"),
+        (_line(kind=7), "non-string or empty kind"),
         (_line(payload=[]), "payload must be an object"),
         (b'{"kind":"task_update","payload":{},"seq":1,"ts":NaN}\n', "non-finite"),
     ],
@@ -158,3 +163,40 @@ def test_blank_lines_are_tolerated_between_strict_events():
     raw = b"\n" + _line(seq=1) + b"  \n" + _line(seq=2)
 
     assert [stored.seq for stored in decode_journal("hub-b", raw)] == [1, 2]
+
+
+def test_a_forward_compatible_kind_from_a_newer_peer_round_trips():
+    """A peer kind this core does not define is stored and forwarded, not rejected.
+
+    The 2026-07-10 mixed-version freeze: a 0.99.x hub emitted ``mailbox_watermark``
+    into a follower pinned to an older core, and the strict enum gate rejected the
+    whole batch, freezing the cursor. Structural validation now carries the event
+    through verbatim so an additive core kind never breaks a mixed-version fleet.
+    """
+    newer = StoredEvent(2, 2.0, "mailbox_watermark", {"watermark": 41})
+    known = event(3, payload={"task": "T3"})
+
+    encoded, tail = encode_event_batch("newer-hub", [newer, known], after_seq=1)
+
+    assert tail == 3
+    decoded = decode_journal("newer-hub", encoded)
+    assert decoded == [newer, known]
+    assert decoded[0].kind == "mailbox_watermark"
+
+
+def test_is_known_kind_separates_local_semantics_from_forward_compatibility():
+    assert is_known_kind(EventKind.TASK_UPDATE) is True
+    assert is_known_kind("mailbox_watermark_from_the_future") is False
+    assert EventKind.TASK_UPDATE in KNOWN_EVENT_KINDS
+
+
+def test_unknown_kinds_reports_only_the_forward_compatible_tags():
+    events = [
+        event(2, payload={}),
+        StoredEvent(3, 3.0, "brand_new_kind", {}),
+        StoredEvent(4, 4.0, "another_new_kind", {}),
+        StoredEvent(5, 5.0, "brand_new_kind", {}),
+    ]
+
+    assert unknown_kinds(events) == frozenset({"brand_new_kind", "another_new_kind"})
+    assert unknown_kinds([event(2, payload={})]) == frozenset()

@@ -18,13 +18,60 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 _EVENT_FIELDS = frozenset({"seq", "ts", "kind", "payload"})
-_EVENT_KINDS = frozenset(
+KNOWN_EVENT_KINDS = frozenset(
     value for name, value in vars(EventKind).items() if name.isupper() and isinstance(value, str)
 )
+"""The event kinds this build of the pinned core understands.
+
+A follower observes a *peer* hub whose core may be newer, so its journal can
+legitimately carry a kind absent from this set — the 2026-07-10 case was a
+0.99.x hub emitting ``mailbox_watermark`` into a follower pinned to an older
+core. The codec therefore validates a kind *structurally* (a non-empty string)
+and never gates on membership here; this set exists only so the follower can
+recognise, count, and warn about forward-compatible kinds it will store and
+forward but not interpret. Semantic gating stays in the interpreters (checkpoint
+folding, claim tracking), which already match on the kinds they know.
+"""
 
 
 class JournalIntegrityError(RuntimeError):
     """The on-disk mirror or proposed event batch violates its contract."""
+
+
+def is_known_kind(kind: str) -> bool:
+    """Return whether ``kind`` is a kind this pinned core interprets.
+
+    Parameters
+    ----------
+    kind : str
+        The event kind tag.
+
+    Returns
+    -------
+    bool
+        ``True`` when the local core defines the kind; ``False`` for a
+        structurally valid but forward-compatible kind from a newer peer.
+    """
+    return kind in KNOWN_EVENT_KINDS
+
+
+def unknown_kinds(events: Sequence[StoredEvent]) -> frozenset[str]:
+    """Return the distinct kinds in ``events`` this core does not interpret.
+
+    A follower uses this to warn — loudly and once per kind — that a peer is
+    ahead, rather than treating forward-compatible data as corruption.
+
+    Parameters
+    ----------
+    events : Sequence[StoredEvent]
+        Events already structurally validated by the codec.
+
+    Returns
+    -------
+    frozenset[str]
+        The forward-compatible kinds present, empty when the peer is aligned.
+    """
+    return frozenset(event.kind for event in events if event.kind not in KNOWN_EVENT_KINDS)
 
 
 def _reject_json_constant(value: str) -> NoReturn:
@@ -92,8 +139,10 @@ def _event_values(
     timestamp = float(ts)
     if not math.isfinite(timestamp):
         raise JournalIntegrityError(f"{location} for {peer_id!r} has non-finite ts {ts!r}")
-    if not isinstance(kind, str) or kind not in _EVENT_KINDS:
-        raise JournalIntegrityError(f"{location} for {peer_id!r} has unknown kind {kind!r}")
+    if not isinstance(kind, str) or not kind:
+        raise JournalIntegrityError(
+            f"{location} for {peer_id!r} has a non-string or empty kind {kind!r}"
+        )
     if not isinstance(payload, dict):
         raise JournalIntegrityError(
             f"{location} for {peer_id!r} payload must be an object with string keys"

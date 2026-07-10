@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import time
 from collections.abc import Callable, Sequence
@@ -20,7 +21,10 @@ from synapse_channel.core.multihub_fold import ObservedState
 from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_codec import unknown_kinds
 from synapse_fleet.peer_journal import PeerJournal
+
+_LOGGER = logging.getLogger("synapse_fleet.drain")
 
 DEFAULT_MAX_DRAIN_PAGES = 16
 DEFAULT_MAX_DRAIN_EVENTS = 5_000
@@ -164,6 +168,32 @@ async def _poll_before_deadline(
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _warn_forward_compatible_kinds(
+    peer_id: str,
+    events: Sequence[StoredEvent],
+    warned: set[str] | None,
+) -> None:
+    """Log once, at WARNING, that a peer sent a kind this core cannot interpret.
+
+    The events are still stored and forwarded — a newer peer is expected, not a
+    fault — but an operator must know the local build is behind the fleet. A
+    supplied ``warned`` set suppresses repeats so a persistent kind does not
+    flood the log every poll.
+    """
+    fresh = unknown_kinds(events)
+    if warned is not None:
+        fresh = fresh - warned
+        warned |= fresh
+    for kind in sorted(fresh):
+        _LOGGER.warning(
+            "peer %r sent forward-compatible event kind %r this core does not "
+            "interpret; storing and forwarding it verbatim. Upgrade the fleet "
+            "core to interpret it.",
+            peer_id,
+            kind,
+        )
+
+
 async def drain_peer(
     *,
     peer_id: str,
@@ -173,6 +203,7 @@ async def drain_peer(
     fetcher: EventFetcher,
     budget: DrainBudget,
     elapsed_clock: ElapsedClock = time.monotonic,
+    warned_unknown_kinds: set[str] | None = None,
 ) -> PeerDrainResult:
     """Drain one peer until caught up or a work budget is exhausted.
 
@@ -197,6 +228,11 @@ async def drain_peer(
         Per-cycle page, new-event, and elapsed-time limits.
     elapsed_clock : Callable[[], float]
         Monotonic elapsed-time source.
+    warned_unknown_kinds : set[str] or None, optional
+        Accumulator of forward-compatible peer kinds already warned about, so a
+        newer peer's kind is stored, forwarded, and logged once rather than
+        every page. ``None`` warns per occurrence; the daemon passes a per-peer
+        set so the warning fires once per kind per process.
 
     Returns
     -------
@@ -262,6 +298,7 @@ async def drain_peer(
             accepted = fresh[:_remaining_events]
             _page.truncated = len(accepted) < len(fresh)
             if accepted:
+                _warn_forward_compatible_kinds(peer_id, accepted, warned_unknown_kinds)
                 journal.append_events(peer_id, accepted)
             durable_tail = journal.cursor(peer_id)
             _page.new_events = len(accepted)

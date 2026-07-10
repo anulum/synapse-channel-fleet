@@ -333,3 +333,51 @@ async def test_invalid_batch_limits_are_rejected(tmp_path, batch_limit):
             fetcher=lambda _after_seq: asyncio.sleep(0, result=[]),
             budget=DrainBudget(),
         )
+
+
+async def test_forward_compatible_peer_kind_drains_and_warns_once(tmp_path, caplog):
+    """A newer peer's unknown kind is stored, the cursor advances, and one warning fires.
+
+    Real EventStore, real PeerJournal, real MultiHubFollower — the exact path the
+    2026-07-10 mixed-version freeze took, now proving recovery instead of a frozen
+    cursor. The ``warned`` accumulator suppresses the repeat a persistent kind would
+    otherwise log every poll.
+    """
+    store = EventStore(tmp_path / "peer.db")
+    store.append("task_update", {"index": 0})
+    store.append("mailbox_watermark", {"watermark": 9})
+    store.append("task_update", {"index": 1})
+    journal = PeerJournal(tmp_path / "state")
+    follower = MultiHubFollower()
+    warned: set[str] = set()
+    try:
+        with caplog.at_level("WARNING", logger="synapse_fleet.drain"):
+            result = await drain_peer(
+                peer_id="hub-b",
+                batch_limit=10,
+                follower=follower,
+                journal=journal,
+                fetcher=_limited_store_fetcher(store, 10),
+                budget=DrainBudget(),
+                warned_unknown_kinds=warned,
+            )
+            # A second identical drain must not re-warn the same kind.
+            await drain_peer(
+                peer_id="hub-b",
+                batch_limit=10,
+                follower=follower,
+                journal=journal,
+                fetcher=_limited_store_fetcher(store, 10),
+                budget=DrainBudget(),
+                warned_unknown_kinds=warned,
+            )
+    finally:
+        store.close()
+
+    assert result.caught_up is True
+    assert journal.cursor("hub-b") == follower.cursor("hub-b") == 3
+    stored_kinds = [stored.kind for stored in journal.read_events("hub-b")]
+    assert "mailbox_watermark" in stored_kinds
+    warnings = [r for r in caplog.records if "mailbox_watermark" in r.getMessage()]
+    assert len(warnings) == 1, "the forward-compatible kind must warn exactly once"
+    assert warned == {"mailbox_watermark"}
