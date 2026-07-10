@@ -27,3 +27,8 @@ target/
 node_modules/
 .coordination/
 docs/internal/
+
+# Preserved local soak/runtime handles; production state belongs outside the repo.
+/daemon.pid
+/snapshots.pid
+/snapshots.log
