@@ -11,6 +11,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Fixed
+
+- Mixed-version followers no longer freeze when a newer Core adds an event
+  kind. Fleet validates peer kinds structurally, stores and forwards unknown
+  kinds verbatim, and emits bounded per-peer warnings instead of rejecting the
+  batch. Checkpoints retain opaque events until the pinned Core understands
+  them, so explicit pruning cannot erase future semantics; checkpointing fails
+  closed with an upgrade instruction if the bounded opaque-anchor limit is
+  exceeded.
+
 ### Added
 
 - Offline Ed25519 licence admission for configured daemon and claim-forward
@@ -80,8 +90,8 @@ Contact: www.anulum.li | protoscience@anulum.li
   holds a kernel-backed state-directory lock for its lifetime, validates a
   complete event batch before I/O, fsyncs each journal append before an
   owner-only unique cursor replacement, and fsyncs both directories. Startup
-  strictly rejects malformed fields, unknown event kinds, non-finite
-  timestamps, non-monotonic sequences, and cursor/tail mismatches. New
+  strictly rejects malformed fields, empty or non-string event kinds,
+  non-finite timestamps, non-monotonic sequences, and cursor/tail mismatches. New
   `journal verify` and narrowly bounded `journal repair-cursor` commands expose
   recovery status without editing retained events; only an ahead cursor can
   move backward to its verified tail. Failure-injection and process-kill tests

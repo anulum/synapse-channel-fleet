@@ -29,6 +29,11 @@ _LOGGER = logging.getLogger("synapse_fleet.drain")
 DEFAULT_MAX_DRAIN_PAGES = 16
 DEFAULT_MAX_DRAIN_EVENTS = 5_000
 DEFAULT_MAX_DRAIN_SECONDS = 10.0
+MAX_WARNED_UNKNOWN_KINDS = 64
+"""Maximum distinct forward-compatible kinds remembered per peer process."""
+
+_WARNING_CAP_REACHED = ""
+"""Internal sentinel; an empty event kind is structurally invalid."""
 
 DrainExhaustion = Literal["pages", "events", "wall_time"]
 ElapsedClock = Callable[[], float]
@@ -180,17 +185,32 @@ def _warn_forward_compatible_kinds(
     supplied ``warned`` set suppresses repeats so a persistent kind does not
     flood the log every poll.
     """
-    fresh = unknown_kinds(events)
+    fresh = sorted(unknown_kinds(events))
     if warned is not None:
-        fresh = fresh - warned
-        warned |= fresh
-    for kind in sorted(fresh):
+        if _WARNING_CAP_REACHED in warned:
+            return
+        fresh = [kind for kind in fresh if kind not in warned]
+        remaining = max(0, MAX_WARNED_UNKNOWN_KINDS - len(warned))
+        remembered = fresh[:remaining]
+        warned.update(remembered)
+    else:
+        remembered = fresh
+    for kind in remembered:
         _LOGGER.warning(
             "peer %r sent forward-compatible event kind %r this core does not "
             "interpret; storing and forwarding it verbatim. Upgrade the fleet "
             "core to interpret it.",
             peer_id,
             kind,
+        )
+    if warned is not None and len(fresh) > len(remembered):
+        warned.add(_WARNING_CAP_REACHED)
+        _LOGGER.warning(
+            "peer %r sent more than %d distinct forward-compatible event kinds; "
+            "suppressing further per-kind warnings for this process while continuing "
+            "to store and forward structurally valid events",
+            peer_id,
+            MAX_WARNED_UNKNOWN_KINDS,
         )
 
 

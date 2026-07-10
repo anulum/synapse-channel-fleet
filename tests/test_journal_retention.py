@@ -120,6 +120,30 @@ def test_prune_removes_only_checkpoint_prefix_and_append_uses_compact_base(tmp_p
     assert unchanged.segments_removed == 0
 
 
+def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    opaque = StoredEvent(1, 1001.0, "mailbox_watermark", {"through_seq": 7})
+    journal.append_events("hub-b", [opaque])
+    journal.append_events("hub-b", [_event(2)])
+
+    checkpoint = journal.create_checkpoint(clock=lambda: 2000.0)
+    report = prune_before_checkpoint(journal)[0]
+    restarted = PeerJournal(state).replay_plan()
+
+    assert report.segments_removed == 2
+    assert segment_paths(state) == []
+    assert restarted.checkpoint == checkpoint
+    assert restarted.suffixes["hub-b"] == ()
+    retained = [event for event in checkpoint.anchors if event.kind == "mailbox_watermark"]
+    assert len(retained) == 1
+    assert retained[0].seq == opaque.seq
+    assert retained[0].payload == opaque.payload
+
+
 def test_prune_refuses_corrupt_checkpoint_and_uncovered_peer(tmp_path):
     state, journal, _checkpoint = _segmented_journal(tmp_path)
     with pytest.raises(JournalIntegrityError, match="not covered"):

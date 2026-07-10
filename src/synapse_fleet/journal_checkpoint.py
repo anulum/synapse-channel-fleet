@@ -24,13 +24,20 @@ from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
-from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
+from synapse_fleet.journal_codec import (
+    JournalIntegrityError,
+    encode_event_batch,
+    is_known_kind,
+)
 
 CHECKPOINT_VERSION = 1
 """Current observed-state checkpoint schema version."""
 
 CHECKPOINT_FILE_NAME = "observed-v1.json"
 """Current checkpoint filename beneath the state checkpoint directory."""
+
+MAX_OPAQUE_ANCHORS = 1_024
+"""Maximum uninterpreted peer events retained verbatim in one checkpoint."""
 
 _CLAIM_KINDS = frozenset({EventKind.CLAIM, EventKind.TASK_UPDATE, EventKind.RELEASE})
 _SHA256_CHARS = frozenset("0123456789abcdef")
@@ -132,13 +139,19 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     Returns
     -------
     tuple[HubEvent, ...]
-        Latest board event per task, every grow-only progress event, and the
-        latest claim-or-release event per task, in Core's deterministic order.
+        Latest board event per task, every grow-only progress event, the latest
+        claim-or-release event per task, and every event kind unknown to this
+        pinned Core, in deterministic order. Unknown events stay opaque until
+        an upgraded Core can interpret or safely compact them.
     """
     board: dict[str, HubEvent] = {}
     claims: dict[str, HubEvent] = {}
     progress: list[HubEvent] = []
+    opaque: list[HubEvent] = []
     for event in merge_event_logs(events):
+        if not is_known_kind(event.kind):
+            opaque.append(event)
+            continue
         task_id = _task_id(event)
         if event.kind == EventKind.LEDGER_TASK and task_id:
             board[task_id] = event
@@ -146,7 +159,13 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
             progress.append(event)
         elif event.kind in _CLAIM_KINDS and task_id:
             claims[task_id] = event
-    return merge_event_logs(board.values(), progress, claims.values())
+    if len(opaque) > MAX_OPAQUE_ANCHORS:
+        raise JournalIntegrityError(
+            f"checkpoint has {len(opaque)} forward-compatible events, exceeding the "
+            f"opaque-anchor limit {MAX_OPAQUE_ANCHORS}; upgrade Fleet's pinned Core "
+            "before checkpointing or pruning this peer journal"
+        )
+    return merge_event_logs(board.values(), progress, claims.values(), opaque)
 
 
 @dataclass(frozen=True)

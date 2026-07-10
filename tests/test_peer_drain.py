@@ -11,12 +11,14 @@ import asyncio
 
 import pytest
 from synapse_channel.core.multihub_follower import MultiHubFollower, store_fetcher
-from synapse_channel.core.persistence import EventStore
+from synapse_channel.core.persistence import EventStore, StoredEvent
 
 from journal_test_support import event
 from synapse_fleet.peer_drain import (
+    MAX_WARNED_UNKNOWN_KINDS,
     DrainBudget,
     PeerDrainProtocolError,
+    _warn_forward_compatible_kinds,
     drain_peer,
 )
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -381,3 +383,26 @@ async def test_forward_compatible_peer_kind_drains_and_warns_once(tmp_path, capl
     warnings = [r for r in caplog.records if "mailbox_watermark" in r.getMessage()]
     assert len(warnings) == 1, "the forward-compatible kind must warn exactly once"
     assert warned == {"mailbox_watermark"}
+
+
+def test_forward_compatible_warning_memory_is_bounded(caplog):
+    events = [
+        StoredEvent(index + 1, float(index + 1), f"future_kind_{index:03d}", {})
+        for index in range(MAX_WARNED_UNKNOWN_KINDS + 1)
+    ]
+    warned: set[str] = set()
+
+    with caplog.at_level("WARNING", logger="synapse_fleet.drain"):
+        _warn_forward_compatible_kinds("hub-b", events, warned)
+        first_log_count = len(caplog.records)
+        _warn_forward_compatible_kinds(
+            "hub-b",
+            [StoredEvent(999, 999.0, "one_more_future_kind", {})],
+            warned,
+        )
+
+    assert len(warned) == MAX_WARNED_UNKNOWN_KINDS + 1
+    assert "" in warned  # structurally impossible sentinel records saturation
+    assert first_log_count == MAX_WARNED_UNKNOWN_KINDS + 1
+    assert len(caplog.records) == first_log_count
+    assert "suppressing further per-kind warnings" in caplog.records[-1].getMessage()

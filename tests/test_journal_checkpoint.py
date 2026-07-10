@@ -17,6 +17,7 @@ from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 
 from synapse_fleet.journal_checkpoint import (
+    MAX_OPAQUE_ANCHORS,
     CheckpointPeer,
     JournalCheckpoint,
     checkpoint_anchors,
@@ -71,6 +72,48 @@ def test_checkpoint_is_a_minimal_basis_with_exact_core_fold():
     ]
     assert checkpoint.observed_state["observed_claims"] == {}
     assert len(checkpoint.observed_state["progress"]) == 2
+
+
+def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors():
+    opaque = _hub_event(
+        "hub-a",
+        5,
+        60.0,
+        "mailbox_watermark",
+        identity="agent-a",
+        through_seq=4,
+    )
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(5), "hub-b": _peer(3)},
+        events=(*_prefix_events(), opaque),
+    )
+
+    assert opaque in checkpoint.anchors
+    assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
+    advanced = JournalCheckpoint.create(
+        created_at=200.0,
+        peers={"hub-a": _peer(6), "hub-b": _peer(3)},
+        events=(
+            *checkpoint.anchors,
+            _hub_event("hub-a", 6, 70.0, EventKind.LEDGER_TASK, task_id="t2"),
+        ),
+    )
+    assert opaque in advanced.anchors
+
+
+def test_checkpoint_refuses_unbounded_opaque_anchor_growth():
+    events = [
+        _hub_event("hub-a", seq, float(seq), f"future_kind_{seq}")
+        for seq in range(1, MAX_OPAQUE_ANCHORS + 2)
+    ]
+
+    with pytest.raises(JournalIntegrityError, match="upgrade Fleet's pinned Core"):
+        JournalCheckpoint.create(
+            created_at=100.0,
+            peers={"hub-a": _peer(len(events))},
+            events=events,
+        )
 
 
 def test_late_suffix_order_and_release_tombstone_match_full_replay():
