@@ -126,7 +126,7 @@ def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path):
         state,
         policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
     )
-    opaque = StoredEvent(1, 1001.0, "mailbox_watermark", {"through_seq": 7})
+    opaque = StoredEvent(1, 1001.0, "mailbox_watermark_v_next", {"through_seq": 7})
     journal.append_events("hub-b", [opaque])
     journal.append_events("hub-b", [_event(2)])
 
@@ -138,7 +138,7 @@ def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path):
     assert segment_paths(state) == []
     assert restarted.checkpoint == checkpoint
     assert restarted.suffixes["hub-b"] == ()
-    retained = [event for event in checkpoint.anchors if event.kind == "mailbox_watermark"]
+    retained = [event for event in checkpoint.anchors if event.kind == "mailbox_watermark_v_next"]
     assert len(retained) == 1
     assert retained[0].seq == opaque.seq
     assert retained[0].payload == opaque.payload

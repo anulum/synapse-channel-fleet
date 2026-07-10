@@ -117,6 +117,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the pinned Core to `synapse-channel==0.99.2` and the Fleet candidate
+  version to `0.8.1`. The pin gives the new soak the released
+  `mailbox_watermark` vocabulary that invalidated the 0.8.0 run, while the
+  structurally tolerant journal path remains regression-tested with a
+  synthetic next-version kind so a future additive event cannot freeze the
+  follower again.
 - Route the former global sync flags through one deprecation-warning
   compatibility converter. A per-link token now takes precedence over the old
   factory fallback instead of being silently ignored.

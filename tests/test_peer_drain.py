@@ -347,7 +347,7 @@ async def test_forward_compatible_peer_kind_drains_and_warns_once(tmp_path, capl
     """
     store = EventStore(tmp_path / "peer.db")
     store.append("task_update", {"index": 0})
-    store.append("mailbox_watermark", {"watermark": 9})
+    store.append("mailbox_watermark_v_next", {"watermark": 9})
     store.append("task_update", {"index": 1})
     journal = PeerJournal(tmp_path / "state")
     follower = MultiHubFollower()
@@ -379,10 +379,10 @@ async def test_forward_compatible_peer_kind_drains_and_warns_once(tmp_path, capl
     assert result.caught_up is True
     assert journal.cursor("hub-b") == follower.cursor("hub-b") == 3
     stored_kinds = [stored.kind for stored in journal.read_events("hub-b")]
-    assert "mailbox_watermark" in stored_kinds
-    warnings = [r for r in caplog.records if "mailbox_watermark" in r.getMessage()]
+    assert "mailbox_watermark_v_next" in stored_kinds
+    warnings = [r for r in caplog.records if "mailbox_watermark_v_next" in r.getMessage()]
     assert len(warnings) == 1, "the forward-compatible kind must warn exactly once"
-    assert warned == {"mailbox_watermark"}
+    assert warned == {"mailbox_watermark_v_next"}
 
 
 def test_forward_compatible_warning_memory_is_bounded(caplog):

@@ -173,7 +173,7 @@ def test_a_forward_compatible_kind_from_a_newer_peer_round_trips():
     whole batch, freezing the cursor. Structural validation now carries the event
     through verbatim so an additive core kind never breaks a mixed-version fleet.
     """
-    newer = StoredEvent(2, 2.0, "mailbox_watermark", {"watermark": 41})
+    newer = StoredEvent(2, 2.0, "mailbox_watermark_v_next", {"watermark": 41})
     known = event(3, payload={"task": "T3"})
 
     encoded, tail = encode_event_batch("newer-hub", [newer, known], after_seq=1)
@@ -181,11 +181,12 @@ def test_a_forward_compatible_kind_from_a_newer_peer_round_trips():
     assert tail == 3
     decoded = decode_journal("newer-hub", encoded)
     assert decoded == [newer, known]
-    assert decoded[0].kind == "mailbox_watermark"
+    assert decoded[0].kind == "mailbox_watermark_v_next"
 
 
 def test_is_known_kind_separates_local_semantics_from_forward_compatibility():
     assert is_known_kind(EventKind.TASK_UPDATE) is True
+    assert is_known_kind("mailbox_watermark") is True
     assert is_known_kind("mailbox_watermark_from_the_future") is False
     assert EventKind.TASK_UPDATE in KNOWN_EVENT_KINDS
 

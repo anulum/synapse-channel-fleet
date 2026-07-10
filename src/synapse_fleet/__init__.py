@@ -27,7 +27,7 @@ from synapse_fleet.observed_view import ObservedFleetView, build_observed_view
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 
 __all__ = [
     "BackoffPolicy",

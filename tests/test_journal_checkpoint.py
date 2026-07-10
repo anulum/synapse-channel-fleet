@@ -79,7 +79,7 @@ def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors():
         "hub-a",
         5,
         60.0,
-        "mailbox_watermark",
+        "mailbox_watermark_v_next",
         identity="agent-a",
         through_seq=4,
     )
