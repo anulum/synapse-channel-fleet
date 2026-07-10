@@ -16,6 +16,31 @@ when strict decoding and checksum-chain verification prove that each cursor
 equals its segmented journal tail. A versioned checkpoint may prove a compacted
 prefix and seed restart from only the retained suffix.
 
+## State directory anatomy
+
+The service owns one external state root per fleet identity. No daemon state
+belongs in the source checkout.
+
+```mermaid
+flowchart TD
+    ROOT["state root<br/>/var/lib/synapse-fleet/&lt;identity&gt;"]
+    ROOT --> LOCK[".synapse-fleet.writer.lock<br/>kernel-backed single-writer lease"]
+    ROOT --> STATUS["status.json<br/>atomic per-peer sync snapshot"]
+    ROOT --> FORWARD["claim-forward-status.json<br/>atomic operator counters"]
+    ROOT --> CURSOR["cursor/&lt;peer&gt;.cursor<br/>exact durable resume sequence"]
+    ROOT --> JOURNAL["journal/&lt;peer&gt;.jsonl<br/>mutable active suffix"]
+    ROOT --> SEGROOT["journal/segments/&lt;peer&gt;/"]
+    SEGROOT --> MANIFEST["manifest.json<br/>checksummed ordered chain"]
+    SEGROOT --> SEALED["&lt;range&gt;.jsonl<br/>immutable mode-0400 segments"]
+    SEGROOT --> PRUNE["prune-plan-v1.json + .prune-quarantine-v1<br/>explicit retention only"]
+    ROOT --> CHECKPOINT["checkpoint/observed-v1.json<br/>checksummed fold basis and chain proofs"]
+```
+
+The cursor is not evidence by itself. A healthy peer requires the active suffix,
+every retained segment, the manifest chain, any checkpoint ancestry, and the
+cursor to agree. `status.json` and claim-forward counters are replaceable
+operator projections; they never repair or override the evidence chain.
+
 ## Persistence order
 
 For every fetched page, the daemon:
@@ -54,6 +79,13 @@ synapse-fleet journal verify \
 Omit `--json` for one line per peer. Add repeatable `--peer PEER_ID` arguments
 to limit the inspection. The command exits zero only when every selected
 journal is healthy.
+
+`synapse-fleet doctor` also performs the strict `cursor == segmented tail`
+read for each configured peer and reports `journal_ok=false` with a bounded
+corruption warning when it fails. Doctor is the live posture summary; it does
+not take the maintenance lock or expose repairability details. Stop the daemon
+and use `journal verify` for the authoritative per-peer anatomy, exact status,
+tail/cursor values, retention telemetry, and safe next action.
 
 For decoded state, the report also exposes exact retained bytes, sealed segment
 count, oldest retained segment timestamp, compact base sequence, checkpoint
