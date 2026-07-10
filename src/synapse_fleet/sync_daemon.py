@@ -10,14 +10,17 @@
 Wraps the open-source read-side (``MultiHubFollower`` + an
 ``EventFetcher`` per peer) with what production operation needs: a
 persisted per-peer mirror (survives restarts), bounded batches drained
-page by page, exponential backoff on failure, and a status snapshot after
-every cycle. Everything security-relevant stays in the core seams — the
-optional per-poll authoriser is passed through untouched, and a failed
-poll never advances the cursor (fail-closed).
+page by page, independent due times, bounded concurrent workers,
+exponential backoff on failure, and a status snapshot after every cycle.
+Everything security-relevant stays in the core seams — the optional per-poll
+authoriser is passed through untouched, and a failed poll never advances the
+cursor (fail-closed).
 """
 
 from __future__ import annotations
 
+import asyncio
+import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -26,7 +29,9 @@ from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
 from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_scheduler import BoundedScheduler
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 
 FetcherFactory = Callable[["PeerLink"], EventFetcher]
@@ -57,15 +62,31 @@ class BackoffPolicy:
         Raises
         ------
         ValueError
-            If ``initial`` is not positive, ``factor`` < 1, or
-            ``maximum`` < ``initial``.
+            If a value is a boolean, non-numeric, or non-finite; if
+            ``initial`` is not positive; if ``factor`` < 1; or if ``maximum``
+            < ``initial``.
         """
-        if self.initial <= 0:
-            raise ValueError("initial must be positive")
-        if self.factor < 1:
-            raise ValueError("factor must be >= 1")
-        if self.maximum < self.initial:
-            raise ValueError("maximum must be >= initial")
+        if (
+            isinstance(self.initial, bool)
+            or not isinstance(self.initial, (int, float))
+            or not math.isfinite(self.initial)
+            or self.initial <= 0
+        ):
+            raise ValueError("initial must be positive and finite")
+        if (
+            isinstance(self.factor, bool)
+            or not isinstance(self.factor, (int, float))
+            or not math.isfinite(self.factor)
+            or self.factor < 1
+        ):
+            raise ValueError("factor must be finite and >= 1")
+        if (
+            isinstance(self.maximum, bool)
+            or not isinstance(self.maximum, (int, float))
+            or not math.isfinite(self.maximum)
+            or self.maximum < self.initial
+        ):
+            raise ValueError("maximum must be finite and >= initial")
 
     def delay(self, consecutive_failures: int) -> float:
         """Return the delay for the Nth consecutive failure.
@@ -83,11 +104,20 @@ class BackoffPolicy:
         Raises
         ------
         ValueError
-            If ``consecutive_failures`` < 1.
+            If ``consecutive_failures`` is a boolean, is not an integer, or
+            is less than one.
         """
-        if consecutive_failures < 1:
+        if (
+            isinstance(consecutive_failures, bool)
+            or not isinstance(consecutive_failures, int)
+            or consecutive_failures < 1
+        ):
             raise ValueError("consecutive_failures must be >= 1")
-        return min(self.initial * self.factor ** (consecutive_failures - 1), self.maximum)
+        try:
+            candidate = self.initial * self.factor ** (consecutive_failures - 1)
+        except OverflowError:
+            return self.maximum
+        return min(candidate, self.maximum)
 
 
 @dataclass(frozen=True)
@@ -120,15 +150,25 @@ class PeerLink:
         Raises
         ------
         ValueError
-            If the URI scheme is not ``ws``/``wss``, the batch limit is
-            outside 1–10000, or the interval is not positive.
+            If the URI scheme is not ``ws``/``wss``, the batch limit is not
+            an integer within 1–10000, or the interval is not positive and
+            finite.
         """
         if not (self.uri.startswith("ws://") or self.uri.startswith("wss://")):
             raise ValueError(f"uri must be ws:// or wss://, got {self.uri!r}")
-        if not (1 <= self.batch_limit <= 10000):
+        if (
+            isinstance(self.batch_limit, bool)
+            or not isinstance(self.batch_limit, int)
+            or not 1 <= self.batch_limit <= 10000
+        ):
             raise ValueError(f"batch_limit must be within 1-10000, got {self.batch_limit}")
-        if self.poll_interval <= 0:
-            raise ValueError("poll_interval must be positive")
+        if (
+            isinstance(self.poll_interval, bool)
+            or not isinstance(self.poll_interval, (int, float))
+            or not math.isfinite(self.poll_interval)
+            or self.poll_interval <= 0
+        ):
+            raise ValueError("poll_interval must be positive and finite")
 
 
 class SyncDaemon:
@@ -147,13 +187,20 @@ class SyncDaemon:
         wiring lives in the CLI, tests inject fakes).
     backoff : BackoffPolicy
         Failure backoff policy.
+    drain_budget : DrainBudget
+        Page, event, and wall-time limits for each due peer in one cycle.
+    max_concurrency : int
+        Maximum due peers synchronised simultaneously.
     clock : Callable[[], float]
         Wall-clock source (UNIX seconds).
+    elapsed_clock : Callable[[], float]
+        Monotonic source for due scheduling and per-peer elapsed-time budgets.
 
     Raises
     ------
     ValueError
-        If ``links`` is empty or contains duplicate peer ids.
+        If ``links`` is empty or contains duplicate peer ids, or if
+        ``max_concurrency`` is not a positive integer.
     """
 
     def __init__(
@@ -164,7 +211,10 @@ class SyncDaemon:
         journal: PeerJournal,
         fetcher_factory: FetcherFactory,
         backoff: BackoffPolicy | None = None,
+        drain_budget: DrainBudget | None = None,
+        max_concurrency: int = 4,
         clock: Callable[[], float] = time.time,
+        elapsed_clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Wire the daemon; no I/O happens until replay/poll."""
         if not links:
@@ -177,9 +227,14 @@ class SyncDaemon:
         self._journal = journal
         self._fetcher_factory = fetcher_factory
         self._backoff = backoff or BackoffPolicy()
+        self._drain_budget = drain_budget or DrainBudget()
+        self._scheduler = BoundedScheduler[PeerLink](max_concurrency)
         self._clock = clock
+        self._elapsed_clock = elapsed_clock
         self._follower = MultiHubFollower()
         self._fetchers: dict[str, EventFetcher] = {}
+        self._peer_locks = {link.peer_id: asyncio.Lock() for link in links}
+        self._due_at: dict[str, float | None] = {link.peer_id: None for link in links}
         self._states: dict[str, PeerSyncStatus] = {
             link.peer_id: PeerSyncStatus(peer_id=link.peer_id, cursor=journal.cursor(link.peer_id))
             for link in links
@@ -204,35 +259,6 @@ class SyncDaemon:
 
             await self._follower.poll(link.peer_id, replay_fetch)
 
-    def _journaling_fetcher(self, link: PeerLink) -> tuple[EventFetcher, dict[str, int]]:
-        """Wrap the link's fetcher so every fetched page is mirrored first.
-
-        Parameters
-        ----------
-        link : PeerLink
-            Link whose fetcher to wrap.
-
-        Returns
-        -------
-        tuple[EventFetcher, dict[str, int]]
-            The wrapped fetcher and a mutable cell reporting the size of
-            the last fetched page (drives the drain loop).
-        """
-        if link.peer_id not in self._fetchers:
-            self._fetchers[link.peer_id] = self._fetcher_factory(link)
-        inner = self._fetchers[link.peer_id]
-        page: dict[str, int] = {"size": 0}
-
-        async def fetch(after_seq: int) -> Sequence[StoredEvent]:
-            events = list(await inner(after_seq))
-            page["size"] = len(events)
-            fresh = [e for e in events if e.seq > self._journal.cursor(link.peer_id)]
-            if fresh:
-                self._journal.append_events(link.peer_id, fresh)
-            return events
-
-        return fetch, page
-
     def _peer_clock_skew_seconds(self, peer_id: str) -> float | None:
         """Return the peer's last observed clock skew, if the transport measured one.
 
@@ -244,8 +270,8 @@ class SyncDaemon:
         skew = getattr(self._fetchers.get(peer_id), "last_clock_skew", None)
         return skew.seconds if isinstance(skew, ClockSkew) else None
 
-    async def sync_peer(self, link: PeerLink) -> int:
-        """Drain one peer: poll page by page until a short page returns.
+    async def sync_peer(self, link: PeerLink) -> PeerDrainResult:
+        """Drain one peer within the configured work budget.
 
         Parameters
         ----------
@@ -254,23 +280,72 @@ class SyncDaemon:
 
         Returns
         -------
-        int
-            Events mirrored during this drain.
+        PeerDrainResult
+            Caught-up or resumable partial-success result.
 
         Raises
         ------
         Exception
-            Whatever the transport raises; the caller records the failure
-            and the persisted cursor stays where the last full page left
-            it (fail-closed).
+            Whatever the transport, journal, or progress validator raises;
+            the caller records the failure and durable progress remains
+            fail-closed.
         """
-        fetch, page = self._journaling_fetcher(link)
-        before = self._journal.cursor(link.peer_id)
-        while True:
-            await self._follower.poll(link.peer_id, fetch)
-            if page["size"] < link.batch_limit:
-                break
-        return self._journal.cursor(link.peer_id) - before
+        if link.peer_id not in self._fetchers:
+            self._fetchers[link.peer_id] = self._fetcher_factory(link)
+        return await drain_peer(
+            peer_id=link.peer_id,
+            batch_limit=link.batch_limit,
+            follower=self._follower,
+            journal=self._journal,
+            fetcher=self._fetchers[link.peer_id],
+            budget=self._drain_budget,
+            elapsed_clock=self._elapsed_clock,
+        )
+
+    async def _sync_due_peer(self, link: PeerLink) -> None:
+        """Synchronise one still-due peer under its single-flight lock."""
+        async with self._peer_locks[link.peer_id]:
+            state = self._states[link.peer_id]
+            due_at = self._due_at[link.peer_id]
+            if due_at is not None and self._elapsed_clock() < due_at:
+                return
+            try:
+                result = await self.sync_peer(link)
+            except Exception as exc:
+                failures = state.consecutive_failures + 1
+                delay = self._backoff.delay(failures)
+                self._due_at[link.peer_id] = self._elapsed_clock() + delay
+                self._states[link.peer_id] = PeerSyncStatus(
+                    peer_id=link.peer_id,
+                    cursor=self._journal.cursor(link.peer_id),
+                    last_success_at=state.last_success_at,
+                    consecutive_failures=failures,
+                    last_error=f"{type(exc).__name__}: {exc}"[:200],
+                    next_attempt_at=self._clock() + delay,
+                    clock_skew_seconds=state.clock_skew_seconds,
+                    caught_up=False,
+                )
+                return
+
+            finished_at = self._clock()
+            self._due_at[link.peer_id] = self._elapsed_clock() + link.poll_interval
+            measured_skew = self._peer_clock_skew_seconds(link.peer_id)
+            self._states[link.peer_id] = PeerSyncStatus(
+                peer_id=link.peer_id,
+                cursor=self._journal.cursor(link.peer_id),
+                last_success_at=finished_at,
+                consecutive_failures=0,
+                last_error=None,
+                next_attempt_at=finished_at + link.poll_interval,
+                clock_skew_seconds=(
+                    measured_skew if measured_skew is not None else state.clock_skew_seconds
+                ),
+                caught_up=result.caught_up,
+                budget_exhausted_reason=result.exhausted_reason,
+                last_cycle_pages=result.pages,
+                last_cycle_events=result.new_events,
+                last_cycle_elapsed_seconds=result.elapsed_seconds,
+            )
 
     async def run_cycle(self) -> SyncStatus:
         """Synchronise every due peer once and return the snapshot.
@@ -281,35 +356,29 @@ class SyncDaemon:
             Snapshot after the cycle (also the return of
             :meth:`status`).
         """
-        now = self._clock()
+        now = self._elapsed_clock()
+        due: list[PeerLink] = []
         for link in self._links:
-            state = self._states[link.peer_id]
-            if state.next_attempt_at is not None and now < state.next_attempt_at:
-                continue
-            try:
-                await self.sync_peer(link)
-            except Exception as exc:
-                failures = state.consecutive_failures + 1
-                self._states[link.peer_id] = PeerSyncStatus(
-                    peer_id=link.peer_id,
-                    cursor=self._journal.cursor(link.peer_id),
-                    last_success_at=state.last_success_at,
-                    consecutive_failures=failures,
-                    last_error=f"{type(exc).__name__}: {exc}"[:200],
-                    next_attempt_at=self._clock() + self._backoff.delay(failures),
-                    clock_skew_seconds=state.clock_skew_seconds,
-                )
-            else:
-                self._states[link.peer_id] = PeerSyncStatus(
-                    peer_id=link.peer_id,
-                    cursor=self._journal.cursor(link.peer_id),
-                    last_success_at=self._clock(),
-                    consecutive_failures=0,
-                    last_error=None,
-                    next_attempt_at=None,
-                    clock_skew_seconds=self._peer_clock_skew_seconds(link.peer_id),
-                )
+            due_at = self._due_at[link.peer_id]
+            if due_at is None or now >= due_at:
+                due.append(link)
+        await self._scheduler.run(due, self._sync_due_peer)
         return self.status()
+
+    def next_cycle_delay(self) -> float:
+        """Return seconds until the earliest scheduled peer attempt.
+
+        Returns
+        -------
+        float
+            Non-negative delay. Before the first cycle, peers are immediately
+            due and the delay is zero.
+        """
+        now = self._elapsed_clock()
+        attempts = [due_at for due_at in self._due_at.values() if due_at is not None]
+        if not attempts:
+            return 0.0
+        return max(0.0, min(attempts) - now)
 
     def status(self) -> SyncStatus:
         """Return the current snapshot.
@@ -341,7 +410,7 @@ class SyncDaemon:
         stop : Callable[[], bool]
             Polled between cycles; ``True`` ends the loop.
         sleeper : AsyncSleeper
-            Awaited with the shortest link interval between cycles
+            Awaited until the earliest per-peer due time between cycles
             (injected so tests drive time).
 
         Raises
@@ -352,10 +421,9 @@ class SyncDaemon:
         """
         with self._journal.writer_lock(self._local_id):
             await self.replay()
-            interval = min(link.poll_interval for link in self._links)
             while True:
                 snapshot = await self.run_cycle()
                 write_status(state_dir, snapshot)
                 if stop():
                     return
-                await sleeper(interval)
+                await sleeper(self.next_cycle_delay())

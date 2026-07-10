@@ -54,6 +54,11 @@ from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
+from synapse_fleet.sync_cli_scheduling import (
+    configure_sync_scheduling_parser,
+    drain_budget_from_args,
+    render_sync_progress,
+)
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
 
@@ -113,6 +118,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--token", default=None, help="bearer token for the peer hubs")
     run.add_argument("--limit", type=int, default=500, help="events per poll page")
     run.add_argument("--interval", type=float, default=5.0, help="seconds between cycles")
+    configure_sync_scheduling_parser(run)
     run.add_argument("--once", action="store_true", help="one replay+cycle, then exit")
     run.add_argument(
         "--federation-store",
@@ -525,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  {peer['peer_id']}: cursor={peer['cursor']}"
                     f" failures={peer['consecutive_failures']}"
-                    f" last_error={peer['last_error']}{skew}"
+                    f" last_error={peer['last_error']}{skew}{render_sync_progress(peer)}"
                 )
         return 0
 
@@ -557,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
             links=links,
             journal=PeerJournal(args.state_dir),
             fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
+            drain_budget=drain_budget_from_args(args),
+            max_concurrency=args.max_concurrency,
         )
         asyncio.run(_run_daemon(daemon, args.state_dir, args.once))
     except (ValueError, JournalIntegrityError, FleetTrustError) as exc:

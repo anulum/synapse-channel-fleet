@@ -1,0 +1,94 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Fair scheduling and bounded drains
+
+The Fleet daemon schedules work per peer. One failed, slow, or backlogged peer
+cannot dictate the cadence of every other link.
+
+## Due-time policy
+
+Every completed attempt writes `next_attempt_at`:
+
+- success or budget-limited partial success: completion time plus that peer's
+  `poll_interval`;
+- transport, journal, or protocol failure: completion time plus that peer's
+  exponential backoff delay.
+
+Actual due decisions use a monotonic clock, so an NTP or manual wall-clock jump
+cannot make a peer run early or stall its duration. `next_attempt_at` remains a
+derived UNIX timestamp for operator readability.
+
+The scheduler selects only due peers. A shared semaphore enforces
+`max_concurrency`, and a per-peer async lock prevents overlapping drains when
+two callers request a cycle concurrently. Cancellation waits for every worker
+created by that scheduler invocation to finish or acknowledge cancellation.
+
+## Drain limits
+
+One due peer can consume at most:
+
+- `max_pages` completed pages;
+- `max_events` newly journalled events; and
+- `max_peer_seconds` elapsed seconds, including a blocked fetch.
+
+The event budget may cut a fetched page. The daemon journals only the accepted
+prefix and exposes only that durable prefix to the in-memory follower. The
+follower cursor therefore never leads the journal cursor. The next due cycle
+resumes from the same verified tail without duplicate or out-of-order writes.
+
+A short page is the only caught-up proof. A full page that advances neither the
+follower nor durable cursor is a protocol failure; the daemon does not loop on
+repeated duplicates. A peer that returns more events than the configured page
+limit also fails the attempt.
+
+## Partial success in status
+
+Budget exhaustion is not a transport failure. It resets the failure streak,
+uses the normal peer interval, and writes:
+
+```json
+{
+  "caught_up": false,
+  "budget_exhausted_reason": "pages",
+  "last_cycle_pages": 16,
+  "last_cycle_events": 5000,
+  "last_cycle_elapsed_seconds": 3.2
+}
+```
+
+The reason is one of `pages`, `events`, or `wall_time`.
+
+When a short page proves the mirror current, `caught_up` is true and
+`budget_exhausted_reason` is null. Transport and protocol failures set
+`caught_up` false, record `last_error`, and apply backoff. The new keys are
+additive; `sync status` continues to render legacy snapshots that lack them.
+
+## CLI configuration
+
+```bash
+synapse-fleet sync run \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --local-id hubA \
+  --peer hubB=wss://hub-b.example:8876 \
+  --max-concurrency 4 \
+  --max-pages 16 \
+  --max-events 5000 \
+  --max-peer-seconds 10
+```
+
+All limits must be positive; elapsed values must also be finite. Start with the
+defaults and tune from status evidence. Increasing concurrency raises open
+connections and file-system pressure. Increasing budgets improves backlog
+throughput but lengthens one cycle's worst-case completion time.
+
+The legacy CLI applies one `--interval` and page `--limit` to every listed
+peer. A separately tracked versioned configuration surface will introduce
+per-peer values; the scheduler library already honours distinct `PeerLink`
+intervals.

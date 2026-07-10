@@ -27,6 +27,7 @@ install -d -m 0750 /etc/synapse-fleet
 cat > /etc/synapse-fleet/hubA.env <<'ENV'
 FLEET_PEERS=--peer hubB=wss://hub-b.example:8876 --peer hubC=wss://hub-c.example:8876
 FLEET_TOKEN=--token REPLACE_WITH_PEER_TOKEN
+FLEET_SCHEDULING=--max-concurrency 4 --max-pages 16 --max-events 5000 --max-peer-seconds 10
 ENV
 chmod 0640 /etc/synapse-fleet/hubA.env
 
@@ -46,6 +47,29 @@ State (mirror + cursors + status) lives under
 A daemon-lifetime kernel lock refuses a second writer for the same directory.
 On restart, the daemon strictly decodes every retained event and resumes only
 when each cursor equals its journal tail.
+
+## Fair scheduling and drain budgets
+
+Each peer receives its own next-attempt timestamp. Success schedules that peer
+at its `poll_interval`; failure schedules only that peer through exponential
+backoff. Due peers run concurrently under one global ceiling, while a
+single-flight lock preserves page ordering for each peer.
+
+The service example sets the production defaults explicitly:
+
+- `--max-concurrency 4` — simultaneous due peers;
+- `--max-pages 16` — completed pages per peer and cycle;
+- `--max-events 5000` — new durable events per peer and cycle;
+- `--max-peer-seconds 10` — elapsed time per peer and cycle, including a
+  blocked transport fetch.
+
+A short page sets `caught_up=true`. Reaching a page, event, or wall-time budget
+sets `caught_up=false` with `budget_exhausted_reason`; it is a resumable partial
+success, clears the failure streak, and schedules the peer at its normal
+interval. A transport or protocol failure instead increments only that peer's
+backoff. Inspect the additive fields with `sync status --json`. The legacy CLI
+applies one `--interval` to all listed peers; versioned per-peer configuration
+lands separately. See [the scheduling contract](../docs/sync-scheduling.md).
 
 ## Journal integrity and recovery
 

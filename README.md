@@ -22,14 +22,16 @@ production grade.
 ## What it adds over the OSS core
 
 - **`sync_daemon`** — the follower loop as a durable service: a persisted
-  per-peer mirror (`peer_journal`) that survives restarts, bounded batch
-  drains, exponential backoff per peer, and an atomic status snapshot
-  after every cycle. The daemon holds one kernel-backed writer lock for the
-  state directory. It validates a complete page before I/O, fsyncs the
-  append-only journal before replacing its owner-only cursor, and refuses
-  startup unless the strict journal tail equals that cursor. A failed poll
-  never advances the cursor (fail-closed). The core's optional per-poll
-  authoriser passes through untouched.
+  per-peer mirror (`peer_journal`) that survives restarts, per-peer due times
+  after success and failure, bounded concurrent drains, exponential backoff
+  isolation, and an atomic status snapshot after every cycle. Page, new-event,
+  and elapsed-time budgets make large backlogs resumable partial successes;
+  one slow peer cannot serially block every healthy peer. The daemon holds one
+  kernel-backed writer lock for the state directory. It validates a complete
+  page before I/O, fsyncs the append-only journal before replacing its
+  owner-only cursor, and refuses startup unless the strict journal tail equals
+  that cursor. A failed poll never advances the cursor (fail-closed). The
+  core's optional per-poll authoriser passes through untouched.
 - **Live trust reload** — `trust_config` strictly decodes the versioned
   operator schema, `trust_policy` validates federation and certificate
   material, `federation_trust` assembles immutable generations, and
@@ -77,6 +79,10 @@ synapse-fleet sync run \
   --state-dir /var/lib/synapse-fleet/hubA \
   --local-id hubA \
   --peer hubB=wss://hub-b.example:8876 \
+  --max-concurrency 4 \
+  --max-pages 16 \
+  --max-events 5000 \
+  --max-peer-seconds 10 \
   --federation-store /etc/synapse-fleet/federation.json \
   --trust-config /etc/synapse-fleet/trust.json
 ```
@@ -92,6 +98,11 @@ The verifier refuses a live daemon lock, malformed events, non-monotonic
 sequences, non-finite timestamps, and any cursor/tail mismatch. See
 [Journal integrity and recovery](docs/journal-recovery.md) before taking a
 repair action.
+
+`sync status` reports `caught_up`, the exhausted budget (when partial), and
+the last page/event counts per peer. See
+[Fair scheduling and bounded drains](docs/sync-scheduling.md) for exact
+semantics and tuning.
 
 Trust config version 1 uses `signing_key_ids` and `certfiles` arrays so
 old and new material can overlap during rotation. Each poll captures and

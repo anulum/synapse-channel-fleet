@@ -13,6 +13,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- FBL-FLEET-04 fair per-peer scheduling and bounded drains. Successful peers
+  now schedule their own next due time, failures back off independently, and
+  due peers run through a Python-3.10-compatible shared concurrency ceiling
+  with per-peer single-flight ordering. Configurable page, new-event, and
+  elapsed-time budgets return visible resumable partial successes instead of
+  claiming a large backlog is caught up; a full duplicate page with no durable
+  or follower progress fails as a protocol error. Status JSON/text adds
+  caught-up, exhaustion-reason, page, event, and elapsed fields. Deterministic
+  budget/concurrency/cancellation tests and a real two-peer network acceptance
+  prove a healthy cursor advances while a second socket peer times out.
 - FBL-FLEET-03 crash-consistent, single-writer peer journals. The daemon
   holds a kernel-backed state-directory lock for its lifetime, validates a
   complete event batch before I/O, fsyncs each journal append before an

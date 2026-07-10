@@ -40,7 +40,8 @@ class PeerSyncStatus:
     last_error : str | None
         Bounded reason of the most recent failure, cleared on success.
     next_attempt_at : float | None
-        Earliest wall-clock time of the next poll while backing off.
+        Earliest wall-clock time of the next poll after either success or
+        failure. ``None`` only before the first attempt.
     clock_skew_seconds : float | None
         Local-minus-peer clock skew in seconds, measured from the peer's
         welcome timestamp at the most recent successful poll (positive
@@ -48,6 +49,19 @@ class PeerSyncStatus:
         measurement or when the peer advertises no usable timestamp; a
         failed poll keeps the last measured value, like
         ``last_success_at``.
+    caught_up : bool | None
+        Whether the last completed drain saw a short page. ``False`` includes
+        budget-limited partial success and failed attempts; ``None`` means no
+        attempt has completed.
+    budget_exhausted_reason : str | None
+        ``pages``, ``events``, or ``wall_time`` when the last attempt stopped
+        as a resumable partial success.
+    last_cycle_pages : int
+        Completed pages in the last successful or partial drain.
+    last_cycle_events : int
+        Newly journalled events in the last successful or partial drain.
+    last_cycle_elapsed_seconds : float | None
+        Elapsed duration of the last successful or partial drain.
     """
 
     peer_id: str
@@ -57,6 +71,11 @@ class PeerSyncStatus:
     last_error: str | None = None
     next_attempt_at: float | None = None
     clock_skew_seconds: float | None = None
+    caught_up: bool | None = None
+    budget_exhausted_reason: str | None = None
+    last_cycle_pages: int = 0
+    last_cycle_events: int = 0
+    last_cycle_elapsed_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +116,11 @@ class SyncStatus:
                     "last_error": peer.last_error,
                     "next_attempt_at": peer.next_attempt_at,
                     "clock_skew_seconds": peer.clock_skew_seconds,
+                    "caught_up": peer.caught_up,
+                    "budget_exhausted_reason": peer.budget_exhausted_reason,
+                    "last_cycle_pages": peer.last_cycle_pages,
+                    "last_cycle_events": peer.last_cycle_events,
+                    "last_cycle_elapsed_seconds": peer.last_cycle_elapsed_seconds,
                 }
                 for peer in self.peers
             ],

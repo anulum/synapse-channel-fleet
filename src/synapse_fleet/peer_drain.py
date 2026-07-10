@@ -1,0 +1,322 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — bounded, progress-checked peer drains
+"""Drain one peer within page, event, and elapsed-time limits."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from synapse_channel.core.multihub_follower import EventFetcher, MultiHubFollower
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet.peer_journal import PeerJournal
+
+DEFAULT_MAX_DRAIN_PAGES = 16
+DEFAULT_MAX_DRAIN_EVENTS = 5_000
+DEFAULT_MAX_DRAIN_SECONDS = 10.0
+
+DrainExhaustion = Literal["pages", "events", "wall_time"]
+ElapsedClock = Callable[[], float]
+
+
+class PeerDrainProtocolError(RuntimeError):
+    """A peer page violates the bounded forward-progress contract."""
+
+
+@dataclass(frozen=True)
+class DrainBudget:
+    """Per-peer work limits for one scheduler cycle.
+
+    Parameters
+    ----------
+    max_pages : int
+        Maximum completed fetch pages per cycle.
+    max_events : int
+        Maximum newly journalled events per cycle.
+    max_seconds : float
+        Maximum elapsed seconds spent on the peer per cycle, including a
+        blocked fetch.
+
+    Raises
+    ------
+    ValueError
+        If an integer limit is a boolean or is not positive, or if the time
+        limit is non-numeric, non-finite, or not positive.
+    """
+
+    max_pages: int = DEFAULT_MAX_DRAIN_PAGES
+    max_events: int = DEFAULT_MAX_DRAIN_EVENTS
+    max_seconds: float = DEFAULT_MAX_DRAIN_SECONDS
+
+    def __post_init__(self) -> None:
+        """Validate every budget without truthiness or numeric coercion."""
+        for name, value in (("max_pages", self.max_pages), ("max_events", self.max_events)):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if (
+            isinstance(self.max_seconds, bool)
+            or not isinstance(self.max_seconds, (int, float))
+            or not math.isfinite(self.max_seconds)
+            or self.max_seconds <= 0
+        ):
+            raise ValueError("max_seconds must be a positive finite number")
+
+
+@dataclass(frozen=True)
+class PeerDrainResult:
+    """Outcome of one bounded peer drain.
+
+    Parameters
+    ----------
+    pages : int
+        Completed peer pages.
+    new_events : int
+        Events durably appended during this cycle.
+    caught_up : bool
+        Whether a short page proved that the peer had no more events at the
+        time of the fetch.
+    exhausted_reason : DrainExhaustion | None
+        Budget that stopped a resumable partial success; ``None`` only when
+        caught up.
+    elapsed_seconds : float
+        Non-negative elapsed duration of the drain.
+    """
+
+    pages: int
+    new_events: int
+    caught_up: bool
+    exhausted_reason: DrainExhaustion | None
+    elapsed_seconds: float
+
+
+@dataclass
+class _PageObservation:
+    raw_size: int = 0
+    new_events: int = 0
+    truncated: bool = False
+
+
+def _elapsed(clock: ElapsedClock, started_at: float) -> float:
+    """Return a finite non-negative elapsed duration."""
+    elapsed = clock() - started_at
+    if not math.isfinite(elapsed):
+        raise PeerDrainProtocolError("elapsed clock returned a non-finite duration")
+    return max(0.0, elapsed)
+
+
+def _result(
+    *,
+    pages: int,
+    new_events: int,
+    caught_up: bool,
+    exhausted_reason: DrainExhaustion | None,
+    clock: ElapsedClock,
+    started_at: float,
+) -> PeerDrainResult:
+    """Build one result from the current counters."""
+    return PeerDrainResult(
+        pages=pages,
+        new_events=new_events,
+        caught_up=caught_up,
+        exhausted_reason=exhausted_reason,
+        elapsed_seconds=_elapsed(clock, started_at),
+    )
+
+
+async def _poll_before_deadline(
+    follower: MultiHubFollower,
+    peer_id: str,
+    fetcher: EventFetcher,
+    timeout: float,
+) -> bool:
+    """Poll once, distinguishing scheduler expiry from transport timeout."""
+    task = asyncio.create_task(follower.poll(peer_id, fetcher))
+    try:
+        done, _pending = await asyncio.wait((task,), timeout=timeout)
+        if task not in done:
+            return False
+        await task
+        return True
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def drain_peer(
+    *,
+    peer_id: str,
+    batch_limit: int,
+    follower: MultiHubFollower,
+    journal: PeerJournal,
+    fetcher: EventFetcher,
+    budget: DrainBudget,
+    elapsed_clock: ElapsedClock = time.monotonic,
+) -> PeerDrainResult:
+    """Drain one peer until caught up or a work budget is exhausted.
+
+    Each completed page is journalled before the follower consumes it. When an
+    event limit cuts a page, the follower sees only the durable prefix, so its
+    cursor never leads the journal. A full page that advances neither cursor is
+    a protocol error rather than an unbounded loop.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer journal and follower key.
+    batch_limit : int
+        Configured maximum events in one transport page.
+    follower : MultiHubFollower
+        In-memory observed-state follower.
+    journal : PeerJournal
+        Crash-consistent durable mirror.
+    fetcher : EventFetcher
+        Peer transport returning events after the supplied cursor.
+    budget : DrainBudget
+        Per-cycle page, new-event, and elapsed-time limits.
+    elapsed_clock : Callable[[], float]
+        Monotonic elapsed-time source.
+
+    Returns
+    -------
+    PeerDrainResult
+        Caught-up or resumable partial-success result.
+
+    Raises
+    ------
+    ValueError
+        If ``batch_limit`` is not an integer within 1–10000.
+    PeerDrainProtocolError
+        If a peer exceeds the page limit, repeats a full page without cursor
+        progress, or the elapsed clock returns a non-finite duration.
+    JournalIntegrityError
+        Propagated when durable state or an event page violates the journal
+        contract.
+    Exception
+        Propagated from the transport for the daemon to record as a failed
+        attempt. Scheduler timeout is returned as a partial success instead.
+    """
+    if (
+        isinstance(batch_limit, bool)
+        or not isinstance(batch_limit, int)
+        or not 1 <= batch_limit <= 10_000
+    ):
+        raise ValueError("batch_limit must be an integer within 1-10000")
+    started_at = elapsed_clock()
+    pages = 0
+    new_events = 0
+
+    while True:
+        elapsed = _elapsed(elapsed_clock, started_at)
+        remaining_seconds = budget.max_seconds - elapsed
+        if remaining_seconds <= 0:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=False,
+                exhausted_reason="wall_time",
+                clock=elapsed_clock,
+                started_at=started_at,
+            )
+        remaining_events = budget.max_events - new_events
+
+        durable_before = journal.cursor(peer_id)
+        follower_before = follower.cursor(peer_id)
+        page = _PageObservation()
+
+        async def journaling_fetch(
+            after_seq: int,
+            _page: _PageObservation = page,
+            _durable_before: int = durable_before,
+            _remaining_events: int = remaining_events,
+        ) -> Sequence[StoredEvent]:
+            raw_events = list(await fetcher(after_seq))
+            _page.raw_size = len(raw_events)
+            if _page.raw_size > batch_limit:
+                raise PeerDrainProtocolError(
+                    f"peer {peer_id!r} returned {_page.raw_size} events above page limit "
+                    f"{batch_limit}"
+                )
+            fresh = [event for event in raw_events if event.seq > _durable_before]
+            accepted = fresh[:_remaining_events]
+            _page.truncated = len(accepted) < len(fresh)
+            if accepted:
+                journal.append_events(peer_id, accepted)
+            durable_tail = journal.cursor(peer_id)
+            _page.new_events = len(accepted)
+            return [event for event in raw_events if event.seq <= durable_tail]
+
+        completed = await _poll_before_deadline(
+            follower,
+            peer_id,
+            journaling_fetch,
+            remaining_seconds,
+        )
+        if not completed:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=False,
+                exhausted_reason="wall_time",
+                clock=elapsed_clock,
+                started_at=started_at,
+            )
+
+        pages += 1
+        new_events += page.new_events
+        durable_after = journal.cursor(peer_id)
+        follower_after = follower.cursor(peer_id)
+        if (
+            page.raw_size == batch_limit
+            and durable_after == durable_before
+            and follower_after == follower_before
+        ):
+            raise PeerDrainProtocolError(
+                f"peer {peer_id!r} repeated a full page without cursor progress"
+            )
+        if page.truncated:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=False,
+                exhausted_reason="events",
+                clock=elapsed_clock,
+                started_at=started_at,
+            )
+        if page.raw_size < batch_limit:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=True,
+                exhausted_reason=None,
+                clock=elapsed_clock,
+                started_at=started_at,
+            )
+        if new_events >= budget.max_events:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=False,
+                exhausted_reason="events",
+                clock=elapsed_clock,
+                started_at=started_at,
+            )
+        if pages >= budget.max_pages:
+            return _result(
+                pages=pages,
+                new_events=new_events,
+                caught_up=False,
+                exhausted_reason="pages",
+                clock=elapsed_clock,
+                started_at=started_at,
+            )

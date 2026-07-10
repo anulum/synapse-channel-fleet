@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — sync scheduler CLI tests
+"""Exercise bounded scheduler flags and additive status through the real CLI."""
+
+import json
+from pathlib import Path
+
+import pytest
+from synapse_channel.core.persistence import StoredEvent
+
+from synapse_fleet import cli
+
+ROOT = Path(__file__).parents[1]
+
+
+@pytest.fixture()
+def two_event_transport(monkeypatch):
+    events = [
+        StoredEvent(seq=index, ts=1000.0 + index, kind="task_update", payload={"n": index})
+        for index in (1, 2)
+    ]
+
+    def factory(_uri, *, limit=None, **_kwargs):
+        async def fetch(after_seq):
+            return [event for event in events if event.seq > after_seq][: limit or 500]
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", factory)
+    return events
+
+
+def test_budget_flags_report_resumable_partial_progress(tmp_path, two_event_transport, capsys):
+    state = tmp_path / "state"
+    argv = [
+        "sync",
+        "run",
+        "--state-dir",
+        str(state),
+        "--local-id",
+        "fleet-a",
+        "--peer",
+        "hub-b=ws://peer:8876",
+        "--max-concurrency",
+        "2",
+        "--max-pages",
+        "4",
+        "--max-events",
+        "1",
+        "--max-peer-seconds",
+        "1.0",
+        "--once",
+    ]
+
+    assert cli.main(argv) == 0
+    status = json.loads((state / "status.json").read_text())
+    peer = status["peers"][0]
+    assert peer["cursor"] == 1
+    assert peer["caught_up"] is False
+    assert peer["budget_exhausted_reason"] == "events"
+    assert peer["last_cycle_pages"] == peer["last_cycle_events"] == 1
+
+    assert cli.main(["sync", "status", "--state-dir", str(state)]) == 0
+    rendered = capsys.readouterr().out
+    assert "caught_up=false budget=events pages=1 events=1" in rendered
+
+    assert cli.main(argv) == 0
+    resumed = json.loads((state / "status.json").read_text())["peers"][0]
+    assert resumed["cursor"] == 2
+    assert resumed["caught_up"] is True
+    assert resumed["budget_exhausted_reason"] is None
+    capsys.readouterr()
+    assert cli.main(["sync", "status", "--state-dir", str(state)]) == 0
+    caught_up = capsys.readouterr().out
+    assert "caught_up=true pages=1 events=1" in caught_up
+    assert "budget=" not in caught_up
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "match"),
+    [
+        ("--max-concurrency", "0", "max_concurrency"),
+        ("--max-pages", "0", "max_pages"),
+        ("--max-events", "0", "max_events"),
+        ("--max-peer-seconds", "nan", "max_seconds"),
+        ("--interval", "nan", "poll_interval"),
+    ],
+)
+def test_invalid_scheduler_limits_exit_two(tmp_path, capsys, flag, value, match):
+    code = cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            flag,
+            value,
+            "--once",
+        ]
+    )
+
+    assert code == 2
+    assert match in capsys.readouterr().err
+
+
+def test_legacy_status_without_progress_fields_still_renders(tmp_path, capsys):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "status.json").write_text(
+        json.dumps(
+            {
+                "local_id": "fleet-a",
+                "written_at": 1.0,
+                "peers": [
+                    {
+                        "peer_id": "hub-b",
+                        "cursor": 3,
+                        "consecutive_failures": 0,
+                        "last_error": None,
+                        "clock_skew_seconds": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert cli.main(["sync", "status", "--state-dir", str(state)]) == 0
+    rendered = capsys.readouterr().out
+    assert "hub-b: cursor=3" in rendered
+    assert "caught_up" not in rendered
+
+
+def test_systemd_unit_passes_nonsecret_scheduler_limits():
+    unit = (ROOT / "deploy" / "synapse-fleet-sync@.service").read_text(encoding="utf-8")
+    runbook = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+
+    assert "$FLEET_SCHEDULING" in unit
+    assert "FLEET_SCHEDULING=--max-concurrency 4" in runbook

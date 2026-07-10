@@ -54,12 +54,14 @@ class FakeClock:
 def _daemon(tmp_path, peer, *, batch_limit=500, clock=None, backoff=None):
     link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=batch_limit)
     journal = PeerJournal(tmp_path / "state")
+    timer = clock or FakeClock()
     daemon = SyncDaemon(
         local_id="fleet-a",
         links=[link],
         journal=journal,
         fetcher_factory=peer.fetcher,
-        clock=clock or FakeClock(),
+        clock=timer,
+        elapsed_clock=timer,
         backoff=backoff,
     )
     return daemon, journal, link
@@ -74,6 +76,9 @@ async def test_single_cycle_mirrors_peer_log(tmp_path):
     assert snapshot.peers[0].cursor == 3
     assert snapshot.peers[0].consecutive_failures == 0
     assert snapshot.peers[0].last_success_at is not None
+    assert snapshot.peers[0].next_attempt_at == 10_005.0
+    assert snapshot.peers[0].caught_up is True
+    assert snapshot.peers[0].last_cycle_events == 3
 
 
 async def test_bounded_batches_drain_page_by_page(tmp_path):
@@ -129,6 +134,7 @@ async def test_backoff_skips_peer_until_due_then_recovers(tmp_path):
     assert journal.cursor("hub-b") == 1
     assert snapshot.peers[0].consecutive_failures == 0
     assert snapshot.peers[0].last_error is None
+    assert snapshot.peers[0].next_attempt_at == clock.now + 5.0
 
 
 async def test_consecutive_failures_escalate_delay(tmp_path):
@@ -163,13 +169,16 @@ async def test_run_writes_status_and_stops(tmp_path):
 async def test_run_loops_and_sleeps_between_cycles(tmp_path):
     peer = ScriptedPeer([_event(1)])
     link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", poll_interval=4.0)
+    clock = FakeClock()
     daemon = SyncDaemon(
         local_id="fleet-a",
         links=[link],
         journal=PeerJournal(tmp_path / "state"),
         fetcher_factory=peer.fetcher,
-        clock=FakeClock(),
+        clock=clock,
+        elapsed_clock=clock,
     )
+    assert daemon.next_cycle_delay() == 0.0
     sleeps = []
     calls = {"n": 0}
 
@@ -266,11 +275,19 @@ async def test_real_eventstore_contract(tmp_path):
         store.append("task_update", {"task": f"t{index}"})
     link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=2)
     journal = PeerJournal(tmp_path / "state")
+    stored_fetch = store_fetcher(store)
+
+    def fetcher_factory(configured_link):
+        async def fetch(after_seq):
+            return list(await stored_fetch(after_seq))[: configured_link.batch_limit]
+
+        return fetch
+
     daemon = SyncDaemon(
         local_id="fleet-a",
         links=[link],
         journal=journal,
-        fetcher_factory=lambda _link: store_fetcher(store),
+        fetcher_factory=fetcher_factory,
         clock=FakeClock(),
     )
     await daemon.run_cycle()
@@ -306,8 +323,11 @@ def test_empty_links_are_rejected(tmp_path):
     [
         ("uri", "http://peer", "ws:// or wss://"),
         ("batch_limit", 0, "batch_limit"),
+        ("batch_limit", True, "batch_limit"),
         ("batch_limit", 10001, "batch_limit"),
         ("poll_interval", 0.0, "poll_interval"),
+        ("poll_interval", float("nan"), "poll_interval"),
+        ("poll_interval", True, "poll_interval"),
     ],
 )
 def test_invalid_links_are_rejected(field, value, match):
@@ -321,8 +341,14 @@ def test_invalid_links_are_rejected(field, value, match):
     ("kwargs", "match"),
     [
         ({"initial": 0.0}, "initial"),
+        ({"initial": float("nan")}, "initial"),
+        ({"initial": True}, "initial"),
         ({"factor": 0.5}, "factor"),
+        ({"factor": float("inf")}, "factor"),
+        ({"factor": True}, "factor"),
         ({"initial": 10.0, "maximum": 5.0}, "maximum"),
+        ({"maximum": float("inf")}, "maximum"),
+        ({"maximum": True}, "maximum"),
     ],
 )
 def test_invalid_backoff_policies_are_rejected(kwargs, match):
@@ -333,8 +359,11 @@ def test_invalid_backoff_policies_are_rejected(kwargs, match):
 def test_backoff_delay_sequence_and_validation():
     policy = BackoffPolicy(initial=1.0, factor=2.0, maximum=8.0)
     assert [policy.delay(n) for n in range(1, 6)] == [1.0, 2.0, 4.0, 8.0, 8.0]
+    assert policy.delay(10_000) == 8.0
     with pytest.raises(ValueError, match="consecutive_failures"):
         policy.delay(0)
+    with pytest.raises(ValueError, match="consecutive_failures"):
+        policy.delay(True)
 
 
 class SkewedFetch:
@@ -367,7 +396,8 @@ async def test_a_failed_poll_keeps_the_last_measured_skew(tmp_path):
 
     skew = ClockSkew(peer_timestamp=999.0, observed_at=1000.0, seconds=1.0)
     fetch = SkewedFetch([_event(1)], skew)
-    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    clock = FakeClock()
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]), clock=clock)
     daemon._fetcher_factory = lambda link: fetch
     first = await daemon.run_cycle()
     assert first.peers[0].clock_skew_seconds == 1.0
@@ -376,6 +406,7 @@ async def test_a_failed_poll_keeps_the_last_measured_skew(tmp_path):
         raise ConnectionError("gone")
 
     daemon._fetchers["hub-b"] = failing
+    clock.now += 6.0
     second = await daemon.run_cycle()
 
     assert second.peers[0].consecutive_failures == 1

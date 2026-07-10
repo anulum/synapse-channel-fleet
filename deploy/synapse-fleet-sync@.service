@@ -8,7 +8,8 @@
 #
 # Instance name = the local fleet identity. Peers, URIs, and token come
 # from the instance environment file /etc/synapse-fleet/%i.env, which
-# defines FLEET_PEERS (repeatable --peer args) and optional FLEET_TOKEN.
+# defines FLEET_PEERS (repeatable --peer args), optional FLEET_TOKEN,
+# FLEET_TRUST, and non-secret FLEET_SCHEDULING limits.
 [Unit]
 Description=SYNAPSE fleet sync daemon (%i)
 After=network-online.target
@@ -23,7 +24,7 @@ StateDirectory=synapse-fleet/%i
 ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
   --state-dir /var/lib/synapse-fleet/%i \
   --local-id %i \
-  $FLEET_PEERS $FLEET_TOKEN $FLEET_TRUST
+  $FLEET_PEERS $FLEET_TOKEN $FLEET_TRUST $FLEET_SCHEDULING
 Restart=on-failure
 RestartSec=3
 
