@@ -182,6 +182,17 @@ hub-A to offline-laptop capture remains open. The exact deployment, clock,
 custody, failure, and claim boundaries are documented in
 [D3 fail-closed partition drill](docs/d3-partition-drill.md).
 
+[`demos/d3/otel_federated_trace.sh`](demos/d3/otel_federated_trace.sh) runs
+the fourth D3 ceremony: one real Fleet cycle over at least two peer journals,
+then Core's production OTLP/HTTP exporter and an offline binding between the
+new owner-only export receipt and the collector's raw protobuf request. Stable
+event span ids include each authoring hub, and recorded cross-hub causes become
+resolvable `federation:<basis>` links. The automated real-hub replay proves the
+protocol path; physical host separation and a Grafana/Jaeger view remain open
+and are recorded as false in local receipts and verdicts. Deployment, raw
+capture, clock, custody, and failure boundaries are documented in
+[D3 federated OpenTelemetry trace](docs/d3-otel-federated-trace.md).
+
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See
 [Fair scheduling and bounded drains](docs/sync-scheduling.md) for exact

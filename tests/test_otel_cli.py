@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — federated OTel CLI contracts
+"""Drive parser, export sequencing, errors, and offline verification."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from synapse_channel.core.causality_otel import OtelProjection
+from synapse_channel.core.journal import EventKind
+
+from otel_test_support import HUB_A, HUB_B, NOW, stored, write_federated_state
+from synapse_fleet.fleet_cli_parser import build_parser
+from synapse_fleet.otel_cli import collector_trace_endpoint, run_otel_command
+from synapse_fleet.otel_receipt_io import read_export_receipt, write_export_receipt
+
+
+def _export_args(state: Path, receipt: Path, *extra: str) -> argparse.Namespace:
+    return build_parser().parse_args(
+        [
+            "otel",
+            "export",
+            "--state-dir",
+            str(state),
+            "--endpoint",
+            "http://collector.test:4318/tenant",
+            "--receipt",
+            str(receipt),
+            "--require-federation-link",
+            *extra,
+        ]
+    )
+
+
+def test_export_pushes_exact_projection_then_publishes_receipt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+    receipt_path = tmp_path / "receipt.json"
+    seen: list[tuple[str, float, int]] = []
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        seen.append((endpoint, timeout, len(projection.spans)))
+        assert projection.service_name == "synapse-channel-fleet"
+        return len(projection.spans)
+
+    code = run_otel_command(
+        _export_args(state, receipt_path),
+        clock=lambda: NOW,
+        pusher=push,
+    )
+
+    assert code == 0
+    assert seen == [("http://collector.test:4318/tenant/v1/traces", 10.0, 9)]
+    receipt = read_export_receipt(receipt_path)
+    assert receipt.span_count == 9
+    assert receipt.federation_link_count == 1
+    assert receipt.collector_base == "http://collector.test:4318/tenant"
+    output = capsys.readouterr().out
+    assert "9 spans / 2 traces / 1 federation links" in output
+    assert "physical" not in output
+
+
+def test_json_export_prints_the_same_published_receipt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+    receipt_path = tmp_path / "receipt.json"
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert endpoint.endswith("/v1/traces")
+        assert timeout == 2.5
+        return len(projection.spans)
+
+    args = _export_args(
+        state,
+        receipt_path,
+        "--timeout",
+        "2.5",
+        "--service-name",
+        "fleet-site-a",
+        "--json",
+    )
+    assert run_otel_command(args, clock=lambda: NOW, pusher=push) == 0
+
+    assert json.loads(capsys.readouterr().out) == read_export_receipt(receipt_path).to_dict()
+
+
+def test_known_receipt_collision_fails_before_remote_push(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text("keep", encoding="utf-8")
+    called = False
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        nonlocal called
+        assert projection.spans
+        assert endpoint.endswith("/v1/traces")
+        called = True
+        return int(timeout)
+
+    assert run_otel_command(_export_args(state, receipt_path), pusher=push) == 1
+    assert called is False
+    assert receipt_path.read_text(encoding="utf-8") == "keep"
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_export_refuses_no_federation_link_before_pusher(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    logs = {
+        HUB_A: (stored(1, NOW - 4, EventKind.CLAIM, task_id="a", status="claimed"),),
+        HUB_B: (stored(1, NOW - 3, EventKind.CLAIM, task_id="b", status="claimed"),),
+    }
+    state = tmp_path / "state"
+    write_federated_state(state, logs=logs)
+
+    def must_not_push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert projection.spans
+        raise AssertionError(f"unexpected push to {endpoint} at timeout {timeout}")
+
+    code = run_otel_command(
+        _export_args(state, tmp_path / "receipt.json"),
+        clock=lambda: NOW,
+        pusher=must_not_push,
+    )
+    assert code == 1
+    assert "no recorded cross-hub edge" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "match"),
+    [
+        ("collector:4318", "absolute http"),
+        (" ftp://collector", "whitespace"),
+        ("http://u:p@collector", "embed credentials"),
+        ("http://collector?token=x", "query string"),
+        ("http://collector/#fragment", "query string"),
+        ("http://collector:bad", "port is invalid"),
+        ("http://collector/v1/traces", "omit the signal suffix"),
+        ("http://collector/v1/metrics/", "omit the signal suffix"),
+    ],
+)
+def test_collector_endpoint_validation_is_fail_closed(endpoint: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        collector_trace_endpoint(endpoint)
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (("--timeout", "0"), "timeout"),
+        (("--timeout", "nan"), "timeout"),
+        (("--service-name", " "), "service name"),
+        (("--max-nodes", "-1"), "maximum OTel graph nodes"),
+    ],
+)
+def test_invalid_export_configuration_returns_two_before_push(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: tuple[str, str],
+    message: str,
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+
+    def must_not_push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert projection.spans
+        raise AssertionError(f"unexpected push to {endpoint} at timeout {timeout}")
+
+    code = run_otel_command(
+        _export_args(state, tmp_path / "receipt.json", *extra),
+        clock=lambda: NOW,
+        pusher=must_not_push,
+    )
+    assert code == 2
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["failure", "wrong-count"])
+def test_exporter_failure_or_count_mismatch_leaves_no_receipt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+    target = tmp_path / "receipt.json"
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert endpoint.endswith("/v1/traces")
+        assert timeout > 0
+        if mode == "failure":
+            raise RuntimeError("collector refused")
+        return len(projection.spans) - 1
+
+    assert run_otel_command(_export_args(state, target), clock=lambda: NOW, pusher=push) == 1
+    assert not target.exists()
+    assert ("collector refused" if mode == "failure" else "inconsistent") in capsys.readouterr().err
+
+
+def test_offline_verify_enforces_exact_hubs_and_federation_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+    export = tmp_path / "receipt.json"
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert endpoint.endswith("/v1/traces")
+        return len(projection.spans) if timeout > 0 else 0
+
+    assert run_otel_command(_export_args(state, export), clock=lambda: NOW, pusher=push) == 0
+    capsys.readouterr()
+    verify = build_parser().parse_args(
+        [
+            "otel",
+            "verify",
+            "--receipt",
+            str(export),
+            "--expect-hub",
+            HUB_B,
+            "--expect-hub",
+            HUB_A,
+            "--require-federation-link",
+        ]
+    )
+
+    assert run_otel_command(verify) == 0
+    assert "physical=false visualisation=false" in capsys.readouterr().out
+
+    wrong = build_parser().parse_args(
+        ["otel", "verify", "--receipt", str(export), "--expect-hub", HUB_A]
+    )
+    assert run_otel_command(wrong) == 1
+    assert "exact expected set" in capsys.readouterr().err
+
+    duplicate = build_parser().parse_args(
+        [
+            "otel",
+            "verify",
+            "--receipt",
+            str(export),
+            "--expect-hub",
+            HUB_A,
+            "--expect-hub",
+            HUB_A,
+        ]
+    )
+    assert run_otel_command(duplicate) == 1
+    assert "only once" in capsys.readouterr().err
+
+
+def test_offline_verify_json_and_zero_link_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from otel_test_support import sample_receipt
+
+    receipt = replace(sample_receipt(tmp_path / "state"), federation_link_count=0)
+    path = tmp_path / "receipt.json"
+    write_export_receipt(path, receipt)
+    args = build_parser().parse_args(["otel", "verify", "--receipt", str(path), "--json"])
+    assert run_otel_command(args) == 0
+    assert json.loads(capsys.readouterr().out) == receipt.to_dict()
+
+    required = build_parser().parse_args(
+        ["otel", "verify", "--receipt", str(path), "--require-federation-link"]
+    )
+    assert run_otel_command(required) == 1
+    assert "no cross-hub" in capsys.readouterr().err

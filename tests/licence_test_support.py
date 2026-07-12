@@ -13,6 +13,7 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -49,7 +50,10 @@ def key_id_for(private_key: Ed25519PrivateKey) -> str:
 
 def signing_bytes(document: dict[str, object]) -> bytes:
     signed = dict(document)
-    signature = dict(document["signature"])
+    raw_signature = document.get("signature")
+    if not isinstance(raw_signature, dict):
+        raise ValueError("test licence signature must be an object")
+    signature = dict(cast("dict[str, object]", raw_signature))
     signature.pop("value", None)
     signed["signature"] = signature
     canonical = json.dumps(
@@ -63,8 +67,14 @@ def signing_bytes(document: dict[str, object]) -> bytes:
 
 
 def sign_document(document: dict[str, object], private_key: Ed25519PrivateKey) -> dict[str, object]:
-    signed = json.loads(json.dumps(document))
-    signature = dict(signed["signature"])
+    loaded: object = json.loads(json.dumps(document))
+    if not isinstance(loaded, dict):
+        raise ValueError("test licence document must be an object")
+    signed = cast("dict[str, object]", loaded)
+    raw_signature = signed.get("signature")
+    if not isinstance(raw_signature, dict):
+        raise ValueError("test licence signature must be an object")
+    signature = dict(cast("dict[str, object]", raw_signature))
     signature["value"] = base64.b64encode(private_key.sign(signing_bytes(signed))).decode("ascii")
     signed["signature"] = signature
     return signed

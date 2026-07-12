@@ -55,6 +55,7 @@ from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
+from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
@@ -403,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_journal_command(args)
     if args.command == "observed":
         return _run_observed(args)
+    if args.command == "otel":
+        return run_otel_command(args)
     if args.action == "status":
         return run_sync_status(args.state_dir, json_output=args.json)
 

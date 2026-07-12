@@ -23,6 +23,18 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- D3 federated OpenTelemetry ceremony. One versioned Fleet sync cycle feeds a
+  strict complete-journal gate, globally stable `(hub_id, local_seq)` event
+  spans, resolvable `federation:<basis>` links, and Core's production OTLP/HTTP
+  exporter. New mode-0600 receipts bind per-hub RFC 6962 roots, cursors, clock
+  evidence, endpoint, service, counts, projection, and span identities; the
+  offline verifier reconstructs the complete Core projection from the
+  collector's raw protobuf request, with exact attribute/status/link binding,
+  parent/link resolution, and warning-visible clock measurements.
+  Raw secrets, collector headers, and arbitrary collector/capture commands are
+  refused. A real two-hub subprocess and loopback receiver replay is covered;
+  physical-host and Grafana/Jaeger-view evidence remain explicitly false and
+  require a separate captured ceremony.
 - D3 fail-closed partition-drill ceremony. Baseline, disconnected peer-release,
   retained-partition, healed convergence, and offline phases compose real Core
   claim/release/watch surfaces with Fleet sync/status/observed state. The strict

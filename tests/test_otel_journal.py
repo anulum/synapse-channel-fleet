@@ -1,0 +1,323 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — verified journal/status gate for federated OTel
+"""Exercise complete inputs and every fail-closed snapshot boundary."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from synapse_channel.core.merkle import build_root
+
+from otel_test_support import HUB_A, HUB_B, NOW, federated_logs, write_federated_state
+from synapse_fleet.journal_checkpoint import JournalCheckpoint
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_lock import JournalLockError
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_retention import prune_before_checkpoint
+from synapse_fleet.otel_journal import MAX_STATUS_BYTES, load_federated_journal
+from synapse_fleet.peer_journal import PeerJournal
+
+
+def _status_path(state: Path) -> Path:
+    return state / "status.json"
+
+
+def _mutate_status(state: Path, mutate: object) -> None:
+    path = _status_path(state)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert callable(mutate)
+    mutate(document)
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_complete_fresh_journals_bind_status_and_merkle_roots(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state)
+
+    snapshot = load_federated_journal(state, clock=lambda: NOW)
+
+    assert snapshot.local_id == "fleet-observer"
+    assert snapshot.captured_at == NOW
+    assert snapshot.graph_event_count == 7
+    assert tuple(hub.hub_id for hub in snapshot.hubs) == (HUB_A, HUB_B)
+    assert snapshot.logs() == federated_logs()
+    for hub in snapshot.hubs:
+        assert hub.cursor == hub.last_seq == hub.events[-1].seq
+        assert hub.first_seq == 1
+        assert hub.event_count == len(hub.events)
+        assert hub.merkle_root == build_root(hub.events).root
+        assert hub.last_success_at == NOW - 2
+
+
+@pytest.mark.parametrize(
+    ("keyword", "value", "match"),
+    [
+        ("max_nodes", -1, "maximum OTel graph nodes"),
+        ("max_nodes", True, "maximum OTel graph nodes"),
+        ("max_status_age", -1.0, "maximum status age"),
+        ("max_status_age", float("inf"), "maximum status age"),
+        ("max_clock_skew", -0.1, "maximum clock skew"),
+        ("max_clock_skew", float("nan"), "maximum clock skew"),
+    ],
+)
+def test_caller_bounds_are_validated_before_filesystem_access(
+    tmp_path: Path, keyword: str, value: object, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        load_federated_journal(tmp_path / "absent", **{keyword: value})  # type: ignore[arg-type] # malformed bound is intentional
+
+
+def test_state_directory_must_be_real_not_missing_or_symlink(tmp_path: Path) -> None:
+    with pytest.raises(JournalIntegrityError, match="real directory"):
+        load_federated_journal(tmp_path / "missing")
+
+    target = tmp_path / "target"
+    write_federated_state(target)
+    alias = tmp_path / "alias"
+    alias.symlink_to(target, target_is_directory=True)
+    with pytest.raises(JournalIntegrityError, match="real directory"):
+        load_federated_journal(alias)
+
+
+@pytest.mark.parametrize(
+    ("written_at", "clock", "match"),
+    [
+        (NOW - 400, NOW, "status snapshot is stale"),
+        (NOW + 1, NOW, "timestamp is in the future"),
+    ],
+)
+def test_status_freshness_is_required(
+    tmp_path: Path, written_at: float, clock: float, match: str
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(state, written_at=written_at, last_success_at=written_at)
+    with pytest.raises(JournalIntegrityError, match=match):
+        load_federated_journal(state, clock=lambda: clock)
+
+
+def test_each_peer_success_must_be_fresh_and_precede_status(tmp_path: Path) -> None:
+    stale = tmp_path / "stale"
+    write_federated_state(stale, last_success_at=NOW - 500)
+    with pytest.raises(JournalIntegrityError, match="success is stale"):
+        load_federated_journal(stale, clock=lambda: NOW)
+
+    future = tmp_path / "future"
+    write_federated_state(future, written_at=NOW - 2, last_success_at=NOW - 1)
+    with pytest.raises(JournalIntegrityError, match="follows status write"):
+        load_federated_journal(future, clock=lambda: NOW)
+
+
+@pytest.mark.parametrize(
+    ("caught_up", "failures", "skews", "match"),
+    [
+        (False, 0, {HUB_A: 0.0, HUB_B: 0.0}, "caught-up drain"),
+        (True, 1, {HUB_A: 0.0, HUB_B: 0.0}, "non-zero sync failure"),
+        (True, 0, {HUB_A: None, HUB_B: 0.0}, "finite number"),
+        (True, 0, {HUB_A: 6.0, HUB_B: 0.0}, "exceeds"),
+    ],
+)
+def test_peer_drain_failure_and_clock_evidence_fail_closed(
+    tmp_path: Path,
+    caught_up: bool,
+    failures: int,
+    skews: dict[str, float | None],
+    match: str,
+) -> None:
+    state = tmp_path / "state"
+    write_federated_state(
+        state,
+        caught_up=caught_up,
+        failures=failures,
+        skews=skews,
+    )
+    with pytest.raises(JournalIntegrityError, match=match):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+def test_status_peer_set_and_cursor_must_match_journals(tmp_path: Path) -> None:
+    missing = tmp_path / "missing-peer"
+    write_federated_state(missing)
+    _mutate_status(missing, lambda document: document["peers"].pop())
+    with pytest.raises(JournalIntegrityError, match="exactly match"):
+        load_federated_journal(missing, clock=lambda: NOW)
+
+    wrong_cursor = tmp_path / "wrong-cursor"
+    write_federated_state(wrong_cursor)
+    _mutate_status(
+        wrong_cursor,
+        lambda document: document["peers"][0].__setitem__("cursor", 999),
+    )
+    with pytest.raises(JournalIntegrityError, match="disagree"):
+        load_federated_journal(wrong_cursor, clock=lambda: NOW)
+
+
+def test_status_strict_json_refuses_duplicate_peer_and_unsafe_file(tmp_path: Path) -> None:
+    duplicate = tmp_path / "duplicate"
+    write_federated_state(duplicate)
+    _status_path(duplicate).write_text(
+        '{"local_id":"fleet","written_at":1,"written_at":2,"peers":[]}',
+        encoding="utf-8",
+    )
+    with pytest.raises(JournalIntegrityError, match="repeats field"):
+        load_federated_journal(duplicate, clock=lambda: NOW)
+
+    symlink = tmp_path / "symlink"
+    write_federated_state(symlink)
+    status = _status_path(symlink)
+    backup = symlink / "status-real.json"
+    status.rename(backup)
+    status.symlink_to(backup)
+    with pytest.raises(JournalIntegrityError, match="regular non-symlink"):
+        load_federated_journal(symlink, clock=lambda: NOW)
+
+
+def test_union_node_bound_and_journal_writer_lock_are_enforced(tmp_path: Path) -> None:
+    bounded = tmp_path / "bounded"
+    write_federated_state(bounded)
+    with pytest.raises(JournalIntegrityError, match="exceeds the 6-event"):
+        load_federated_journal(bounded, max_nodes=6, clock=lambda: NOW)
+    assert load_federated_journal(bounded, max_nodes=0, clock=lambda: NOW).graph_event_count == 7
+    assert load_federated_journal(bounded, max_nodes=None, clock=lambda: NOW).graph_event_count == 7
+
+    locked = tmp_path / "locked"
+    journal = write_federated_state(locked)
+    with journal.writer_lock("test-owner"), pytest.raises(JournalLockError):
+        load_federated_journal(locked, clock=lambda: NOW)
+
+
+def test_retention_pruned_history_is_refused(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    journal = write_federated_state(
+        state,
+        policy=JournalPolicy(segment_max_events=1, segment_max_bytes=1_000_000),
+    )
+    with journal.writer_lock("test-prune"):
+        journal.create_checkpoint(clock=lambda: NOW - 1)
+        reports = prune_before_checkpoint(journal)
+    assert reports and all(report.base_last_seq > 0 for report in reports)
+
+    with pytest.raises(JournalIntegrityError, match="history was pruned"):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+def test_snapshot_requires_two_healthy_peer_journals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refuse a single peer or a peer whose retained journal is corrupt."""
+    one_peer = tmp_path / "one-peer"
+    logs = federated_logs()
+    write_federated_state(one_peer, logs={HUB_A: logs[HUB_A]})
+    with pytest.raises(JournalIntegrityError, match="at least two peer journals"):
+        load_federated_journal(one_peer, clock=lambda: NOW)
+
+    corrupt = tmp_path / "corrupt"
+    write_federated_state(corrupt)
+    (corrupt / "journal" / f"{HUB_A}.jsonl").write_text("{not-json}\n", encoding="utf-8")
+    with pytest.raises(JournalIntegrityError, match="corrupt"):
+        load_federated_journal(corrupt, clock=lambda: NOW)
+
+    unhealthy = tmp_path / "unhealthy"
+    journal = write_federated_state(unhealthy)
+    with journal.writer_lock("checkpoint-before-cursor-race"):
+        journal.create_checkpoint(clock=lambda: NOW - 1)
+    journal_type = type(journal)
+    verified_checkpoint = journal_type.verified_checkpoint
+
+    def mutate_cursor_after_checkpoint(instance: PeerJournal) -> JournalCheckpoint | None:
+        checkpoint = verified_checkpoint(instance)
+        (unhealthy / "cursor" / f"{HUB_A}.cursor").write_text("999", encoding="ascii")
+        return checkpoint
+
+    monkeypatch.setattr(journal_type, "verified_checkpoint", mutate_cursor_after_checkpoint)
+    with pytest.raises(JournalIntegrityError, match="not healthy"):
+        load_federated_journal(unhealthy, clock=lambda: NOW)
+
+
+@pytest.mark.parametrize("failure", ("missing", "oversized", "utf16", "array"))
+def test_status_file_is_bounded_utf8_object_evidence(tmp_path: Path, failure: str) -> None:
+    """Reject absent, oversized, non-UTF-8, and non-object status snapshots."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    status = _status_path(state)
+    match = ""
+    if failure == "missing":
+        status.unlink()
+        match = "unavailable"
+    elif failure == "oversized":
+        status.write_bytes(b"x" * (MAX_STATUS_BYTES + 1))
+        match = "size bound"
+    elif failure == "utf16":
+        status.write_bytes('{"local_id":"fleet"}'.encode("utf-16"))
+        match = "strict JSON"
+    else:
+        status.write_text("[]", encoding="utf-8")
+        match = "JSON object"
+    with pytest.raises(JournalIntegrityError, match=match):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+@pytest.mark.parametrize(
+    ("mutation", "match"),
+    (
+        (lambda document: document.__setitem__("local_id", ""), "local_id"),
+        (lambda document: document.__setitem__("peers", {}), "peers must be a list"),
+        (lambda document: document["peers"].__setitem__(0, "bad"), "peer row"),
+        (lambda document: document["peers"][0].__setitem__("peer_id", ""), "peer id"),
+        (
+            lambda document: document["peers"].append(dict(document["peers"][0])),
+            "repeats peer",
+        ),
+        (lambda document: document["peers"][0].__setitem__("cursor", True), "cursor"),
+    ),
+)
+def test_status_envelope_and_peer_rows_are_exact(
+    tmp_path: Path,
+    mutation: object,
+    match: str,
+) -> None:
+    """Reject ambiguous envelope and per-peer status types before export."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    _mutate_status(state, mutation)
+    with pytest.raises(JournalIntegrityError, match=match):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+def test_status_reader_refuses_same_size_metadata_change(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Detect a status mutation even when its byte count stays unchanged."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    real_fstat = os.fstat
+    calls = 0
+
+    def changing_fstat(descriptor: int) -> os.stat_result | SimpleNamespace:
+        nonlocal calls
+        metadata = real_fstat(descriptor)
+        calls += 1
+        if calls != 2:
+            return metadata
+        return SimpleNamespace(
+            st_mode=metadata.st_mode,
+            st_dev=metadata.st_dev,
+            st_ino=metadata.st_ino,
+            st_size=metadata.st_size,
+            st_mtime_ns=metadata.st_mtime_ns + 1,
+            st_ctime_ns=metadata.st_ctime_ns,
+        )
+
+    monkeypatch.setattr(os, "fstat", changing_fstat)
+    with pytest.raises(JournalIntegrityError, match="changed while it was read"):
+        load_federated_journal(state, clock=lambda: NOW)
