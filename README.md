@@ -162,6 +162,15 @@ trust boundary, SQLCipher option, maintenance lock, failure semantics, and
 current multi-machine evidence status are documented in
 [D3 signed audit equality](docs/d3-demo-evidence.md).
 
+The companion
+[`demos/d3/dependency_unblock.sh`](demos/d3/dependency_unblock.sh) records a
+completed producer on hub B and a later dependent claim on hub A, then verifies
+the exact `federation:dependency` cause offline. It requires explicit clock
+evidence for both hubs and never claims remote auto-grant or board replication.
+The database custody boundary, three phases, and still-open physical-machine
+capture are documented in
+[D3 cross-hub dependency unblock](docs/d3-dependency-unblock.md).
+
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See
 [Fair scheduling and bounded drains](docs/sync-scheduling.md) for exact

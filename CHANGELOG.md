@@ -23,6 +23,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- D3 cross-hub dependency-unblock ceremony. Separate producer, consumer, and
+  offline phases compose the pinned Core task, Git-claim, event-query, and
+  federated-causality surfaces; the strict verifier accepts only the expected
+  producer-release to consumer-claim `federation:dependency` edge, a unique
+  completed producer ledger snapshot, and explicit warning-free clock evidence
+  for both hubs. Token files stay out of argv, verdicts are bounded owner-only
+  JSON published without replacement, and the runbook keeps automatic grant,
+  board replication, database custody, and physical-host evidence outside the
+  claim. A real two-hub subprocess replay is covered; the final separate-host
+  to offline-laptop capture remains explicit rather than implied.
 - D3 signed audit-equality operator path. `journal source-merkle` commits a
   source hub database through the pinned Core API (including the optional
   SQLCipher key file); `journal merkle --source-receipt ... --source-key ...`
