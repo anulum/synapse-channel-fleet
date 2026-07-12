@@ -67,7 +67,11 @@ production grade.
   replay-suffix, and prunable-prefix health. `journal checkpoint` persists the
   verified fold basis; `journal prune --before-checkpoint` is the only deletion
   path. The explicit `journal repair-cursor` action can only move an ahead
-  cursor backward to the verified journal tail.
+  cursor backward to the verified journal tail. `journal source-merkle` and
+  `journal merkle --source-receipt ... --source-key ...` produce independently
+  signed Core-compatible commitments after authenticating the transferred
+  source boundary; `journal audit-equality` verifies both deployment signatures
+  and equal log state offline.
 - **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
   one configured owner and reads its current token/trust generation. Exact
   request bodies share an in-flight call or a verified live grant through a
@@ -149,6 +153,14 @@ removes only the immutable prefix proven by the current checkpoint. See
 [Journal integrity and recovery](docs/journal-recovery.md) and
 [Bounded journal segments and explicit retention](docs/journal-retention.md)
 before taking a repair or retention action.
+
+Rehearse the three-machine audit-equality ceremony with
+[`demos/d3/audit_equality.sh`](demos/d3/audit_equality.sh). The source hub and
+complete Fleet mirror sign the same Core RFC 6962 state with distinct deployment
+keys; the final verifier needs only both receipts and public keys. The exact
+trust boundary, SQLCipher option, maintenance lock, failure semantics, and
+current multi-machine evidence status are documented in
+[D3 signed audit equality](docs/d3-demo-evidence.md).
 
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See

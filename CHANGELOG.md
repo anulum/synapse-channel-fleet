@@ -23,6 +23,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- D3 signed audit-equality operator path. `journal source-merkle` commits a
+  source hub database through the pinned Core API (including the optional
+  SQLCipher key file); `journal merkle --source-receipt ... --source-key ...`
+  authenticates that bounded transfer before committing and signing a complete,
+  unpruned peer mirror at the source receipt's sequence boundary; and the
+  database-free `journal audit-equality` requires two distinct trusted Ed25519
+  keys, two valid Core receipt-signature envelopes, and equal root/size/sequence
+  bounds. The three-phase demo script writes owner-only receipts atomically and
+  transfers no database, credential, or private key. A real-file CLI replay
+  covers append-only growth and tamper refusal; the final separate-host and
+  offline-laptop evidence capture remains explicit rather than implied.
 - Offline Ed25519 licence admission for configured daemon and claim-forward
   starts. Strict signed documents bind the product, named licensee, team or
   enterprise tier, validity interval, and hub-count limit. A versioned local

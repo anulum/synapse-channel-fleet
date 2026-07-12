@@ -91,6 +91,37 @@ For decoded state, the report also exposes exact retained bytes, sealed segment
 count, oldest retained segment timestamp, compact base sequence, checkpoint
 cursor, restart suffix event count, and checkpoint-prunable segment count.
 
+## Signed audit equality
+
+With the daemon stopped, `journal merkle` can commit a complete peer mirror to
+the same RFC 6962 root representation used by Core:
+
+```bash
+synapse-fleet journal merkle \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --peer hubB --through 420 \
+  --expect SOURCE_ROOT \
+  --signing-key /etc/synapse-fleet/receipt.key \
+  --json
+```
+
+The action takes the writer lock and runs the same strict journal, segment,
+cursor, and checkpoint verification as recovery inspection. It refuses a
+checkpoint-pruned base because a retained suffix cannot masquerade as the full
+source log. The signature uses Core's standard Ed25519 receipt commitment
+envelope, so the public key from `synapse merkle keygen` verifies it offline.
+For the transfer ceremony, replace manual `--through`/`--expect` with
+`--source-receipt FILE --source-key FILE`; Fleet bounds and authenticates the
+source receipt before deriving either value.
+
+`journal source-merkle` derives and signs the source commitment directly from a
+Core hub database; its optional `--db-key-file` supports the encrypted event
+store. `journal audit-equality` then reads only the two receipts and two public
+keys. It requires distinct deployment keys, valid signatures, and equal root,
+tree size, and sequence bounds. See
+[D3 signed audit equality](d3-demo-evidence.md) for the complete transfer
+ceremony and its evidence boundary.
+
 The report uses four statuses:
 
 - `healthy`: strict journal tail and cursor agree;

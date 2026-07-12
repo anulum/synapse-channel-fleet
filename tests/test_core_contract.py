@@ -17,6 +17,7 @@ from inspect import Parameter, signature
 from typing import Any
 
 from synapse_channel.core.federation import FederationBundle, FederationPeer, ScopeGrant
+from synapse_channel.core.merkle import MerkleRoot, build_root, root_to_json, run_root, verify_root
 from synapse_channel.core.multihub_claim_transport import forward_claim
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 from synapse_channel.core.multihub_federation import (
@@ -29,6 +30,15 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.multihub_wire import LogSnapshot
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import ProtocolNegotiation
+from synapse_channel.core.receipt_signing import (
+    MerkleSignatureCheck,
+    ReceiptSigningKey,
+    ReceiptVerificationKey,
+    check_receipt_merkle_signature,
+    load_receipt_signing_key,
+    load_receipt_verification_key,
+    sign_merkle_commitment,
+)
 from synapse_channel.core.tls import MTLSPeerTrustBundle, MTLSTrustedPeer
 
 
@@ -117,8 +127,26 @@ def test_transport_journal_and_claim_models_retain_consumed_shapes() -> None:
     }
     assert _parameter_names(fold_observed_state) >= {"events"}
     assert _parameter_names(merge_event_logs) >= {"logs"}
+    assert _parameter_names(build_root) >= {"events", "through_seq"}
+    assert _parameter_names(root_to_json) == {"root"}
+    assert _parameter_names(run_root) >= {"db_path", "through_seq", "key_file"}
+    assert _parameter_names(verify_root) == {"root", "expected"}
+    assert _parameter_names(check_receipt_merkle_signature) == {"receipt", "trusted_keys"}
+    assert _parameter_names(load_receipt_signing_key) == {"path"}
+    assert _parameter_names(load_receipt_verification_key) == {"path"}
+    assert _parameter_names(sign_merkle_commitment) == {"merkle", "key"}
 
     assert StoredEvent._fields == ("seq", "ts", "kind", "payload")
+    assert _field_names(MerkleRoot) >= {
+        "root",
+        "tree_size",
+        "first_seq",
+        "last_seq",
+        "through_seq",
+    }
+    assert _field_names(ReceiptSigningKey) == {"key_id", "private_key"}
+    assert _field_names(ReceiptVerificationKey) == {"key_id", "public_key"}
+    assert MerkleSignatureCheck._fields == ("status", "reason", "key_id")
     assert _field_names(LogSnapshot) >= {"events", "next_cursor", "log_end_seq"}
     assert _field_names(ProtocolNegotiation) >= {
         "local_version",

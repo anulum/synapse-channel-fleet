@@ -13,8 +13,14 @@ import argparse
 import json
 import sys
 
+from synapse_fleet.journal_audit_receipt import verify_audit_equality
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, load_checkpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_merkle import (
+    configure_merkle_parser,
+    run_merkle_command,
+    run_source_merkle_command,
+)
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
 from synapse_fleet.peer_journal import PeerJournal
@@ -73,6 +79,18 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
         help="checkpointed peer to prune (repeatable; defaults to all)",
     )
     prune.add_argument("--json", action="store_true", help="render JSON retention reports")
+
+    configure_merkle_parser(actions)
+
+    equality = actions.add_parser(
+        "audit-equality",
+        help="verify source and peer-mirror signed Merkle receipts offline",
+    )
+    equality.add_argument("--source-receipt", required=True, help="signed source-hub receipt")
+    equality.add_argument("--mirror-receipt", required=True, help="signed Fleet mirror receipt")
+    equality.add_argument("--source-key", required=True, help="trusted source-hub public key")
+    equality.add_argument("--mirror-key", required=True, help="trusted mirror-host public key")
+    equality.add_argument("--json", action="store_true", help="render the equality verdict as JSON")
 
 
 def _render_reports(reports: list[JournalReport], *, as_json: bool) -> None:
@@ -147,6 +165,22 @@ def run_journal_command(args: argparse.Namespace) -> int:
         integrity, or refused-repair failures.
     """
     try:
+        if args.journal_action == "audit-equality":
+            equality = verify_audit_equality(
+                source_receipt_path=args.source_receipt,
+                mirror_receipt_path=args.mirror_receipt,
+                source_key_path=args.source_key,
+                mirror_key_path=args.mirror_key,
+            )
+            if args.json:
+                print(json.dumps(equality.to_dict(), sort_keys=True))
+            else:
+                print(equality.render())
+            return 0
+
+        if args.journal_action == "source-merkle":
+            return run_source_merkle_command(args)
+
         journal = PeerJournal(args.state_dir)
         if args.journal_action == "verify":
             peer_ids = journal.peers() if args.peer is None else args.peer
@@ -169,6 +203,9 @@ def run_journal_command(args: argparse.Namespace) -> int:
                 prune_reports = prune_before_checkpoint(journal, args.peer)
             _render_prune_reports(prune_reports, as_json=args.json)
             return 0
+
+        if args.journal_action == "merkle":
+            return run_merkle_command(args, journal)
 
         with journal.writer_lock("journal-repair"):
             report = journal.repair_cursor(args.peer)
