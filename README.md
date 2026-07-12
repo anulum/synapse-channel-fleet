@@ -171,6 +171,17 @@ The database custody boundary, three phases, and still-open physical-machine
 capture are documented in
 [D3 cross-hub dependency unblock](docs/d3-dependency-unblock.md).
 
+[`demos/d3/partition_drill.sh`](demos/d3/partition_drill.sh) runs the companion
+D3 fail-closed partition drill. A real peer contest is observed before the
+operator drops the named link; while disconnected, the edge retains the exact
+`partitioned` denial and Fleet freezes its advisory semantic view; after the
+same link heals, the peer release merges once and a second cycle is idempotent.
+Raw tokens and arbitrary link-control commands are refused. The automated
+two-hub TCP-relay replay is implementation evidence; the physical hub-B to
+hub-A to offline-laptop capture remains open. The exact deployment, clock,
+custody, failure, and claim boundaries are documented in
+[D3 fail-closed partition drill](docs/d3-partition-drill.md).
+
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See
 [Fair scheduling and bounded drains](docs/sync-scheduling.md) for exact

@@ -23,6 +23,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- D3 fail-closed partition-drill ceremony. Baseline, disconnected peer-release,
+  retained-partition, healed convergence, and offline phases compose real Core
+  claim/release/watch surfaces with Fleet sync/status/observed state. The strict
+  verifier requires an already observed contest, exact partitioned denials,
+  cursor and semantic-view freeze during a real fetch failure, one imported
+  release after heal, an idempotent second cycle, matching configuration and
+  evidence hashes, and warning-free clock measurements. Raw tokens and
+  operator-supplied link commands are refused; evidence I/O is bounded,
+  final-symlink-safe, and new-only. A real two-hub subprocess replay through a
+  stoppable TCP relay is covered; the final separate-host and offline-laptop
+  capture remains explicit rather than implied.
 - D3 cross-hub dependency-unblock ceremony. Separate producer, consumer, and
   offline phases compose the pinned Core task, Git-claim, event-query, and
   federated-causality surfaces; the strict verifier accepts only the expected
