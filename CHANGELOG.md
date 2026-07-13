@@ -11,6 +11,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the exact current product requirement to `synapse-channel==0.99.5`
+  while retaining Core 0.99.4 as a diagnostic N−1 matrix member. Historical D3
+  receipts remain explicitly bound to Core 0.99.2 and their original commits
+  and wheel digests.
+
 ### Fixed
 
 - Mixed-version followers no longer freeze when a newer Core adds an event
@@ -22,6 +29,13 @@ Contact: www.anulum.li | protoscience@anulum.li
   exceeded.
 
 ### Added
+
+- A packaged, strict Core compatibility manifest now binds Fleet 0.8.1 to its
+  exact product pin, diagnostic window, consumed public symbols, wire/store
+  versions, required feature families, and immutable evidence profiles. Its
+  pure loader rejects duplicate or non-finite JSON, unknown fields, malformed
+  hashes and versions, metadata drift, missing symbols, and wire-version drift
+  without performing network or package-manager work.
 
 - D3 federated OpenTelemetry ceremony. One versioned Fleet sync cycle feeds a
   strict complete-journal gate, globally stable `(hub_id, local_seq)` event

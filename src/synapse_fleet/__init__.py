@@ -22,6 +22,15 @@ from synapse_fleet.claim_forwarding import (
     ResilientClaimForwarder,
     RetryPolicy,
 )
+from synapse_fleet.core_compatibility import (
+    CoreCompatibility,
+    CoreCompatibilityError,
+    load_core_compatibility,
+)
+from synapse_fleet.core_compatibility_runtime import (
+    validate_diagnostic_core_compatibility,
+    validate_installed_core_compatibility,
+)
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis, diagnose
 from synapse_fleet.observed_view import ObservedFleetView, build_observed_view
 from synapse_fleet.peer_journal import PeerJournal
@@ -34,6 +43,8 @@ __all__ = [
     "ClaimForwardExhausted",
     "ClaimForwardMetrics",
     "ClaimForwardProtocolError",
+    "CoreCompatibility",
+    "CoreCompatibilityError",
     "DoctorReport",
     "ObservedFleetView",
     "PeerDiagnosis",
@@ -46,4 +57,7 @@ __all__ = [
     "__version__",
     "build_observed_view",
     "diagnose",
+    "load_core_compatibility",
+    "validate_diagnostic_core_compatibility",
+    "validate_installed_core_compatibility",
 ]

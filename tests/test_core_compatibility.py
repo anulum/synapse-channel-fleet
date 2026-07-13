@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — packaged Core compatibility contract tests
+"""Strict parsing, import inventory, metadata, and historical evidence tests."""
+
+from __future__ import annotations
+
+import ast
+import json
+from dataclasses import replace
+from importlib.metadata import PackageNotFoundError
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from synapse_fleet import core_compatibility_runtime as runtime
+from synapse_fleet.core_compatibility import (
+    ConsumedModule,
+    CoreCompatibilityError,
+    load_core_compatibility,
+    parse_core_compatibility,
+)
+from synapse_fleet.core_compatibility_runtime import (
+    validate_diagnostic_core_compatibility,
+    validate_installed_core_compatibility,
+)
+
+ROOT = Path(__file__).parents[1]
+MANIFEST = ROOT / "src/synapse_fleet/core_compatibility.json"
+
+
+def _payload() -> dict[str, object]:
+    return cast(dict[str, object], json.loads(MANIFEST.read_text(encoding="utf-8")))
+
+
+def _production_core_imports() -> dict[str, tuple[str, ...]]:
+    found: dict[str, set[str]] = {}
+    for path in sorted((ROOT / "src/synapse_fleet").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module.startswith("synapse_channel"):
+                    found.setdefault(node.module, set()).update(alias.name for alias in node.names)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("synapse_channel"):
+                        found.setdefault(alias.name, set())
+    return {module: tuple(sorted(symbols)) for module, symbols in sorted(found.items())}
+
+
+def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
+    contract = validate_installed_core_compatibility()
+
+    assert contract.product_requirement == "synapse-channel==0.99.5"
+    assert contract.test_window.current == "0.99.5"
+    assert contract.test_window.n_minus_1 == "0.99.4"
+    assert contract.wire_versions.hub_protocol == 2
+    assert contract.wire_versions.federation_store == 1
+
+
+def test_manifest_exactly_covers_production_core_imports() -> None:
+    assert load_core_compatibility().consumed_symbol_map() == _production_core_imports()
+
+
+def test_diagnostic_validator_refuses_the_product_environment() -> None:
+    with pytest.raises(CoreCompatibilityError, match="not the diagnostic N-1 release"):
+        validate_diagnostic_core_compatibility()
+
+
+def test_historical_evidence_profiles_remain_exact() -> None:
+    profiles = {item.profile_id: item for item in load_core_compatibility().evidence_profiles}
+
+    assert {
+        key: (item.core_version, item.fleet_commit, item.wheel_sha256)
+        for key, item in profiles.items()
+    } == {
+        "d3-audit-equality": (
+            "0.99.2",
+            "015b145c537c64b03334bc090bdba5ad04299506",
+            "9f2cb69263b099bbcd19f4ab45d79cbe2b02ba802800bff7e449d8445c0bcc8c",
+        ),
+        "d3-dependency-unblock": (
+            "0.99.2",
+            "dda17fcd1f28b21f49ca438389a08f0518c91d27",
+            "ce088ea84785ff4454a769878aa3fd446c04cb0f20a2be9d09d18b3ebb041440",
+        ),
+        "d3-federated-otel": (
+            "0.99.2",
+            "1a19f4fddd5bf325426ab7bb62b752fd22682f1e",
+            "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a",
+        ),
+        "d3-partition-recovery": (
+            "0.99.2",
+            "2c39a7a8a5698ecedac4775851daca50c70655b7",
+            "41199f160019696c72d7f7c27f4bb1d31e0166cd85e8596a3a6cbc093334bb3c",
+        ),
+    }
+
+
+def test_parser_rejects_duplicate_and_unknown_fields() -> None:
+    text = MANIFEST.read_text(encoding="utf-8")
+    duplicated = text.replace(
+        '  "fleet_version": "0.8.1",',
+        '  "fleet_version": "0.8.1",\n  "fleet_version": "0.8.1",',
+        1,
+    )
+    with pytest.raises(CoreCompatibilityError, match="duplicate compatibility field"):
+        parse_core_compatibility(duplicated)
+
+    payload = _payload()
+    payload["unexpected"] = True
+    with pytest.raises(CoreCompatibilityError, match="fields must be exactly"):
+        parse_core_compatibility(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("schema_version", "future", "unsupported compatibility schema"),
+        ("fleet_version", "0.8", "invalid value"),
+        ("required_features", ["z", "a"], "canonical sorted order"),
+        ("wire_versions", {"hub_protocol": True, "federation_store": 1}, "positive integer"),
+    ],
+)
+def test_parser_rejects_invalid_schema_types_and_order(
+    field: str, value: object, message: str
+) -> None:
+    payload = _payload()
+    payload[field] = value
+
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_parser_rejects_non_finite_json_and_malformed_evidence() -> None:
+    text = MANIFEST.read_text(encoding="utf-8").replace('"hub_protocol": 2', '"hub_protocol": NaN')
+    with pytest.raises(CoreCompatibilityError, match="non-finite JSON"):
+        parse_core_compatibility(text)
+
+    payload = _payload()
+    profiles = payload["evidence_profiles"]
+    assert isinstance(profiles, list)
+    assert isinstance(profiles[0], dict)
+    profiles[0]["wheel_sha256"] = "short"
+    with pytest.raises(CoreCompatibilityError, match="wheel_sha256 has an invalid value"):
+        parse_core_compatibility(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "must be an object"),
+        ({}, "fields must be exactly"),
+    ],
+)
+def test_parser_rejects_invalid_root_objects(payload: object, message: str) -> None:
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_parser_rejects_invalid_json_and_empty_scalar() -> None:
+    with pytest.raises(CoreCompatibilityError, match="not valid JSON"):
+        parse_core_compatibility("{")
+
+    payload = _payload()
+    payload["schema_version"] = ""
+    with pytest.raises(CoreCompatibilityError, match="non-empty string"):
+        parse_core_compatibility(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
+    ("features", "message"),
+    [
+        ("feature", "must be an array"),
+        (["same", "same"], "must not contain duplicates"),
+        ([], "must not be empty"),
+    ],
+)
+def test_parser_rejects_invalid_feature_collections(features: object, message: str) -> None:
+    payload = _payload()
+    payload["required_features"] = features
+
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
+    ("symbols", "message"),
+    [
+        ({}, "must be a non-empty object"),
+        ({"synapse_channel.core.z": []}, "must name at least one symbol"),
+        (
+            {"synapse_channel.core.z": ["A"], "synapse_channel.core.a": ["A"]},
+            "canonical sorted order",
+        ),
+    ],
+)
+def test_parser_rejects_invalid_consumed_symbols(symbols: object, message: str) -> None:
+    payload = _payload()
+    payload["consumed_symbols"] = symbols
+
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_parser_rejects_cross_field_and_evidence_drift() -> None:
+    payload = _payload()
+    product = payload["product_core"]
+    assert isinstance(product, dict)
+    product["requirement"] = "synapse-channel>=0.99.5"
+    with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
+        parse_core_compatibility(json.dumps(payload))
+
+    payload = _payload()
+    window = payload["test_window"]
+    assert isinstance(window, dict)
+    window["current"] = "0.99.3"
+    with pytest.raises(CoreCompatibilityError, match="product Core and one prior"):
+        parse_core_compatibility(json.dumps(payload))
+
+    payload = _payload()
+    payload["evidence_profiles"] = []
+    with pytest.raises(CoreCompatibilityError, match="non-empty array"):
+        parse_core_compatibility(json.dumps(payload))
+
+    payload = _payload()
+    profiles = payload["evidence_profiles"]
+    assert isinstance(profiles, list) and isinstance(profiles[0], dict)
+    profiles[0]["fleet_version"] = "0.8.0"
+    with pytest.raises(CoreCompatibilityError, match="Fleet version disagrees"):
+        parse_core_compatibility(json.dumps(payload))
+
+    payload = _payload()
+    profiles = payload["evidence_profiles"]
+    assert isinstance(profiles, list) and isinstance(profiles[0], dict)
+    assert isinstance(profiles[1], dict)
+    profiles[1]["profile_id"] = profiles[0]["profile_id"]
+    with pytest.raises(CoreCompatibilityError, match="ids must be unique"):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_runtime_validator_rejects_metadata_and_core_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = load_core_compatibility()
+
+    with monkeypatch.context() as patch:
+
+        def missing_version(_name: str) -> str:
+            raise PackageNotFoundError
+
+        patch.setattr(runtime, "version", missing_version)
+        with pytest.raises(CoreCompatibilityError, match="must both be installed"):
+            validate_installed_core_compatibility(contract)
+
+    with pytest.raises(CoreCompatibilityError, match="Fleet version disagrees"):
+        validate_installed_core_compatibility(replace(contract, fleet_version="9.9.9"))
+    with pytest.raises(CoreCompatibilityError, match="no single exact product Core pin"):
+        validate_installed_core_compatibility(
+            replace(contract, product_requirement="synapse-channel==0.0.0")
+        )
+    with pytest.raises(CoreCompatibilityError, match="product requirement"):
+        validate_installed_core_compatibility(replace(contract, product_core_version="0.0.0"))
+
+
+def test_runtime_validator_rejects_wire_store_and_symbol_drift() -> None:
+    contract = load_core_compatibility()
+
+    with pytest.raises(CoreCompatibilityError, match="hub wire version"):
+        validate_installed_core_compatibility(
+            replace(contract, wire_versions=replace(contract.wire_versions, hub_protocol=999))
+        )
+    with pytest.raises(CoreCompatibilityError, match="federation-store version"):
+        validate_installed_core_compatibility(
+            replace(contract, wire_versions=replace(contract.wire_versions, federation_store=999))
+        )
+    with pytest.raises(CoreCompatibilityError, match="lacks symbols"):
+        validate_installed_core_compatibility(
+            replace(
+                contract,
+                consumed_modules=(
+                    ConsumedModule("synapse_channel.core.protocol", ("NOT_A_CORE_SYMBOL",)),
+                ),
+            )
+        )
+
+
+def test_diagnostic_validator_accepts_only_the_explicit_n_minus_1_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = load_core_compatibility()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            runtime,
+            "_installed_core_version",
+            lambda _contract: contract.test_window.n_minus_1,
+        )
+        assert validate_diagnostic_core_compatibility(contract) is contract

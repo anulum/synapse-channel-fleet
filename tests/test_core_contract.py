@@ -9,10 +9,8 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import fields
-from importlib.metadata import requires, version
 from inspect import Parameter, signature
 from typing import Any
 
@@ -41,6 +39,8 @@ from synapse_channel.core.receipt_signing import (
 )
 from synapse_channel.core.tls import MTLSPeerTrustBundle, MTLSTrustedPeer
 
+from synapse_fleet.core_compatibility_runtime import validate_installed_core_compatibility
+
 
 def _field_names(model: type[Any]) -> set[str]:
     return {field.name for field in fields(model)}
@@ -51,14 +51,8 @@ def _parameter_names(callable_object: Callable[..., Any]) -> set[str]:
 
 
 def test_installed_core_matches_the_exact_distribution_pin() -> None:
-    """CI and built wheels must exercise the exact Core declared by Fleet."""
-    requirements = requires("synapse-channel-fleet") or []
-    core_requirements = [item for item in requirements if item.startswith("synapse-channel==")]
-
-    assert len(core_requirements) == 1
-    match = re.fullmatch(r"synapse-channel==(\d+\.\d+\.\d+)", core_requirements[0])
-    assert match is not None
-    assert version("synapse-channel") == match.group(1)
+    """CI and built wheels must exercise the packaged product contract."""
+    assert validate_installed_core_compatibility().product_core_version == "0.99.5"
 
 
 def test_federation_and_mtls_models_retain_fleet_required_fields() -> None:

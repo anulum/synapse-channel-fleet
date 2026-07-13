@@ -1,0 +1,73 @@
+{
+  "consumed_symbols": {
+    "synapse_channel.core.causality": ["DEFAULT_MAX_GRAPH_NODES", "GRAPH_KINDS", "LIFECYCLE"],
+    "synapse_channel.core.causality_federation": ["FEDERATION", "FederatedCausalGraph", "FederatedNode", "HubEventRef", "build_federated_graph"],
+    "synapse_channel.core.causality_otel": ["OtelProjection", "OtelSpanRecord", "SERVICE_NAME", "SPAN_ID_HEX_LENGTH", "SPAN_STATUS_ERROR", "SPAN_STATUS_UNSET", "SpanLinkRecord", "projection_to_json", "span_id_for_root", "trace_id_for_task"],
+    "synapse_channel.core.clock_skew": ["ClockSkew"],
+    "synapse_channel.core.federation": ["FederationBundle", "FederationPeer"],
+    "synapse_channel.core.federation_store": ["FederationRecord", "STORE_VERSION", "load_store", "peer_from_dict", "save_store"],
+    "synapse_channel.core.journal": ["EventKind"],
+    "synapse_channel.core.lifecycle": ["TaskStatus"],
+    "synapse_channel.core.merkle": ["MerkleRoot", "build_root", "render_root_markdown", "root_to_json", "run_root", "verify_root"],
+    "synapse_channel.core.multihub_claim_transport": ["ClaimForwardError", "DEFAULT_FORWARD_TIMEOUT", "forward_claim"],
+    "synapse_channel.core.multihub_claim_wire": ["ClaimForwardRequest", "ClaimForwardResult", "ClaimWireError", "encode_claim_forward_request"],
+    "synapse_channel.core.multihub_federation": ["MultiHubAuthorisation", "MultiHubAuthoriser", "authorise_multihub_peer"],
+    "synapse_channel.core.multihub_fold": ["ObservedState", "fold_observed_state"],
+    "synapse_channel.core.multihub_follower": ["EventFetcher"],
+    "synapse_channel.core.multihub_merge": ["HubEvent", "merge_event_logs", "tag_events"],
+    "synapse_channel.core.multihub_transport": ["PING_INTERVAL", "network_fetcher"],
+    "synapse_channel.core.persistence": ["StoredEvent"],
+    "synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
+    "synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "load_receipt_signing_key", "load_receipt_verification_key", "sign_merkle_commitment"],
+    "synapse_channel.core.tls": ["MTLSPeerTrustBundle", "MTLSTrustedPeer", "certificate_sha256_pin", "certificate_sha256_pin_from_der"],
+    "synapse_channel.otel_export": ["DEFAULT_EXPORT_TIMEOUT", "push_projection"]
+  },
+  "evidence_profiles": [
+    {
+      "core_version": "0.99.2",
+      "fleet_commit": "015b145c537c64b03334bc090bdba5ad04299506",
+      "fleet_version": "0.8.1",
+      "profile_id": "d3-audit-equality",
+      "scenario": "signed-audit-equality",
+      "wheel_sha256": "9f2cb69263b099bbcd19f4ab45d79cbe2b02ba802800bff7e449d8445c0bcc8c"
+    },
+    {
+      "core_version": "0.99.2",
+      "fleet_commit": "dda17fcd1f28b21f49ca438389a08f0518c91d27",
+      "fleet_version": "0.8.1",
+      "profile_id": "d3-dependency-unblock",
+      "scenario": "cross-hub-dependency-unblock",
+      "wheel_sha256": "ce088ea84785ff4454a769878aa3fd446c04cb0f20a2be9d09d18b3ebb041440"
+    },
+    {
+      "core_version": "0.99.2",
+      "fleet_commit": "2c39a7a8a5698ecedac4775851daca50c70655b7",
+      "fleet_version": "0.8.1",
+      "profile_id": "d3-partition-recovery",
+      "scenario": "fail-closed-partition-recovery",
+      "wheel_sha256": "41199f160019696c72d7f7c27f4bb1d31e0166cd85e8596a3a6cbc093334bb3c"
+    },
+    {
+      "core_version": "0.99.2",
+      "fleet_commit": "1a19f4fddd5bf325426ab7bb62b752fd22682f1e",
+      "fleet_version": "0.8.1",
+      "profile_id": "d3-federated-otel",
+      "scenario": "federated-opentelemetry-trace",
+      "wheel_sha256": "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a"
+    }
+  ],
+  "fleet_version": "0.8.1",
+  "product_core": {"requirement": "synapse-channel==0.99.5", "version": "0.99.5"},
+  "required_features": [
+    "atomic-federation-store",
+    "federated-causality",
+    "multihub-claim-forwarding",
+    "multihub-observed-fold",
+    "receipt-signing",
+    "sdk-independent-otel-projection",
+    "wire-version-negotiation"
+  ],
+  "schema_version": "synapse-fleet.core-compatibility.v1",
+  "test_window": {"current": "0.99.5", "n_minus_1": "0.99.4"},
+  "wire_versions": {"federation_store": 1, "hub_protocol": 2}
+}
