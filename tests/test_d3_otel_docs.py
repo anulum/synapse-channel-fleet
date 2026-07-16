@@ -26,6 +26,11 @@ def test_runbook_pins_export_offline_capture_and_clock_contract() -> None:
     assert "local clock minus reference clock" in prose
     assert "exact raw body of the accepted `POST /v1/traces` request" in prose
     assert "reconstructs Core's complete SDK-independent projection" in prose
+    assert "--attribute-profile structural" in runbook
+    assert "`structural` is the default" in prose
+    assert "`diagnostic` explicitly opts in" in prose
+    assert "Schema-one receipts created before RC04 remain verifiable" in prose
+    assert "enforces the receipt's attribute profile at the decoded protobuf boundary" in prose
     assert "Record its creation time, collector process identity" in prose
     assert "Transfer the raw request and export receipt" in prose
 
@@ -41,6 +46,7 @@ def test_runbook_keeps_secrets_authority_and_visual_claims_fail_closed() -> None
     assert "collector_visualisation_proven=false" in runbook
     assert "Raw tokens, token files, collector headers" in prose
     assert "not a substitute for the raw `ExportTraceServiceRequest` bytes" in prose
+    assert "sensitive_attributes_allowed=false" in runbook
     assert "**not** the final D3 physical or backend-view demonstration" in prose
     assert "Closing scenario (4) still requires one captured physical" in prose
     assert "implemented and locally replayed—not as physically demonstrated" in prose
@@ -55,7 +61,9 @@ def test_public_discovery_and_responsibility_split_remain_present() -> None:
 
     assert "D3 federated OpenTelemetry trace" in readme
     assert "docs/d3-otel-federated-trace.md" in readme
-    assert "physical host separation and a Grafana/Jaeger view remain open" in readme_prose
+    assert "Physical host separation and a Grafana/Jaeger view remain open" in readme_prose
+    assert "bounded `structural` profile by default" in readme_prose
+    assert "explicit `diagnostic` profile opts in" in readme_prose
     assert (
         "physical-host and Grafana/Jaeger-view evidence remain explicitly false" in changelog_prose
     )
@@ -64,6 +72,7 @@ def test_public_discovery_and_responsibility_split_remain_present() -> None:
         "src/synapse_fleet/federated_otel.py",
         "src/synapse_fleet/otel_capture.py",
         "src/synapse_fleet/otel_journal.py",
+        "src/synapse_fleet/otel_privacy.py",
         "src/synapse_fleet/otel_receipt.py",
         "src/synapse_fleet/otel_receipt_io.py",
         "src/synapse_fleet/otel_cli.py",

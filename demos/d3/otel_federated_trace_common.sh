@@ -29,6 +29,7 @@ COLLECTOR_CAPTURE=""
 HOST_LABEL=""
 OUT=""
 SERVICE_NAME=""
+ATTRIBUTE_PROFILE="structural"
 MAX_STATUS_AGE="300"
 MAX_CLOCK_SKEW="5"
 OTEL_TIMEOUT="10"
@@ -46,7 +47,8 @@ usage() {
 Usage:
   otel_federated_trace.sh export --fleet-config FILE --state-dir DIR
       --collector-endpoint URL --receipt FILE --hub HUB --hub HUB
-      [--service-name NAME] [--max-status-age SECONDS]
+      [--service-name NAME] [--attribute-profile structural|diagnostic]
+      [--max-status-age SECONDS]
       [--max-clock-skew SECONDS] [--otel-timeout SECONDS]
 
   otel_federated_trace.sh offline --receipt FILE --collector-capture FILE
@@ -57,6 +59,10 @@ Export runs one real Fleet sync cycle, exports the verified complete mirror via
 the production OTLP adapter, and verifies the new receipt against the exact hub
 set. Offline binds that receipt to the raw OTLP request body captured at the
 collector and to one finite clock measurement per hub.
+
+The structural profile is the default and omits owner, paths, free text, and
+worktree attributes. Diagnostic is an explicit sensitive-data opt-in recorded
+in the receipt and rechecked against the captured protobuf.
 
 Every phase also accepts --fleet-bin, --python-bin, --validator, and
 --timeout-seconds where applicable. The offline interpreter must contain the
@@ -100,7 +106,7 @@ parse_options() {
                 SEEN[clock_skew]=1
                 shift 2
                 ;;
-            --fleet-config | --state-dir | --collector-endpoint | --receipt | --collector-capture | --host-label | --out | --service-name | --max-status-age | --max-clock-skew | --otel-timeout | --skew-warn-seconds | --fleet-bin | --python-bin | --validator | --timeout-seconds)
+            --fleet-config | --state-dir | --collector-endpoint | --receipt | --collector-capture | --host-label | --out | --service-name | --attribute-profile | --max-status-age | --max-clock-skew | --otel-timeout | --skew-warn-seconds | --fleet-bin | --python-bin | --validator | --timeout-seconds)
                 require_value "$1" "${2:-}"
                 local key="${1#--}"
                 key="${key//-/_}"
@@ -114,6 +120,7 @@ parse_options() {
                     host_label) HOST_LABEL="$2" ;;
                     out) OUT="$2" ;;
                     service_name) SERVICE_NAME="$2" ;;
+                    attribute_profile) ATTRIBUTE_PROFILE="$2" ;;
                     max_status_age) MAX_STATUS_AGE="$2" ;;
                     max_clock_skew) MAX_CLOCK_SKEW="$2" ;;
                     otel_timeout) OTEL_TIMEOUT="$2" ;;
@@ -201,6 +208,11 @@ validate_hubs() {
         [[ -z "$existing" ]] || die "duplicate --hub: $hub"
         known[$hub]=1
     done
+}
+
+validate_attribute_profile() {
+    [[ "$ATTRIBUTE_PROFILE" == "structural" || "$ATTRIBUTE_PROFILE" == "diagnostic" ]] \
+        || die "--attribute-profile must be structural or diagnostic"
 }
 
 prepare_new_path() {

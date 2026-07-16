@@ -28,6 +28,7 @@ from otel_test_support import (
     sample_receipt,
     sample_snapshot,
 )
+from synapse_fleet.otel_privacy import OtelAttributeProfile
 from synapse_fleet.otel_receipt import (
     HubExportEvidence,
     OtelExportReceipt,
@@ -44,7 +45,9 @@ def test_receipt_binds_projection_hubs_roots_clocks_and_honest_flags(tmp_path: P
     document = receipt.to_dict()
 
     assert receipt.local_id == "fleet-observer"
+    assert receipt.schema_version == 2
     assert receipt.service_name == SERVICE_NAME
+    assert receipt.attribute_profile is OtelAttributeProfile.STRUCTURAL
     assert receipt.collector_base == COLLECTOR_BASE
     assert receipt.collector_traces_endpoint == TRACE_ENDPOINT
     assert receipt.span_count == 9
@@ -119,6 +122,25 @@ def test_builder_refuses_snapshot_projection_disagreement_and_empty_batch(tmp_pa
             collector_base=COLLECTOR_BASE,
             collector_traces_endpoint=TRACE_ENDPOINT,
         )
+    exposed_span = replace(
+        batch.projection.spans[0],
+        attributes=(*batch.projection.spans[0].attributes, ("synapse.owner", "agent-a")),
+    )
+    exposed = replace(
+        batch,
+        projection=replace(
+            batch.projection,
+            spans=(exposed_span, *batch.projection.spans[1:]),
+        ),
+    )
+    with pytest.raises(ReceiptIntegrityError, match="contains sensitive attributes"):
+        build_export_receipt(
+            snapshot,
+            exposed,
+            generated_at=NOW,
+            collector_base=COLLECTOR_BASE,
+            collector_traces_endpoint=TRACE_ENDPOINT,
+        )
 
 
 def test_decode_detects_body_tampering_and_exact_envelope(tmp_path: Path) -> None:
@@ -140,9 +162,28 @@ def test_decode_detects_body_tampering_and_exact_envelope(tmp_path: Path) -> Non
         decode_export_receipt(missing)
 
     wrong_schema = receipt.to_dict()
-    wrong_schema["schema_version"] = 2
+    wrong_schema["schema_version"] = 99
     with pytest.raises(ReceiptIntegrityError, match="schema version"):
         decode_export_receipt(wrong_schema)
+
+    invalid_profile = receipt.to_dict()
+    invalid_profile["attribute_profile"] = "full"
+    with pytest.raises(ReceiptIntegrityError, match="must be one of"):
+        decode_export_receipt(invalid_profile)
+
+
+def test_decoder_preserves_legacy_sensitive_receipt_semantics(tmp_path: Path) -> None:
+    """Keep schema-one receipts verifiable as pre-RC04 diagnostic exports."""
+    legacy = replace(
+        sample_receipt(tmp_path / "legacy"),
+        schema_version=1,
+        attribute_profile=OtelAttributeProfile.DIAGNOSTIC,
+    )
+    document = legacy.to_dict()
+
+    assert document["schema_version"] == 1
+    assert "attribute_profile" not in document
+    assert decode_export_receipt(document) == legacy
 
 
 @pytest.mark.parametrize(
@@ -152,6 +193,8 @@ def test_decode_detects_body_tampering_and_exact_envelope(tmp_path: Path) -> Non
         ("local_id", "", "non-blank string"),
         ("local_id", " ", "non-blank string"),
         ("generated_at", True, "finite number"),
+        ("schema_version", True, "schema version"),
+        ("attribute_profile", True, "must be one of"),
         ("span_count", True, "non-negative integer"),
         ("span_count", -1, "non-negative integer"),
         ("projection_sha256", "ABC", "64 lowercase"),
@@ -267,6 +310,22 @@ def test_decoder_refuses_non_list_hubs_and_inexact_hub_rows(tmp_path: Path) -> N
     ("mutate", "match"),
     (
         (lambda receipt: replace(receipt, service_name=" "), "non-blank"),
+        (lambda receipt: replace(receipt, schema_version=99), "schema version"),
+        (
+            lambda receipt: replace(
+                receipt,
+                attribute_profile=cast("OtelAttributeProfile", "full"),
+            ),
+            "attribute profile",
+        ),
+        (
+            lambda receipt: replace(
+                receipt,
+                schema_version=1,
+                attribute_profile=OtelAttributeProfile.STRUCTURAL,
+            ),
+            "legacy receipt schema implies",
+        ),
         (lambda receipt: replace(receipt, collector_base=""), "non-blank"),
         (lambda receipt: replace(receipt, span_count=0), "counts must be positive"),
         (lambda receipt: replace(receipt, skipped_events=-1), "non-negative integer"),

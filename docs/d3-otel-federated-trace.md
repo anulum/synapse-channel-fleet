@@ -33,9 +33,10 @@ The export and offline phases establish all of the following:
 5. at least one recorded cross-hub causal edge becomes a resolvable span link
    labelled `federation:<basis>`;
 6. Core's production exporter reports that it sent every projected span;
-7. the mode-`0600` receipt binds the projection digest, span-identity digest,
-   collector base and traces endpoint, service name, counts, and each hub's
-   cursor, event range, RFC 6962 root, freshness, and clock measurement; and
+7. the mode-`0600` receipt binds the bounded attribute profile, projection
+   digest, span-identity digest, collector base and traces endpoint, service
+   name, counts, and each hub's cursor, event range, RFC 6962 root, freshness,
+   and clock measurement; and
 8. the offline verdict binds that receipt to the exact raw OTLP request body
    captured at the collector boundary.
 
@@ -72,6 +73,23 @@ fragments, and pre-appended `/v1/traces` are refused. Raw tokens, token files,
 collector headers, arbitrary collector commands, and capture commands are not
 accepted. Configure and record the receiver outside the script.
 
+## Attribute privacy profiles
+
+Every export chooses one of two exact profiles. `structural` is the default and
+omits `synapse.owner`, `synapse.paths`, `synapse.text`, and
+`synapse.worktree` before the projection reaches Core's OTLP adapter. Stable
+hub/event/task identity, lifecycle status, kind, sequence, service, and causal
+links remain available for trace reconstruction.
+
+`diagnostic` explicitly opts in to those four potentially sensitive keys. Use
+it only for an owner-controlled collector and evidence directory after
+reviewing the source journals' data classification. There is no free-form or
+environment-selected profile. The exact profile is hashed into the export
+receipt, printed by online and offline commands, and rechecked against the raw
+collector protobuf. Schema-one receipts created before RC04 remain verifiable
+and are interpreted as the former diagnostic behavior; new receipts use schema
+two and always declare the profile.
+
 ## Phase 1 — sync and export
 
 Run on the Fleet host after both dedicated hubs are reachable:
@@ -85,6 +103,7 @@ demos/d3/otel_federated_trace.sh export \
   --hub hub-a \
   --hub hub-b \
   --service-name synapse-d3-federation \
+  --attribute-profile structural \
   --max-status-age 120 \
   --max-clock-skew 2 \
   --otel-timeout 10
@@ -98,8 +117,8 @@ count.
 
 Record the exact Fleet and Core versions, package and script commit, config
 SHA-256, hub startup records, command output, service name, collector endpoint,
-receipt SHA-256, and receipt mode. Do not publish the Fleet configuration or
-token files with the evidence package.
+attribute profile, receipt SHA-256, and receipt mode. Do not publish the Fleet
+configuration or token files with the evidence package.
 
 ## Collector-side raw capture
 
@@ -141,9 +160,10 @@ demos/d3/otel_federated_trace.sh offline \
 The output must not exist. The verifier parses the official OTLP protobuf,
 reconstructs Core's complete SDK-independent projection, requires exact receipt
 counts and service identity, checks every parent and link reference against the
-full batch, recomputes both the projection and span-identity digests, and
-records one finite offline clock measurement per receipt hub. Publication uses
-a new mode-`0600` file with file and directory fsync.
+full batch, enforces the receipt's attribute profile at the decoded protobuf
+boundary, recomputes both the projection and span-identity digests, and records
+one finite offline clock measurement per receipt hub. Publication uses a new
+mode-`0600` file with file and directory fsync.
 
 Inspect and hash the retained artefacts without modifying them:
 
@@ -159,6 +179,8 @@ The verdict intentionally records:
 ```text
 collector_protocol_capture_bound=true
 federated_trace_proven=true
+attribute_profile=structural
+sensitive_attributes_allowed=false
 physical_host_separation_proven=false
 collector_visualisation_proven=false
 ```
@@ -190,12 +212,14 @@ following applies:
   unsafe, or no recorded cross-hub link exists;
 - any peer lacks finite clock evidence or exceeds the selected skew bound;
 - the graph exceeds its node ceiling, the endpoint is unsafe, the service name
-  is blank, the collector rejects the batch, or Core reports a short export;
+  is blank, the attribute profile is outside the exact bounded set, the
+  collector rejects the batch, or Core reports a short export;
   or
 - the receipt target exists, becomes occupied, or cannot be persisted.
 
 The offline phase returns non-zero and publishes no verdict when the receipt or
 capture is unsafe, malformed, mismatched, duplicate-attributed, unresolved,
+violates the receipt's structural privacy profile,
 over-sized, not mode `0600`, or changes while read; a clock measurement is
 missing, repeated, unexpected, or non-finite; the interpreter lacks Fleet's
 `otel` dependencies; the host label is blank; or the output path is occupied.
@@ -205,7 +229,9 @@ missing, repeated, unexpected, or non-finite; the interpreter lacks Fleet's
 Automated acceptance starts two real Core hub subprocesses with separate event
 stores, records a cross-hub dependency, syncs both through the packaged Fleet
 binary, sends actual OTLP protobuf through Core's exporter to a loopback HTTP
-receiver, and binds the receiver's raw bytes offline. This is single-workstation
+receiver, proves the default protobuf omits all four sensitive keys, proves an
+explicit diagnostic export includes its populated fields, and binds the
+receiver's raw bytes offline. This is single-workstation
 implementation evidence, but it is **not** the final D3 physical or backend-view
 demonstration.
 

@@ -62,6 +62,10 @@ Contact: www.anulum.li | protoscience@anulum.li
   offline verifier reconstructs the complete Core projection from the
   collector's raw protobuf request, with exact attribute/status/link binding,
   parent/link resolution, and warning-visible clock measurements.
+  The bounded structural profile now omits owner, paths, free text, and
+  worktree by default at the protobuf boundary; diagnostic opt-in is explicit
+  and the selected profile is bound into schema-two receipts while legacy
+  schema-one receipts remain verifiable as diagnostic exports.
   Raw secrets, collector headers, and arbitrary collector/capture commands are
   refused. A real two-hub subprocess and loopback receiver replay is covered;
   physical-host and Grafana/Jaeger-view evidence remain explicitly false and

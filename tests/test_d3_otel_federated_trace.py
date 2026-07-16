@@ -60,6 +60,8 @@ def test_shipped_export_and_offline_phases_bind_real_collector_capture(tmp_path:
                     HUB_B,
                     "--hub",
                     HUB_A,
+                    "--attribute-profile",
+                    "structural",
                     "--fleet-bin",
                     str(FLEET_BIN),
                     "--timeout-seconds",
@@ -119,6 +121,8 @@ def test_shipped_export_and_offline_phases_bind_real_collector_capture(tmp_path:
     assert verdict["verdict"] == "collector-protocol-replay-passed"
     assert verdict["collector_protocol_capture_bound"] is True
     assert verdict["federated_trace_proven"] is True
+    assert verdict["attribute_profile"] == "structural"
+    assert verdict["sensitive_attributes_allowed"] is False
     assert verdict["federation_link_count"] >= 1
     assert verdict["physical_host_separation_proven"] is False
     assert verdict["collector_visualisation_proven"] is False

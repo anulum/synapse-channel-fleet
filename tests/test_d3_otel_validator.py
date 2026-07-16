@@ -10,89 +10,36 @@
 from __future__ import annotations
 
 import json
-import runpy
-import shutil
-import subprocess  # nosec B404
-import sys
-import time
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
-from typing import cast
 
 import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.trace.v1.trace_pb2 import Span, Status
 
+from d3_otel_validator_test_support import (
+    ValidEvidence,
+    copy_evidence,
+    run_validator,
+)
+from d3_otel_validator_test_support import (
+    valid_evidence as valid_evidence_fixture,  # noqa: F401 - pytest fixture discovery
+)
 from otel_test_support import (
-    FLEET_BIN,
     HUB_A,
     HUB_B,
-    ROOT,
-    capturing_collector,
-    write_federated_state,
 )
 from synapse_fleet.otel_receipt import span_identity_sha256
 from synapse_fleet.otel_receipt_io import read_export_receipt, write_export_receipt
 
-VALIDATOR_PATH = ROOT / "demos" / "d3" / "otel_federated_trace_validate.py"
-VALIDATOR = runpy.run_path(str(VALIDATOR_PATH))
-VALIDATOR_MAIN = cast("Callable[[], int]", VALIDATOR["main"])
 
-
-@dataclass(frozen=True)
-class ValidEvidence:
-    """One production receipt and its accepted raw OTLP request."""
-
-    receipt: Path
-    capture: Path
-
-
-@pytest.fixture(scope="module")
-def valid_evidence(tmp_path_factory: pytest.TempPathFactory) -> ValidEvidence:
-    """Create reusable validator input through the packaged export command."""
-    root = tmp_path_factory.mktemp("d3-otel-validator")
-    now = time.time()
-    state = root / "state"
-    write_federated_state(state, written_at=now, last_success_at=now)
-    receipt = root / "receipt.json"
-    capture = root / "request.pb"
-    with capturing_collector(capture) as collector:
-        result = subprocess.run(  # nosec B603
-            [
-                str(FLEET_BIN),
-                "otel",
-                "export",
-                "--state-dir",
-                str(state),
-                "--endpoint",
-                collector.base_url,
-                "--service-name",
-                "fleet-otel-validator",
-                "--receipt",
-                str(receipt),
-                "--require-federation-link",
-            ],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert receipt.is_file() and capture.is_file()
-    return ValidEvidence(receipt=receipt, capture=capture)
-
-
-def _copy_evidence(source: ValidEvidence, root: Path) -> ValidEvidence:
-    """Copy valid owner-only inputs before one corruption case."""
-    receipt = root / "receipt.json"
-    capture = root / "request.pb"
-    shutil.copyfile(source.receipt, receipt)
-    shutil.copyfile(source.capture, capture)
-    receipt.chmod(0o600)
-    capture.chmod(0o600)
-    return ValidEvidence(receipt=receipt, capture=capture)
+@pytest.fixture(name="valid_evidence")
+def _valid_evidence_alias(request: pytest.FixtureRequest) -> ValidEvidence:
+    """Expose the shared module-scoped fixture under its semantic name."""
+    evidence = request.getfixturevalue("valid_evidence_fixture")
+    if not isinstance(evidence, ValidEvidence):
+        raise TypeError("shared valid-evidence fixture returned an invalid value")
+    return evidence
 
 
 def _request(path: Path) -> ExportTraceServiceRequest:
@@ -116,31 +63,6 @@ def _write_request(path: Path, request: ExportTraceServiceRequest) -> None:
     """Replace one test capture with mutated official protobuf bytes."""
     path.write_bytes(request.SerializeToString())
     path.chmod(0o600)
-
-
-def _run_validator(
-    monkeypatch: pytest.MonkeyPatch,
-    evidence: ValidEvidence,
-    out: Path,
-    *extra: str,
-    clock_specs: tuple[str, ...] = (f"{HUB_A}=0", f"{HUB_B}=0"),
-    host_label: str = "collector-host",
-) -> int:
-    """Invoke the production validator main against explicit evidence paths."""
-    arguments = [
-        str(VALIDATOR_PATH),
-        "--receipt",
-        str(evidence.receipt),
-        "--collector-capture",
-        str(evidence.capture),
-        "--host-label",
-        host_label,
-    ]
-    for spec in clock_specs:
-        arguments.extend(("--clock-skew", spec))
-    arguments.extend(("--out", str(out), *extra))
-    monkeypatch.setattr(sys, "argv", arguments)
-    return VALIDATOR_MAIN()
 
 
 def _adjust_identity_receipt(
@@ -173,9 +95,9 @@ def test_direct_validator_records_clock_warning_and_honest_flags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify the public script main and its warning-visible verdict."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     out = tmp_path / "verdict.json"
-    code = _run_validator(
+    code = run_validator(
         monkeypatch,
         evidence,
         out,
@@ -189,6 +111,8 @@ def test_direct_validator_records_clock_warning_and_honest_flags(
     assert verdict["clock_warnings"] == [f"{HUB_A} offline clock skew +1.500000s exceeds 1.000000s"]
     assert verdict["collector_protocol_capture_bound"] is True
     assert verdict["federated_trace_proven"] is True
+    assert verdict["attribute_profile"] == "structural"
+    assert verdict["sensitive_attributes_allowed"] is False
     assert verdict["physical_host_separation_proven"] is False
     assert verdict["collector_visualisation_proven"] is False
 
@@ -202,7 +126,7 @@ def test_validator_refuses_unsafe_or_malformed_evidence_files(
     failure: str,
 ) -> None:
     """Reject unsafe receipt/capture modes and invalid protocol bytes."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     if failure == "receipt-mode":
         evidence.receipt.chmod(0o644)
     elif failure == "capture-mode":
@@ -215,7 +139,7 @@ def test_validator_refuses_unsafe_or_malformed_evidence_files(
         evidence.capture.chmod(0o600)
 
     out = tmp_path / "verdict.json"
-    assert _run_validator(monkeypatch, evidence, out) == 2
+    assert run_validator(monkeypatch, evidence, out) == 2
     assert "error:" in capsys.readouterr().err
     assert not out.exists()
 
@@ -237,7 +161,7 @@ def test_validator_refuses_span_count_and_identity_corruption(
     message: str,
 ) -> None:
     """Reject missing spans, malformed ids, and global identity collisions."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     request = _request(evidence.capture)
     spans = _spans(request)
     if failure == "span-count":
@@ -249,7 +173,7 @@ def test_validator_refuses_span_count_and_identity_corruption(
         spans[1].span_id = spans[0].span_id
     _write_request(evidence.capture, request)
 
-    assert _run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
+    assert run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
     assert message in capsys.readouterr().err
 
 
@@ -270,7 +194,7 @@ def test_validator_refuses_resource_service_corruption(
     message: str,
 ) -> None:
     """Require one exact service identity on every resource envelope."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     request = _request(evidence.capture)
     attributes = request.resource_spans[0].resource.attributes
     service = next(attribute for attribute in attributes if attribute.key == "service.name")
@@ -283,8 +207,27 @@ def test_validator_refuses_resource_service_corruption(
         duplicate.CopyFrom(service)
     _write_request(evidence.capture, request)
 
-    assert _run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
+    assert run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
     assert message in capsys.readouterr().err
+
+
+def test_validator_rejects_sensitive_keys_in_structural_capture(
+    tmp_path: Path,
+    valid_evidence: ValidEvidence,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Enforce default privacy on the raw collector protobuf boundary."""
+    evidence = copy_evidence(valid_evidence, tmp_path)
+    request = _request(evidence.capture)
+    claim = next(span for span in _spans(request) if span.name == "claim consumer")
+    attribute = claim.attributes.add()
+    attribute.key = "synapse.owner"
+    attribute.value.string_value = "unexpected-seat"
+    _write_request(evidence.capture, request)
+
+    assert run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
+    assert "structural OTel projection contains sensitive attributes" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -308,7 +251,7 @@ def test_validator_refuses_receipt_to_capture_semantic_mismatch(
     message: str,
 ) -> None:
     """Bind hub, trace, link, and stable identity semantics to the receipt."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     request = _request(evidence.capture)
     spans = _spans(request)
     if failure == "hub":
@@ -350,7 +293,7 @@ def test_validator_refuses_receipt_to_capture_semantic_mismatch(
         spans[0].status.code = Status.STATUS_CODE_ERROR
     _write_request(evidence.capture, request)
 
-    assert _run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
+    assert run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
     assert message in capsys.readouterr().err
 
 
@@ -363,7 +306,7 @@ def test_validator_refuses_unresolved_parent_or_link_context(
     failure: str,
 ) -> None:
     """Require every OTel reference to resolve within the accepted batch."""
-    copied = _copy_evidence(valid_evidence, tmp_path)
+    copied = copy_evidence(valid_evidence, tmp_path)
     request = _request(copied.capture)
     spans = _spans(request)
     receipt = copied.receipt
@@ -381,7 +324,7 @@ def test_validator_refuses_unresolved_parent_or_link_context(
     _write_request(copied.capture, request)
     evidence = ValidEvidence(receipt=receipt, capture=copied.capture)
 
-    assert _run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
+    assert run_validator(monkeypatch, evidence, tmp_path / "verdict.json") == 2
     assert f"collector {failure}" in capsys.readouterr().err
 
 
@@ -403,8 +346,8 @@ def test_validator_refuses_incomplete_ambiguous_or_nonfinite_clocks(
     clock_specs: tuple[str, ...],
 ) -> None:
     """Require exactly one finite offline measurement for every receipt hub."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
-    code = _run_validator(
+    evidence = copy_evidence(valid_evidence, tmp_path)
+    code = run_validator(
         monkeypatch,
         evidence,
         tmp_path / "verdict.json",
@@ -432,8 +375,8 @@ def test_validator_refuses_invalid_threshold_or_host_label(
     message: str,
 ) -> None:
     """Reject non-finite bounds and unidentifiable capture hosts."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
-    code = _run_validator(
+    evidence = copy_evidence(valid_evidence, tmp_path)
+    code = run_validator(
         monkeypatch,
         evidence,
         tmp_path / "verdict.json",
@@ -451,10 +394,10 @@ def test_validator_preserves_existing_output_and_refuses_symlinked_parent(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Keep existing or redirected verdict targets untouched."""
-    evidence = _copy_evidence(valid_evidence, tmp_path)
+    evidence = copy_evidence(valid_evidence, tmp_path)
     existing = tmp_path / "existing.json"
     existing.write_text("keep", encoding="utf-8")
-    assert _run_validator(monkeypatch, evidence, existing) == 2
+    assert run_validator(monkeypatch, evidence, existing) == 2
     assert existing.read_text(encoding="utf-8") == "keep"
     assert "new-only create" in capsys.readouterr().err
 
@@ -462,6 +405,6 @@ def test_validator_preserves_existing_output_and_refuses_symlinked_parent(
     real.mkdir()
     alias = tmp_path / "alias"
     alias.symlink_to(real, target_is_directory=True)
-    assert _run_validator(monkeypatch, evidence, alias / "verdict.json") == 2
+    assert run_validator(monkeypatch, evidence, alias / "verdict.json") == 2
     assert "real existing directory" in capsys.readouterr().err
     assert not (real / "verdict.json").exists()

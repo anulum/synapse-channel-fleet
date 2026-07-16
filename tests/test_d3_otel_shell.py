@@ -95,6 +95,27 @@ def test_export_refuses_unsafe_or_duplicate_hub_id() -> None:
     assert "unsafe hub id" in unsafe.stderr
 
 
+def test_export_accepts_only_bounded_attribute_profiles() -> None:
+    """Reject an unbounded sensitive-data mode before sync or export starts."""
+    invalid = _run(
+        "export",
+        "--hub",
+        "hub-a",
+        "--hub",
+        "hub-b",
+        "--fleet-bin",
+        "/usr/bin/true",
+        "--attribute-profile",
+        "full",
+    )
+    assert invalid.returncode == 2
+    assert "must be structural or diagnostic" in invalid.stderr
+
+    foreign = _run("offline", "--attribute-profile", "diagnostic")
+    assert foreign.returncode == 2
+    assert "is not valid for offline" in foreign.stderr
+
+
 def test_offline_refuses_interpreter_without_fleet_otel_dependencies(tmp_path: Path) -> None:
     """Give a bounded dependency error before invoking the verifier."""
     result = _run(
@@ -125,5 +146,7 @@ def test_help_names_interpreter_and_evidence_boundaries() -> None:
     assert result.returncode == 0
     prose = " ".join(result.stdout.split())
     assert "--python-bin" in result.stdout
+    assert "--attribute-profile structural|diagnostic" in result.stdout
+    assert "structural profile is the default" in prose
     assert "installed Fleet package and its otel extra" in result.stdout
     assert "Raw tokens, token files, arbitrary collector commands" in prose

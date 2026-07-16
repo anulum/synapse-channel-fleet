@@ -28,9 +28,17 @@ from synapse_channel.core.causality_otel import OtelProjection, projection_to_js
 
 from synapse_fleet.federated_otel import FederatedOtelBatch
 from synapse_fleet.otel_journal import FederatedJournalSnapshot
+from synapse_fleet.otel_privacy import (
+    OtelAttributeProfile,
+    parse_otel_attribute_profile,
+    validate_projection_privacy,
+)
 
-RECEIPT_SCHEMA_VERSION = 1
+RECEIPT_SCHEMA_VERSION = 2
 """Current federated OTel export-receipt schema."""
+
+_LEGACY_RECEIPT_SCHEMA_VERSION = 1
+_SUPPORTED_RECEIPT_SCHEMAS = frozenset({_LEGACY_RECEIPT_SCHEMA_VERSION, RECEIPT_SCHEMA_VERSION})
 
 _HEX = frozenset("0123456789abcdef")
 
@@ -68,9 +76,11 @@ class HubExportEvidence:
 class OtelExportReceipt:
     """A self-verifying record of one accepted OTLP trace push."""
 
+    schema_version: int
     generated_at: float
     local_id: str
     service_name: str
+    attribute_profile: OtelAttributeProfile
     collector_base: str
     collector_traces_endpoint: str
     span_count: int
@@ -86,8 +96,8 @@ class OtelExportReceipt:
 
     def body(self) -> dict[str, object]:
         """Return every hashed receipt field except the self-digest."""
-        return {
-            "schema_version": RECEIPT_SCHEMA_VERSION,
+        body: dict[str, object] = {
+            "schema_version": self.schema_version,
             "generated_at": self.generated_at,
             "local_id": self.local_id,
             "service_name": self.service_name,
@@ -104,6 +114,9 @@ class OtelExportReceipt:
             "physical_host_separation_proven": self.physical_host_separation_proven,
             "collector_visualisation_proven": self.collector_visualisation_proven,
         }
+        if self.schema_version >= RECEIPT_SCHEMA_VERSION:
+            body["attribute_profile"] = self.attribute_profile.value
+        return body
 
     def to_dict(self) -> dict[str, object]:
         """Return the complete self-verifying JSON envelope."""
@@ -157,6 +170,10 @@ def build_export_receipt(
         raise ReceiptIntegrityError("journal and OTel graph event counts disagree")
     if not batch.projection.spans or not batch.projection.trace_count:
         raise ReceiptIntegrityError("refusing an empty federated OTel export receipt")
+    try:
+        validate_projection_privacy(batch.projection, batch.attribute_profile)
+    except ValueError as exc:
+        raise ReceiptIntegrityError(str(exc)) from None
     hubs = tuple(
         HubExportEvidence(
             hub_id=hub.hub_id,
@@ -172,9 +189,11 @@ def build_export_receipt(
         for hub in snapshot.hubs
     )
     receipt = OtelExportReceipt(
+        schema_version=RECEIPT_SCHEMA_VERSION,
         generated_at=receipt_time,
         local_id=snapshot.local_id,
         service_name=batch.projection.service_name,
+        attribute_profile=batch.attribute_profile,
         collector_base=collector_base,
         collector_traces_endpoint=collector_traces_endpoint,
         span_count=len(batch.projection.spans),
@@ -203,7 +222,7 @@ def build_export_receipt(
 
 
 def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
-    """Decode an exact version-one mapping and verify its self-digest.
+    """Decode a supported exact mapping and verify its self-digest.
 
     Parameters
     ----------
@@ -220,7 +239,7 @@ def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
     ReceiptIntegrityError
         If fields, schema, cross-field invariants, or self-digest fail.
     """
-    expected = {
+    common_fields = {
         "schema_version",
         "generated_at",
         "local_id",
@@ -239,16 +258,38 @@ def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
         "collector_visualisation_proven",
         "receipt_sha256",
     }
-    if set(document) != expected or document.get("schema_version") != RECEIPT_SCHEMA_VERSION:
+    schema_version = document.get("schema_version")
+    if (
+        isinstance(schema_version, bool)
+        or not isinstance(schema_version, int)
+        or schema_version not in _SUPPORTED_RECEIPT_SCHEMAS
+    ):
         raise ReceiptIntegrityError("receipt envelope fields or schema version are invalid")
+    expected = (
+        common_fields
+        if schema_version == _LEGACY_RECEIPT_SCHEMA_VERSION
+        else common_fields | {"attribute_profile"}
+    )
+    if set(document) != expected:
+        raise ReceiptIntegrityError("receipt envelope fields or schema version are invalid")
+    try:
+        attribute_profile = (
+            OtelAttributeProfile.DIAGNOSTIC
+            if schema_version == _LEGACY_RECEIPT_SCHEMA_VERSION
+            else parse_otel_attribute_profile(document["attribute_profile"])
+        )
+    except ValueError as exc:
+        raise ReceiptIntegrityError(str(exc)) from None
     raw_hubs = document["hubs"]
     if not isinstance(raw_hubs, list):
         raise ReceiptIntegrityError("receipt hubs must be a list")
     hubs = tuple(_hub_from_mapping(item) for item in raw_hubs)
     receipt = OtelExportReceipt(
+        schema_version=schema_version,
         generated_at=_finite(document["generated_at"], "receipt generated_at"),
         local_id=_text(document["local_id"], "receipt local_id"),
         service_name=_text(document["service_name"], "receipt service_name"),
+        attribute_profile=attribute_profile,
         collector_base=_text(document["collector_base"], "receipt collector_base"),
         collector_traces_endpoint=_text(
             document["collector_traces_endpoint"], "receipt traces endpoint"
@@ -323,6 +364,17 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
     ReceiptIntegrityError
         If any field or relation is invalid.
     """
+    if receipt.schema_version not in _SUPPORTED_RECEIPT_SCHEMAS:
+        raise ReceiptIntegrityError("receipt schema version is invalid")
+    if not isinstance(receipt.attribute_profile, OtelAttributeProfile):
+        raise ReceiptIntegrityError("receipt attribute profile is invalid")
+    if (
+        receipt.schema_version == _LEGACY_RECEIPT_SCHEMA_VERSION
+        and receipt.attribute_profile is not OtelAttributeProfile.DIAGNOSTIC
+    ):
+        raise ReceiptIntegrityError(
+            "legacy receipt schema implies the diagnostic attribute profile"
+        )
     _finite(receipt.generated_at, "receipt generated_at")
     _text(receipt.local_id, "receipt local_id")
     _text(receipt.service_name, "receipt service name")

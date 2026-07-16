@@ -29,6 +29,7 @@ from synapse_fleet.federated_otel import (
     build_federated_otel_projection,
     span_id_for_hub_event,
 )
+from synapse_fleet.otel_privacy import SENSITIVE_SPAN_ATTRIBUTES, OtelAttributeProfile
 
 
 def test_projection_preserves_global_identity_and_cross_hub_dependency() -> None:
@@ -204,3 +205,37 @@ def test_global_span_id_is_stable_lowercase_hex_and_hub_separated() -> None:
     assert first == span_id_for_hub_event(HUB_A, 1)
     assert first != span_id_for_hub_event(HUB_B, 1)
     assert re.fullmatch(r"[0-9a-f]{16}", first)
+
+
+def test_default_projection_omits_sensitive_attributes() -> None:
+    """Keep owner, path, free-text, and worktree data out by default."""
+    batch = build_federated_otel_projection(federated_logs(), service_name="fleet-demo")
+    event_spans = [span for span in batch.projection.spans if span.parent_span_id_hex]
+
+    assert batch.attribute_profile is OtelAttributeProfile.STRUCTURAL
+    for span in event_spans:
+        keys = {key for key, _value in span.attributes}
+        assert keys.isdisjoint(SENSITIVE_SPAN_ATTRIBUTES)
+        assert {"synapse.hub_id", "synapse.task_id"} <= keys
+
+
+def test_diagnostic_projection_explicitly_includes_sensitive_attributes() -> None:
+    """Permit the bounded diagnostic fields only after explicit selection."""
+    batch = build_federated_otel_projection(
+        federated_logs(),
+        service_name="fleet-demo",
+        attribute_profile=OtelAttributeProfile.DIAGNOSTIC,
+    )
+    claim = next(span for span in batch.projection.spans if span.name == "claim consumer")
+    attributes = dict(claim.attributes)
+
+    assert batch.attribute_profile is OtelAttributeProfile.DIAGNOSTIC
+    assert attributes["synapse.owner"] == "agent-b"
+    assert attributes["synapse.paths"] == "src/b.py"
+    assert attributes["synapse.worktree"] == "main"
+
+
+def test_projection_refuses_unbounded_attribute_profile() -> None:
+    """Reject a programmatic profile outside the documented finite set."""
+    with pytest.raises(ValueError, match="must be one of"):
+        build_federated_otel_projection(federated_logs(), attribute_profile="full")

@@ -32,6 +32,10 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 
 from synapse_fleet.otel_capture import OtelCaptureError, decode_captured_projection
+from synapse_fleet.otel_privacy import (
+    OtelAttributeProfile,
+    validate_projection_privacy,
+)
 from synapse_fleet.otel_receipt import (
     ReceiptIntegrityError,
     projection_sha256,
@@ -117,6 +121,10 @@ def verify_capture(args: argparse.Namespace) -> dict[str, object]:
     if span_identity_sha256(rows) != receipt.span_identity_sha256:
         raise D3OtelEvidenceError("collector span-identity SHA-256 does not match receipt")
     _verify_references(spans, set(captured.identities))
+    try:
+        validate_projection_privacy(captured.projection, receipt.attribute_profile)
+    except ValueError as exc:
+        raise D3OtelEvidenceError(str(exc)) from None
     if projection_sha256(captured.projection) != receipt.projection_sha256:
         raise D3OtelEvidenceError("collector projection SHA-256 does not match receipt")
 
@@ -136,6 +144,10 @@ def verify_capture(args: argparse.Namespace) -> dict[str, object]:
         "verdict": "collector-protocol-replay-passed",
         "host_label": host_label,
         "service_name": receipt.service_name,
+        "attribute_profile": receipt.attribute_profile.value,
+        "sensitive_attributes_allowed": (
+            receipt.attribute_profile is OtelAttributeProfile.DIAGNOSTIC
+        ),
         "collector_base": receipt.collector_base,
         "hubs": [
             {

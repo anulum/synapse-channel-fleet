@@ -24,6 +24,7 @@ from otel_test_support import (
     seed_cross_hub_dependency,
     write_live_fleet_config,
 )
+from synapse_fleet.otel_privacy import SENSITIVE_SPAN_ATTRIBUTES, OtelAttributeProfile
 from synapse_fleet.otel_receipt_io import read_export_receipt
 
 
@@ -84,6 +85,10 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
         for span in scope.spans
     ]
     assert {span.name for span in spans} >= {"producer", "consumer", "claim consumer"}
+    assert all(
+        SENSITIVE_SPAN_ATTRIBUTES.isdisjoint({attribute.key for attribute in span.attributes})
+        for span in spans
+    )
     consumer_claim = next(span for span in spans if span.name == "claim consumer")
     relations = {
         attribute.value.string_value
@@ -97,6 +102,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
     assert tuple(hub.hub_id for hub in receipt.hubs) == (HUB_A, HUB_B)
     assert receipt.span_count == len(spans)
     assert receipt.federation_link_count >= 1
+    assert receipt.attribute_profile is OtelAttributeProfile.STRUCTURAL
     assert receipt.physical_host_separation_proven is False
     assert receipt.collector_visualisation_proven is False
 
@@ -120,4 +126,52 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
         timeout=20,
     )
     assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert "profile=structural" in verified.stdout
     assert "physical=false visualisation=false" in verified.stdout
+
+    diagnostic_receipt_path = tmp_path / "otel-diagnostic-receipt.json"
+    with capturing_collector() as diagnostic_collector:
+        diagnostic_export = subprocess.run(  # nosec B603
+            [
+                str(FLEET_BIN),
+                "otel",
+                "export",
+                "--state-dir",
+                str(state_dir),
+                "--endpoint",
+                diagnostic_collector.base_url,
+                "--receipt",
+                str(diagnostic_receipt_path),
+                "--require-federation-link",
+                "--attribute-profile",
+                "diagnostic",
+            ],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    assert diagnostic_export.returncode == 0, diagnostic_export.stdout + diagnostic_export.stderr
+    diagnostic_request = ExportTraceServiceRequest.FromString(
+        diagnostic_collector.requests["/v1/traces"][1]
+    )
+    diagnostic_spans = [
+        span
+        for resource in diagnostic_request.resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    ]
+    diagnostic_claim = next(span for span in diagnostic_spans if span.name == "claim consumer")
+    diagnostic_attributes = {
+        attribute.key: attribute.value.string_value for attribute in diagnostic_claim.attributes
+    }
+    assert diagnostic_attributes["synapse.owner"] == "agent-b"
+    assert diagnostic_attributes["synapse.paths"] == "src/b.py"
+    assert "synapse.text" not in diagnostic_attributes
+    assert "synapse.worktree" not in diagnostic_attributes
+    assert (
+        read_export_receipt(diagnostic_receipt_path).attribute_profile
+        is OtelAttributeProfile.DIAGNOSTIC
+    )

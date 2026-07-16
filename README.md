@@ -201,9 +201,12 @@ then Core's production OTLP/HTTP exporter and an offline binding between the
 new owner-only export receipt and the collector's raw protobuf request. Stable
 event span ids include each authoring hub, and recorded cross-hub causes become
 resolvable `federation:<basis>` links. The automated real-hub replay proves the
-protocol path; physical host separation and a Grafana/Jaeger view remain open
-and are recorded as false in local receipts and verdicts. Deployment, raw
-capture, clock, custody, and failure boundaries are documented in
+protocol path. Event spans use the bounded `structural` profile by default, so
+owner, path, free-text, and worktree attributes are omitted from the actual
+OTLP protobuf; an explicit `diagnostic` profile opts in and is bound into the
+receipt. Physical host separation and a Grafana/Jaeger view remain open and are
+recorded as false in local receipts and verdicts. Deployment, raw capture,
+privacy profiles, clock, custody, and failure boundaries are documented in
 [D3 federated OpenTelemetry trace](docs/d3-otel-federated-trace.md).
 
 `sync status` reports `caught_up`, the exhausted budget (when partial), and

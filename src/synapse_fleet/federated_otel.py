@@ -47,6 +47,12 @@ from synapse_channel.core.causality_otel import (
 from synapse_channel.core.lifecycle import TaskStatus
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.otel_privacy import (
+    SENSITIVE_SPAN_ATTRIBUTES,
+    OtelAttributeProfile,
+    parse_otel_attribute_profile,
+)
+
 _FEDERATED_EVENT_DOMAIN = b"synapse-fleet:otel:event:"
 
 
@@ -64,12 +70,15 @@ class FederatedOtelBatch:
         Coordination events represented by the federated graph.
     federation_link_count : int
         Span links whose endpoints different hubs authored.
+    attribute_profile : OtelAttributeProfile
+        Bounded privacy profile applied to every event span.
     """
 
     projection: OtelProjection
     hubs: tuple[str, ...]
     event_count: int
     federation_link_count: int
+    attribute_profile: OtelAttributeProfile
 
 
 def span_id_for_hub_event(hub_id: str, seq: int) -> str:
@@ -104,6 +113,7 @@ def build_federated_otel_projection(
     logs: Mapping[str, Sequence[StoredEvent]],
     *,
     service_name: str = SERVICE_NAME,
+    attribute_profile: OtelAttributeProfile | str = OtelAttributeProfile.STRUCTURAL,
 ) -> FederatedOtelBatch:
     """Project complete peer logs onto one federated OTel batch.
 
@@ -114,6 +124,10 @@ def build_federated_otel_projection(
         event kinds are excluded exactly as Core's single-hub OTel command does.
     service_name : str, optional
         Non-empty OTel ``service.name`` stamped on every span.
+    attribute_profile : OtelAttributeProfile | str, optional
+        Bounded event-span privacy profile. ``structural`` is the default;
+        ``diagnostic`` explicitly includes owner, path, free-text, and
+        worktree fields.
 
     Returns
     -------
@@ -123,8 +137,8 @@ def build_federated_otel_projection(
     Raises
     ------
     ValueError
-        If fewer than two hubs are supplied, a hub id or service name is
-        invalid, or Core refuses the merged log.
+        If fewer than two hubs are supplied, a hub id, service name, or
+        attribute profile is invalid, or Core refuses the merged log.
     """
     clean_service = service_name.strip()
     if not clean_service:
@@ -133,6 +147,7 @@ def build_federated_otel_projection(
         raise ValueError("federated OTel export requires at least two hub logs")
     if any(not isinstance(hub_id, str) or not hub_id or "\x00" in hub_id for hub_id in logs):
         raise ValueError("federated OTel hub ids must be non-empty strings without NUL")
+    selected_profile = parse_otel_attribute_profile(attribute_profile)
 
     selected = {
         hub_id: tuple(event for event in events if event.kind in GRAPH_KINDS)
@@ -157,7 +172,15 @@ def build_federated_otel_projection(
             federation_links += sum(
                 link.relation.startswith(f"{FEDERATION}:") for link in node_links
             )
-            spans.append(_event_span(task_id, node, node_links, clean_service))
+            spans.append(
+                _event_span(
+                    task_id,
+                    node,
+                    node_links,
+                    clean_service,
+                    attribute_profile=selected_profile,
+                )
+            )
 
     return FederatedOtelBatch(
         projection=OtelProjection(
@@ -170,6 +193,7 @@ def build_federated_otel_projection(
         hubs=graph.hubs,
         event_count=len(graph.nodes),
         federation_link_count=federation_links,
+        attribute_profile=selected_profile,
     )
 
 
@@ -229,9 +253,28 @@ def _event_span(
     node: FederatedNode,
     links: tuple[SpanLinkRecord, ...],
     service_name: str,
+    *,
+    attribute_profile: OtelAttributeProfile,
 ) -> OtelSpanRecord:
     """Build one globally identified coordination-event point span."""
     timestamp = _nanoseconds(node.ts)
+    attributes: list[tuple[str, str]] = [
+        ("service.name", service_name),
+        ("synapse.federated", "true"),
+        ("synapse.hub_id", node.hub_id),
+        ("synapse.kind", node.kind),
+        ("synapse.seq", str(node.seq)),
+        ("synapse.status", node.status),
+        ("synapse.task_id", task_id),
+    ]
+    if attribute_profile is OtelAttributeProfile.DIAGNOSTIC:
+        diagnostic = {
+            "synapse.owner": node.owner,
+            "synapse.paths": ",".join(node.paths),
+            "synapse.text": node.text,
+            "synapse.worktree": node.worktree,
+        }
+        attributes.extend((key, diagnostic[key]) for key in sorted(SENSITIVE_SPAN_ATTRIBUTES))
     return OtelSpanRecord(
         trace_id_hex=trace_id_for_task(task_id),
         span_id_hex=span_id_for_hub_event(node.hub_id, node.seq),
@@ -239,19 +282,7 @@ def _event_span(
         name=f"{node.kind} {task_id}",
         start_ns=timestamp,
         end_ns=timestamp,
-        attributes=_attributes(
-            ("service.name", service_name),
-            ("synapse.federated", "true"),
-            ("synapse.hub_id", node.hub_id),
-            ("synapse.kind", node.kind),
-            ("synapse.owner", node.owner),
-            ("synapse.paths", ",".join(node.paths)),
-            ("synapse.seq", str(node.seq)),
-            ("synapse.status", node.status),
-            ("synapse.task_id", task_id),
-            ("synapse.text", node.text),
-            ("synapse.worktree", node.worktree),
-        ),
+        attributes=_attributes(*attributes),
         links=links,
         status=_span_status(node.status),
     )

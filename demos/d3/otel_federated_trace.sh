@@ -23,9 +23,10 @@ source "$OTEL_DEMO_COMMON"
 
 export_phase() {
     assert_allowed export fleet_config state_dir collector_endpoint receipt hub service_name \
-        max_status_age max_clock_skew otel_timeout fleet_bin timeout_seconds
+        attribute_profile max_status_age max_clock_skew otel_timeout fleet_bin timeout_seconds
     configure_fleet
     validate_hubs
+    validate_attribute_profile
     [[ -f "$FLEET_CONFIG" && ! -L "$FLEET_CONFIG" ]] \
         || die "--fleet-config must be a regular non-symlink file"
     [[ -n "$STATE_DIR" ]] || die "--state-dir is required"
@@ -43,7 +44,7 @@ export_phase() {
         otel export --state-dir "$STATE_DIR" --endpoint "$COLLECTOR_ENDPOINT"
         --receipt "$RECEIPT" --timeout "$OTEL_TIMEOUT"
         --max-status-age "$MAX_STATUS_AGE" --max-clock-skew "$MAX_CLOCK_SKEW"
-        --require-federation-link
+        --require-federation-link --attribute-profile "$ATTRIBUTE_PROFILE"
     )
     if [[ -n "$SERVICE_NAME" ]]; then
         export_args+=(--service-name "$SERVICE_NAME")

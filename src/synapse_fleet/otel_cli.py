@@ -30,6 +30,11 @@ from synapse_fleet.otel_journal import (
     DEFAULT_MAX_STATUS_AGE_SECONDS,
     load_federated_journal,
 )
+from synapse_fleet.otel_privacy import (
+    OTEL_ATTRIBUTE_PROFILE_VALUES,
+    OtelAttributeProfile,
+    parse_otel_attribute_profile,
+)
 from synapse_fleet.otel_receipt import ReceiptIntegrityError, build_export_receipt
 from synapse_fleet.otel_receipt_io import (
     preflight_export_receipt,
@@ -80,6 +85,15 @@ def configure_otel_parser(
         "--require-federation-link",
         action="store_true",
         help="refuse unless at least one recorded cross-hub edge becomes a span link",
+    )
+    export.add_argument(
+        "--attribute-profile",
+        choices=OTEL_ATTRIBUTE_PROFILE_VALUES,
+        default=OtelAttributeProfile.STRUCTURAL.value,
+        help=(
+            "bounded event-span attributes: structural (default, omits "
+            "owner/paths/text/worktree) or explicit diagnostic opt-in"
+        ),
     )
     export.add_argument("--json", action="store_true", help="render the complete receipt JSON")
 
@@ -194,7 +208,12 @@ def _run_export(
         max_clock_skew=args.max_clock_skew,
         clock=clock,
     )
-    batch = build_federated_otel_projection(snapshot.logs(), service_name=service_name)
+    attribute_profile = parse_otel_attribute_profile(args.attribute_profile)
+    batch = build_federated_otel_projection(
+        snapshot.logs(),
+        service_name=service_name,
+        attribute_profile=attribute_profile,
+    )
     if args.require_federation_link and batch.federation_link_count == 0:
         raise ReceiptIntegrityError("no recorded cross-hub edge became an OTel span link")
     exported = pusher(batch.projection, trace_endpoint, timeout=timeout)
@@ -214,7 +233,8 @@ def _run_export(
         print(
             f"federated OTel export: {receipt.span_count} spans / "
             f"{receipt.trace_count} traces / {receipt.federation_link_count} federation links "
-            f"from {len(receipt.hubs)} hubs -> {trace_endpoint}; receipt={args.receipt}"
+            f"from {len(receipt.hubs)} hubs -> {trace_endpoint}; "
+            f"profile={receipt.attribute_profile.value}; receipt={args.receipt}"
         )
     return 0
 
@@ -241,7 +261,7 @@ def _run_verify(args: argparse.Namespace) -> int:
         print(
             f"verified federated OTel receipt: hubs={len(receipt.hubs)} "
             f"spans={receipt.span_count} links={receipt.federation_link_count} "
-            "physical=false visualisation=false"
+            f"profile={receipt.attribute_profile.value} physical=false visualisation=false"
         )
     return 0
 

@@ -21,6 +21,7 @@ from synapse_channel.core.journal import EventKind
 from otel_test_support import HUB_A, HUB_B, NOW, stored, write_federated_state
 from synapse_fleet.fleet_cli_parser import build_parser
 from synapse_fleet.otel_cli import _positive_finite, collector_trace_endpoint, run_otel_command
+from synapse_fleet.otel_privacy import SENSITIVE_SPAN_ATTRIBUTES, OtelAttributeProfile
 from synapse_fleet.otel_receipt_io import read_export_receipt, write_export_receipt
 
 
@@ -52,6 +53,9 @@ def test_export_pushes_exact_projection_then_publishes_receipt(
     def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
         seen.append((endpoint, timeout, len(projection.spans)))
         assert projection.service_name == "synapse-channel-fleet"
+        assert all(
+            SENSITIVE_SPAN_ATTRIBUTES.isdisjoint(dict(span.attributes)) for span in projection.spans
+        )
         return len(projection.spans)
 
     code = run_otel_command(
@@ -65,10 +69,40 @@ def test_export_pushes_exact_projection_then_publishes_receipt(
     receipt = read_export_receipt(receipt_path)
     assert receipt.span_count == 9
     assert receipt.federation_link_count == 1
+    assert receipt.attribute_profile is OtelAttributeProfile.STRUCTURAL
     assert receipt.collector_base == "http://collector.test:4318/tenant"
     output = capsys.readouterr().out
     assert "9 spans / 2 traces / 1 federation links" in output
+    assert "profile=structural" in output
     assert "physical" not in output
+
+
+def test_diagnostic_profile_is_explicit_and_receipt_bound(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Carry the explicit diagnostic opt-in through push and receipt output."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    receipt_path = tmp_path / "receipt.json"
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert endpoint.endswith("/v1/traces") and timeout > 0
+        claim = next(span for span in projection.spans if span.name == "claim consumer")
+        assert dict(claim.attributes)["synapse.owner"] == "agent-b"
+        return len(projection.spans)
+
+    args = _export_args(
+        state,
+        receipt_path,
+        "--attribute-profile",
+        "diagnostic",
+    )
+    assert run_otel_command(args, clock=lambda: NOW, pusher=push) == 0
+
+    receipt = read_export_receipt(receipt_path)
+    assert receipt.attribute_profile is OtelAttributeProfile.DIAGNOSTIC
+    assert "profile=diagnostic" in capsys.readouterr().out
 
 
 def test_json_export_prints_the_same_published_receipt(
@@ -246,7 +280,9 @@ def test_offline_verify_enforces_exact_hubs_and_federation_link(
     )
 
     assert run_otel_command(verify) == 0
-    assert "physical=false visualisation=false" in capsys.readouterr().out
+    verify_output = capsys.readouterr().out
+    assert "profile=structural" in verify_output
+    assert "physical=false visualisation=false" in verify_output
 
     wrong = build_parser().parse_args(
         ["otel", "verify", "--receipt", str(export), "--expect-hub", HUB_A]
