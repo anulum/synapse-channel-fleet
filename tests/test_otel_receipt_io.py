@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import builtins
 import json
 import os
 import stat
@@ -45,6 +46,25 @@ def test_new_only_writer_round_trips_exact_owner_only_receipt(tmp_path: Path) ->
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert read_export_receipt(path) == receipt
     assert json.loads(path.read_text(encoding="utf-8")) == receipt.to_dict()
+
+
+def test_writer_remains_new_only_without_platform_nofollow_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise the portable O_EXCL path when O_NOFOLLOW is unavailable."""
+    receipt = sample_receipt(tmp_path / "state")
+    path = tmp_path / "receipt.json"
+    real_hasattr = builtins.hasattr
+
+    def without_nofollow(value: object, name: str) -> bool:
+        if value is os and name == "O_NOFOLLOW":
+            return False
+        return real_hasattr(value, name)
+
+    monkeypatch.setattr(builtins, "hasattr", without_nofollow)
+    assert write_export_receipt(path, receipt) == path
+    assert read_export_receipt(path) == receipt
 
 
 def test_preflight_and_writer_refuse_existing_or_symlink_targets(tmp_path: Path) -> None:
@@ -323,4 +343,38 @@ def test_reader_rechecks_descriptor_metadata_after_open(
 
     monkeypatch.setattr(os, "fstat", changed_descriptor)
     with pytest.raises(ReceiptIntegrityError, match=match):
+        read_export_receipt(published)
+
+
+def test_reader_rejects_an_oversized_descriptor_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enforce the receipt byte bound on data returned after descriptor open."""
+    published = _published(tmp_path / "published")
+    real_fdopen = os.fdopen
+
+    class OversizedReader:
+        """Wrap a real descriptor while injecting an over-limit read."""
+
+        def __init__(self, descriptor: int) -> None:
+            self._handle = real_fdopen(descriptor, "rb", closefd=True)
+
+        def __enter__(self) -> OversizedReader:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self._handle.close()
+
+        def read(self, _size: int) -> bytes:
+            return b"x" * (MAX_RECEIPT_BYTES + 1)
+
+        def fileno(self) -> int:
+            return self._handle.fileno()
+
+    def oversized_fdopen(descriptor: int, *_args: object, **_kwargs: object) -> OversizedReader:
+        return OversizedReader(descriptor)
+
+    monkeypatch.setattr(os, "fdopen", oversized_fdopen)
+    with pytest.raises(ReceiptIntegrityError, match="size bound"):
         read_export_receipt(published)

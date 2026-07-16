@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -320,4 +321,116 @@ def test_status_reader_refuses_same_size_metadata_change(
 
     monkeypatch.setattr(os, "fstat", changing_fstat)
     with pytest.raises(JournalIntegrityError, match="changed while it was read"):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+@pytest.mark.parametrize(
+    ("failure", "match"),
+    (
+        ("nonregular", "regular non-symlink"),
+        ("size", "size bound"),
+    ),
+)
+def test_status_reader_rechecks_descriptor_metadata_after_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    match: str,
+) -> None:
+    """Reject a status descriptor that changes type or size after preflight."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    real_fstat = os.fstat
+
+    def changed_descriptor(descriptor: int) -> SimpleNamespace:
+        metadata = real_fstat(descriptor)
+        mode = metadata.st_mode
+        size = metadata.st_size
+        if failure == "nonregular":
+            mode = stat.S_IFDIR | 0o700
+        else:
+            size = MAX_STATUS_BYTES + 1
+        return SimpleNamespace(
+            st_mode=mode,
+            st_dev=metadata.st_dev,
+            st_ino=metadata.st_ino,
+            st_size=size,
+            st_mtime_ns=metadata.st_mtime_ns,
+            st_ctime_ns=metadata.st_ctime_ns,
+        )
+
+    monkeypatch.setattr(os, "fstat", changed_descriptor)
+    with pytest.raises(JournalIntegrityError, match=match):
+        load_federated_journal(state, clock=lambda: NOW)
+
+
+def test_status_reader_translates_open_and_descriptor_setup_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail closed on a replacement race and close a descriptor after setup failure."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    status = _status_path(state)
+    real_open = os.open
+
+    def fail_status_open(path: str | os.PathLike[str], flags: int, *args: int) -> int:
+        if Path(path) == status:
+            raise FileNotFoundError("injected replacement race")
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(os, "open", fail_status_open)
+    with pytest.raises(JournalIntegrityError, match="snapshot is unavailable"):
+        load_federated_journal(state, clock=lambda: NOW)
+
+    monkeypatch.setattr(os, "open", real_open)
+    real_close = os.close
+    closed: list[int] = []
+
+    def fail_fdopen(*_args: object, **_kwargs: object) -> None:
+        raise OSError("injected descriptor setup failure")
+
+    def record_close(descriptor: int) -> None:
+        closed.append(descriptor)
+        real_close(descriptor)
+
+    monkeypatch.setattr(os, "fdopen", fail_fdopen)
+    monkeypatch.setattr(os, "close", record_close)
+    with pytest.raises(JournalIntegrityError, match="snapshot is unreadable"):
+        load_federated_journal(state, clock=lambda: NOW)
+    assert closed
+
+
+def test_status_reader_rejects_an_oversized_descriptor_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enforce the byte limit again on data returned by the opened descriptor."""
+    state = tmp_path / "state"
+    write_federated_state(state)
+    real_fdopen = os.fdopen
+
+    class OversizedReader:
+        """Wrap a real descriptor while injecting an over-limit read."""
+
+        def __init__(self, descriptor: int) -> None:
+            self._handle = real_fdopen(descriptor, "rb", closefd=True)
+
+        def __enter__(self) -> OversizedReader:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self._handle.close()
+
+        def read(self, _size: int) -> bytes:
+            return b"x" * (MAX_STATUS_BYTES + 1)
+
+        def fileno(self) -> int:
+            return self._handle.fileno()
+
+    def oversized_fdopen(descriptor: int, *_args: object, **_kwargs: object) -> OversizedReader:
+        return OversizedReader(descriptor)
+
+    monkeypatch.setattr(os, "fdopen", oversized_fdopen)
+    with pytest.raises(JournalIntegrityError, match="size bound"):
         load_federated_journal(state, clock=lambda: NOW)

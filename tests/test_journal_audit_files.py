@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -80,32 +81,34 @@ def test_receipt_read_refuses_file_races(
     path = tmp_path / "receipt.json"
     path.write_text("{}", encoding="utf-8")
     original_lstat = Path.lstat
-    original_open = audit_files.os.open
-    original_fstat = audit_files.os.fstat
+    original_open = os.open
+    original_fstat = os.fstat
 
     if case == "open":
 
-        def refuse_open(path_value: object, flags: int, mode: int = 0o777) -> int:
+        def refuse_open(path_value: str | os.PathLike[str], flags: int, mode: int = 0o777) -> int:
             if Path(path_value) == path:
                 raise PermissionError("refused")
             return original_open(path_value, flags, mode)
 
-        monkeypatch.setattr(audit_files.os, "open", refuse_open)
+        monkeypatch.setattr(os, "open", refuse_open)
     elif case == "symlink_swap":
         moved = tmp_path / "moved.json"
 
-        def swap_to_symlink(path_value: object, flags: int, mode: int = 0o777) -> int:
+        def swap_to_symlink(
+            path_value: str | os.PathLike[str], flags: int, mode: int = 0o777
+        ) -> int:
             if Path(path_value) == path:
                 path.rename(moved)
                 path.symlink_to(moved)
             return original_open(path_value, flags, mode)
 
-        monkeypatch.setattr(audit_files.os, "open", swap_to_symlink)
+        monkeypatch.setattr(os, "open", swap_to_symlink)
     elif case == "grew":
         real = path.lstat()
         monkeypatch.setattr(audit_files, "MAX_AUDIT_RECEIPT_BYTES", 1)
 
-        def stale_lstat(self: Path) -> object:
+        def stale_lstat(self: Path) -> os.stat_result | SimpleNamespace:
             if self == path:
                 return SimpleNamespace(
                     st_mode=real.st_mode,
@@ -119,7 +122,7 @@ def test_receipt_read_refuses_file_races(
     else:
         calls = 0
 
-        def changed_fstat(fd: int) -> object:
+        def changed_fstat(fd: int) -> os.stat_result | SimpleNamespace:
             nonlocal calls
             calls += 1
             current = original_fstat(fd)
@@ -139,7 +142,7 @@ def test_receipt_read_refuses_file_races(
                 )
             return current
 
-        monkeypatch.setattr(audit_files.os, "fstat", changed_fstat)
+        monkeypatch.setattr(os, "fstat", changed_fstat)
 
     with pytest.raises(JournalIntegrityError, match=message):
         read_audit_receipt(path, label="source")

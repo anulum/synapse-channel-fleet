@@ -83,6 +83,8 @@ record_once() {
     SEEN[$key]=1
 }
 
+# These assignments intentionally populate globals consumed by the sourcing entrypoint.
+# shellcheck disable=SC2034
 parse_options() {
     while (($#)); do
         case "$1" in

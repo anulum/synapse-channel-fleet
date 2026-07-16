@@ -10,7 +10,8 @@
 set -euo pipefail
 umask 077
 
-readonly PARTITION_DRILL_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+PARTITION_DRILL_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly PARTITION_DRILL_DIR
 readonly PARTITION_DRILL_COMMON="$PARTITION_DRILL_DIR/partition_drill_common.sh"
 if [[ ! -f "$PARTITION_DRILL_COMMON" || -L "$PARTITION_DRILL_COMMON" ]]; then
     printf 'error: common library must be a regular non-symlink file: %s\n' \
@@ -48,8 +49,8 @@ baseline_phase() {
     ((CAPTURE_RC == 0)) || die "peer contest claim was not granted"
     register_active_claim "$PEER_URI" "$peer_name" "$PEER_TOKEN_FILE" "$contest_task"
 
-    local attempt found=0
-    for attempt in {1..20}; do
+    local found=0
+    for _attempt in {1..20}; do
         capture_git_claim "$EDGE_URI" "$edge_name" "$EDGE_TOKEN_FILE" \
             "$denial_task" "$denial_output"
         if ((CAPTURE_RC == 1)) && grep -Fqx -- "claim denied for '$denial_task': claim refused: this hub does not own namespace '$NAMESPACE' (partitioned)" "$denial_output"; then
@@ -157,8 +158,8 @@ heal_phase() {
     local edge_name="${NAMESPACE}/edge"
     local heal_task="${RUN_ID}.heal-grant"
     local grant_output="$WORK_DIR/heal-grant.txt"
-    local attempt granted=0
-    for attempt in {1..20}; do
+    local granted=0
+    for _attempt in {1..20}; do
         capture_git_claim "$EDGE_URI" "$edge_name" "$EDGE_TOKEN_FILE" \
             "$heal_task" "$grant_output"
         if ((CAPTURE_RC == 0)); then

@@ -220,7 +220,7 @@ live_phase() {
     ACTIVE_NAME="$name"
     ACTIVE_TASK="$task"
     if [[ "$role" == "producer" ]]; then
-        run_synapse task update "$task" --status done --uri "$uri" --name "$name"
+        run_synapse task update "$task" --status "done" --uri "$uri" --name "$name"
     fi
     run_synapse release "$task" --uri "$uri" --name "$name"
     ACTIVE_TASK=""

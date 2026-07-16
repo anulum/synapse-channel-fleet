@@ -20,7 +20,7 @@ from synapse_channel.core.journal import EventKind
 
 from otel_test_support import HUB_A, HUB_B, NOW, stored, write_federated_state
 from synapse_fleet.fleet_cli_parser import build_parser
-from synapse_fleet.otel_cli import collector_trace_endpoint, run_otel_command
+from synapse_fleet.otel_cli import _positive_finite, collector_trace_endpoint, run_otel_command
 from synapse_fleet.otel_receipt_io import read_export_receipt, write_export_receipt
 
 
@@ -158,6 +158,13 @@ def test_export_refuses_no_federation_link_before_pusher(
 def test_collector_endpoint_validation_is_fail_closed(endpoint: str, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         collector_trace_endpoint(endpoint)
+
+
+@pytest.mark.parametrize("value", (True, "10"))
+def test_positive_finite_refuses_non_numeric_values(value: object) -> None:
+    """Reject booleans and strings before normalising CLI numeric bounds."""
+    with pytest.raises(ValueError, match="timeout must be a positive finite number"):
+        _positive_finite(value, "timeout")
 
 
 @pytest.mark.parametrize(

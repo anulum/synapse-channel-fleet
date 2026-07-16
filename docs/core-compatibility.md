@@ -22,9 +22,13 @@ wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.5 is currently exercised from an exact source-built candidate. Until
-an authorised Core 0.99.5 release publishes an immutable artifact, this proves
-source compatibility but is not released-artifact evidence.
+Core 0.99.5 is published as an immutable PyPI wheel with SHA-256
+`2c57885ae2c7b63a4bc74a385cabaf5fe8b54f7acf65dd49e3422f25eefd67b3`.
+The RC02 closeout installed that exact wheel beside a freshly built Fleet
+0.8.1 wheel in an isolated environment, then passed package dependency,
+packaged-contract, installed-metadata, Core seam, and installed CLI checks.
+This is released-artifact compatibility evidence; it does not replace the
+multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 

@@ -5,6 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — D3 partition-drill safe shell boundary
+# shellcheck shell=bash
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     printf 'error: partition_drill_common.sh must be sourced by partition_drill.sh\n' >&2
@@ -123,6 +124,8 @@ record_option() {
     SEEN[$key]=1
 }
 
+# These assignments intentionally populate globals consumed by the sourcing entrypoint.
+# shellcheck disable=SC2034
 parse_options() {
     while (($#)); do
         case "$1" in
@@ -295,6 +298,8 @@ capture_release() {
     set +e
     run_synapse "$token_file" release "$task_id" --uri "$uri" --name "$name" \
         >"$output" 2>&1
+    # The sourcing entrypoint inspects the captured status immediately.
+    # shellcheck disable=SC2034
     CAPTURE_RC=$?
     set -e
 }

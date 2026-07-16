@@ -17,6 +17,9 @@ Contact: www.anulum.li | protoscience@anulum.li
   while retaining Core 0.99.4 as a diagnostic N−1 matrix member. Historical D3
   receipts remain explicitly bound to Core 0.99.2 and their original commits
   and wheel digests.
+- Record released-artifact verification against the exact Core 0.99.5 PyPI
+  wheel while keeping multi-platform supply-chain evidence explicitly owned by
+  the separate RC03 gate.
 
 ### Fixed
 

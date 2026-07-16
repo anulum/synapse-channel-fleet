@@ -12,12 +12,20 @@ from __future__ import annotations
 import re
 
 import pytest
+from synapse_channel.core.causality_federation import (
+    FEDERATION,
+    FederatedCausalGraph,
+    FederatedEdge,
+    FederatedNode,
+    HubEventRef,
+)
 from synapse_channel.core.causality_otel import SPAN_STATUS_ERROR
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.lifecycle import TaskStatus
 
 from otel_test_support import HUB_A, HUB_B, NOW, federated_logs, stored
 from synapse_fleet.federated_otel import (
+    _links_by_destination,
     build_federated_otel_projection,
     span_id_for_hub_event,
 )
@@ -92,6 +100,54 @@ def test_non_graph_events_are_ignored_and_taskless_graph_events_are_counted() ->
     assert batch.event_count == 8
     assert batch.projection.skipped_events == 1
     assert all(span.name != "not-a-trace" for span in batch.projection.spans)
+
+
+def test_taskless_causal_source_cannot_create_an_otel_link() -> None:
+    """Ignore a Core edge whose source has no task trace identity."""
+    source_ref = HubEventRef(HUB_A, 1)
+    destination_ref = HubEventRef(HUB_B, 1)
+    graph = FederatedCausalGraph(
+        nodes=(
+            FederatedNode(
+                hub_id=HUB_A,
+                seq=1,
+                ts=NOW - 1,
+                kind=EventKind.RELEASE,
+                task_id="",
+                owner="",
+                status="",
+                paths=(),
+                worktree="",
+                depends_on=(),
+                text="",
+            ),
+            FederatedNode(
+                hub_id=HUB_B,
+                seq=1,
+                ts=NOW,
+                kind=EventKind.CLAIM,
+                task_id="consumer",
+                owner="",
+                status="claimed",
+                paths=(),
+                worktree="",
+                depends_on=(),
+                text="",
+            ),
+        ),
+        edges=(
+            FederatedEdge(
+                src=source_ref,
+                dst=destination_ref,
+                relation=FEDERATION,
+                basis="dependency",
+                detail="taskless source must not become a trace link",
+            ),
+        ),
+        hubs=(HUB_A, HUB_B),
+    )
+
+    assert _links_by_destination(graph) == {}
 
 
 def test_failed_terminal_is_the_only_error_status() -> None:
