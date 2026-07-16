@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — proprietary distribution boundary tests
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+
+
+def _load_tool(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+TOOL = _load_tool("check_licence_boundary")
+LicenceBoundaryError = TOOL.LicenceBoundaryError
+validate_licence_boundary = TOOL.validate_licence_boundary
+
+
+def _boundary_copy(tmp_path: Path) -> Path:
+    target = tmp_path / "repo"
+    target.mkdir(parents=True)
+    shutil.copy2(ROOT / "pyproject.toml", target / "pyproject.toml")
+    shutil.copy2(ROOT / "README.md", target / "README.md")
+    shutil.copy2(ROOT / "LICENSE", target / "LICENSE")
+    shutil.copytree(ROOT / "LICENSES", target / "LICENSES")
+    shutil.copytree(ROOT / ".github" / "workflows", target / ".github" / "workflows")
+    return target
+
+
+def _replace(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_live_repository_retains_the_private_distribution_boundary() -> None:
+    validate_licence_boundary(ROOT)
+
+
+def test_boundary_rejects_public_metadata(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path)
+    metadata = root / "pyproject.toml"
+    metadata.write_text(
+        metadata.read_text(encoding="utf-8").replace(
+            '"Private :: Do Not Upload",\n',
+            "",
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(LicenceBoundaryError, match="no-upload"):
+        validate_licence_boundary(root)
+
+
+def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path)
+    workflow = root / ".github" / "workflows" / "supply-chain.yml"
+    workflow.write_text(
+        workflow.read_text(encoding="utf-8").replace(
+            "contents: read",
+            "contents: write",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(LicenceBoundaryError, match="public delivery"):
+        validate_licence_boundary(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            'license = "LicenseRef-SYNAPSE-Enterprise"',
+            'license = "MIT"',
+            "project.license",
+        ),
+        (
+            '"Private :: Do Not Upload",',
+            "1,",
+            "string list",
+        ),
+        (
+            '"Private :: Do Not Upload",\n',
+            "",
+            "no-upload",
+        ),
+        (
+            'license-files = ["LICENSE", "LICENSES/*.txt"]',
+            'license-files = ["LICENSE"]',
+            "license-files",
+        ),
+    ],
+)
+def test_boundary_rejects_metadata_regressions(
+    tmp_path: Path,
+    old: str,
+    new: str,
+    message: str,
+) -> None:
+    root = _boundary_copy(tmp_path)
+    _replace(root / "pyproject.toml", old, new)
+
+    with pytest.raises(LicenceBoundaryError, match=message):
+        validate_licence_boundary(root)
+
+
+def test_boundary_rejects_bad_metadata_shapes(tmp_path: Path) -> None:
+    with pytest.raises(LicenceBoundaryError, match="must be a TOML table"):
+        TOOL._mapping(None, "project")
+
+    root = _boundary_copy(tmp_path)
+    _replace(root / "pyproject.toml", "[project]\n", "[not-project]\n")
+    with pytest.raises(LicenceBoundaryError, match="project.license"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "second")
+    (root / "pyproject.toml").write_text("[project\n", encoding="utf-8")
+    with pytest.raises(LicenceBoundaryError, match="cannot parse"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "third")
+    (root / "pyproject.toml").unlink()
+    with pytest.raises(LicenceBoundaryError, match="cannot parse"):
+        validate_licence_boundary(root)
+
+
+def test_boundary_rejects_missing_empty_and_unmarked_files(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path)
+    (root / "LICENSE").unlink()
+    with pytest.raises(LicenceBoundaryError, match="missing or unsafe"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "second")
+    (root / "LICENSE").write_text("", encoding="utf-8")
+    with pytest.raises(LicenceBoundaryError, match="empty"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "third")
+    _replace(root / "README.md", "Not open\nsource", "source available")
+    with pytest.raises(LicenceBoundaryError, match="proprietary phrase"):
+        validate_licence_boundary(root)
+
+
+def test_boundary_requires_a_workflow(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path)
+    shutil.rmtree(root / ".github" / "workflows")
+    (root / ".github" / "workflows").mkdir()
+
+    with pytest.raises(LicenceBoundaryError, match="at least one workflow"):
+        validate_licence_boundary(root)
+
+
+def test_cli_reports_pass_and_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert TOOL.main([str(ROOT)]) == 0
+    assert "PASS" in capsys.readouterr().out
+
+    root = _boundary_copy(tmp_path)
+    (root / "LICENSE").unlink()
+    assert TOOL.main([str(root)]) == 1
+    assert "FAIL" in capsys.readouterr().err

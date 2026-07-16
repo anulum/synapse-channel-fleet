@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — private CI gates
+# SYNAPSE Fleet — Python quality and package tests
 name: ci
 
 on:
@@ -12,35 +12,60 @@ on:
     branches: [main]
   pull_request:
 
+permissions: {}
+
+concurrency:
+  group: fleet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  gates:
+  quality:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install
+          cache: pip
+          cache-dependency-path: .github/requirements/requirements-test.txt
+      - name: Install hash-locked dependencies
+        shell: bash
         run: |
-          for attempt in {1..12}; do
-            if python -m pip install -e ".[dev]"; then
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --disable-pip-version-check \
+              --require-hashes -r .github/requirements/requirements-test.txt; then
               exit 0
             fi
-            python -m pip index versions synapse-channel || true
-            echo "Install failed on attempt ${attempt}; retrying after PyPI index propagation delay."
-            sleep 20
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
           done
-          python -m pip install -e ".[dev]"
-      - name: Lint
+      - name: Install Fleet source without dependency resolution
+        run: python -m pip install --disable-pip-version-check --no-deps .
+      - name: Lint and format
         run: |
-          ruff check src tests
-          ruff format --check src tests
-      - name: Types
-        run: mypy
-      - name: Tests with coverage gate
+          ruff check src tests tools
+          ruff format --check src tests tools
+      - name: Strict types
+        run: |
+          mypy
+          mypy --strict tools/*.py
+      - name: Workflow contract
+        run: python tools/check_ci_contract.py .
+      - name: CI tool tests with complete line and branch coverage
+        run: |
+          pytest -q \
+            tests/test_build_provenance_input.py \
+            tests/test_check_ci_contract.py \
+            tests/test_check_licence_boundary.py \
+            --cov=tools --cov-branch --cov-fail-under=100
+      - name: Package tests with coverage gate
         run: pytest --cov --cov-fail-under=95
-      - name: Security scan
-        run: bandit -q -r src

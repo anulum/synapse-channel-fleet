@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — responsibility-split workflow contract validator
+"""Validate Fleet CI structure, immutable actions, and fail-closed commands."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Final, cast
+
+import yaml
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+
+ACTION_PATTERN: Final = re.compile(
+    r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$"
+)
+REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
+    "ci.yml": (
+        "ruff check src tests tools",
+        "ruff format --check src tests tools",
+        "mypy",
+        "pytest --cov --cov-fail-under=95",
+        "--cov=tools --cov-branch --cov-fail-under=100",
+        "tools/check_ci_contract.py",
+    ),
+    "compatibility.yml": (
+        "requirements-test.txt",
+        "requirements-core-nminus1.txt",
+        "python -m build --wheel --no-isolation",
+        "validate_installed_core_compatibility",
+        "validate_diagnostic_core_compatibility",
+    ),
+    "security.yml": (
+        "bandit -q -r src tools",
+        "pip-audit",
+        "gitleaks/gitleaks-action@",
+        "crate-ci/typos@",
+        "ludeeus/action-shellcheck@",
+    ),
+    "licence.yml": (
+        "reuse lint",
+        "tools/check_licence_boundary.py",
+    ),
+    "supply-chain.yml": (
+        "python -m build --sdist --wheel --no-isolation",
+        "cyclonedx-py requirements",
+        "sha256sum",
+        "tools/build_provenance_input.py",
+        "actions/upload-artifact@",
+    ),
+    "codeql.yml": (
+        "github/codeql-action/init@",
+        "github/codeql-action/analyze@",
+    ),
+}
+FORBIDDEN_TEXT: Final = (
+    "pull_request_target",
+    "continue-on-error:",
+    "pypa/gh-action-pypi-publish",
+    "twine upload",
+    "id-token: write",
+    "packages: write",
+    "contents: write",
+)
+
+
+class CIContractError(ValueError):
+    """Raised when a workflow violates the Fleet CI contract."""
+
+
+def _reject_duplicate_keys(node: Node, path: str = "root") -> None:
+    if isinstance(node, MappingNode):
+        seen: set[str] = set()
+        for key_node, value_node in node.value:
+            if not isinstance(key_node, ScalarNode):
+                raise CIContractError(f"{path} contains a non-scalar YAML key")
+            key = key_node.value
+            if key in seen:
+                raise CIContractError(f"{path} contains duplicate YAML key {key!r}")
+            seen.add(key)
+            _reject_duplicate_keys(value_node, f"{path}.{key}")
+    elif isinstance(node, SequenceNode):
+        for index, item in enumerate(node.value):
+            _reject_duplicate_keys(item, f"{path}[{index}]")
+
+
+def _load_workflow(path: Path) -> Mapping[str, object]:
+    text = path.read_text(encoding="utf-8")
+    try:
+        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise CIContractError(f"{path.name} is not valid YAML: {exc}") from exc
+    if node is None or not isinstance(data, Mapping):
+        raise CIContractError(f"{path.name} must contain one YAML mapping")
+    _reject_duplicate_keys(node, path.name)
+    normalized: dict[str, object] = {}
+    for raw_key, value in cast(Mapping[object, object], data).items():
+        key = "on" if raw_key is True else raw_key
+        if not isinstance(key, str):
+            raise CIContractError(f"{path.name} contains a non-string top-level key")
+        if key in normalized:
+            raise CIContractError(f"{path.name} contains duplicate normalized key {key!r}")
+        normalized[key] = value
+    return normalized
+
+
+def _mapping(value: object, field: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise CIContractError(f"{field} must be a mapping")
+    return cast(Mapping[str, object], value)
+
+
+def _steps(workflow: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
+    jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
+    collected: list[Mapping[str, object]] = []
+    for job_name, value in jobs.items():
+        job = _mapping(value, f"{name}.jobs.{job_name}")
+        raw_steps = job.get("steps")
+        if not isinstance(raw_steps, list):
+            raise CIContractError(f"{name}.jobs.{job_name}.steps must be a list")
+        for index, step in enumerate(raw_steps):
+            collected.append(_mapping(step, f"{name}.jobs.{job_name}.steps[{index}]"))
+    return collected
+
+
+def _validate_action_pins(workflow: Mapping[str, object], name: str) -> None:
+    for step in _steps(workflow, name):
+        uses = step.get("uses")
+        if uses is None:
+            continue
+        if not isinstance(uses, str) or ACTION_PATTERN.fullmatch(uses) is None:
+            raise CIContractError(f"{name} action must use an immutable 40-hex pin: {uses!r}")
+
+
+def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
+    if workflow.get("permissions") != {}:
+        raise CIContractError(f"{name} must deny all permissions at workflow scope")
+    jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
+    for job_name, value in jobs.items():
+        job = _mapping(value, f"{name}.jobs.{job_name}")
+        permissions = _mapping(job.get("permissions"), f"{name}.jobs.{job_name}.permissions")
+        if permissions.get("contents") != "read":
+            raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
+        allowed = {"contents"}
+        if name == "codeql.yml":
+            allowed |= {"security-events"}
+            if permissions.get("security-events") != "write":
+                raise CIContractError("codeql.yml must grant security-events: write")
+        if set(permissions) != allowed:
+            raise CIContractError(
+                f"{name}.jobs.{job_name} has unexpected permissions: {sorted(permissions)}"
+            )
+
+
+def _validate_dependency_installs(workflow: Mapping[str, object], name: str) -> None:
+    for step in _steps(workflow, name):
+        run = step.get("run")
+        if not isinstance(run, str) or "pip install" not in run or " -r " not in run:
+            continue
+        if "--require-hashes" not in run:
+            raise CIContractError(f"{name} dependency installs must use --require-hashes")
+        if "for attempt in 1 2 3" not in run:
+            raise CIContractError(f"{name} dependency installs must use the bounded retry contract")
+    text = "\n".join(str(step.get("run", "")) for step in _steps(workflow, name) if "run" in step)
+    for line in text.splitlines():
+        if "for attempt" in line and "1 2 3" not in line:
+            raise CIContractError(f"{name} contains an unbounded or non-standard retry loop")
+
+
+def validate_ci_contract(root: Path) -> None:
+    """Validate every required workflow and the shared security invariants."""
+    workflow_dir = root / ".github" / "workflows"
+    for filename, markers in REQUIRED_WORKFLOWS.items():
+        path = workflow_dir / filename
+        if path.is_symlink() or not path.is_file():
+            raise CIContractError(f"required workflow is missing or unsafe: {filename}")
+        text = path.read_text(encoding="utf-8")
+        for forbidden in FORBIDDEN_TEXT:
+            if forbidden.lower() in text.lower():
+                raise CIContractError(f"{filename} contains forbidden text {forbidden!r}")
+        for marker in markers:
+            if marker not in text:
+                raise CIContractError(f"{filename} is missing required command {marker!r}")
+
+        workflow = _load_workflow(path)
+        triggers = _mapping(workflow.get("on"), f"{filename}.on")
+        if "pull_request" not in triggers or "push" not in triggers:
+            raise CIContractError(f"{filename} must run on push and pull_request")
+        concurrency = _mapping(workflow.get("concurrency"), f"{filename}.concurrency")
+        if concurrency.get("cancel-in-progress") not in (True, "true"):
+            raise CIContractError(f"{filename} must cancel superseded runs")
+        _validate_action_pins(workflow, filename)
+        _validate_permissions(workflow, filename)
+        _validate_dependency_installs(workflow, filename)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", nargs="?", default=Path.cwd(), type=Path)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Validate the repository CI contract and return a shell status."""
+    root = _parser().parse_args(argv).root.resolve()
+    try:
+        validate_ci_contract(root)
+    except (CIContractError, OSError) as exc:
+        print(f"CI contract: FAIL: {exc}", file=sys.stderr)
+        return 1
+    print("CI contract: PASS")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised by CI as a script
+    raise SystemExit(main())

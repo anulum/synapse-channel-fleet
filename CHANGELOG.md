@@ -33,6 +33,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- Responsibility-split release CI for Python 3.10–3.13 quality and coverage,
+  exact installed-wheel checks against Core 0.99.5 and diagnostic Core 0.99.4,
+  security and secret scanning, REUSE plus proprietary-boundary enforcement,
+  least-privilege CodeQL, and private supply-chain evidence. Complete external
+  dependency graphs are hash locked and third-party actions are pinned to
+  immutable commits. The build artifact contains the wheel, sdist, CycloneDX
+  SBOM, SHA-256 digest set, and deterministic unsigned SLSA provenance input;
+  the new validators have complete line and branch coverage, and no workflow
+  can publish or attest a release.
 - A packaged, strict Core compatibility manifest now binds Fleet 0.8.1 to its
   exact product pin, diagnostic window, consumed public symbols, wire/store
   versions, required feature families, and immutable evidence profiles. Its

@@ -101,6 +101,16 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest --cov
 ```
 
+## CI and private build evidence
+
+Six least-privilege workflows independently own Python quality, the exact
+Core current/N−1 wheel matrix, security, proprietary licence enforcement,
+private build evidence, and CodeQL. External Python dependencies are fully
+hash locked; third-party actions use immutable commit pins. The build workflow
+produces a wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic
+unsigned SLSA provenance input. It cannot publish packages or create a release.
+See [CI and private supply-chain contract](docs/ci-supply-chain.md).
+
 ## Usage
 
 Validate and run the versioned configuration:
