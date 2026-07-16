@@ -13,10 +13,38 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import TypedDict, cast
 
 import pytest
 
 ROOT = Path(__file__).parents[1]
+
+
+class _Digest(TypedDict):
+    sha256: str
+
+
+class _Subject(TypedDict):
+    name: str
+    digest: _Digest
+
+
+class _ResolvedDependency(TypedDict):
+    uri: str
+    digest: _Digest
+
+
+class _BuildDefinition(TypedDict):
+    resolvedDependencies: list[_ResolvedDependency]
+
+
+class _Predicate(TypedDict):
+    buildDefinition: _BuildDefinition
+
+
+class _Statement(TypedDict):
+    subject: list[_Subject]
+    predicate: _Predicate
 
 
 def _load_tool(name: str) -> ModuleType:
@@ -38,17 +66,22 @@ CORE_DIGEST = "2c57885ae2c7b63a4bc74a385cabaf5fe8b54f7acf65dd49e3422f25eefd67b3"
 SOURCE_SHA = "1b2226b85c693b89ac2063e867c2687dce0168c3"
 
 
-def _statement(artifacts: list[Path]) -> dict[str, object]:
-    return build_statement(
-        repository="https://github.com/anulum/synapse-channel-fleet",
-        source_ref="refs/heads/main",
-        source_sha=SOURCE_SHA,
-        workflow_ref="anulum/synapse-channel-fleet/.github/workflows/supply-chain.yml@refs/heads/main",
-        runner_os="Linux",
-        python_version="3.12.3",
-        core_version="0.99.5",
-        core_wheel_sha256=CORE_DIGEST,
-        artifacts=artifacts,
+def _statement(artifacts: list[Path]) -> _Statement:
+    return cast(
+        _Statement,
+        build_statement(
+            repository="https://github.com/anulum/synapse-channel-fleet",
+            source_ref="refs/heads/main",
+            source_sha=SOURCE_SHA,
+            workflow_ref=(
+                "anulum/synapse-channel-fleet/.github/workflows/supply-chain.yml@refs/heads/main"
+            ),
+            runner_os="Linux",
+            python_version="3.12.3",
+            core_version="0.99.5",
+            core_wheel_sha256=CORE_DIGEST,
+            artifacts=artifacts,
+        ),
     )
 
 
