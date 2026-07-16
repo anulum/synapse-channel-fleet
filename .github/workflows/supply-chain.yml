@@ -32,12 +32,13 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: .github/requirements/requirements-tools.txt
-      - name: Install hash-locked build dependencies
+      - name: Create hash-locked build environment
         shell: bash
         run: |
           set -euo pipefail
+          python -m venv build/release
           for attempt in 1 2 3; do
-            if python -m pip install --disable-pip-version-check \
+            if build/release/bin/python -m pip install --disable-pip-version-check \
               --require-hashes -r .github/requirements/requirements-tools.txt; then
               exit 0
             fi
@@ -52,7 +53,7 @@ jobs:
           set -euo pipefail
           export SOURCE_DATE_EPOCH
           SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          python -m build --sdist --wheel --no-isolation --outdir dist
+          build/release/bin/python -m build --sdist --wheel --no-isolation --outdir dist
       - name: Install wheel in a fresh environment
         shell: bash
         run: |
@@ -76,7 +77,7 @@ jobs:
           build/artifact-smoke/bin/synapse-fleet --help
       - name: Generate dependency SBOM
         run: |
-          cyclonedx-py requirements \
+          build/release/bin/cyclonedx-py requirements \
             .github/requirements/requirements-test.txt \
             --output-reproducible \
             --output-format JSON \
@@ -85,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python tools/build_provenance_input.py \
+          build/release/bin/python tools/build_provenance_input.py \
             --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --source-ref "${GITHUB_REF}" \
             --source-sha "${GITHUB_SHA}" \

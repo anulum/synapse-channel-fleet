@@ -108,6 +108,15 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
+            (
+                "mypy --strict tools/*.py "
+                "tests/test_{build_provenance_input,check_ci_contract,check_licence_boundary}.py"
+            ),
+            "mypy --strict tools/*.py",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "  pull_request:\n",
             "",
             "push and pull_request",

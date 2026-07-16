@@ -23,6 +23,12 @@ access it needs.
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. |
 
+The quality job applies strict MyPy to the package, all three CI tools, and
+their dedicated tests. The supply-chain job creates a fresh virtual
+environment from the hash-locked tools graph before it builds. The build uses
+`--no-isolation` inside that environment so PEP 517 cannot resolve a second,
+unreviewed dependency graph.
+
 ## Hash-locked environments
 
 The human-edited inputs live in `.github/requirements/*.in`. Their paired

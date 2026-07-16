@@ -27,6 +27,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ruff check src tests tools",
         "ruff format --check src tests tools",
         "mypy",
+        (
+            "mypy --strict tools/*.py "
+            "tests/test_{build_provenance_input,check_ci_contract,check_licence_boundary}.py"
+        ),
         "pytest --cov --cov-fail-under=95",
         "--cov=tools --cov-branch --cov-fail-under=100",
         "tools/check_ci_contract.py",
@@ -50,10 +54,11 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/check_licence_boundary.py",
     ),
     "supply-chain.yml": (
-        "python -m build --sdist --wheel --no-isolation",
-        "cyclonedx-py requirements",
+        "python -m venv build/release",
+        "build/release/bin/python -m build --sdist --wheel --no-isolation",
+        "build/release/bin/cyclonedx-py requirements",
         "sha256sum",
-        "tools/build_provenance_input.py",
+        "build/release/bin/python tools/build_provenance_input.py",
         "actions/upload-artifact@",
     ),
     "codeql.yml": (
