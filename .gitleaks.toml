@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — narrow secret-scanner false-positive policy
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Ed25519 private-key type annotations are not credential values"
+  condition = "AND"
+  regexTarget = "line"
+  regexes = [
+    '''^\s*private_key:\s*Ed25519PrivateKey(?:\s*\|\s*None\s*=\s*None,?)?\s*$''',
+  ]
+  paths = [
+    '''^tests/licence_test_support\.py$''',
+  ]

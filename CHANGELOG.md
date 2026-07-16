@@ -23,6 +23,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Require GitHub Actions pins to resolve to commit objects in their official
+  repositories, replacing annotated-tag object IDs for CodeQL and typos with
+  their peeled commits. Replace the Gitleaks action wrapper with a direct
+  complete-history scan whose checksum list and executable archive are both
+  locked by SHA-256 before extraction.
 - Mixed-version followers no longer freeze when a newer Core adds an event
   kind. Fleet validates peer kinds structurally, stores and forwards unknown
   kinds verbatim, and emits bounded per-peer warnings instead of rejecting the

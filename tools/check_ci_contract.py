@@ -29,7 +29,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "mypy",
         (
             "mypy --strict tools/*.py "
-            "tests/test_{build_provenance_input,check_ci_contract,check_licence_boundary}.py"
+            "tests/test_{build_provenance_input,check_action_pins,"
+            "check_ci_contract,check_licence_boundary}.py"
         ),
         "pytest --cov --cov-fail-under=95",
         "--cov=tools --cov-branch --cov-fail-under=100",
@@ -45,7 +46,12 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "security.yml": (
         "bandit -q -r src tools",
         "pip-audit",
-        "gitleaks/gitleaks-action@",
+        "tools/check_action_pins.py",
+        "GITLEAKS_CHECKSUMS_SHA256: "
+        "eefa9ab1ee69571248a6fa070a2a7de0837dd9eb72745d131f8766206aac8ac2",
+        "GITLEAKS_ARCHIVE_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c",
+        "sha256sum --check --strict",
+        "gitleaks git --config=.gitleaks.toml --redact --no-banner",
         "crate-ci/typos@",
         "ludeeus/action-shellcheck@",
     ),
@@ -74,6 +80,7 @@ FORBIDDEN_TEXT: Final = (
     "id-token: write",
     "packages: write",
     "contents: write",
+    "gitleaks/gitleaks-action@",
 )
 
 

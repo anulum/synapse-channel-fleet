@@ -110,9 +110,25 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "ci.yml",
             (
                 "mypy --strict tools/*.py "
-                "tests/test_{build_provenance_input,check_ci_contract,check_licence_boundary}.py"
+                "tests/test_{build_provenance_input,check_action_pins,"
+                "check_ci_contract,check_licence_boundary}.py"
             ),
             "mypy --strict tools/*.py",
+            "missing required command",
+        ),
+        (
+            "security.yml",
+            "run: python tools/check_action_pins.py .",
+            "run: python -V",
+            "missing required command",
+        ),
+        (
+            "security.yml",
+            (
+                "GITLEAKS_ARCHIVE_SHA256: "
+                "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c"
+            ),
+            "GITLEAKS_ARCHIVE_SHA256: " + "0" * 64,
             "missing required command",
         ),
         (

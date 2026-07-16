@@ -50,13 +50,43 @@ jobs:
         run: bandit -q -r src tools
       - name: Locked dependency audit
         run: pip-audit --require-hashes -r .github/requirements/requirements-tools.txt
-      - name: Secret history scan
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+      - name: Verify action pins are commits at source
+        run: python tools/check_action_pins.py .
+      - name: Install content-addressed Gitleaks
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_VERSION: "8.24.3"
+          GITLEAKS_CHECKSUMS_SHA256: eefa9ab1ee69571248a6fa070a2a7de0837dd9eb72745d131f8766206aac8ac2
+          GITLEAKS_ARCHIVE_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          checksums="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          base_url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            --retry 2 --retry-all-errors --output "${RUNNER_TEMP}/${checksums}" \
+            "${base_url}/${checksums}"
+          printf '%s  %s\n' \
+            "${GITLEAKS_CHECKSUMS_SHA256}" "${RUNNER_TEMP}/${checksums}" \
+            | sha256sum --check --strict
+          grep -Fx "${GITLEAKS_ARCHIVE_SHA256}  ${archive}" "${RUNNER_TEMP}/${checksums}"
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            --retry 2 --retry-all-errors --output "${RUNNER_TEMP}/${archive}" \
+            "${base_url}/${archive}"
+          printf '%s  %s\n' \
+            "${GITLEAKS_ARCHIVE_SHA256}" "${RUNNER_TEMP}/${archive}" \
+            | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/gitleaks-extract" "${RUNNER_TEMP}/gitleaks-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/gitleaks-extract" gitleaks
+          install -m 0755 \
+            "${RUNNER_TEMP}/gitleaks-extract/gitleaks" "${RUNNER_TEMP}/gitleaks-bin/gitleaks"
+          echo "${RUNNER_TEMP}/gitleaks-bin" >> "${GITHUB_PATH}"
+      - name: Secret history scan
+        run: >-
+          gitleaks git --config=.gitleaks.toml --redact --no-banner
+          --exit-code 1 --log-opts="--all" .
       - name: Spelling
-        uses: crate-ci/typos@dbe52f72499cd4ab666928e4d14ecfa9ddbb6852 # v1.48.0
+        uses: crate-ci/typos@bee27e3a4fd1ea2111cf90ab89cd076c870fce14 # v1.48.0
         with:
           files: ./src ./tests ./tools ./docs ./README.md ./CHANGELOG.md
       - name: Shell security

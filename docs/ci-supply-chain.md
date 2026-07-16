@@ -11,7 +11,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 Fleet separates independent release responsibilities instead of hiding them
 inside one privileged workflow. Every third-party action is pinned to a full
-commit SHA, workflow permissions default to none, and each job grants only the
+commit SHA. CI queries each pin through GitHub's official Git Database commit
+endpoint and requires the response to bind the exact requested SHA, so an
+annotated-tag object cannot satisfy the gate merely by looking like a 40-hex
+revision. Workflow permissions default to none, and each job grants only the
 access it needs.
 
 | Workflow | Sole responsibility |
@@ -66,6 +69,22 @@ contract tests before proposing the update.
 Dependency installation has exactly three bounded attempts. Tests, scans,
 builds, validators, and publication-boundary checks are never retried.
 
+## Content-addressed security scanner
+
+The Gitleaks action wrapper is not used. That wrapper downloads a separate
+release asset at runtime, while its action commit does not content-address the
+executed scanner. Fleet instead downloads the upstream Gitleaks 8.24.3 Linux
+x64 archive and the release checksum list over HTTPS. The workflow pins and
+checks the SHA-256 of both files, requires the archive digest to be the exact
+entry in the pinned checksum list, and verifies the archive again before
+extraction. A changed or replaced mutable release asset therefore fails before
+any downloaded executable runs. The direct `gitleaks git` invocation scans the
+complete checked-out history without a licence key, pull-request comments, or
+write-capable token. Its configuration extends the upstream defaults and
+allows only two exact `Ed25519PrivateKey` type-annotation shapes in one named
+test-support path; the rule requires both the line and path to match, so it
+does not exempt the file or generic Python assignments.
+
 ## Artifact evidence
 
 The supply-chain job uploads one private CI artifact containing:
@@ -94,9 +113,11 @@ Run only the checks for this CI contract on a loaded workstation:
 
 ```bash
 python tools/check_ci_contract.py .
+python tools/check_action_pins.py .
 python tools/check_licence_boundary.py .
 pytest -q \
   tests/test_build_provenance_input.py \
+  tests/test_check_action_pins.py \
   tests/test_check_ci_contract.py \
   tests/test_check_licence_boundary.py \
   --cov=tools --cov-branch --cov-fail-under=100

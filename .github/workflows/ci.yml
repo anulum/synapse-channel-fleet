@@ -57,13 +57,14 @@ jobs:
       - name: Strict types
         run: |
           mypy
-          mypy --strict tools/*.py tests/test_{build_provenance_input,check_ci_contract,check_licence_boundary}.py
+          mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_licence_boundary}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: CI tool tests with complete line and branch coverage
         run: |
           pytest -q \
             tests/test_build_provenance_input.py \
+            tests/test_check_action_pins.py \
             tests/test_check_ci_contract.py \
             tests/test_check_licence_boundary.py \
             --cov=tools --cov-branch --cov-fail-under=100
