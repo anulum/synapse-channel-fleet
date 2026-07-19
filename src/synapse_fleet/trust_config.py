@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
+
 TRUST_CONFIG_VERSION = 1
 """Current operator trust-config schema version."""
 
@@ -71,9 +73,9 @@ def read_trust_bytes(path: Path, label: str) -> bytes:
         If the file is missing, unreadable, or otherwise inaccessible.
     """
     try:
-        return path.read_bytes()
-    except OSError as exc:
-        raise FleetTrustError(f"{label} unreadable ({path}): {exc}") from exc
+        return read_regular_file_nofollow(path, label=label)
+    except UnsafeInputFileError as exc:
+        raise FleetTrustError(f"{label} unreadable ({path}): {exc}") from None
 
 
 def parse_json_object(raw: bytes, label: str) -> dict[str, object]:

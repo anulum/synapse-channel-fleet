@@ -295,3 +295,18 @@ def test_load_reports_missing_file_without_echoing_path_contents(tmp_path):
     path.write_text(json.dumps(_document()), encoding="utf-8")
     loaded = load_fleet_config(path, credentials_directory=str(tmp_path / "credentials"))
     assert loaded.path == path
+
+
+def test_load_refuses_symlink_and_directory_config_paths(tmp_path):
+    """FLEET-H-NEW-09: final config path must be a regular non-symlink file."""
+    real = tmp_path / "fleet.json"
+    real.write_text(json.dumps(_document()), encoding="utf-8")
+    link = tmp_path / "fleet.link.json"
+    link.symlink_to(real)
+    with pytest.raises(FleetConfigError, match="unavailable"):
+        load_fleet_config(link)
+
+    directory = tmp_path / "config-dir"
+    directory.mkdir(mode=0o700)
+    with pytest.raises(FleetConfigError, match="regular file"):
+        load_fleet_config(directory)

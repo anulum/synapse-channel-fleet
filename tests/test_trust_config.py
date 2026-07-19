@@ -47,6 +47,28 @@ def test_trust_config_must_be_readable_json_object(tmp_path, federation_store):
         FederationTrust.load(federation_store=federation_store, trust_config=bad)
 
 
+def test_trust_config_refuses_symlink_final_path(tmp_path, federation_store):
+    """FLEET-H-NEW-09: trust config and material must not be final symlinks."""
+    from pathlib import Path
+
+    from synapse_fleet.trust_config import read_trust_bytes
+
+    real = tmp_path / "trust.json"
+    real.write_text("{}", encoding="utf-8")
+    link = tmp_path / "trust.link.json"
+    link.symlink_to(real)
+    with pytest.raises(FleetTrustError, match="unreadable"):
+        read_trust_bytes(link, "trust config")
+
+    directory = tmp_path / "trust-dir"
+    directory.mkdir(mode=0o700)
+    with pytest.raises(FleetTrustError, match="unreadable|regular file"):
+        read_trust_bytes(Path(directory), "trust config")
+
+    with pytest.raises(FleetTrustError, match="unreadable"):
+        FederationTrust.load(federation_store=federation_store, trust_config=link)
+
+
 @pytest.mark.parametrize("version", [None, True, "1", 2])
 def test_trust_config_requires_exact_supported_version(
     tmp_path, certfile, federation_store, version

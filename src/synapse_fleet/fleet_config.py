@@ -19,6 +19,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
 
 FLEET_CONFIG_VERSION = 2
 """Current Fleet runtime-configuration schema version."""
@@ -481,10 +482,9 @@ def load_fleet_config(
     """
     config_path = Path(path).expanduser()
     try:
-        raw = config_path.read_bytes()
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise FleetConfigError(f"fleet config is unavailable: {reason}") from None
+        raw = read_regular_file_nofollow(config_path, label="fleet config")
+    except UnsafeInputFileError as exc:
+        raise FleetConfigError(str(exc)) from None
     credential_path = (
         Path(credentials_directory).expanduser() if credentials_directory is not None else None
     )
