@@ -1067,3 +1067,185 @@ def test_doctor_renders_stored_wire_warning_without_unreachable_label(
     assert "wire=local:2/peer:legacy/effective:1 age=" in out
     assert f"! wire compatibility: {warning}" in out
     assert "UNREACHABLE" not in out
+
+
+def _doctor_fleet_config(tmp_path, peers):
+    entries = []
+    for peer_id, uri, token in peers:
+        entry = {"id": peer_id, "uri": uri, "interval": 5.0, "limit": 500}
+        if token is not None:
+            token_path = tmp_path / f"{peer_id}.token"
+            token_path.write_text(token, encoding="utf-8")
+            token_path.chmod(0o600)
+            entry["token_file"] = token_path.name
+        entries.append(entry)
+    config_path = tmp_path / "fleet.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "local_id": "fleet-a",
+                "state_dir": str(tmp_path / "state"),
+                "licence_file": "licence.json",
+                "licence_trust_store": "trust-store",
+                "scheduler": {
+                    "max_concurrency": 2,
+                    "max_pages": 4,
+                    "max_events": 100,
+                    "max_peer_seconds": 1.0,
+                },
+                "peers": entries,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def _token_capturing_transport(monkeypatch):
+    seen = {}
+
+    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
+        seen[uri] = token
+
+        async def fetch(after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    return seen
+
+
+def test_doctor_config_gives_each_peer_its_own_token(tmp_path, monkeypatch, capsys):
+    seen = _token_capturing_transport(monkeypatch)
+    config = _doctor_fleet_config(
+        tmp_path,
+        [
+            ("hub-b", "ws://peer-b:8876", "token-b-value"),
+            ("hub-c", "ws://peer-c:8876", "token-c-value"),
+        ],
+    )
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer-b:8876",
+            "--peer",
+            "hub-c=ws://peer-c:8876",
+            "--config",
+            str(config),
+        ]
+    )
+    assert code == 0
+    assert seen == {
+        "ws://peer-b:8876": "token-b-value",
+        "ws://peer-c:8876": "token-c-value",
+    }
+    assert capsys.readouterr().err == ""
+
+
+def test_doctor_config_token_file_wins_over_deprecated_token(tmp_path, monkeypatch, capsys):
+    seen = _token_capturing_transport(monkeypatch)
+    config = _doctor_fleet_config(
+        tmp_path,
+        [
+            ("hub-b", "ws://peer-b:8876", "token-b-value"),
+            ("hub-c", "ws://peer-c:8876", None),
+        ],
+    )
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer-b:8876",
+            "--peer",
+            "hub-c=ws://peer-c:8876",
+            "--config",
+            str(config),
+            "--token",
+            "fallback-token",
+        ]
+    )
+    assert code == 0
+    assert seen == {
+        "ws://peer-b:8876": "token-b-value",
+        "ws://peer-c:8876": "fallback-token",
+    }
+    err = capsys.readouterr().err
+    assert "doctor --token is deprecated" in err
+    assert "--token ignored for peers with a configured token_file: hub-b" in err
+
+
+def test_doctor_deprecated_token_warns_but_still_authenticates(tmp_path, monkeypatch, capsys):
+    seen = _token_capturing_transport(monkeypatch)
+    state = tmp_path / "state"
+    state.mkdir()
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--token",
+            "secret-token",
+        ]
+    )
+    assert code == 0
+    assert seen == {"ws://peer:8876": "secret-token"}
+    err = capsys.readouterr().err
+    assert "warning: doctor --token is deprecated (process-visible)" in err
+    assert "ignored" not in err
+
+
+def test_doctor_bad_config_exits_two(tmp_path, capsys):
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--config",
+            str(tmp_path / "absent.json"),
+        ]
+    )
+    assert code == 2
+    assert "unavailable" in capsys.readouterr().err
+
+
+def test_doctor_unsafe_token_file_exits_two(tmp_path, capsys):
+    config = _doctor_fleet_config(tmp_path, [("hub-b", "ws://peer:8876", "token-b-value")])
+    (tmp_path / "hub-b.token").chmod(0o644)
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--config",
+            str(config),
+        ]
+    )
+    assert code == 2
+    assert "must use mode" in capsys.readouterr().err

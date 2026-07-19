@@ -74,3 +74,34 @@ def test_prune_parser_requires_explicit_checkpoint_boundary():
     with pytest.raises(SystemExit) as failure:
         build_parser().parse_args(["journal", "prune", "--state-dir", "state"])
     assert failure.value.code == 2
+
+
+def test_doctor_parser_accepts_config_and_deprecated_token():
+    args = build_parser().parse_args(
+        [
+            "doctor",
+            "--state-dir",
+            "state",
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            "--config",
+            "fleet.json",
+            "--credentials-dir",
+            "creds",
+            "--token",
+            "secret",
+        ]
+    )
+    assert args.config == "fleet.json"
+    assert args.credentials_dir == "creds"
+    assert args.token == "secret"
+
+
+def test_doctor_token_help_marks_it_deprecated(capsys):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["doctor", "--help"])
+    help_text = capsys.readouterr().out
+    assert "deprecated inline bearer token (process-visible; use" in help_text
+    assert "--config token_file)" in help_text

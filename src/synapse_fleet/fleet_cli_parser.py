@@ -122,7 +122,21 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PEER_ID=WS_URI",
         help="peer hub to diagnose (repeatable)",
     )
-    doctor.add_argument("--token", default=None, help="bearer token for the peer hubs")
+    doctor.add_argument(
+        "--config",
+        default=None,
+        help="versioned per-peer Fleet JSON supplying per-peer token_file credentials",
+    )
+    doctor.add_argument(
+        "--credentials-dir",
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+    doctor.add_argument(
+        "--token",
+        default=None,
+        help="deprecated inline bearer token (process-visible; use --config token_file)",
+    )
     doctor.add_argument(
         "--max-clock-skew",
         type=float,

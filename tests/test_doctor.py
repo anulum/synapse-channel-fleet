@@ -19,6 +19,7 @@ from synapse_channel.core.federation_store import (
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import negotiate_protocol_version
 
+from synapse_fleet import doctor
 from synapse_fleet.doctor import (
     CERT_EXPIRY_WARN_DAYS,
     default_tls_prober,
@@ -236,6 +237,50 @@ async def test_tls_probe_failure_is_tolerated(tmp_path):
         monotonic=iter([0.0, 0.01]).__next__,
     )
     assert any("tls probe failed" in w for w in report.peers[0].warnings)
+
+
+async def test_default_tls_probe_failure_is_labelled_system_ca(tmp_path, monkeypatch):
+    async def prober(host, port):
+        raise TimeoutError("no route")
+
+    monkeypatch.setattr(doctor, "default_tls_prober", prober)
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert any("system-CA tls probe failed" in w for w in report.peers[0].warnings)
+
+
+async def test_default_tls_probe_expiry_is_labelled_system_ca(tmp_path, monkeypatch):
+    soon = NOW + 5 * 86400.0
+
+    async def prober(host, port):
+        return soon
+
+    monkeypatch.setattr(doctor, "default_tls_prober", prober)
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert any("system-CA tls certificate expires in" in w for w in report.peers[0].warnings)
+
+
+async def test_default_tls_probe_expired_certificate_is_labelled_system_ca(tmp_path, monkeypatch):
+    async def prober(host, port):
+        return NOW - 86400.0
+
+    monkeypatch.setattr(doctor, "default_tls_prober", prober)
+    report = await _diagnose(
+        tmp_path,
+        links=_links("wss://peer.example:8876"),
+        fetcher_factory=_reachable_fetcher(0),
+        monotonic=iter([0.0, 0.01]).__next__,
+    )
+    assert "system-CA tls certificate EXPIRED" in report.peers[0].warnings
 
 
 def _store(tmp_path, *, revoked=False, expires_at=None):

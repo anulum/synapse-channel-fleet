@@ -280,7 +280,9 @@ async def diagnose(
         Optional federation store file; enables peering-state checks.
     tls_prober : TlsProber | None
         Certificate expiry prober for ``wss://`` peers; defaults to the
-        real TLS handshake.
+        real TLS handshake against the system trust store. Findings from
+        that default prober are labelled ``system-CA`` in warnings so they
+        cannot be mistaken for pin/mTLS verification failures.
     clock : Callable[[], float]
         Wall-clock source.
     monotonic : Callable[[], float]
@@ -295,6 +297,7 @@ async def diagnose(
     """
     journal = PeerJournal(state_dir)
     prober = tls_prober or default_tls_prober
+    probe_label = "system-CA " if tls_prober is None else ""
     now = clock()
 
     records: dict[str, FederationRecord] | None = None
@@ -362,14 +365,16 @@ async def diagnose(
             try:
                 tls_not_after = await prober(parsed.hostname, parsed.port or 443)
             except Exception as exc:
-                warnings.append(f"tls probe failed: {type(exc).__name__}: {exc}"[:160])
+                warnings.append(f"{probe_label}tls probe failed: {type(exc).__name__}: {exc}"[:160])
             else:
                 if tls_not_after is not None:
                     days_left = (tls_not_after - now) / 86400.0
                     if days_left < 0:
-                        warnings.append("tls certificate EXPIRED")
+                        warnings.append(f"{probe_label}tls certificate EXPIRED")
                     elif days_left < CERT_EXPIRY_WARN_DAYS:
-                        warnings.append(f"tls certificate expires in {days_left:.1f} days")
+                        warnings.append(
+                            f"{probe_label}tls certificate expires in {days_left:.1f} days"
+                        )
 
         peering_state: str | None = None
         if records is not None:

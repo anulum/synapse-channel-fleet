@@ -49,7 +49,7 @@ from synapse_fleet.doctor import (
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
-from synapse_fleet.fleet_config import FleetConfigError
+from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
@@ -61,7 +61,12 @@ from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
-from synapse_fleet.token_source import StaticTokenSource, TokenSourceError
+from synapse_fleet.token_source import (
+    StaticTokenSource,
+    TokenFileSource,
+    TokenSource,
+    TokenSourceError,
+)
 from synapse_fleet.wire_compatibility import render_wire_compatibility
 
 
@@ -200,6 +205,41 @@ def _trust_dispatching_prober(
     return _probe
 
 
+def _doctor_token_sources(args: argparse.Namespace) -> dict[str, TokenSource]:
+    """Resolve validated per-peer token sources from the versioned config.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed ``doctor`` arguments.
+
+    Returns
+    -------
+    dict[str, TokenSource]
+        File-backed token source per configured peer id; empty without
+        ``--config``. A configured source always wins over the deprecated
+        global ``--token`` for its peer.
+
+    Raises
+    ------
+    FleetConfigError
+        If the config is unavailable or invalid.
+    TokenSourceError
+        If a configured token file is missing or unsafe.
+    """
+    if args.config is None:
+        return {}
+    config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
+    sources: dict[str, TokenSource] = {}
+    for peer in config.peers:
+        if peer.token_file is None:
+            continue
+        source = TokenFileSource(path=peer.token_file, peer_id=peer.peer_id)
+        source.read()
+        sources[peer.peer_id] = source
+    return sources
+
+
 def _run_doctor(args: argparse.Namespace) -> int:
     """Run one diagnosis pass and print the report.
 
@@ -226,9 +266,31 @@ def _run_doctor(args: argparse.Namespace) -> int:
             trust = FederationTrust.load(
                 federation_store=args.federation_store, trust_config=args.trust_config
             )
-        links = [PeerLink(peer_id=peer_id, uri=uri, token=args.token) for peer_id, uri in args.peer]
+        token_sources = _doctor_token_sources(args)
+        if args.token is not None:
+            print(
+                "warning: doctor --token is deprecated (process-visible); "
+                "use --config with per-peer token_file",
+                file=sys.stderr,
+            )
+            configured = sorted(peer_id for peer_id, _ in args.peer if peer_id in token_sources)
+            if configured:
+                print(
+                    "warning: --token ignored for peers with a configured token_file: "
+                    + ", ".join(configured),
+                    file=sys.stderr,
+                )
+        links = [
+            PeerLink(
+                peer_id=peer_id,
+                uri=uri,
+                token=args.token if peer_id not in token_sources else None,
+                token_source=token_sources.get(peer_id),
+            )
+            for peer_id, uri in args.peer
+        ]
         tls_prober = _trust_dispatching_prober(links, trust)
-    except (ValueError, FleetTrustError) as exc:
+    except (ValueError, FleetTrustError, FleetConfigError, TokenSourceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     report = asyncio.run(
