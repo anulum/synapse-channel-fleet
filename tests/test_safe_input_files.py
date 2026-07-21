@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 
 import pytest
 
@@ -78,3 +80,61 @@ def test_invalid_max_bytes_is_rejected(tmp_path) -> None:
     path.write_bytes(b"x")
     with pytest.raises(UnsafeInputFileError, match="max_bytes"):
         read_regular_file_nofollow(path, label="input", max_bytes=0)
+
+
+def test_open_failure_is_unavailable(tmp_path, monkeypatch) -> None:
+    """An ``os.open`` OSError (e.g. O_NOFOLLOW race, permission) fails closed."""
+    path = tmp_path / "ok.bin"
+    path.write_bytes(b"payload")
+    path.chmod(0o600)
+
+    def _refuse_open(*_args: object, **_kwargs: object) -> int:
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(os, "open", _refuse_open)
+    with pytest.raises(UnsafeInputFileError, match="unavailable"):
+        read_regular_file_nofollow(path, label="input")
+
+
+def test_descriptor_non_regular_after_open_is_refused(tmp_path, monkeypatch) -> None:
+    """A path that passes lstat but whose fd is non-regular (TOCTOU) is refused."""
+    path = tmp_path / "ok.bin"
+    path.write_bytes(b"payload")
+    path.chmod(0o600)
+
+    class _FifoStat:
+        st_mode = stat.S_IFIFO | 0o600
+        st_size = 7
+
+    monkeypatch.setattr(os, "fstat", lambda _fd: _FifoStat())
+    with pytest.raises(UnsafeInputFileError, match="regular file"):
+        read_regular_file_nofollow(path, label="input")
+
+
+def test_read_error_surfaces_as_unreadable(tmp_path, monkeypatch) -> None:
+    """An ``os.read`` OSError after a valid open surfaces as could-not-read."""
+    path = tmp_path / "ok.bin"
+    path.write_bytes(b"payload")
+    path.chmod(0o600)
+
+    def _refuse_read(*_args: object, **_kwargs: object) -> bytes:
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(os, "read", _refuse_read)
+    with pytest.raises(UnsafeInputFileError, match="could not be read"):
+        read_regular_file_nofollow(path, label="input")
+
+
+def test_growth_past_bound_after_fstat_is_refused(tmp_path, monkeypatch) -> None:
+    """A file under-reported by fstat but larger on read is refused post-loop."""
+    path = tmp_path / "ok.bin"
+    path.write_bytes(b"x" * 64)
+    path.chmod(0o600)
+
+    class _UnderReportStat:
+        st_mode = stat.S_IFREG | 0o600
+        st_size = 0
+
+    monkeypatch.setattr(os, "fstat", lambda _fd: _UnderReportStat())
+    with pytest.raises(UnsafeInputFileError, match="exceeds"):
+        read_regular_file_nofollow(path, label="input", max_bytes=8)
