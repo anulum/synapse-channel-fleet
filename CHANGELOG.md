@@ -13,6 +13,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Pin `stevedore==5.5.0` in tools lock for the Python 3.10 CI matrix
+  (`stevedore` 5.9 requires Python >=3.11). Restore SPDX headers on
+  pip-compile lockfiles after regeneration so REUSE lint stays green.
 - Raise the exact current product requirement to `synapse-channel==0.99.13`
   while retaining Core 0.99.5 as a diagnostic N−1 matrix member. Historical D3
   receipts remain explicitly bound to Core 0.99.2 and their original commits

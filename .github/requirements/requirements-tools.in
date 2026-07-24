@@ -10,4 +10,6 @@
 
 cyclonedx-bom==7.3.0
 pip-audit==2.10.1
+# bandit/pip-audit transit; keep 3.10 matrix installable (5.9+ needs >=3.11)
+stevedore==5.5.0
 reuse==6.2.0
