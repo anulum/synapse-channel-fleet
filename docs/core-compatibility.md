@@ -15,25 +15,24 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.5`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.13`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.5 is published as an immutable PyPI wheel with SHA-256
-`2c57885ae2c7b63a4bc74a385cabaf5fe8b54f7acf65dd49e3422f25eefd67b3`.
-The RC02 closeout installed that exact wheel beside a freshly built Fleet
-0.8.1 wheel in an isolated environment, then passed package dependency,
-packaged-contract, installed-metadata, Core seam, and installed CLI checks.
+Core 0.99.13 is published as an immutable PyPI wheel with SHA-256
+`0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.13/json). The pin
+matches the dogfood hub runtime after the SYNAPSE-CHANNEL v0.99.13 release.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.5 and the previous
-diagnostic Core 0.99.4. N−1 is an early warning surface, not an install range:
+Compatibility CI exercises the current product Core 0.99.13 and the previous
+diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
 

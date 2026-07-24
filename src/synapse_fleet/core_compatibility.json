@@ -57,7 +57,7 @@
     }
   ],
   "fleet_version": "0.8.1",
-  "product_core": {"requirement": "synapse-channel==0.99.5", "version": "0.99.5"},
+  "product_core": {"requirement": "synapse-channel==0.99.13", "version": "0.99.13"},
   "required_features": [
     "atomic-federation-store",
     "federated-causality",
@@ -68,6 +68,6 @@
     "wire-version-negotiation"
   ],
   "schema_version": "synapse-fleet.core-compatibility.v1",
-  "test_window": {"current": "0.99.5", "n_minus_1": "0.99.4"},
+  "test_window": {"current": "0.99.13", "n_minus_1": "0.99.5"},
   "wire_versions": {"federation_store": 1, "hub_protocol": 2}
 }

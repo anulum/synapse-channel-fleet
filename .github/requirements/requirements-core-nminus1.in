@@ -11,5 +11,5 @@ cryptography==49.0.0
 opentelemetry-exporter-otlp-proto-http==1.44.0
 opentelemetry-sdk==1.44.0
 setuptools==83.0.0
-synapse-channel==0.99.4
+synapse-channel==0.99.5
 wheel==0.47.0

@@ -56,9 +56,9 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.5"
-    assert contract.test_window.current == "0.99.5"
-    assert contract.test_window.n_minus_1 == "0.99.4"
+    assert contract.product_requirement == "synapse-channel==0.99.13"
+    assert contract.test_window.current == "0.99.13"
+    assert contract.test_window.n_minus_1 == "0.99.5"
     assert contract.wire_versions.hub_protocol == 2
     assert contract.wire_versions.federation_store == 1
 
@@ -67,8 +67,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.5 is published as an immutable PyPI wheel" in contract_doc
-    assert "2c57885ae2c7b63a4bc74a385cabaf5fe8b54f7acf65dd49e3422f25eefd67b3" in contract_doc
+    assert "Core 0.99.13 is published as an immutable PyPI wheel" in contract_doc
+    assert "0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c" in contract_doc
     assert "does not replace the" in contract_doc
     assert "multi-platform CI, SBOM, provenance, or publication gates owned by RC03" in " ".join(
         contract_doc.split()
@@ -224,7 +224,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
-    product["requirement"] = "synapse-channel>=0.99.5"
+    product["requirement"] = "synapse-channel>=0.99.13"
     with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
         parse_core_compatibility(json.dumps(payload))
 

@@ -29,13 +29,13 @@ classifiers = [
 ]
 dependencies = [
   "cryptography>=49.0.0",
-  "synapse-channel==0.99.5",
+  "synapse-channel==0.99.13",
 ]
 
 [project.optional-dependencies]
 mtls = []
 otel = [
-  "synapse-channel[otel]==0.99.5",
+  "synapse-channel[otel]==0.99.13",
 ]
 dev = [
   "ruff>=0.15.9",

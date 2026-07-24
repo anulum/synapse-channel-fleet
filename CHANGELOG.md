@@ -13,11 +13,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
-- Raise the exact current product requirement to `synapse-channel==0.99.5`
-  while retaining Core 0.99.4 as a diagnostic N−1 matrix member. Historical D3
+- Raise the exact current product requirement to `synapse-channel==0.99.13`
+  while retaining Core 0.99.5 as a diagnostic N−1 matrix member. Historical D3
   receipts remain explicitly bound to Core 0.99.2 and their original commits
-  and wheel digests.
-- Record released-artifact verification against the exact Core 0.99.5 PyPI
+  and wheel digests. PyPI wheel SHA-256
+  `0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c`
+  verified at https://pypi.org/pypi/synapse-channel/0.99.13/json.
+- Record released-artifact verification against the exact Core 0.99.13 PyPI
   wheel while keeping multi-platform supply-chain evidence explicitly owned by
   the separate RC03 gate.
 

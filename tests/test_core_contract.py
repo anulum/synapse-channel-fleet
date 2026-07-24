@@ -52,7 +52,7 @@ def _parameter_names(callable_object: Callable[..., Any]) -> set[str]:
 
 def test_installed_core_matches_the_exact_distribution_pin() -> None:
     """CI and built wheels must exercise the packaged product contract."""
-    assert validate_installed_core_compatibility().product_core_version == "0.99.5"
+    assert validate_installed_core_compatibility().product_core_version == "0.99.13"
 
 
 def test_federation_and_mtls_models_retain_fleet_required_fields() -> None:
@@ -140,7 +140,8 @@ def test_transport_journal_and_claim_models_retain_consumed_shapes() -> None:
     }
     assert _field_names(ReceiptSigningKey) == {"key_id", "private_key"}
     assert _field_names(ReceiptVerificationKey) == {"key_id", "public_key"}
-    assert MerkleSignatureCheck._fields == ("status", "reason", "key_id")
+    # Core 0.99.13 adds AEF ``verdict`` alongside the historical status/reason/key_id fields.
+    assert MerkleSignatureCheck._fields == ("status", "reason", "key_id", "verdict")
     assert _field_names(LogSnapshot) >= {"events", "next_cursor", "log_end_seq"}
     assert _field_names(ProtocolNegotiation) >= {
         "local_version",
