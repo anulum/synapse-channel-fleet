@@ -32,3 +32,5 @@ docs/internal/
 /daemon.pid
 /snapshots.pid
 /snapshots.log
+
+docs/internal/**
