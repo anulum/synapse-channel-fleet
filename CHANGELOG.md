@@ -13,6 +13,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Upgrade the packaged Core contract to schema v2 with explicit capability
+  ownership, operating mode, release status, promotion gate, released-Core
+  binding, and per-capability Core symbol inventory. Supported Core/shared rows
+  are checked against the exact installed product artifact; source-complete Core
+  serving and secure relay support stays `pending-core-release`, and the
+  immutable 0.99.13 product pin is not widened or relabelled.
+
 - Pin `stevedore==5.5.0` in tools lock for the Python 3.10 CI matrix
   (`stevedore` 5.9 requires Python >=3.11). Restore SPDX headers on
   pip-compile lockfiles after regeneration so REUSE lint stays green.
@@ -43,6 +50,22 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- `synapse-fleet health` projects retained peer journals into a counts-only
+  offline fleet health report. It reuses Core's local health fold, adds durable
+  partition/heal lifecycle evidence, and emits no hub ids, identities, tasks,
+  namespaces, messages, paths, notes, or payloads. Its config-aware mode also
+  verifies expected journals, fresh daemon status, caught-up and negotiated
+  peers, and offline-readable token/trust/client-identity inputs while keeping
+  every result counts-only.
+
+- Per-peer client mTLS identities for pinned SYNAPSE CHANNEL followers. The
+  strict Fleet config accepts only paired client-certificate/private-key file
+  references, including systemd credentials; live trust snapshots capture
+  owner-only, no-follow inputs into the generation digest and rebuild sync,
+  claim-forward, and doctor TLS contexts on rotation. The private key stays out
+  of representations and status, unsafe or mismatched material fails closed,
+  server-certificate pinning and hostname verification remain mandatory, and
+  the packaged connector is covered by a real mutual-TLS handshake.
 - Responsibility-split release CI for Python 3.10–3.13 quality and coverage,
   exact installed-wheel checks against Core 0.99.5 and diagnostic Core 0.99.4,
   security and secret scanning, REUSE plus proprietary-boundary enforcement,

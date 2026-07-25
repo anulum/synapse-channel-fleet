@@ -8,12 +8,16 @@
 """End-to-end CLI runs with an injected transport, real state files."""
 
 import json
+import time
 
 import pytest
 from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
 from synapse_fleet import cli
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.wire_compatibility import WireCompatibility
 
 
 def _event(seq):
@@ -254,6 +258,90 @@ def test_doctor_json_output(tmp_path, fake_transport, capsys):
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["healthy"] is True
     assert parsed["peers"][0]["peer_id"] == "hub-b"
+
+
+def test_health_command_renders_empty_counts_only_report(tmp_path, capsys):
+    assert cli.main(["health", "--state-dir", str(tmp_path), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["level"] == "green"
+    assert report["peer_count"] == 0
+    assert report["telemetry"] == "none"
+
+
+def test_health_command_configured_readiness_is_counts_only(tmp_path, capsys):
+    now = time.time()
+    config = tmp_path / "fleet.json"
+    config.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "local_id": "secret-local-identity",
+                "state_dir": "state",
+                "licence_file": "licence.json",
+                "licence_trust_store": "licence-trust.json",
+                "scheduler": {
+                    "max_concurrency": 1,
+                    "max_pages": 1,
+                    "max_events": 10,
+                    "max_peer_seconds": 1.0,
+                },
+                "peers": [
+                    {
+                        "id": "secret-peer-name",
+                        "uri": "ws://127.0.0.1:8876",
+                        "interval": 5.0,
+                        "limit": 10,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    journal.append_events("secret-peer-name", [_event(1)])
+    write_status(
+        state,
+        SyncStatus(
+            local_id="secret-local-identity",
+            written_at=now,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="secret-peer-name",
+                    cursor=1,
+                    caught_up=True,
+                    wire_compatibility=WireCompatibility(
+                        local_version=2,
+                        peer_version=2,
+                        effective_version=2,
+                        warning=None,
+                        observed_at=now,
+                    ),
+                )
+            ],
+        ),
+    )
+
+    assert cli.main(["health", "--config", str(config), "--json"]) == 0
+    encoded = capsys.readouterr().out
+    report = json.loads(encoded)
+    assert report["level"] == "green"
+    assert report["expected_peers"] == 1
+    assert "secret-peer-name" not in encoded
+    assert "secret-local-identity" not in encoded
+
+
+def test_health_command_rejects_two_state_sources(tmp_path):
+    with pytest.raises(SystemExit):
+        cli.main(
+            [
+                "health",
+                "--state-dir",
+                str(tmp_path / "state"),
+                "--config",
+                str(tmp_path / "fleet.json"),
+            ]
+        )
 
 
 def test_doctor_unreachable_reports_and_exits_one(tmp_path, monkeypatch, capsys):
@@ -883,7 +971,16 @@ async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monk
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
     calls = []
 
-    def fake_pinned_prober(certificate_pem, *, source):
+    def fake_pinned_prober(
+        certificate_pem,
+        *,
+        source,
+        client_certificate_pem,
+        client_key_pem,
+    ):
+        assert client_certificate_pem is None
+        assert client_key_pem is None
+
         async def probe(host, port):
             calls.append(("pinned", host, port))
             return 123.0
@@ -975,7 +1072,9 @@ def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_tr
     _certfile, store, trust_path = _pinned_setup(tmp_path)
     probed = []
 
-    def fake_pinned_prober(certificate_pem, *, source):
+    def fake_pinned_prober(certificate_pem, *, source, **identity):
+        assert identity == {"client_certificate_pem": None, "client_key_pem": None}
+
         async def probe(host, port):
             probed.append((host, port))
             return 1e12  # far future: no expiry warning

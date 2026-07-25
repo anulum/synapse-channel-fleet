@@ -18,6 +18,7 @@ import pytest
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
     UnsafeInputFileError,
+    read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
 
@@ -28,6 +29,51 @@ def test_ordinary_regular_file_loads(tmp_path) -> None:
     path.chmod(0o644)
 
     assert read_regular_file_nofollow(path, label="input") == b"payload-bytes"
+
+
+@pytest.mark.parametrize("mode", [0o400, 0o600])
+def test_owner_only_reader_accepts_exact_private_modes(tmp_path, mode) -> None:
+    path = tmp_path / "credential.pem"
+    path.write_bytes(b"private-material")
+    path.chmod(mode)
+
+    assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
+
+
+@pytest.mark.parametrize("mode", [0o440, 0o640, 0o644, 0o660, 0o666])
+def test_owner_only_reader_refuses_every_other_mode(tmp_path, mode) -> None:
+    path = tmp_path / "credential.pem"
+    path.write_bytes(b"must-not-appear-in-the-error")
+    path.chmod(mode)
+
+    with pytest.raises(UnsafeInputFileError, match="0400 or 0600") as failure:
+        read_owner_only_file_nofollow(path, label="client key")
+
+    assert "must-not-appear" not in str(failure.value)
+
+
+def test_owner_only_reader_refuses_unreadable_mode(tmp_path) -> None:
+    path = tmp_path / "credential.pem"
+    path.write_bytes(b"private-material")
+    path.chmod(0o000)
+
+    with pytest.raises(UnsafeInputFileError, match="unavailable|0400 or 0600"):
+        read_owner_only_file_nofollow(path, label="client key")
+
+
+def test_owner_only_reader_refuses_empty_and_symlink_credentials(tmp_path) -> None:
+    empty = tmp_path / "empty.pem"
+    empty.touch(mode=0o600)
+    with pytest.raises(UnsafeInputFileError, match="empty"):
+        read_owner_only_file_nofollow(empty, label="client key")
+
+    target = tmp_path / "target.pem"
+    target.write_bytes(b"private")
+    target.chmod(0o600)
+    link = tmp_path / "link.pem"
+    link.symlink_to(target)
+    with pytest.raises(UnsafeInputFileError, match="symlink|unavailable"):
+        read_owner_only_file_nofollow(link, label="client key")
 
 
 def test_symlink_final_path_is_refused(tmp_path) -> None:

@@ -79,6 +79,89 @@ def test_manifest_exactly_covers_production_core_imports() -> None:
     assert load_core_compatibility().consumed_symbol_map() == _production_core_imports()
 
 
+def test_capability_contract_keeps_unreleased_core_boundary_explicit() -> None:
+    capabilities = {
+        item.capability_id: item for item in load_core_compatibility().capability_support
+    }
+
+    assert capabilities["client-mtls-follower"].status == "supported"
+    assert capabilities["content-minimized-health"].owner == "fleet"
+    assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
+    assert capabilities["multihub-serving-policy"].status == "pending-core-release"
+    assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
+    assert capabilities["multihub-serving-policy"].released_core_version is None
+    assert capabilities["multihub-serving-policy"].required_core_symbols
+
+
+def test_pending_capability_cannot_be_promoted_by_status_edit_alone() -> None:
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    assert isinstance(capabilities, list)
+    serving = next(
+        item
+        for item in capabilities
+        if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
+    )
+    serving["status"] = "supported"
+
+    with pytest.raises(CoreCompatibilityError, match="exact product Core version"):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_promoted_capability_must_exist_in_the_installed_product_core() -> None:
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    product = payload["product_core"]
+    assert isinstance(capabilities, list) and isinstance(product, dict)
+    serving = next(
+        item
+        for item in capabilities
+        if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
+    )
+    serving["status"] = "supported"
+    serving["released_core_version"] = product["version"]
+    promoted = parse_core_compatibility(json.dumps(payload))
+
+    with pytest.raises(CoreCompatibilityError, match="promoted capability.*lacks required"):
+        validate_installed_core_compatibility(promoted)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda item: item.update(required_core_symbols={}),
+            "must declare required Core symbols",
+        ),
+        (
+            lambda item: item.update(released_core_version="0.99.13"),
+            "pending Core capabilities must not assert",
+        ),
+        (
+            lambda item: item.update(owner="fleet"),
+            "must be Core-owned or shared",
+        ),
+    ],
+)
+def test_parser_enforces_installed_core_promotion_invariants(
+    mutate: object,
+    message: str,
+) -> None:
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    assert isinstance(capabilities, list)
+    serving = next(
+        item
+        for item in capabilities
+        if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
+    )
+    assert callable(mutate)
+    mutate(serving)
+
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
 def test_diagnostic_validator_refuses_the_product_environment() -> None:
     with pytest.raises(CoreCompatibilityError, match="not the diagnostic N-1 release"):
         validate_diagnostic_core_compatibility()

@@ -16,7 +16,7 @@ fallback.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from synapse_channel.core.federation import FederationBundle
@@ -27,6 +27,10 @@ from synapse_channel.core.multihub_federation import (
 )
 from synapse_channel.core.tls import MTLSPeerTrustBundle, MTLSTrustedPeer
 
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 from synapse_fleet.trust_config import (
     TRUST_CONFIG_VERSION,
     FleetTrustError,
@@ -67,6 +71,10 @@ class TrustSnapshot:
         Normalised PEM certificates used to build the matching TLS context.
     signing_key_id : str
         Deterministic accepted key used by the pre-connect policy gate.
+    client_certificate_pem : bytes | None
+        Exact client-certificate chain captured for this generation.
+    client_key_pem : bytes | None
+        Exact private key captured for this generation and hidden from repr.
     """
 
     generation: str
@@ -75,6 +83,8 @@ class TrustSnapshot:
     certificate_pins: frozenset[str]
     certificate_pem: str
     signing_key_id: str
+    client_certificate_pem: bytes | None = field(default=None, repr=False)
+    client_key_pem: bytes | None = field(default=None, repr=False)
 
     def authoriser(self, clock: Callable[[], float]) -> MultiHubAuthoriser:
         """Bind this immutable generation into the core authorisation gate.
@@ -127,7 +137,14 @@ class FederationTrust:
         Versioned operator trust configuration.
     """
 
-    def __init__(self, federation_store: str | Path, trust_config: str | Path) -> None:
+    def __init__(
+        self,
+        federation_store: str | Path,
+        trust_config: str | Path,
+        *,
+        client_certificate_file: str | Path | None = None,
+        client_key_file: str | Path | None = None,
+    ) -> None:
         """Retain paths and initialise an empty per-peer snapshot cache.
 
         Parameters
@@ -139,7 +156,34 @@ class FederationTrust:
         """
         self._federation_store = Path(federation_store).expanduser()
         self._trust_config = Path(trust_config).expanduser()
+        if (client_certificate_file is None) != (client_key_file is None):
+            raise FleetTrustError(
+                "client certificate and private key files must be configured together"
+            )
+        self._client_certificate_file = (
+            None if client_certificate_file is None else Path(client_certificate_file).expanduser()
+        )
+        self._client_key_file = (
+            None if client_key_file is None else Path(client_key_file).expanduser()
+        )
         self._snapshots: dict[str, TrustSnapshot] = {}
+
+    def _client_identity(self) -> tuple[bytes | None, bytes | None]:
+        """Capture one paired owner-only client identity without path following."""
+        if self._client_certificate_file is None or self._client_key_file is None:
+            return None, None
+        try:
+            certificate = read_owner_only_file_nofollow(
+                self._client_certificate_file,
+                label="client certificate",
+            )
+            private_key = read_owner_only_file_nofollow(
+                self._client_key_file,
+                label="client private key",
+            )
+        except UnsafeInputFileError as exc:
+            raise FleetTrustError(f"client identity unreadable: {exc}") from None
+        return certificate, private_key
 
     @property
     def federation_store_path(self) -> Path:
@@ -164,7 +208,14 @@ class FederationTrust:
         return self._trust_config
 
     @classmethod
-    def load(cls, *, federation_store: str | Path, trust_config: str | Path) -> FederationTrust:
+    def load(
+        cls,
+        *,
+        federation_store: str | Path,
+        trust_config: str | Path,
+        client_certificate_file: str | Path | None = None,
+        client_key_file: str | Path | None = None,
+    ) -> FederationTrust:
         """Validate the policy and configuration before retaining their paths.
 
         Certificate material is validated immediately before the first transport
@@ -187,11 +238,17 @@ class FederationTrust:
         FleetTrustError
             If either JSON document is inaccessible or invalid.
         """
-        trust = cls(federation_store, trust_config)
+        trust = cls(
+            federation_store,
+            trust_config,
+            client_certificate_file=client_certificate_file,
+            client_key_file=client_key_file,
+        )
         config_raw = read_trust_bytes(trust._trust_config, "trust config")
         store_raw = read_trust_bytes(trust._federation_store, "federation store")
         parse_trust_config(config_raw, trust._trust_config)
         parse_federation_store(store_raw)
+        trust._client_identity()
         return trust
 
     def certfile_for(self, peer_id: str) -> str | None:
@@ -280,10 +337,17 @@ class FederationTrust:
             (Path(certfile), read_trust_bytes(Path(certfile), f"peer {peer_id!r} certificate"))
             for certfile in peer.certfiles
         ]
+        client_certificate_pem, client_key_pem = self._client_identity()
+        client_identity_inputs = (
+            ()
+            if client_certificate_pem is None or client_key_pem is None
+            else (client_certificate_pem, client_key_pem)
+        )
         generation = generation_digest(
             config_raw,
             store_raw,
             *(certificate_raw for _path, certificate_raw in certificate_inputs),
+            *client_identity_inputs,
         )
         cached = self._snapshots.get(peer_id)
         if cached is not None and cached.generation == generation:
@@ -317,6 +381,8 @@ class FederationTrust:
             certificate_pins=frozenset(pin for _pem, pin in accepted_certificates),
             certificate_pem="".join(pem for pem, _pin in accepted_certificates),
             signing_key_id=accepted_keys[0],
+            client_certificate_pem=client_certificate_pem,
+            client_key_pem=client_key_pem,
         )
         self._snapshots[peer_id] = snapshot
         return snapshot

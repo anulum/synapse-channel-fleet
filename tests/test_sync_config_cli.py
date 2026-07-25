@@ -19,6 +19,7 @@ from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.sync_cli_config import _runtime_from_config, resolve_sync_config
 from synapse_fleet.sync_cli_scheduling import drain_budget_from_args
 from synapse_fleet.sync_daemon import PeerLink
+from trust_test_support import make_certificate, make_federation_store, write_trust_file
 
 
 def _write_token(path, value, mode=0o600):
@@ -119,6 +120,41 @@ def test_config_validation_refuses_unsafe_token_files_without_secret(tmp_path, c
     diagnostic = capsys.readouterr().err
     assert secret not in diagnostic
     assert "token file for peer 'hub-b'" in diagnostic
+
+
+def test_config_validation_loads_owner_only_client_identity_without_leaking_it(tmp_path, capsys):
+    certificate = make_certificate(tmp_path, "mutual-client")
+    private_key = certificate.with_suffix(".key")
+    certificate.chmod(0o600)
+    private_key.chmod(0o600)
+    federation_store = make_federation_store(tmp_path, certificate)
+    trust_config = write_trust_file(tmp_path, certificate)
+    peers = [
+        {
+            "id": "hub-b",
+            "uri": "wss://hub-b:8876",
+            "client_certificate_file": str(certificate),
+            "client_key_file": str(private_key),
+            "interval": 1.0,
+            "limit": 10,
+            "trust": {
+                "config": str(trust_config),
+                "federation_store": str(federation_store),
+            },
+        }
+    ]
+    config_path, _document = _write_config(tmp_path, peers)
+
+    assert cli.main(["config", "validate", str(config_path)]) == 0
+    output = capsys.readouterr()
+    assert "valid fleet config" in output.out
+    assert private_key.read_text().splitlines()[1] not in output.out + output.err
+
+    private_key.chmod(0o644)
+    assert cli.main(["config", "validate", str(config_path)]) == 2
+    diagnostic = capsys.readouterr().err
+    assert "0400 or 0600" in diagnostic
+    assert "PRIVATE KEY" not in diagnostic
 
 
 def test_config_diagnostic_never_echoes_an_inline_secret(tmp_path, capsys):
@@ -299,6 +335,8 @@ def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, 
         {
             "federation_store": tmp_path / "federation.json",
             "trust_config": tmp_path / "trust.json",
+            "client_certificate_file": None,
+            "client_key_file": None,
         }
     ]
     assert runtime.trust_by_peer == {"hub-b": sentinel, "hub-c": sentinel}
@@ -306,6 +344,43 @@ def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, 
     assert runtime.journal_policy.segment_max_bytes == 4096
     assert runtime.journal_policy.segment_max_events == 17
     assert runtime.once is True
+
+
+def test_runtime_never_shares_a_trust_loader_across_distinct_client_identities(
+    tmp_path, monkeypatch
+):
+    peers = []
+    for peer_id in ("hub-b", "hub-c"):
+        peers.append(
+            {
+                "id": peer_id,
+                "uri": f"wss://{peer_id}:8876",
+                "client_certificate_file": str(tmp_path / f"{peer_id}.pem"),
+                "client_key_file": str(tmp_path / f"{peer_id}.key"),
+                "interval": 1.0,
+                "limit": 10,
+                "trust": {
+                    "config": str(tmp_path / "trust.json"),
+                    "federation_store": str(tmp_path / "federation.json"),
+                },
+            }
+        )
+    path, _document = _write_config(tmp_path, peers)
+    loaded = []
+
+    def load(**kwargs):
+        loaded.append(kwargs)
+        return object()
+
+    monkeypatch.setattr("synapse_fleet.sync_cli_config.FederationTrust.load", load)
+    runtime = _runtime_from_config(load_fleet_config(path), once=True)
+
+    assert len(loaded) == 2
+    assert runtime.trust_by_peer["hub-b"] is not runtime.trust_by_peer["hub-c"]
+    assert {call["client_key_file"] for call in loaded} == {
+        tmp_path / "hub-b.key",
+        tmp_path / "hub-c.key",
+    }
 
 
 @pytest.mark.parametrize(

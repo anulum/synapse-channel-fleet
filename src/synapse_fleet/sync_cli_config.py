@@ -112,16 +112,23 @@ def configure_sync_config_parser(parser: argparse.ArgumentParser) -> None:
 
 def _load_peer_trust(config: FleetConfig) -> dict[str, FederationTrust]:
     """Load and share identical per-peer trust-reference pairs."""
-    cache: dict[tuple[str, str], FederationTrust] = {}
+    cache: dict[tuple[str, str, str, str], FederationTrust] = {}
     trust_by_peer: dict[str, FederationTrust] = {}
     for peer in config.peers:
         if peer.trust_config is None or peer.federation_store is None:
             continue
-        key = (str(peer.federation_store), str(peer.trust_config))
+        key = (
+            str(peer.federation_store),
+            str(peer.trust_config),
+            "" if peer.client_certificate_file is None else str(peer.client_certificate_file),
+            "" if peer.client_key_file is None else str(peer.client_key_file),
+        )
         if key not in cache:
             cache[key] = FederationTrust.load(
                 federation_store=peer.federation_store,
                 trust_config=peer.trust_config,
+                client_certificate_file=peer.client_certificate_file,
+                client_key_file=peer.client_key_file,
             )
         trust_by_peer[peer.peer_id] = cache[key]
     return trust_by_peer

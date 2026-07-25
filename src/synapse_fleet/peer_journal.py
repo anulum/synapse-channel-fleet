@@ -88,7 +88,13 @@ class PeerJournal:
         If the state layout cannot be created.
     """
 
-    def __init__(self, state_dir: str | Path, *, policy: JournalPolicy | None = None) -> None:
+    def __init__(
+        self,
+        state_dir: str | Path,
+        *,
+        policy: JournalPolicy | None = None,
+        create: bool = True,
+    ) -> None:
         """Create the journal layout under the retained state directory.
 
         Parameters
@@ -106,6 +112,8 @@ class PeerJournal:
         self._segment_root = self._journal_dir / "segments"
         self._cursor_dir = self._root / "cursor"
         self._policy = policy or JournalPolicy()
+        if not create:
+            return
         try:
             self._journal_dir.mkdir(parents=True, exist_ok=True)
             self._cursor_dir.mkdir(parents=True, exist_ok=True)
@@ -188,10 +196,13 @@ class PeerJournal:
         journal_peers = {path.stem for path in self._journal_dir.glob("*.jsonl")}
         cursor_peers = {path.stem for path in self._cursor_dir.glob("*.cursor")}
         segment_peers: set[str] = set()
-        try:
-            segment_entries = list(self._segment_root.iterdir())
-        except OSError as exc:
-            raise JournalIntegrityError(f"journal segment root is unreadable: {exc}") from exc
+        if not self._segment_root.exists() and not self._segment_root.is_symlink():
+            segment_entries = []
+        else:
+            try:
+                segment_entries = list(self._segment_root.iterdir())
+            except OSError as exc:
+                raise JournalIntegrityError(f"journal segment root is unreadable: {exc}") from exc
         for entry in segment_entries:
             if not entry.is_dir():
                 raise JournalIntegrityError(
@@ -201,7 +212,7 @@ class PeerJournal:
             segment_peers.add(entry.name)
         return sorted(journal_peers | cursor_peers | segment_peers)
 
-    def segment_state(self, peer_id: str) -> SegmentState:
+    def segment_state(self, peer_id: str, *, recover: bool = True) -> SegmentState:
         """Return the strictly verified segment chain and active suffix.
 
         Parameters
@@ -215,7 +226,8 @@ class PeerJournal:
             Retained immutable segments, active suffix, and telemetry.
         """
         segment_dir = self._segment_dir(peer_id)
-        recover_prune(segment_dir, peer_id)
+        if recover:
+            recover_prune(segment_dir, peer_id)
         return read_segment_state(self._journal_path(peer_id), segment_dir, peer_id)
 
     def seal_active(self, peer_id: str, *, force: bool = False) -> SegmentState:
@@ -290,11 +302,13 @@ class PeerJournal:
         self,
         peer_id: str,
         checkpoint: JournalCheckpoint | None = None,
+        *,
+        recover: bool = True,
     ) -> tuple[JournalReport, list[StoredEvent]]:
         """Return a report plus decoded events without raising on corruption."""
         cursor_path = self._cursor_path(peer_id)
         try:
-            state = self.segment_state(peer_id)
+            state = self.segment_state(peer_id, recover=recover)
             events = list(state.events)
         except JournalIntegrityError as exc:
             try:
@@ -405,7 +419,7 @@ class PeerJournal:
         report, _events = self._inspect_with_events(peer_id, checkpoint)
         return report
 
-    def read_events(self, peer_id: str) -> list[StoredEvent]:
+    def read_events(self, peer_id: str, *, recover: bool = True) -> list[StoredEvent]:
         """Read a strict journal only when its cursor equals the tail.
 
         Parameters
@@ -423,7 +437,7 @@ class PeerJournal:
         JournalIntegrityError
             If the journal or cursor is invalid, non-monotonic, or mismatched.
         """
-        report, events = self._inspect_with_events(peer_id)
+        report, events = self._inspect_with_events(peer_id, recover=recover)
         if not report.healthy:
             raise JournalIntegrityError(report.detail)
         return events

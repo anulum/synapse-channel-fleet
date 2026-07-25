@@ -111,6 +111,8 @@ class LiveTrustFetcher:
         connector = pinned_connector_from_pem(
             snapshot.certificate_pem,
             source=", ".join(snapshot.peer.certfiles),
+            client_certificate_pem=snapshot.client_certificate_pem,
+            client_key_pem=snapshot.client_key_pem,
         )
         return network_fetcher(
             self._link.uri,

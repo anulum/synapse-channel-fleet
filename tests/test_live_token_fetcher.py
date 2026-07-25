@@ -214,6 +214,8 @@ async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(tmp_pat
     class Snapshot:
         generation = "trust-generation"
         certificate_pem = b"certificate"
+        client_certificate_pem = None
+        client_key_pem = None
         peer = Peer()
 
         def authoriser(self, _clock):
@@ -265,6 +267,71 @@ async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(tmp_pat
         await fetcher(0)
     assert "trust-token-three" not in str(builder_failure.value)
     assert builder_failure.value.__context__ is None
+
+
+async def test_live_trust_fetcher_rebuilds_before_using_rotated_client_identity(monkeypatch):
+    from synapse_fleet import live_trust_fetcher as module
+
+    class Peer:
+        certfiles = ("peer.pem",)
+
+    class Snapshot:
+        certificate_pem = "server pin"
+        peer = Peer()
+
+        def __init__(self, generation, certificate, private_key):
+            self.generation = generation
+            self.client_certificate_pem = certificate
+            self.client_key_pem = private_key
+
+        def authoriser(self, _clock):
+            return None
+
+    snapshots = [
+        Snapshot("generation-one", b"client-one", b"key-one"),
+        Snapshot("generation-two", b"client-two", b"key-two"),
+    ]
+    selected = [0]
+
+    class Trust:
+        def snapshot_for(self, peer_id):
+            assert peer_id == "hub-b"
+            return snapshots[selected[0]]
+
+    connector_builds = []
+
+    def connector(certificate_pem, **kwargs):
+        connector_builds.append((certificate_pem, kwargs))
+        return object()
+
+    def builder(_uri, **_kwargs):
+        async def fetch(_after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(module, "pinned_connector_from_pem", connector)
+    monkeypatch.setattr(module, "network_fetcher", builder)
+    fetcher = LiveTrustFetcher(
+        link=PeerLink(peer_id="hub-b", uri="wss://peer:8876"),
+        local_id="fleet-a",
+        token_source=None,
+        trust=Trust(),
+    )
+
+    await fetcher(0)
+    selected[0] = 1
+    await fetcher(1)
+
+    assert [build[1]["client_certificate_pem"] for build in connector_builds] == [
+        b"client-one",
+        b"client-two",
+    ]
+    assert [build[1]["client_key_pem"] for build in connector_builds] == [
+        b"key-one",
+        b"key-two",
+    ]
+    assert fetcher.generation == "generation-two"
 
 
 async def test_one_running_daemon_rotates_then_recovers_from_unreadable_token(tmp_path):

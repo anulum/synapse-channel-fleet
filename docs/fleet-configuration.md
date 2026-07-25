@@ -57,12 +57,19 @@ Each peer requires:
 Optional peer fields are:
 
 - `token_file`: owner-only bearer source described below;
+- `client_certificate_file` and `client_key_file`: a paired owner-only mTLS
+  identity presented to the peer, described below;
 - `trust`: an exact object containing `config` and `federation_store` paths.
 
-Trust references are per peer. Multiple peers may point to the same pair; the
-runtime shares one live loader while still applying the correct peer ID. A
-peer without `trust` is deliberately ungated, which is appropriate only on an
-open local/trusted network.
+Trust references are per peer. Multiple peers may point to the same trust pair;
+the runtime shares one live loader only when their optional client-identity
+paths also match, while still applying the correct peer ID. A peer without
+`trust` is deliberately ungated, which is appropriate only on an open
+local/trusted network.
+
+Client identity fields must appear together and require `trust`: Fleet never
+presents a client private key over an unpinned transport. Their paths accept
+the same direct or `credential:NAME` forms as `token_file`.
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,
@@ -132,6 +139,64 @@ systemd snapshots `LoadCredential=` data when the unit starts. Replace the
 owner-only source and restart the service to activate a systemd-managed token.
 Use a direct owner-only path when live, no-restart credential rotation is the
 deployment requirement.
+
+## Client mTLS identity contract
+
+For a SYNAPSE CHANNEL peer whose serving policy requires mTLS, configure both
+files on that peer:
+
+```json
+"client_certificate_file": "credential:peer_hubB-client.pem",
+"client_key_file": "credential:peer_hubB-client.key"
+```
+
+Fleet opens each final path without following symlinks and requires a non-empty
+regular file with exact mode `0400` or `0600`, bounded to 1 MiB. It captures the
+certificate chain and key bytes together with the trust config, federation
+store, and pinned server certificates. All bytes contribute to one immutable
+generation digest. A changed certificate or key therefore rebuilds the TLS
+context before the next peer request; an absent, partial, permissive, symlinked,
+empty, malformed, or mismatched identity refuses that request without using the
+previous cached generation.
+
+The captured private key is excluded from representations and never written to
+status or diagnostics. Python's TLS loader requires filenames, so Fleet stages
+the already captured pair only inside a fresh mode-private temporary directory,
+loads it into the in-memory `SSLContext`, and removes the staging files before
+the connector is returned. The connector continues to verify the server against
+the exact pinned certificate set and refuses plaintext `ws://`.
+
+For direct paths, atomically replace both owner-only files before the next poll;
+an intermediate mismatched generation fails closed and normal backoff retries
+the next complete generation. With systemd `LoadCredential=`, restart the unit
+after rotating its credential sources because systemd snapshots them at start.
+
+## Content-minimized fleet health
+
+Run `synapse-fleet health --state-dir STATE --json` against retained peer
+journals. The command is offline and read-only. It aggregates Core's local
+health counters plus Fleet's durable partition/heal transitions, and reports a
+red state for expired claims, escalated dead letters, or unresolved partitions;
+contention and ordinary dead letters are amber. The schema is deliberately
+counts-only: peer ids, agent identities, tasks, namespaces, messages, paths,
+notes, and event payloads are never emitted.
+
+Use `synapse-fleet health --config FLEET.json --json` for deployment readiness.
+This stricter offline mode resolves the same optional `--credentials-dir` as the
+daemon, compares configured peers with retained journals and the last atomic
+status snapshot, checks snapshot age and local-identity agreement, counts poll
+failures, incomplete drains, and wire-negotiation warnings, and validates token,
+trust, pinned-certificate, and paired client-identity inputs without connecting
+to any peer. `--max-status-age SECONDS` defaults to 300 seconds.
+
+Configured readiness is red when expected journals or status peers are absent,
+unexpected peers are present, the status is absent or stale, the local identity
+does not match, a peer reports failure, or an input cannot be validated. It is
+amber for incomplete drains or missing/warning wire observations. Unpinned peers
+are counted for operator visibility but do not independently change the level,
+because open trusted-network peers remain an explicit supported configuration.
+The configured report remains counts-only; it emits none of the configured peer
+ids, identities, paths, URIs, credentials, errors, or retained content.
 
 ## Legacy compatibility boundary
 

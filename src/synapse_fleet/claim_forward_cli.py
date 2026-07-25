@@ -144,11 +144,15 @@ def _core_forward_for_peer(peer: PeerConfig) -> CoreForward:
     trust = FederationTrust.load(
         federation_store=peer.federation_store,
         trust_config=peer.trust_config,
+        client_certificate_file=peer.client_certificate_file,
+        client_key_file=peer.client_key_file,
     )
     snapshot = trust.snapshot_for(peer.peer_id)
     connector = pinned_connector_from_pem(
         snapshot.certificate_pem,
         source=", ".join(snapshot.peer.certfiles),
+        client_certificate_pem=snapshot.client_certificate_pem,
+        client_key_pem=snapshot.client_key_pem,
     )
     return cast("CoreForward", partial(forward_claim, connector=cast("Any", connector)))
 

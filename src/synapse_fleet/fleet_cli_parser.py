@@ -154,6 +154,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("--json", action="store_true", help="raw JSON output")
 
+    health = commands.add_parser(
+        "health",
+        help="content-minimized health over retained peer mirrors (offline)",
+    )
+    health_source = health.add_mutually_exclusive_group(required=True)
+    health_source.add_argument("--state-dir", help="daemon state directory (semantic-only)")
+    health_source.add_argument(
+        "--config", help="strict Fleet config for expected-peer operational readiness"
+    )
+    health.add_argument(
+        "--credentials-dir",
+        default=None,
+        help="systemd credential directory used by configured readiness",
+    )
+    health.add_argument(
+        "--max-status-age",
+        type=float,
+        default=300.0,
+        metavar="SECONDS",
+        help="configured mode: status snapshot age beyond which readiness is red",
+    )
+    health.add_argument("--json", action="store_true", help="raw counts-only JSON output")
+
     observed = commands.add_parser(
         "observed", help="render peers' coordination state from the local mirror (advisory)"
     )

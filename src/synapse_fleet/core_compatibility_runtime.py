@@ -13,6 +13,7 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError, requires, version
 
 from synapse_fleet.core_compatibility import (
+    ConsumedModule,
     CoreCompatibility,
     CoreCompatibilityError,
     load_core_compatibility,
@@ -38,6 +39,33 @@ def _installed_core_version(contract: CoreCompatibility) -> str:
     return installed_core
 
 
+def _validate_symbol_inventory(
+    inventory: tuple[ConsumedModule, ...],
+    *,
+    capability_id: str | None = None,
+) -> None:
+    for consumed in inventory:
+        try:
+            module = import_module(consumed.module)
+        except ModuleNotFoundError as exc:
+            context = (
+                f"promoted capability {capability_id!r}"
+                if capability_id is not None
+                else "installed Core"
+            )
+            raise CoreCompatibilityError(
+                f"{context} lacks required Core module {consumed.module!r}"
+            ) from exc
+        missing = [symbol for symbol in consumed.symbols if not hasattr(module, symbol)]
+        if missing:
+            context = (
+                f"promoted capability {capability_id!r}"
+                if capability_id is not None
+                else f"installed Core module {consumed.module!r}"
+            )
+            raise CoreCompatibilityError(f"{context} lacks symbols {missing!r}")
+
+
 def _validate_core_seams(contract: CoreCompatibility) -> None:
     from synapse_channel.core.federation_store import STORE_VERSION
     from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION
@@ -48,12 +76,12 @@ def _validate_core_seams(contract: CoreCompatibility) -> None:
         raise CoreCompatibilityError(
             "installed Core federation-store version disagrees with manifest"
         )
-    for consumed in contract.consumed_modules:
-        module = import_module(consumed.module)
-        missing = [symbol for symbol in consumed.symbols if not hasattr(module, symbol)]
-        if missing:
-            raise CoreCompatibilityError(
-                f"installed Core module {consumed.module!r} lacks symbols {missing!r}"
+    _validate_symbol_inventory(contract.consumed_modules)
+    for capability in contract.capability_support:
+        if capability.promotion_gate == "installed-core" and capability.status == "supported":
+            _validate_symbol_inventory(
+                capability.required_core_symbols,
+                capability_id=capability.capability_id,
             )
 
 

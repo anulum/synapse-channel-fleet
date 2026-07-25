@@ -36,6 +36,8 @@ def _document():
                 "id": "hub-b",
                 "uri": "wss://hub-b.example:8876",
                 "token_file": "tokens/hub-b.token",
+                "client_certificate_file": "credentials/hub-b-client.pem",
+                "client_key_file": "credentials/hub-b-client.key",
                 "interval": 2.5,
                 "limit": 250,
                 "trust": {
@@ -75,11 +77,14 @@ def test_valid_config_preserves_distinct_peer_settings_and_relative_paths(tmp_pa
     first, second = config.peers
     assert first.peer_id == "hub-b"
     assert first.token_file == tmp_path / "tokens/hub-b.token"
+    assert first.client_certificate_file == tmp_path / "credentials/hub-b-client.pem"
+    assert first.client_key_file == tmp_path / "credentials/hub-b-client.key"
     assert first.interval == 2.5
     assert first.limit == 250
     assert first.trust_config == tmp_path / "trust.json"
     assert first.federation_store == tmp_path / "federation.json"
     assert second.token_file is None
+    assert second.client_certificate_file is second.client_key_file is None
     assert second.trust_config is second.federation_store is None
 
 
@@ -87,26 +92,36 @@ def test_absolute_paths_are_not_rebased(tmp_path):
     document = _document()
     document["state_dir"] = str(tmp_path / "absolute-state")
     document["peers"][0]["token_file"] = str(tmp_path / "token")
+    document["peers"][0]["client_certificate_file"] = str(tmp_path / "client.pem")
+    document["peers"][0]["client_key_file"] = str(tmp_path / "client.key")
     document["licence_file"] = str(tmp_path / "fleet.licence.json")
 
     config = _parse(tmp_path, document)
 
     assert config.state_dir == tmp_path / "absolute-state"
     assert config.peers[0].token_file == tmp_path / "token"
+    assert config.peers[0].client_certificate_file == tmp_path / "client.pem"
+    assert config.peers[0].client_key_file == tmp_path / "client.key"
 
 
 def test_systemd_credential_reference_uses_explicit_or_environment_directory(tmp_path, monkeypatch):
     document = _document()
     document["peers"][0]["token_file"] = "credential:peer_hub-b.token"
+    document["peers"][0]["client_certificate_file"] = "credential:peer_hub-b.pem"
+    document["peers"][0]["client_key_file"] = "credential:peer_hub-b.key"
     document["licence_file"] = "credential:fleet.licence.json"
 
     explicit = _parse(tmp_path, document, credentials_directory=tmp_path / "explicit")
     assert explicit.peers[0].token_file == tmp_path / "explicit/peer_hub-b.token"
+    assert explicit.peers[0].client_certificate_file == tmp_path / "explicit/peer_hub-b.pem"
+    assert explicit.peers[0].client_key_file == tmp_path / "explicit/peer_hub-b.key"
     assert explicit.licence_file == tmp_path / "explicit/fleet.licence.json"
 
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path / "environment"))
     inherited = _parse(tmp_path, document)
     assert inherited.peers[0].token_file == tmp_path / "environment/peer_hub-b.token"
+    assert inherited.peers[0].client_certificate_file == tmp_path / "environment/peer_hub-b.pem"
+    assert inherited.peers[0].client_key_file == tmp_path / "environment/peer_hub-b.key"
     assert inherited.licence_file == tmp_path / "environment/fleet.licence.json"
 
 
@@ -124,6 +139,19 @@ def test_systemd_credential_reference_requires_a_safe_runtime_directory(tmp_path
     document["peers"][0]["token_file"] = "credential:.."
     with pytest.raises(FleetConfigError, match="one filename"):
         _parse(tmp_path, document, credentials_directory=tmp_path)
+
+
+def test_client_identity_files_are_paired_and_require_pinned_trust(tmp_path):
+    for missing in ("client_certificate_file", "client_key_file"):
+        document = _document()
+        document["peers"][0].pop(missing)
+        with pytest.raises(FleetConfigError, match="must be used together"):
+            _parse(tmp_path, document)
+
+    document = _document()
+    document["peers"][0].pop("trust")
+    with pytest.raises(FleetConfigError, match="requires pinned trust"):
+        _parse(tmp_path, document)
 
 
 @pytest.mark.parametrize("field", ["token", "secret", "password", "bearer"])

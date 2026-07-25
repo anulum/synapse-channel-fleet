@@ -40,6 +40,34 @@ The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Any new Core import therefore requires an
 explicit contract update and review rather than silently widening the seam.
 
+## Capability ownership and release state
+
+Schema v2 adds a strict `capability_support` matrix. `supported` means the
+published Core pin and this Fleet package can execute the named Fleet surface;
+`core-owned` means Fleet deliberately preserves evidence but does not duplicate
+Core's local coordination/security/client implementation; and
+`pending-core-release` records source-complete integration that cannot become a
+product claim until an immutable Core release is published and the exact pin is
+advanced. In particular, client-mTLS following and minimized Fleet health are
+Fleet-supported now, while the new Core multi-hub serving policy and its secure
+relay/dead-letter route remain pending that separate Core release gate.
+
+Each capability also declares one promotion gate. Fleet-owned implementations
+use `fleet-source`; deliberately unimplemented Core-local surfaces use
+`core-ownership`; and every Core/shared product claim uses `installed-core` with
+a canonical non-empty module/symbol inventory. A supported `installed-core`
+capability must bind `released_core_version` to the exact product pin. A pending
+capability must leave that version empty while retaining the symbols a future
+release must provide.
+
+The installed-artifact validator imports and verifies those symbols only for
+supported capabilities. Therefore changing a pending row's `status` is not a
+promotion: the strict parser first requires the exact released product version,
+and the artifact gate then requires the pinned installed Core to expose every
+declared module and symbol. Advancing support requires a real immutable Core
+release, an exact metadata/manifest pin update, and a passing installed-artifact
+check; a JSON assertion alone cannot satisfy the contract.
+
 ## Immutable evidence profiles
 
 The four D3 implementation receipts remain bound to Core 0.99.2, their exact

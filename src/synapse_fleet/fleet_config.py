@@ -38,7 +38,18 @@ _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
 _TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal"}
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
-_PEER_FIELDS = frozenset({"id", "uri", "token_file", "interval", "limit", "trust"})
+_PEER_FIELDS = frozenset(
+    {
+        "id",
+        "uri",
+        "token_file",
+        "client_certificate_file",
+        "client_key_file",
+        "interval",
+        "limit",
+        "trust",
+    }
+)
 _REQUIRED_PEER_FIELDS = frozenset({"id", "uri", "interval", "limit"})
 _TRUST_FIELDS = frozenset({"config", "federation_store"})
 _INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
@@ -87,6 +98,10 @@ class PeerConfig:
         Peer WebSocket URI.
     token_file : Path | None
         Owner-only token file, or ``None`` for an open peer.
+    client_certificate_file : Path | None
+        Owner-only client-certificate chain presented to this peer.
+    client_key_file : Path | None
+        Owner-only private key paired with ``client_certificate_file``.
     interval : float
         Successful-poll interval in seconds.
     limit : int
@@ -100,6 +115,8 @@ class PeerConfig:
     peer_id: str
     uri: str
     token_file: Path | None
+    client_certificate_file: Path | None
+    client_key_file: Path | None
     interval: float
     limit: int
     trust_config: Path | None
@@ -361,14 +378,41 @@ def _parse_peer(
             base=base,
             credentials_directory=credentials_directory,
         )
+    has_client_certificate = "client_certificate_file" in peer
+    has_client_key = "client_key_file" in peer
+    if has_client_certificate != has_client_key:
+        raise FleetConfigError(
+            f"peer {peer_id!r} client_certificate_file and client_key_file must be used together"
+        )
+    client_certificate_file = None
+    client_key_file = None
+    if has_client_certificate:
+        client_certificate_file = _resolve_credential_file(
+            peer["client_certificate_file"],
+            f"peer {peer_id!r} client_certificate_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        )
+        client_key_file = _resolve_credential_file(
+            peer["client_key_file"],
+            f"peer {peer_id!r} client_key_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        )
     trust_config = None
     federation_store = None
     if "trust" in peer:
         trust_config, federation_store = _parse_trust(peer["trust"], peer_id=peer_id, base=base)
+    if client_certificate_file is not None and trust_config is None:
+        raise FleetConfigError(
+            f"peer {peer_id!r} client identity requires pinned trust configuration"
+        )
     return PeerConfig(
         peer_id=peer_id,
         uri=uri,
         token_file=token_file,
+        client_certificate_file=client_certificate_file,
+        client_key_file=client_key_file,
         interval=_positive_float(peer["interval"], f"peer {peer_id!r} interval"),
         limit=_positive_int(peer["limit"], f"peer {peer_id!r} limit", maximum=10_000),
         trust_config=trust_config,

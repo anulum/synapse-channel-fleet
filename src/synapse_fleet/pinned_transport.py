@@ -23,7 +23,9 @@ from the same material.
 from __future__ import annotations
 
 import asyncio
+import os
 import ssl
+import tempfile
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
@@ -53,8 +55,51 @@ class PinnedTransportError(RuntimeError):
     """The pinned certificate cannot back a TLS connection."""
 
 
+def _write_private_material(path: Path, material: bytes) -> None:
+    """Create one mode-0600 file inside a fresh private staging directory."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        view = memoryview(material)
+        written = 0
+        while written < len(view):
+            written += os.write(descriptor, view[written:])
+    finally:
+        os.close(descriptor)
+
+
+def _load_client_identity(
+    context: ssl.SSLContext,
+    *,
+    client_certificate_pem: bytes | None,
+    client_key_pem: bytes | None,
+) -> None:
+    """Load captured client identity bytes without reopening operator paths."""
+    if (client_certificate_pem is None) != (client_key_pem is None):
+        raise PinnedTransportError(
+            "client certificate and private key material must be provided together"
+        )
+    if client_certificate_pem is None or client_key_pem is None:
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix="synapse-fleet-client-identity-") as directory:
+            private_directory = Path(directory)
+            certificate_path = private_directory / "client-certificate.pem"
+            private_key_path = private_directory / "client-key.pem"
+            _write_private_material(certificate_path, client_certificate_pem)
+            _write_private_material(private_key_path, client_key_pem)
+            context.load_cert_chain(str(certificate_path), str(private_key_path))
+    except (OSError, ssl.SSLError) as exc:
+        raise PinnedTransportError(f"client identity unusable: {exc}") from exc
+
+
 def _verifying_context(
-    *, cafile: str | None = None, certificate_pem: str | None = None, source: str
+    *,
+    cafile: str | None = None,
+    certificate_pem: str | None = None,
+    source: str,
+    client_certificate_pem: bytes | None = None,
+    client_key_pem: bytes | None = None,
 ) -> ssl.SSLContext:
     """Build one certificate-anchored client context."""
     try:
@@ -63,6 +108,11 @@ def _verifying_context(
         raise PinnedTransportError(f"pinned certificate unusable: {source}: {exc}") from exc
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
+    _load_client_identity(
+        context,
+        client_certificate_pem=client_certificate_pem,
+        client_key_pem=client_key_pem,
+    )
     return context
 
 
@@ -94,7 +144,13 @@ def pinned_ssl_context(certfile: str | Path) -> ssl.SSLContext:
     return _verifying_context(cafile=str(certfile), source=str(certfile))
 
 
-def pinned_ssl_context_from_pem(certificate_pem: str, *, source: str) -> ssl.SSLContext:
+def pinned_ssl_context_from_pem(
+    certificate_pem: str,
+    *,
+    source: str,
+    client_certificate_pem: bytes | None = None,
+    client_key_pem: bytes | None = None,
+) -> ssl.SSLContext:
     """Build a client context from certificate bytes captured in a trust snapshot.
 
     Parameters
@@ -115,7 +171,12 @@ def pinned_ssl_context_from_pem(certificate_pem: str, *, source: str) -> ssl.SSL
     PinnedTransportError
         If the captured PEM cannot be loaded as a trust anchor.
     """
-    return _verifying_context(certificate_pem=certificate_pem, source=source)
+    return _verifying_context(
+        certificate_pem=certificate_pem,
+        source=source,
+        client_certificate_pem=client_certificate_pem,
+        client_key_pem=client_key_pem,
+    )
 
 
 def _connector_for_context(context: ssl.SSLContext) -> Connector:
@@ -162,7 +223,13 @@ def pinned_connector(
     return _connector_for_context(pinned_ssl_context(certfile))
 
 
-def pinned_connector_from_pem(certificate_pem: str, *, source: str) -> Connector:
+def pinned_connector_from_pem(
+    certificate_pem: str,
+    *,
+    source: str,
+    client_certificate_pem: bytes | None = None,
+    client_key_pem: bytes | None = None,
+) -> Connector:
     """Return a pinned connector from one captured trust-snapshot certificate.
 
     Parameters
@@ -182,7 +249,14 @@ def pinned_connector_from_pem(certificate_pem: str, *, source: str) -> Connector
     PinnedTransportError
         If the captured PEM cannot be loaded as a trust anchor.
     """
-    return _connector_for_context(pinned_ssl_context_from_pem(certificate_pem, source=source))
+    return _connector_for_context(
+        pinned_ssl_context_from_pem(
+            certificate_pem,
+            source=source,
+            client_certificate_pem=client_certificate_pem,
+            client_key_pem=client_key_pem,
+        )
+    )
 
 
 def pinned_tls_prober(
@@ -215,7 +289,13 @@ def pinned_tls_prober(
     return _tls_prober_for_context(pinned_ssl_context(certfile))
 
 
-def pinned_tls_prober_from_pem(certificate_pem: str, *, source: str) -> TlsProber:
+def pinned_tls_prober_from_pem(
+    certificate_pem: str,
+    *,
+    source: str,
+    client_certificate_pem: bytes | None = None,
+    client_key_pem: bytes | None = None,
+) -> TlsProber:
     """Return a TLS prober from certificates captured in a trust snapshot.
 
     Parameters
@@ -235,7 +315,14 @@ def pinned_tls_prober_from_pem(certificate_pem: str, *, source: str) -> TlsProbe
     PinnedTransportError
         If the captured PEM cannot be loaded as a trust anchor.
     """
-    return _tls_prober_for_context(pinned_ssl_context_from_pem(certificate_pem, source=source))
+    return _tls_prober_for_context(
+        pinned_ssl_context_from_pem(
+            certificate_pem,
+            source=source,
+            client_certificate_pem=client_certificate_pem,
+            client_key_pem=client_key_pem,
+        )
+    )
 
 
 def _tls_prober_for_context(context: ssl.SSLContext) -> TlsProber:

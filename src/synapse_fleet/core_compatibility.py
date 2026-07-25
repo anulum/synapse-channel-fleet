@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Any
 
-SCHEMA_VERSION = "synapse-fleet.core-compatibility.v1"
+SCHEMA_VERSION = "synapse-fleet.core-compatibility.v2"
 _SEMVER = re.compile(r"\d+\.\d+\.\d+")
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9-]*")
 _MODULE = re.compile(r"synapse_channel(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
@@ -65,6 +65,20 @@ class EvidenceProfile:
 
 
 @dataclass(frozen=True)
+class CapabilitySupport:
+    """One explicit Core/Fleet product-boundary verdict."""
+
+    capability_id: str
+    owner: str
+    mode: str
+    status: str
+    surfaces: tuple[str, ...]
+    promotion_gate: str
+    released_core_version: str | None
+    required_core_symbols: tuple[ConsumedModule, ...]
+
+
+@dataclass(frozen=True)
 class CoreCompatibility:
     """Fleet's complete packaged compatibility contract."""
 
@@ -76,6 +90,7 @@ class CoreCompatibility:
     wire_versions: WireVersions
     required_features: tuple[str, ...]
     consumed_modules: tuple[ConsumedModule, ...]
+    capability_support: tuple[CapabilitySupport, ...]
     evidence_profiles: tuple[EvidenceProfile, ...]
 
     def consumed_symbol_map(self) -> dict[str, tuple[str, ...]]:
@@ -134,22 +149,28 @@ def _unique_strings(
     return items
 
 
-def _parse_consumed_symbols(value: object) -> tuple[ConsumedModule, ...]:
-    if not isinstance(value, dict) or not value:
-        raise CoreCompatibilityError("consumed_symbols must be a non-empty object")
+def _parse_symbol_map(
+    value: object,
+    *,
+    field: str,
+    allow_empty: bool = False,
+) -> tuple[ConsumedModule, ...]:
+    if not isinstance(value, dict) or (not value and not allow_empty):
+        qualifier = "an object" if allow_empty else "a non-empty object"
+        raise CoreCompatibilityError(f"{field} must be {qualifier}")
     modules: list[ConsumedModule] = []
     for module, raw_symbols in value.items():
-        checked_module = _string(module, field="consumed_symbols module", pattern=_MODULE)
+        checked_module = _string(module, field=f"{field} module", pattern=_MODULE)
         symbols = _unique_strings(
             raw_symbols,
-            field=f"consumed_symbols[{checked_module}]",
+            field=f"{field}[{checked_module}]",
             pattern=_SYMBOL,
         )
         if not symbols:
-            raise CoreCompatibilityError("consumed Core modules must name at least one symbol")
+            raise CoreCompatibilityError(f"{field} modules must name at least one symbol")
         modules.append(ConsumedModule(checked_module, symbols))
     if [item.module for item in modules] != sorted(item.module for item in modules):
-        raise CoreCompatibilityError("consumed_symbols modules must use canonical sorted order")
+        raise CoreCompatibilityError(f"{field} modules must use canonical sorted order")
     return tuple(modules)
 
 
@@ -181,6 +202,116 @@ def _parse_evidence_profiles(value: object, *, fleet_version: str) -> tuple[Evid
     if len({profile.profile_id for profile in profiles}) != len(profiles):
         raise CoreCompatibilityError("evidence profile ids must be unique")
     return tuple(profiles)
+
+
+def _parse_capability_support(
+    value: object,
+    *,
+    product_core_version: str,
+) -> tuple[CapabilitySupport, ...]:
+    if not isinstance(value, list) or not value:
+        raise CoreCompatibilityError("capability_support must be a non-empty array")
+    result: list[CapabilitySupport] = []
+    keys = {
+        "capability_id",
+        "owner",
+        "mode",
+        "status",
+        "surfaces",
+        "promotion_gate",
+        "released_core_version",
+        "required_core_symbols",
+    }
+    for index, raw in enumerate(value):
+        item = _object(raw, field=f"capability_support[{index}]", keys=keys)
+        owner = _string(item["owner"], field="capability owner")
+        mode = _string(item["mode"], field="capability mode")
+        status = _string(item["status"], field="capability status")
+        if owner not in {"core", "fleet", "shared"}:
+            raise CoreCompatibilityError("capability owner is unsupported")
+        if mode not in {"consume", "operate", "preserve"}:
+            raise CoreCompatibilityError("capability mode is unsupported")
+        if status not in {"supported", "core-owned", "pending-core-release"}:
+            raise CoreCompatibilityError("capability status is unsupported")
+        promotion_gate = _string(item["promotion_gate"], field="capability promotion gate")
+        if promotion_gate not in {"core-ownership", "fleet-source", "installed-core"}:
+            raise CoreCompatibilityError("capability promotion gate is unsupported")
+        released_raw = item["released_core_version"]
+        released_core_version = (
+            None
+            if released_raw is None
+            else _string(
+                released_raw,
+                field="capability released_core_version",
+                pattern=_SEMVER,
+            )
+        )
+        required_core_symbols = _parse_symbol_map(
+            item["required_core_symbols"],
+            field="capability required_core_symbols",
+            allow_empty=True,
+        )
+        surfaces = _unique_strings(
+            item["surfaces"], field="capability surfaces", pattern=_IDENTIFIER
+        )
+        if not surfaces:
+            raise CoreCompatibilityError("capability surfaces must not be empty")
+        capability = CapabilitySupport(
+            capability_id=_string(
+                item["capability_id"], field="capability_id", pattern=_IDENTIFIER
+            ),
+            owner=owner,
+            mode=mode,
+            status=status,
+            surfaces=surfaces,
+            promotion_gate=promotion_gate,
+            released_core_version=released_core_version,
+            required_core_symbols=required_core_symbols,
+        )
+        if promotion_gate == "fleet-source":
+            if owner != "fleet" or status != "supported":
+                raise CoreCompatibilityError(
+                    "fleet-source capabilities must be Fleet-owned and supported"
+                )
+            if released_core_version is not None or required_core_symbols:
+                raise CoreCompatibilityError(
+                    "fleet-source capabilities must not assert Core release evidence"
+                )
+        elif promotion_gate == "core-ownership":
+            if owner != "core" or status != "core-owned":
+                raise CoreCompatibilityError(
+                    "core-ownership capabilities must be Core-owned and core-owned"
+                )
+            if released_core_version is not None or required_core_symbols:
+                raise CoreCompatibilityError(
+                    "core-ownership capabilities must not assert Fleet support evidence"
+                )
+        else:
+            if owner not in {"core", "shared"}:
+                raise CoreCompatibilityError(
+                    "installed-core capabilities must be Core-owned or shared"
+                )
+            if status not in {"supported", "pending-core-release"}:
+                raise CoreCompatibilityError(
+                    "installed-core capabilities require a supported or pending status"
+                )
+            if not required_core_symbols:
+                raise CoreCompatibilityError(
+                    "installed-core capabilities must declare required Core symbols"
+                )
+            if status == "pending-core-release" and released_core_version is not None:
+                raise CoreCompatibilityError(
+                    "pending Core capabilities must not assert a released Core version"
+                )
+            if status == "supported" and released_core_version != product_core_version:
+                raise CoreCompatibilityError(
+                    "supported Core capabilities must bind to the exact product Core version"
+                )
+        result.append(capability)
+    ids = [item.capability_id for item in result]
+    if ids != sorted(ids) or len(ids) != len(set(ids)):
+        raise CoreCompatibilityError("capability_support ids must be unique and canonically sorted")
+    return tuple(result)
 
 
 def parse_core_compatibility(text: str) -> CoreCompatibility:
@@ -216,6 +347,7 @@ def parse_core_compatibility(text: str) -> CoreCompatibility:
             "wire_versions",
             "required_features",
             "consumed_symbols",
+            "capability_support",
             "evidence_profiles",
         },
     )
@@ -261,7 +393,11 @@ def parse_core_compatibility(text: str) -> CoreCompatibility:
         test_window=window,
         wire_versions=wire,
         required_features=features,
-        consumed_modules=_parse_consumed_symbols(root["consumed_symbols"]),
+        consumed_modules=_parse_symbol_map(root["consumed_symbols"], field="consumed_symbols"),
+        capability_support=_parse_capability_support(
+            root["capability_support"],
+            product_core_version=product_version,
+        ),
         evidence_profiles=_parse_evidence_profiles(
             root["evidence_profiles"], fleet_version=fleet_version
         ),

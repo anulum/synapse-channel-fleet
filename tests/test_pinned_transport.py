@@ -79,6 +79,25 @@ async def _pinned_tls_server(certfile, keyfile):
     return server, port
 
 
+async def _mutual_tls_server(certfile, keyfile, client_ca):
+    """Start a TLS server that refuses clients without the pinned identity."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(certfile), str(keyfile))
+    context.load_verify_locations(cafile=str(client_ca))
+    context.verify_mode = ssl.CERT_REQUIRED
+    observed = asyncio.Event()
+
+    async def handler(reader, writer):
+        if writer.get_extra_info("peercert"):
+            observed.set()
+        writer.close()
+        await writer.wait_closed()
+
+    server = await asyncio.start_server(handler, "127.0.0.1", 0, ssl=context)
+    port = server.sockets[0].getsockname()[1]
+    return server, port, observed
+
+
 def test_pinned_context_is_verifying(pinned_cert):
     cert, _key = pinned_cert
     context = pinned_ssl_context(cert)
@@ -99,6 +118,51 @@ def test_snapshot_context_accepts_every_certificate_in_a_rotation_overlap(pinned
     assert context.cert_store_stats()["x509_ca"] == 2
     with pytest.raises(PinnedTransportError, match="wss://"):
         connector("ws://peer:8876")
+
+
+async def test_snapshot_context_presents_captured_client_identity(pinned_cert, other_cert):
+    server_cert, server_key = pinned_cert
+    client_cert, client_key = other_cert
+    server, port, observed = await _mutual_tls_server(server_cert, server_key, client_cert)
+    context = pinned_ssl_context_from_pem(
+        server_cert.read_text(),
+        source="server pin",
+        client_certificate_pem=client_cert.read_bytes(),
+        client_key_pem=client_key.read_bytes(),
+    )
+    client_cert.unlink()
+    client_key.unlink()
+    try:
+        _reader, writer = await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=context,
+            server_hostname="127.0.0.1",
+        )
+        writer.close()
+        await writer.wait_closed()
+        await asyncio.wait_for(observed.wait(), timeout=2.0)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def test_snapshot_context_refuses_partial_or_mismatched_client_identity(pinned_cert, other_cert):
+    server_cert, _server_key = pinned_cert
+    client_cert, _client_key = other_cert
+    with pytest.raises(PinnedTransportError, match="provided together"):
+        pinned_ssl_context_from_pem(
+            server_cert.read_text(),
+            source="server pin",
+            client_certificate_pem=client_cert.read_bytes(),
+        )
+    with pytest.raises(PinnedTransportError, match="client identity unusable"):
+        pinned_ssl_context_from_pem(
+            server_cert.read_text(),
+            source="server pin",
+            client_certificate_pem=client_cert.read_bytes(),
+            client_key_pem=pinned_cert[1].read_bytes(),
+        )
 
 
 def test_missing_certfile_raises(tmp_path):

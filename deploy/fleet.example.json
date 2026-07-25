@@ -19,6 +19,8 @@
       "id": "hubB",
       "uri": "wss://hub-b.example:8876",
       "token_file": "credential:peer_hubB.token",
+      "client_certificate_file": "credential:peer_hubB-client.pem",
+      "client_key_file": "credential:peer_hubB-client.key",
       "interval": 5.0,
       "limit": 500,
       "trust": {
@@ -30,6 +32,8 @@
       "id": "hubC",
       "uri": "wss://hub-c.example:8876",
       "token_file": "credential:peer_hubC.token",
+      "client_certificate_file": "credential:peer_hubC-client.pem",
+      "client_key_file": "credential:peer_hubC-client.key",
       "interval": 15.0,
       "limit": 250,
       "trust": {

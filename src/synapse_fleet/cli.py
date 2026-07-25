@@ -23,6 +23,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from functools import partial
+from pathlib import Path
 from urllib.parse import urlparse
 
 from synapse_channel.core.federation_store import FederationRecord
@@ -50,6 +51,12 @@ from synapse_fleet.doctor import (
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
+from synapse_fleet.fleet_health import (
+    FleetHealthError,
+    build_configured_fleet_health,
+    build_fleet_health,
+    render_fleet_health,
+)
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
@@ -194,6 +201,8 @@ def _trust_dispatching_prober(
         pinned[key] = pinned_tls_prober_from_pem(
             snapshot.certificate_pem,
             source=", ".join(snapshot.peer.certfiles),
+            client_certificate_pem=snapshot.client_certificate_pem,
+            client_key_pem=snapshot.client_key_pem,
         )
 
     async def _probe(host: str, port: int) -> float | None:
@@ -439,6 +448,29 @@ def _run_observed(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_health(args: argparse.Namespace) -> int:
+    """Render content-minimized health from the local retained mirrors."""
+    try:
+        if args.config:
+            report = build_configured_fleet_health(
+                args.config,
+                credentials_directory=(
+                    None if args.credentials_dir is None else Path(args.credentials_dir)
+                ),
+                max_status_age=args.max_status_age,
+            )
+        else:
+            report = build_fleet_health(args.state_dir)
+    except (FleetConfigError, FleetHealthError, JournalIntegrityError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(report.to_dict(), sort_keys=True))
+    else:
+        sys.stdout.write(render_fleet_health(report))
+    return 0 if report.level == "green" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one fleet CLI action.
 
@@ -464,6 +496,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_federation(args)
     if args.command == "journal":
         return run_journal_command(args)
+    if args.command == "health":
+        return _run_health(args)
     if args.command == "observed":
         return _run_observed(args)
     if args.command == "otel":

@@ -179,6 +179,9 @@ def test_reflected_token_exhaustion_is_redacted_and_counted(tmp_path, monkeypatc
 def test_configured_claim_trust_builds_a_real_pinned_connector(tmp_path, capsys):
     config_path, claim_path, _token_path = _setup(tmp_path)
     certificate = make_certificate(tmp_path)
+    private_key = certificate.with_suffix(".key")
+    certificate.chmod(0o600)
+    private_key.chmod(0o600)
     store = make_federation_store(tmp_path, certificate)
     trust = write_trust_file(tmp_path, certificate, peer_id="owner")
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -186,6 +189,8 @@ def test_configured_claim_trust_builds_a_real_pinned_connector(tmp_path, capsys)
         "config": str(trust),
         "federation_store": str(store),
     }
+    config["peers"][0]["client_certificate_file"] = str(certificate)
+    config["peers"][0]["client_key_file"] = str(private_key)
     config_path.write_text(json.dumps(config), encoding="utf-8")
 
     assert cli.main(_argv(config_path, claim_path, "--attempts", "1")) == 1

@@ -109,6 +109,70 @@ def test_snapshot_cache_reuses_exact_bytes_and_changes_with_config(
     assert trust.trust_config_path == trust_config
 
 
+def test_client_identity_is_hidden_and_part_of_the_live_generation(
+    tmp_path, certfile, federation_store
+):
+    client_key = certfile.with_suffix(".key")
+    certfile.chmod(0o600)
+    client_key.chmod(0o600)
+    trust = FederationTrust.load(
+        federation_store=federation_store,
+        trust_config=write_trust_file(tmp_path, certfile),
+        client_certificate_file=certfile,
+        client_key_file=client_key,
+    )
+
+    first = trust.snapshot_for("hub-b")
+    assert first.client_certificate_pem == certfile.read_bytes()
+    assert first.client_key_pem == client_key.read_bytes()
+    assert client_key.read_text().splitlines()[1] not in repr(first)
+
+    original_key = client_key.read_bytes()
+    client_key.write_bytes(original_key + b"\n")
+    client_key.chmod(0o600)
+    second = trust.snapshot_for("hub-b")
+    assert second.generation != first.generation
+    assert second.client_key_pem == original_key + b"\n"
+
+
+@pytest.mark.parametrize("which", ["certificate", "key"])
+def test_client_identity_refuses_unsafe_permissions_and_symlinks(
+    tmp_path, certfile, federation_store, which
+):
+    client_key = certfile.with_suffix(".key")
+    certfile.chmod(0o600)
+    client_key.chmod(0o600)
+    selected = certfile if which == "certificate" else client_key
+    selected.chmod(0o644)
+    with pytest.raises(FleetTrustError, match="0400 or 0600"):
+        FederationTrust.load(
+            federation_store=federation_store,
+            trust_config=write_trust_file(tmp_path, certfile),
+            client_certificate_file=certfile,
+            client_key_file=client_key,
+        )
+
+    selected.chmod(0o600)
+    link = tmp_path / f"client-{which}.link"
+    link.symlink_to(selected)
+    with pytest.raises(FleetTrustError, match="symlink|unavailable"):
+        FederationTrust.load(
+            federation_store=federation_store,
+            trust_config=write_trust_file(tmp_path, certfile),
+            client_certificate_file=link if which == "certificate" else certfile,
+            client_key_file=link if which == "key" else client_key,
+        )
+
+
+def test_client_identity_paths_must_be_paired(tmp_path, certfile, federation_store):
+    with pytest.raises(FleetTrustError, match="configured together"):
+        FederationTrust.load(
+            federation_store=federation_store,
+            trust_config=write_trust_file(tmp_path, certfile),
+            client_certificate_file=certfile,
+        )
+
+
 def test_invalid_update_never_falls_back_to_cached_allow_snapshot(
     tmp_path, certfile, federation_store
 ):
