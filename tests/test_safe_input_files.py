@@ -12,6 +12,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,6 +88,18 @@ def test_symlink_final_path_is_refused(tmp_path) -> None:
         read_regular_file_nofollow(link, label="input")
 
 
+def test_symlinked_parent_component_is_refused(tmp_path) -> None:
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir()
+    target = real_parent / "input.bin"
+    target.write_bytes(b"payload")
+    alias = tmp_path / "alias-parent"
+    alias.symlink_to(real_parent, target_is_directory=True)
+
+    with pytest.raises(UnsafeInputFileError, match="unavailable"):
+        read_regular_file_nofollow(alias / "input.bin", label="input")
+
+
 def test_directory_is_refused_as_non_regular(tmp_path) -> None:
     directory = tmp_path / "dir"
     directory.mkdir(mode=0o700)
@@ -154,6 +167,50 @@ def test_descriptor_non_regular_after_open_is_refused(tmp_path, monkeypatch) -> 
 
     monkeypatch.setattr(os, "fstat", lambda _fd: _FifoStat())
     with pytest.raises(UnsafeInputFileError, match="regular file"):
+        read_regular_file_nofollow(path, label="input")
+
+
+def test_owner_only_reader_refuses_foreign_effective_owner(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "credential.pem"
+    path.write_bytes(b"private-material")
+    path.chmod(0o600)
+    actual = path.stat()
+    foreign = SimpleNamespace(
+        st_dev=actual.st_dev,
+        st_ino=actual.st_ino,
+        st_uid=os.geteuid() + 1,
+        st_mode=actual.st_mode,
+        st_nlink=actual.st_nlink,
+        st_size=actual.st_size,
+        st_mtime_ns=actual.st_mtime_ns,
+        st_ctime_ns=actual.st_ctime_ns,
+    )
+    monkeypatch.setattr(os, "fstat", lambda _fd: foreign)
+
+    with pytest.raises(UnsafeInputFileError, match="effective service user"):
+        read_owner_only_file_nofollow(path, label="client key")
+
+
+def test_descriptor_metadata_change_during_read_is_refused(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "input.bin"
+    path.write_bytes(b"payload")
+    actual = path.stat()
+    before = SimpleNamespace(
+        st_dev=actual.st_dev,
+        st_ino=actual.st_ino,
+        st_uid=actual.st_uid,
+        st_mode=actual.st_mode,
+        st_nlink=actual.st_nlink,
+        st_size=actual.st_size,
+        st_mtime_ns=actual.st_mtime_ns,
+        st_ctime_ns=actual.st_ctime_ns,
+    )
+    after = SimpleNamespace(**vars(before))
+    after.st_mtime_ns += 1
+    observations = iter((before, after))
+    monkeypatch.setattr(os, "fstat", lambda _fd: next(observations))
+
+    with pytest.raises(UnsafeInputFileError, match="changed while"):
         read_regular_file_nofollow(path, label="input")
 
 
