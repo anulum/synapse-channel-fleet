@@ -13,12 +13,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Promote the exact product Core pin to `synapse-channel==0.99.14` and bind
+  current compatibility and provenance input to the released wheel digest.
+  Core multihub serving policy plus operator-relay/dead-letter forwarding are
+  now `supported` because their required symbols are present in the immutable
+  0.99.14 artifact. Diagnostic Core 0.99.5 and historical D3 evidence remain
+  unchanged.
+
 - Upgrade the packaged Core contract to schema v2 with explicit capability
   ownership, operating mode, release status, promotion gate, released-Core
   binding, and per-capability Core symbol inventory. Supported Core/shared rows
   are checked against the exact installed product artifact; source-complete Core
-  serving and secure relay support stays `pending-core-release`, and the
-  immutable 0.99.13 product pin is not widened or relabelled.
+  serving and secure relay support stayed `pending-core-release` until an
+  immutable product Core artifact supplied their required symbols.
 
 - Pin `stevedore==5.5.0` in tools lock for the Python 3.10 CI matrix
   (`stevedore` 5.9 requires Python >=3.11). Restore SPDX headers on

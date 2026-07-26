@@ -761,9 +761,9 @@ stevedore==5.9.0 \
     --hash=sha256:abbd0af7a38a8bbb1d6adea2e35b17609cf004eaac323e88a8d8963640dd2b3c \
     --hash=sha256:e520945d4c257700eddc1eb1d79df04b2ea578eef185e0e3fa5b442fc848d3f7
     # via bandit
-synapse-channel==0.99.13 \
-    --hash=sha256:0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c \
-    --hash=sha256:9872eaa955a81c2585215a0df251315da9fe4642056a731f79232249e25402f9
+synapse-channel==0.99.14 \
+    --hash=sha256:92fb0cfe8c2c4f4ec90e74a65fbd5fcf3983c8cf265af5a6f143806e9a3fc37a \
+    --hash=sha256:a5a207d525f0c5bb2ab5df8b505de618c73383d556ecfe3e0339e4ab4798848b
     # via -r requirements-test.in
 types-pyyaml==6.0.12.20260518 \
     --hash=sha256:d2150f75a231c9fe9c7463bd29487d93e60bac90400287351384bc2284eba7cd \

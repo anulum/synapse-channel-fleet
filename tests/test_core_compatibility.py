@@ -56,8 +56,8 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.13"
-    assert contract.test_window.current == "0.99.13"
+    assert contract.product_requirement == "synapse-channel==0.99.14"
+    assert contract.test_window.current == "0.99.14"
     assert contract.test_window.n_minus_1 == "0.99.5"
     assert contract.wire_versions.hub_protocol == 2
     assert contract.wire_versions.federation_store == 1
@@ -67,8 +67,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.13 is published as an immutable PyPI wheel" in contract_doc
-    assert "0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c" in contract_doc
+    assert "Core 0.99.14 is published as an immutable PyPI wheel" in contract_doc
+    assert "a5a207d525f0c5bb2ab5df8b505de618c73383d556ecfe3e0339e4ab4798848b" in contract_doc
     assert "does not replace the" in contract_doc
     assert "multi-platform CI, SBOM, provenance, or publication gates owned by RC03" in " ".join(
         contract_doc.split()
@@ -79,7 +79,7 @@ def test_manifest_exactly_covers_production_core_imports() -> None:
     assert load_core_compatibility().consumed_symbol_map() == _production_core_imports()
 
 
-def test_capability_contract_keeps_unreleased_core_boundary_explicit() -> None:
+def test_capability_contract_binds_promotions_to_released_core() -> None:
     capabilities = {
         item.capability_id: item for item in load_core_compatibility().capability_support
     }
@@ -89,20 +89,23 @@ def test_capability_contract_keeps_unreleased_core_boundary_explicit() -> None:
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"
-    assert windows_trust.released_core_version == "0.99.13"
+    assert windows_trust.released_core_version == "0.99.14"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.secure_path",
             ("SecurePathError", "assert_owner_only_file_path"),
         ),
     )
-    assert capabilities["multihub-serving-policy"].status == "pending-core-release"
+    assert capabilities["multihub-serving-policy"].status == "supported"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
-    assert capabilities["multihub-serving-policy"].released_core_version is None
+    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.14"
     assert capabilities["multihub-serving-policy"].required_core_symbols
+    relay = capabilities["operator-relay-dead-letter-forwarding"]
+    assert relay.status == "supported"
+    assert relay.released_core_version == "0.99.14"
 
 
-def test_pending_capability_cannot_be_promoted_by_status_edit_alone() -> None:
+def test_supported_capability_requires_exact_product_release() -> None:
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -111,27 +114,27 @@ def test_pending_capability_cannot_be_promoted_by_status_edit_alone() -> None:
         for item in capabilities
         if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
     )
-    serving["status"] = "supported"
+    serving["released_core_version"] = None
 
     with pytest.raises(CoreCompatibilityError, match="exact product Core version"):
         parse_core_compatibility(json.dumps(payload))
 
 
-def test_promoted_capability_must_exist_in_the_installed_product_core() -> None:
+def test_promoted_capability_symbols_must_exist_in_the_installed_product_core() -> None:
     payload = _payload()
     capabilities = payload["capability_support"]
-    product = payload["product_core"]
-    assert isinstance(capabilities, list) and isinstance(product, dict)
+    assert isinstance(capabilities, list)
     serving = next(
         item
         for item in capabilities
         if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
     )
-    serving["status"] = "supported"
-    serving["released_core_version"] = product["version"]
+    serving["required_core_symbols"] = {
+        "synapse_channel.core.multihub_serving_config": ["NOT_A_CORE_SYMBOL"]
+    }
     promoted = parse_core_compatibility(json.dumps(payload))
 
-    with pytest.raises(CoreCompatibilityError, match="promoted capability.*lacks required"):
+    with pytest.raises(CoreCompatibilityError, match="promoted capability.*lacks symbols"):
         validate_installed_core_compatibility(promoted)
 
 
@@ -143,7 +146,7 @@ def test_promoted_capability_must_exist_in_the_installed_product_core() -> None:
             "must declare required Core symbols",
         ),
         (
-            lambda item: item.update(released_core_version="0.99.13"),
+            lambda item: item.update(released_core_version="0.99.14"),
             "pending Core capabilities must not assert",
         ),
         (
@@ -164,6 +167,8 @@ def test_parser_enforces_installed_core_promotion_invariants(
         for item in capabilities
         if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
     )
+    serving["status"] = "pending-core-release"
+    serving["released_core_version"] = None
     assert callable(mutate)
     mutate(serving)
 
@@ -328,7 +333,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
-    product["requirement"] = "synapse-channel>=0.99.13"
+    product["requirement"] = "synapse-channel>=0.99.14"
     with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
         parse_core_compatibility(json.dumps(payload))
 
