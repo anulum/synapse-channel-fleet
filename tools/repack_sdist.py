@@ -25,10 +25,11 @@ def _checked_members(source: tarfile.TarFile) -> tuple[tarfile.TarInfo, ...]:
     members = source.getmembers()
     if not members:
         raise SdistRepackError("sdist archive must not be empty")
-    seen: set[str] = set()
+    seen_canonical: set[str] = set()
     for member in members:
         name = member.name
         path = PurePosixPath(name)
+        canonical_name = path.as_posix()
         if (
             not name
             or name.startswith("/")
@@ -36,11 +37,13 @@ def _checked_members(source: tarfile.TarFile) -> tuple[tarfile.TarInfo, ...]:
             or any(part in {"", ".", ".."} for part in path.parts)
         ):
             raise SdistRepackError(f"sdist contains an unsafe member path: {name!r}")
-        if name in seen:
+        if canonical_name in seen_canonical:
             raise SdistRepackError(f"sdist contains a duplicate member: {name!r}")
+        if name != canonical_name:
+            raise SdistRepackError(f"sdist contains an unsafe member path: {name!r}")
         if not (member.isdir() or member.isreg()):
             raise SdistRepackError(f"sdist contains a non-file member: {name!r}")
-        seen.add(name)
+        seen_canonical.add(canonical_name)
     return tuple(sorted(members, key=lambda member: member.name))
 
 

@@ -99,8 +99,25 @@ def test_repack_is_byte_reproducible_and_normalizes_metadata(tmp_path: Path) -> 
     [
         ([], "must not be empty"),
         ([("/absolute", b"x", tarfile.REGTYPE)], "unsafe member"),
+        ([("./package/file", b"x", tarfile.REGTYPE)], "unsafe member"),
+        ([("package/./file", b"x", tarfile.REGTYPE)], "unsafe member"),
+        ([("package//file", b"x", tarfile.REGTYPE)], "unsafe member"),
         ([("package/../escape", b"x", tarfile.REGTYPE)], "unsafe member"),
         ([("package\\escape", b"x", tarfile.REGTYPE)], "unsafe member"),
+        (
+            [
+                ("package/file", b"canonical", tarfile.REGTYPE),
+                ("package/./file", b"collision", tarfile.REGTYPE),
+            ],
+            "duplicate member",
+        ),
+        (
+            [
+                ("package//file", b"collision", tarfile.REGTYPE),
+                ("package/file", b"canonical", tarfile.REGTYPE),
+            ],
+            "unsafe member",
+        ),
         (
             [
                 ("package/file", b"one", tarfile.REGTYPE),
