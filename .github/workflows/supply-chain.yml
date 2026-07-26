@@ -53,7 +53,18 @@ jobs:
           set -euo pipefail
           export SOURCE_DATE_EPOCH
           SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          build/release/bin/python -m build --sdist --wheel --no-isolation --outdir dist
+          mkdir -p build/raw-dist
+          build/release/bin/python -m build --sdist --no-isolation --outdir build/raw-dist
+          build/release/bin/python -m build --wheel --no-isolation --outdir dist
+          raw_sdists=(build/raw-dist/*.tar.gz)
+          if [ "${#raw_sdists[@]}" -ne 1 ]; then
+            echo "expected exactly one raw sdist" >&2
+            exit 1
+          fi
+          build/release/bin/python tools/repack_sdist.py \
+            --input "${raw_sdists[0]}" \
+            --output "dist/$(basename "${raw_sdists[0]}")" \
+            --source-date-epoch "${SOURCE_DATE_EPOCH}"
       - name: Install wheel in a fresh environment
         shell: bash
         run: |

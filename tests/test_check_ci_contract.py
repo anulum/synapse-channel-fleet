@@ -111,7 +111,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_licence_boundary}.py"
+                "check_ci_contract,check_licence_boundary,repack_sdist}.py"
             ),
             "mypy --strict tools/*.py",
             "missing required command",

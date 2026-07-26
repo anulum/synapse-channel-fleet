@@ -30,7 +30,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_licence_boundary}.py"
+            "check_ci_contract,check_licence_boundary,repack_sdist}.py"
         ),
         "pytest --cov --cov-fail-under=95",
         "--cov=tools --cov-branch --cov-fail-under=100",
@@ -61,7 +61,9 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "supply-chain.yml": (
         "python -m venv build/release",
-        "build/release/bin/python -m build --sdist --wheel --no-isolation",
+        "build/release/bin/python -m build --sdist --no-isolation",
+        "build/release/bin/python -m build --wheel --no-isolation",
+        "build/release/bin/python tools/repack_sdist.py",
         "build/release/bin/cyclonedx-py requirements",
         "sha256sum",
         "build/release/bin/python tools/build_provenance_input.py",

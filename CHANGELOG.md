@@ -35,6 +35,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Normalize source-distribution member order, ownership, modes, and timestamps,
+  plus gzip metadata, against the commit `SOURCE_DATE_EPOCH`. Supply-chain CI
+  now builds the raw sdist outside the artifact directory and emits a safe,
+  byte-reproducible archive without extracting untrusted member paths.
 - Keep the packaged Core compatibility inventory exact after trust-input
   hardening by declaring the Core 0.99.13 Windows SID/DACL proof as a
   product-only capability. The Linux diagnostic N−1 gate continues to verify
