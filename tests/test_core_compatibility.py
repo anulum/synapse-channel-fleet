@@ -87,6 +87,15 @@ def test_capability_contract_keeps_unreleased_core_boundary_explicit() -> None:
     assert capabilities["client-mtls-follower"].status == "supported"
     assert capabilities["content-minimized-health"].owner == "fleet"
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
+    windows_trust = capabilities["windows-owner-only-trust-inputs"]
+    assert windows_trust.status == "supported"
+    assert windows_trust.released_core_version == "0.99.13"
+    assert windows_trust.required_core_symbols == (
+        ConsumedModule(
+            "synapse_channel.core.secure_path",
+            ("SecurePathError", "assert_owner_only_file_path"),
+        ),
+    )
     assert capabilities["multihub-serving-policy"].status == "pending-core-release"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
     assert capabilities["multihub-serving-policy"].released_core_version is None
@@ -165,6 +174,18 @@ def test_parser_enforces_installed_core_promotion_invariants(
 def test_diagnostic_validator_refuses_the_product_environment() -> None:
     with pytest.raises(CoreCompatibilityError, match="not the diagnostic N-1 release"):
         validate_diagnostic_core_compatibility()
+
+
+def test_diagnostic_validator_excludes_product_only_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = replace(
+        load_core_compatibility(),
+        consumed_modules=(ConsumedModule("synapse_channel.core.product_only", ("Future",)),),
+    )
+    monkeypatch.setattr(runtime, "_installed_core_version", lambda _contract: "0.99.5")
+
+    assert validate_diagnostic_core_compatibility(contract) is contract
 
 
 def test_historical_evidence_profiles_remain_exact() -> None:

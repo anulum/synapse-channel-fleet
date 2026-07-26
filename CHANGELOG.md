@@ -35,6 +35,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Keep the packaged Core compatibility inventory exact after trust-input
+  hardening by declaring the Core 0.99.13 Windows SID/DACL proof as a
+  product-only capability. The Linux diagnostic N−1 gate continues to verify
+  Fleet's static Core seams while correctly excluding capabilities released
+  after Core 0.99.5; missing product capability symbols still fail closed.
 - Require GitHub Actions pins to resolve to commit objects in their official
   repositories, replacing annotated-tag object IDs for CodeQL and typos with
   their peeled commits. Replace the Gitleaks action wrapper with a direct

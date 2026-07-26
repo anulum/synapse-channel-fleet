@@ -18,9 +18,8 @@ from __future__ import annotations
 
 import os
 import stat
+from importlib import import_module
 from pathlib import Path
-
-from synapse_channel.core.secure_path import SecurePathError, assert_owner_only_file_path
 
 DEFAULT_MAX_INPUT_FILE_BYTES = 1_048_576
 """Default upper bound for one config, trust, or certificate input file."""
@@ -28,6 +27,26 @@ DEFAULT_MAX_INPUT_FILE_BYTES = 1_048_576
 
 class UnsafeInputFileError(RuntimeError):
     """An operator input path is missing, not a regular file, or unreadable."""
+
+
+def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
+    """Use the product Core's Windows SID/DACL proof, failing closed if absent.
+
+    Core 0.99.5 is a Linux-only diagnostic compatibility member and predates
+    this Windows capability. Fleet's product dependency is exactly 0.99.13;
+    the packaged capability contract records the conditional public symbol.
+    """
+    try:
+        module = import_module("synapse_channel.core.secure_path")
+        validator = module.assert_owner_only_file_path
+    except (AttributeError, ModuleNotFoundError) as exc:
+        raise UnsafeInputFileError(
+            f"{label} owner validation is unavailable in the installed Core"
+        ) from exc
+    try:
+        validator(path, purpose=label)
+    except Exception as exc:
+        raise UnsafeInputFileError(str(exc)) from exc
 
 
 def _validate_permissions(metadata: os.stat_result, *, label: str, owner_only: bool) -> None:
@@ -113,10 +132,7 @@ def _read_regular_file(
         if not stat.S_ISREG(metadata.st_mode):
             raise UnsafeInputFileError(f"{label} must be a regular file")
         if owner_only and os.name == "nt":
-            try:
-                assert_owner_only_file_path(path, purpose=label)
-            except SecurePathError as exc:
-                raise UnsafeInputFileError(str(exc)) from exc
+            _assert_windows_owner_only_file_path(path, label=label)
         _validate_permissions(metadata, label=label, owner_only=owner_only)
         if metadata.st_size > max_bytes:
             raise UnsafeInputFileError(f"{label} exceeds {max_bytes} bytes")
@@ -136,8 +152,8 @@ def _read_regular_file(
             raise UnsafeInputFileError(f"{label} changed while it was being read")
         if owner_only and os.name == "nt":
             try:
-                assert_owner_only_file_path(path, purpose=label)
-            except SecurePathError as exc:
+                _assert_windows_owner_only_file_path(path, label=label)
+            except UnsafeInputFileError as exc:
                 raise UnsafeInputFileError(f"{label} changed while it was being read") from exc
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__

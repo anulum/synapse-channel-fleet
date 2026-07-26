@@ -66,7 +66,18 @@ def _validate_symbol_inventory(
             raise CoreCompatibilityError(f"{context} lacks symbols {missing!r}")
 
 
-def _validate_core_seams(contract: CoreCompatibility) -> None:
+def _version_key(value: str) -> tuple[int, int, int]:
+    """Return the manifest-validated semantic version as an ordered tuple."""
+    major, minor, patch = value.split(".")
+    return int(major), int(minor), int(patch)
+
+
+def _validate_core_seams(
+    contract: CoreCompatibility,
+    *,
+    installed_core_version: str,
+    validate_product_imports: bool,
+) -> None:
     from synapse_channel.core.federation_store import STORE_VERSION
     from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION
 
@@ -76,9 +87,16 @@ def _validate_core_seams(contract: CoreCompatibility) -> None:
         raise CoreCompatibilityError(
             "installed Core federation-store version disagrees with manifest"
         )
-    _validate_symbol_inventory(contract.consumed_modules)
+    if validate_product_imports:
+        _validate_symbol_inventory(contract.consumed_modules)
     for capability in contract.capability_support:
-        if capability.promotion_gate == "installed-core" and capability.status == "supported":
+        released = capability.released_core_version
+        if (
+            capability.promotion_gate == "installed-core"
+            and capability.status == "supported"
+            and released is not None
+            and _version_key(released) <= _version_key(installed_core_version)
+        ):
             _validate_symbol_inventory(
                 capability.required_core_symbols,
                 capability_id=capability.capability_id,
@@ -106,9 +124,14 @@ def validate_installed_core_compatibility(
         If package metadata, version, wire contracts, or symbols disagree.
     """
     contract = load_core_compatibility() if manifest is None else manifest
-    if _installed_core_version(contract) != contract.product_core_version:
+    installed_core_version = _installed_core_version(contract)
+    if installed_core_version != contract.product_core_version:
         raise CoreCompatibilityError("installed Core version disagrees with product requirement")
-    _validate_core_seams(contract)
+    _validate_core_seams(
+        contract,
+        installed_core_version=installed_core_version,
+        validate_product_imports=True,
+    )
     return contract
 
 
@@ -118,6 +141,10 @@ def validate_diagnostic_core_compatibility(
     """Require the installed Core to be the declared diagnostic N−1 release.
 
     This explicit CI-only boundary does not widen Fleet's product metadata pin.
+    It verifies shared wire/store seams plus capabilities already released by
+    the diagnostic Core version. Fleet's complete production import inventory
+    remains an exact-product gate because newer product modules need not exist
+    in N−1.
 
     Parameters
     ----------
@@ -135,7 +162,12 @@ def validate_diagnostic_core_compatibility(
         If the environment is not exactly the declared N−1 diagnostic member.
     """
     contract = load_core_compatibility() if manifest is None else manifest
-    if _installed_core_version(contract) != contract.test_window.n_minus_1:
+    installed_core_version = _installed_core_version(contract)
+    if installed_core_version != contract.test_window.n_minus_1:
         raise CoreCompatibilityError("installed Core is not the diagnostic N-1 release")
-    _validate_core_seams(contract)
+    _validate_core_seams(
+        contract,
+        installed_core_version=installed_core_version,
+        validate_product_imports=False,
+    )
     return contract
