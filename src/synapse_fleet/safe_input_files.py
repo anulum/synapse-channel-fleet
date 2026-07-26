@@ -144,8 +144,6 @@ def _read_regular_file(
         raise UnsafeInputFileError(f"{label} could not be read: {reason}") from None
     finally:
         os.close(descriptor)
-    if len(raw) > max_bytes:
-        raise UnsafeInputFileError(f"{label} exceeds {max_bytes} bytes")
     if require_nonempty and not raw:
         raise UnsafeInputFileError(f"{label} is empty")
     return raw
