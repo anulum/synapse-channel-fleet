@@ -134,6 +134,7 @@ def _tls_contexts(tmp_path: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     )
 
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
     server_context.load_cert_chain(certfile, keyfile)
     client_context = ssl.create_default_context(cafile=str(certfile))
     return server_context, client_context
