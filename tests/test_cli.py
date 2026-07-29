@@ -15,6 +15,7 @@ from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
 from synapse_fleet import cli
+from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
@@ -295,6 +296,28 @@ def test_health_command_renders_empty_counts_only_report(tmp_path, capsys):
     assert report["level"] == "green"
     assert report["peer_count"] == 0
     assert report["telemetry"] == "none"
+
+
+def test_health_command_renders_text_and_bounds_integrity_errors(tmp_path, monkeypatch, capsys):
+    assert cli.main(["health", "--state-dir", str(tmp_path)]) == 0
+    captured = capsys.readouterr()
+    assert "fleet health: green" in captured.out
+    assert captured.err == ""
+
+    def fail_health(_state_dir):
+        raise JournalIntegrityError("injected health refusal")
+
+    monkeypatch.setattr(cli, "build_fleet_health", fail_health)
+    assert cli.main(["health", "--state-dir", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: injected health refusal\n"
+
+
+def test_main_dispatches_otel_command(monkeypatch):
+    monkeypatch.setattr(cli, "run_otel_command", lambda _args: 17)
+
+    assert cli.main(["otel", "verify", "--receipt", "missing.json"]) == 17
 
 
 def test_health_command_configured_readiness_is_counts_only(tmp_path, capsys):

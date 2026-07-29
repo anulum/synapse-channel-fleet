@@ -79,6 +79,30 @@ def test_directory_preparation_refuses_anchor_and_missing_secure_primitives(tmp_
         ensure_owner_directory(tmp_path / "state", label="Fleet state directory")
 
 
+def test_owner_directory_open_distinguishes_anchor_missing_and_non_directory(tmp_path, monkeypatch):
+    with pytest.raises(JournalIntegrityError, match="filesystem anchor"):
+        journal_atomic.open_owner_directory_nofollow(
+            tmp_path.anchor,
+            label="Fleet state directory",
+        )
+
+    with pytest.raises(JournalIntegrityError, match="path is missing"):
+        journal_atomic.open_owner_directory_nofollow(
+            tmp_path / "missing",
+            label="Fleet state directory",
+        )
+
+    target = tmp_path / "state"
+    target.mkdir(mode=0o700)
+    metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=os.geteuid())
+    monkeypatch.setattr(journal_atomic.os, "fstat", lambda _descriptor: metadata)
+    with pytest.raises(JournalIntegrityError, match="path component is not a directory"):
+        journal_atomic.open_owner_directory_nofollow(
+            target,
+            label="Fleet state directory",
+        )
+
+
 @pytest.mark.parametrize(
     ("metadata", "match"),
     [

@@ -321,6 +321,33 @@ async def test_cancelling_one_waiter_does_not_cancel_shared_forward():
     assert (await survivor).granted is True
 
 
+async def test_cancelled_inflight_callback_is_removed_without_leaking_cancellation():
+    fwd, _forward = _forwarder([_granted()])
+    digest = b"cancelled-digest"
+    completed = asyncio.create_task(asyncio.sleep(0))
+    fwd._inflight[digest] = completed
+    completed.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await completed
+
+    fwd._discard_inflight(digest, completed)
+
+    assert fwd.inflight_size == 0
+
+
+async def test_stale_completion_callback_does_not_remove_replacement_task():
+    fwd, _forward = _forwarder([_granted()])
+    digest = b"replacement-digest"
+    completed = asyncio.create_task(asyncio.sleep(0))
+    replacement = asyncio.create_task(asyncio.sleep(0))
+    await asyncio.gather(completed, replacement)
+    fwd._inflight[digest] = replacement
+
+    fwd._discard_inflight(digest, completed)
+
+    assert fwd._inflight[digest] is replacement
+
+
 @pytest.mark.parametrize(
     "result",
     [

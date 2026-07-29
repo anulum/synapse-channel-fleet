@@ -8,6 +8,8 @@
 """Exercise signed scope, trust rotation, file safety, and refusal paths."""
 
 import base64
+import os
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -19,6 +21,7 @@ from licence_test_support import (
     write_json,
     write_licence_material,
 )
+from synapse_fleet import licence_gate
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 
 NOW = 2_000_000_000
@@ -387,4 +390,48 @@ def test_invalid_utf8_and_unreadable_trust_mode_are_rejected(tmp_path):
             material.trust_path,
             required_hubs=1,
             clock=lambda: NOW,
+        )
+
+
+def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(tmp_path, monkeypatch):
+    path = tmp_path / "licence.json"
+    path.write_bytes(b"{}")
+    path.chmod(0o600)
+    original_fstat = os.fstat
+
+    def wrong_owner(descriptor):
+        metadata = original_fstat(descriptor)
+        return SimpleNamespace(
+            st_mode=metadata.st_mode,
+            st_uid=os.geteuid() + 1,
+            st_size=metadata.st_size,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(licence_gate.os, "fstat", wrong_owner)
+        with pytest.raises(LicenceError, match="owned by root or the running service user"):
+            licence_gate._read_document(path, "licence file", owner_only=True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            licence_gate.os,
+            "read",
+            lambda _descriptor, _size: (_ for _ in ()).throw(OSError("denied")),
+        )
+        with pytest.raises(LicenceError, match="could not be read"):
+            licence_gate._read_document(path, "licence file", owner_only=True)
+
+    chunks = [b"x" * (licence_gate.MAX_LICENCE_FILE_BYTES + 1)]
+    with monkeypatch.context() as patch:
+        patch.setattr(licence_gate.os, "read", lambda _descriptor, _size: chunks.pop())
+        with pytest.raises(LicenceError, match="exceeds"):
+            licence_gate._read_document(path, "licence file", owner_only=True)
+
+
+def test_signing_payload_refuses_noncanonical_data():
+    signature = {"version": 1, "algorithm": "ed25519", "key_id": "key"}
+    with pytest.raises(LicenceError, match="cannot be signed canonically"):
+        licence_gate._signing_bytes(
+            {"signature": signature, "unsupported": {"set-value"}},
+            signature,
         )

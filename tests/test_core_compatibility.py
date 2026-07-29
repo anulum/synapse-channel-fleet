@@ -141,6 +141,27 @@ def test_promoted_capability_symbols_must_exist_in_the_installed_product_core() 
         validate_installed_core_compatibility(promoted)
 
 
+def test_promoted_capability_module_must_exist_in_the_installed_product_core() -> None:
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    assert isinstance(capabilities, list)
+    serving = next(
+        item
+        for item in capabilities
+        if isinstance(item, dict) and item.get("capability_id") == "multihub-serving-policy"
+    )
+    serving["required_core_symbols"] = {
+        "synapse_channel.core.module_that_does_not_exist": ["RequiredSymbol"]
+    }
+    promoted = parse_core_compatibility(json.dumps(payload))
+
+    with pytest.raises(
+        CoreCompatibilityError,
+        match="promoted capability.*lacks required Core module",
+    ):
+        validate_installed_core_compatibility(promoted)
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
