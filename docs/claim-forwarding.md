@@ -50,6 +50,13 @@ exhausted transport attempts, and `2` for invalid input, invalid/mismatched
 protocol data, unsafe configuration/trust preparation, or status persistence
 failure.
 
+Peer, namespace, claimant, and task identifiers must be non-empty. Retry
+counts, finite positive backoff bounds, and the finite positive transport
+timeout are validated before config or licence input. After strict config
+parsing, the selected peer must exist before licence verification. A valid
+selection then passes licence admission before Fleet reads the claim body,
+credential, trust material, state, or transport.
+
 ## Exact deduplication and lease bounds
 
 `ResilientClaimForwarder` fingerprints the complete canonical request:

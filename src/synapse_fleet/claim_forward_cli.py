@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import sys
 from functools import partial
 from pathlib import Path
@@ -125,15 +126,37 @@ def _find_peer(
 ) -> tuple[FleetConfig, PeerConfig]:
     """Load strict config and return the selected unique peer."""
     config = load_fleet_config(config_path, credentials_directory=credentials_dir)
+    peer = next((candidate for candidate in config.peers if candidate.peer_id == peer_id), None)
+    if peer is None:
+        raise ForwardCommandError(f"fleet config has no peer {peer_id!r}")
     verify_licence(
         config.licence_file,
         config.licence_trust_store,
         required_hubs=len(config.peers) + 1,
     )
-    peer = next((candidate for candidate in config.peers if candidate.peer_id == peer_id), None)
-    if peer is None:
-        raise ForwardCommandError(f"fleet config has no peer {peer_id!r}")
     return config, peer
+
+
+def _validate_claim_options(args: argparse.Namespace) -> RetryPolicy:
+    """Validate local claim coordinates and timing before external input."""
+    for name in ("peer", "namespace", "claimant", "task_id"):
+        value = getattr(args, name)
+        if not isinstance(value, str) or not value.strip():
+            raise ForwardCommandError(f"--{name.replace('_', '-')} must be non-empty")
+    policy = RetryPolicy(
+        attempts=args.attempts,
+        initial_backoff=args.initial_backoff,
+        factor=args.backoff_factor,
+        max_backoff=args.max_backoff,
+    )
+    if (
+        isinstance(args.timeout, bool)
+        or not isinstance(args.timeout, (int, float))
+        or not math.isfinite(args.timeout)
+        or args.timeout <= 0
+    ):
+        raise ValueError("timeout must be a positive finite number")
+    return policy
 
 
 def _core_forward_for_peer(peer: PeerConfig) -> CoreForward:
@@ -188,6 +211,7 @@ def _run_claim(args: argparse.Namespace) -> int:
     forwarder: ResilientClaimForwarder | None = None
     state_dir: str | None = None
     try:
+        retry_policy = _validate_claim_options(args)
         config, peer = _find_peer(args.config, args.credentials_dir, args.peer)
         state_dir = str(config.state_dir)
         claim = _load_claim_body(args.claim_file, args.task_id)
@@ -204,12 +228,7 @@ def _run_claim(args: argparse.Namespace) -> int:
         )
         forwarder = ResilientClaimForwarder(
             forward=transport,
-            policy=RetryPolicy(
-                attempts=args.attempts,
-                initial_backoff=args.initial_backoff,
-                factor=args.backoff_factor,
-                max_backoff=args.max_backoff,
-            ),
+            policy=retry_policy,
             expected_owner_hub_id=peer.peer_id,
         )
         request = ClaimForwardRequest(

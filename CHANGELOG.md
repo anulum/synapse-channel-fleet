@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Validate claim-forward identifiers, retry settings, and timeout before config
+  or licence input, and reject an absent configured peer before licence reads.
+  Malformed local commands no longer consume external authority first.
+
 - Reject unsafe, duplicate, or absent explicit journal peer selectors before
   mutable state construction. Verification and repair no longer invent a
   healthy cursor-zero report for a peer without retained evidence.

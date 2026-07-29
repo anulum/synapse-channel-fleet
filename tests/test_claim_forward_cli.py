@@ -297,6 +297,54 @@ def test_missing_claim_file_and_invalid_policy_are_safe(tmp_path, capsys):
     assert "attempts" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("extra", "match"),
+    [
+        (["--attempts", "0"], "attempts must be >= 1"),
+        (["--initial-backoff", "nan"], "initial_backoff must be positive and finite"),
+        (["--backoff-factor", "inf"], "factor must be finite and >= 1"),
+        (["--max-backoff", "0"], "max_backoff must be finite"),
+        (["--timeout", "nan"], "timeout must be a positive finite number"),
+    ],
+)
+def test_local_timing_errors_precede_licence_input(tmp_path, capsys, extra, match):
+    config_path, claim_path, _token_path = _setup(tmp_path)
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["licence_trust_store"] = str(tmp_path / "missing-trust.json")
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    assert cli.main(_argv(config_path, claim_path, *extra)) == 2
+    diagnostic = capsys.readouterr().err
+    assert match in diagnostic
+    assert "licence trust store" not in diagnostic
+    assert not (tmp_path / "state").exists()
+
+
+@pytest.mark.parametrize("option", ["--peer", "--namespace", "--claimant", "--task-id"])
+def test_blank_identifiers_precede_config_and_licence_input(tmp_path, capsys, option):
+    config_path, claim_path, _token_path = _setup(tmp_path)
+    config_path.unlink()
+    argv = _argv(config_path, claim_path)
+    argv[argv.index(option) + 1] = " "
+
+    assert cli.main(argv) == 2
+    assert capsys.readouterr().err == f"error: {option} must be non-empty\n"
+    assert not (tmp_path / "state").exists()
+
+
+def test_absent_peer_precedes_licence_input(tmp_path, capsys):
+    config_path, claim_path, _token_path = _setup(tmp_path)
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["licence_trust_store"] = str(tmp_path / "missing-trust.json")
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    argv = _argv(config_path, claim_path)
+    argv[argv.index("--peer") + 1] = "absent"
+
+    assert cli.main(argv) == 2
+    assert capsys.readouterr().err == "error: fleet config has no peer 'absent'\n"
+    assert not (tmp_path / "state").exists()
+
+
 def test_status_before_first_forward_and_corruption_are_reported(tmp_path, capsys):
     state_dir = tmp_path / "state"
     assert cli.main(["forward", "status", "--state-dir", str(state_dir)]) == 1
