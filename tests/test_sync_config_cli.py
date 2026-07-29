@@ -225,6 +225,45 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
     assert recording_transport[0]["limit"] == 500
 
 
+def test_legacy_sync_rejects_credentials_directory_before_licence_or_transport(
+    tmp_path, recording_transport, capsys
+):
+    licence = write_licence_material(tmp_path, hub_limit=2)
+
+    code = cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(tmp_path / "legacy-state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer-b:8876",
+            "--credentials-dir",
+            "/definitely/missing/credentials",
+            "--licence-file",
+            str(licence.licence_path),
+            "--licence-trust-store",
+            str(licence.trust_path),
+            "--once",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert recording_transport == []
+    assert captured.out == ""
+    assert captured.err == "error: sync run --credentials-dir requires --config\n"
+
+
+def test_legacy_resolver_rejects_credentials_directory_before_required_fields():
+    with pytest.raises(FleetConfigError, match="sync run --credentials-dir requires --config"):
+        resolve_sync_config(
+            Namespace(config=None, credentials_dir="/definitely/missing/credentials")
+        )
+
+
 def test_legacy_mode_reports_missing_required_fields(tmp_path, capsys):
     assert cli.main(["sync", "run", "--state-dir", str(tmp_path), "--once"]) == 2
     assert "require --state-dir, --local-id" in capsys.readouterr().err

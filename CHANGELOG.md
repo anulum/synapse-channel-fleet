@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Require `sync run --credentials-dir` to be paired with `--config`. The
+  deprecated legacy path now fails before licence, state, or transport work
+  instead of silently ignoring the selected systemd credential authority.
+
 - Require `doctor --credentials-dir` to be paired with `--config`. An
   unconfigured diagnosis now fails before file access or transport instead of
   silently ignoring the selected systemd credential authority.

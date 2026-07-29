@@ -296,6 +296,8 @@ def resolve_sync_config(args: argparse.Namespace) -> ResolvedSyncConfig:
         If preferred and legacy surfaces are mixed or configuration is invalid.
     """
     if args.config is None:
+        if getattr(args, "credentials_dir", None) is not None:
+            raise FleetConfigError("sync run --credentials-dir requires --config")
         return _runtime_from_legacy(args)
     mixed = _configured_legacy_flags(args)
     if mixed:
