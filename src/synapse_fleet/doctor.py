@@ -18,6 +18,7 @@ report; they never mutate state and never widen trust.
 
 from __future__ import annotations
 
+import math
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -300,6 +301,13 @@ async def diagnose(
     DoctorReport
         Per-peer diagnosis; never raises for peer-level failures.
     """
+    if (
+        isinstance(max_clock_skew_seconds, bool)
+        or not isinstance(max_clock_skew_seconds, (int, float))
+        or not math.isfinite(max_clock_skew_seconds)
+        or max_clock_skew_seconds < 0
+    ):
+        raise ValueError("maximum clock skew must be finite and nonnegative")
     journal = PeerJournal(state_dir)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""

@@ -108,6 +108,7 @@ def test_doctor_token_help_marks_it_deprecated(capsys):
     assert "--config token_file)" in normalized
     assert "federation store file; must be paired with" in normalized
     assert "operator trust config; must be paired with --federation-store" in normalized
+    assert "finite, nonnegative absolute peer clock skew" in normalized
 
 
 def test_health_parser_preserves_whether_configured_age_was_explicit():

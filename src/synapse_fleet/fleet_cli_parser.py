@@ -142,7 +142,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=DEFAULT_CLOCK_SKEW_WARN_SECONDS,
         metavar="SECONDS",
-        help="absolute peer clock skew, in seconds, past which the doctor warns",
+        help=(
+            "finite, nonnegative absolute peer clock skew, in seconds, past which the doctor warns"
+        ),
     )
     doctor.add_argument(
         "--federation-store",

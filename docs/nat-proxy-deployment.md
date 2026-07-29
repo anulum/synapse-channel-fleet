@@ -108,6 +108,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
    The trust config and federation store are one authority pair. Doctor exits
    `2` before reading either file or opening transport when either option is
    supplied alone; a store-only invocation is not an ungated fallback.
+   `--max-clock-skew` must be finite and nonnegative; malformed thresholds are
+   rejected before journal or transport work instead of disabling skew alerts.
 
 A wrong or stale pin fails closed: the TLS handshake is refused, the poll
 records a failure, and the cursor does not advance. `sync status` shows the

@@ -519,6 +519,22 @@ async def test_doctor_honours_a_custom_skew_threshold(tmp_path):
     assert any("exceeds ±0.2s" in w or "exceeds ±0.3s" in w for w in report.peers[0].warnings)
 
 
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf"), -0.1, True])
+async def test_doctor_rejects_invalid_skew_threshold_before_state(tmp_path, threshold):
+    state = tmp_path / "state"
+
+    with pytest.raises(ValueError, match="maximum clock skew must be finite and nonnegative"):
+        await diagnose(
+            local_id="fleet-a",
+            links=_links(),
+            state_dir=state,
+            fetcher_factory=lambda _link: pytest.fail("transport factory must not be called"),
+            max_clock_skew_seconds=threshold,
+        )
+
+    assert not state.exists()
+
+
 async def test_doctor_reads_an_unmeasured_skew_as_none(tmp_path):
     report = await diagnose(
         local_id="fleet-a",

@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Reject non-finite or negative doctor clock-skew thresholds before journal or
+  transport work. NaN and infinity can no longer silently disable skew alerts;
+  zero remains a valid strict threshold.
+
 - Require `sync run --credentials-dir` to be paired with `--config`. The
   deprecated legacy path now fails before licence, state, or transport work
   instead of silently ignoring the selected systemd credential authority.

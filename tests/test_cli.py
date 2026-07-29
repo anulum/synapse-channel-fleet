@@ -1262,6 +1262,31 @@ def test_doctor_parser_carries_the_clock_skew_threshold():
     assert tightened.max_clock_skew == 0.5
 
 
+@pytest.mark.parametrize("threshold", ["nan", "inf", "-inf", "-0.1"])
+def test_doctor_rejects_invalid_clock_skew_before_transport(
+    tmp_path, fake_transport, capsys, threshold
+):
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+            f"--max-clock-skew={threshold}",
+            "--json",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "target" not in fake_transport
+    assert captured.out == ""
+    assert captured.err == "error: maximum clock skew must be finite and nonnegative\n"
+
+
 def test_doctor_renders_stored_wire_warning_without_unreachable_label(
     tmp_path, fake_transport, capsys
 ):

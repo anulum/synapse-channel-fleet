@@ -353,6 +353,9 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 max_clock_skew_seconds=args.max_clock_skew,
             )
         )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except JournalIntegrityError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
