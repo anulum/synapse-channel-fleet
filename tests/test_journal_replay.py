@@ -82,11 +82,7 @@ async def test_empty_follower_tracks_a_peer_even_when_fetch_is_empty():
         assert after_seq == 0
         return []
 
-    assert (await follower.poll("hub-a", fetch)).to_dict() == {
-        "board": {},
-        "progress": [],
-        "observed_claims": {},
-    }
+    assert (await follower.poll("hub-a", fetch)).to_dict() == fold_observed_state(()).to_dict()
     assert follower.cursor("missing") == 0
     assert follower.peers() == ("hub-a",)
 

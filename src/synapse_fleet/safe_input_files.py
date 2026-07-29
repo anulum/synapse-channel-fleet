@@ -16,6 +16,8 @@ effective-service ownership (or the equivalent Windows SID/DACL floor).
 
 from __future__ import annotations
 
+import errno
+import ntpath
 import os
 import stat
 from importlib import import_module
@@ -23,6 +25,9 @@ from pathlib import Path
 
 DEFAULT_MAX_INPUT_FILE_BYTES = 1_048_576
 """Default upper bound for one config, trust, or certificate input file."""
+
+_WINDOWS_REPARSE_ATTRIBUTE = 0x00000400
+"""Win32 ``FILE_ATTRIBUTE_REPARSE_POINT`` used for held-handle refusal."""
 
 
 class UnsafeInputFileError(RuntimeError):
@@ -66,9 +71,7 @@ def _validate_permissions(metadata: os.stat_result, *, label: str, owner_only: b
 def _open_nofollow_descriptor(path: Path) -> int:
     """Open every POSIX path component without following symlinks."""
     if os.name == "nt":
-        if path.is_symlink():
-            raise OSError(None, "final path is a symlink", str(path))
-        return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        return _open_windows_nofollow_descriptor(path)
     if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
         raise OSError("full-component no-follow open is unavailable")
     directory_flags = (
@@ -97,6 +100,147 @@ def _open_nofollow_descriptor(path: Path) -> int:
     return descriptor
 
 
+def _normalise_windows_path(value: str) -> str:
+    """Return one case-preserving DOS/UNC path for held-handle comparison.
+
+    Windows can enable case-sensitive lookup per directory. Folding case here
+    would let a reparse parent redirect between distinct names that differ only
+    by case, so non-canonical caller casing intentionally fails closed.
+    """
+    candidate = value.replace("/", "\\")
+    if candidate.startswith("\\\\?\\UNC\\"):
+        candidate = "\\\\" + candidate[8:]
+    elif candidate.startswith("\\\\?\\"):
+        candidate = candidate[4:]
+    return ntpath.normpath(candidate)
+
+
+def _validate_windows_handle_path(
+    *, lexical_path: str, resolved_path: str, file_attributes: int
+) -> None:
+    """Refuse a reparse leaf or a held handle resolved through a reparse parent."""
+    if file_attributes & _WINDOWS_REPARSE_ATTRIBUTE:
+        raise OSError(errno.ELOOP, "reparse-point input refused", lexical_path)
+    expected = _normalise_windows_path(lexical_path)
+    resolved = _normalise_windows_path(resolved_path)
+    if resolved != expected:
+        raise OSError(errno.ELOOP, "reparse-point parent input refused", lexical_path)
+
+
+def _open_windows_nofollow_descriptor(path: Path) -> int:
+    """Open one Windows file while refusing leaf and parent reparse traversal.
+
+    ``FILE_FLAG_OPEN_REPARSE_POINT`` binds the returned handle to a reparse
+    leaf rather than its target. The handle's attribute tag rejects that leaf,
+    and its fully resolved DOS path must equal the operator's lexical absolute
+    path. A parent junction/symlink therefore resolves to a different final
+    path and is refused. The same handle is converted into the descriptor used
+    for validation and content, with delete/write sharing withheld so its
+    namespace identity and bytes cannot be replaced during the read.
+    """
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    from typing import Any
+
+    generic_read = 0x80000000
+    file_share_read = 0x00000001
+    open_existing = 3
+    file_attribute_normal = 0x00000080
+    file_flag_open_reparse_point = 0x00200000
+    file_flag_backup_semantics = 0x02000000
+    file_attribute_tag_info = 9
+
+    class FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
+        _fields_ = [
+            ("FileAttributes", wintypes.DWORD),
+            ("ReparseTag", wintypes.DWORD),
+        ]
+
+    ctypes_mod: Any = ctypes
+    msvcrt_mod: Any = msvcrt
+    kernel32 = ctypes_mod.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    get_information = kernel32.GetFileInformationByHandleEx
+    get_information.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    get_information.restype = wintypes.BOOL
+    get_final_path = kernel32.GetFinalPathNameByHandleW
+    get_final_path.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    ]
+    get_final_path.restype = wintypes.DWORD
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    lexical_path = ntpath.abspath(str(path))
+    handle = create_file(
+        lexical_path,
+        generic_read,
+        file_share_read,
+        None,
+        open_existing,
+        file_attribute_normal | file_flag_open_reparse_point | file_flag_backup_semantics,
+        None,
+    )
+    invalid_handle = wintypes.HANDLE(-1).value
+    if handle is None or handle == invalid_handle:
+        raise ctypes_mod.WinError(ctypes_mod.get_last_error())
+    handle_value = int(handle)
+    descriptor: int | None = None
+    try:
+        tag = FILE_ATTRIBUTE_TAG_INFO()
+        if not get_information(
+            handle_value,
+            file_attribute_tag_info,
+            ctypes.byref(tag),
+            ctypes.sizeof(tag),
+        ):
+            raise ctypes_mod.WinError(ctypes_mod.get_last_error())
+        required = get_final_path(handle_value, None, 0, 0)
+        if required == 0:
+            raise ctypes_mod.WinError(ctypes_mod.get_last_error())
+        final_path = ctypes.create_unicode_buffer(required)
+        written = get_final_path(handle_value, final_path, required, 0)
+        if written == 0:
+            raise ctypes_mod.WinError(ctypes_mod.get_last_error())
+        if written >= required:
+            raise OSError(errno.ENAMETOOLONG, "resolved input path changed size", str(path))
+
+        _validate_windows_handle_path(
+            lexical_path=lexical_path,
+            resolved_path=final_path.value,
+            file_attributes=tag.FileAttributes,
+        )
+
+        descriptor = msvcrt_mod.open_osfhandle(
+            handle_value,
+            os.O_RDONLY | getattr(os, "O_BINARY", 0),
+        )
+        return descriptor
+    finally:
+        if descriptor is None:
+            close_handle(handle_value)
+
+
 def _metadata_identity(metadata: os.stat_result) -> tuple[int, ...]:
     """Return stable descriptor metadata used to detect concurrent mutation."""
     return (
@@ -118,6 +262,8 @@ def _read_regular_file(
     max_bytes: int,
     owner_only: bool,
     require_nonempty: bool,
+    expected_posix_mode: int | None,
+    require_single_link: bool,
 ) -> bytes:
     """Perform one bounded descriptor read under the selected input policy."""
     if max_bytes < 1:
@@ -133,7 +279,17 @@ def _read_regular_file(
             raise UnsafeInputFileError(f"{label} must be a regular file")
         if owner_only and os.name == "nt":
             _assert_windows_owner_only_file_path(path, label=label)
+        if expected_posix_mode is not None and os.name == "posix":
+            mode = stat.S_IMODE(metadata.st_mode)
+            if mode != expected_posix_mode:
+                raise UnsafeInputFileError(
+                    f"{label} mode must be {expected_posix_mode:04o}, got {mode:04o}"
+                )
         _validate_permissions(metadata, label=label, owner_only=owner_only)
+        if require_single_link and metadata.st_nlink != 1:
+            raise UnsafeInputFileError(
+                f"{label} must have exactly one link, found {metadata.st_nlink}"
+            )
         if metadata.st_size > max_bytes:
             raise UnsafeInputFileError(f"{label} exceeds {max_bytes} bytes")
         chunks: list[bytes] = []
@@ -199,6 +355,8 @@ def read_regular_file_nofollow(
         max_bytes=max_bytes,
         owner_only=False,
         require_nonempty=False,
+        expected_posix_mode=None,
+        require_single_link=False,
     )
 
 
@@ -207,6 +365,8 @@ def read_owner_only_file_nofollow(
     *,
     label: str,
     max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
+    expected_posix_mode: int | None = None,
+    require_single_link: bool = False,
 ) -> bytes:
     """Read one owner-only regular credential file without following symlinks.
 
@@ -214,7 +374,9 @@ def read_owner_only_file_nofollow(
     :func:`read_regular_file_nofollow`. Only exact modes ``0400`` and ``0600``
     are admitted on POSIX and the effective uid must own the descriptor. On
     Windows, Core's current-user SID/DACL proof supplies the equivalent owner
-    check. Certificate and private-key contents never enter errors.
+    check. ``expected_posix_mode`` can narrow the accepted POSIX mode, and
+    ``require_single_link`` refuses aliased inodes on every platform.
+    Certificate and private-key contents never enter errors.
     """
     return _read_regular_file(
         path,
@@ -222,4 +384,6 @@ def read_owner_only_file_nofollow(
         max_bytes=max_bytes,
         owner_only=True,
         require_nonempty=True,
+        expected_posix_mode=expected_posix_mode,
+        require_single_link=require_single_link,
     )

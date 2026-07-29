@@ -126,8 +126,9 @@ def test_invalid_scheduler_limits_exit_two(tmp_path, capsys, flag, value, match)
 
 def test_legacy_status_without_progress_fields_still_renders(tmp_path, capsys):
     state = tmp_path / "state"
-    state.mkdir()
-    (state / "status.json").write_text(
+    state.mkdir(mode=0o700)
+    path = state / "status.json"
+    path.write_text(
         json.dumps(
             {
                 "local_id": "fleet-a",
@@ -145,6 +146,7 @@ def test_legacy_status_without_progress_fields_still_renders(tmp_path, capsys):
         ),
         encoding="utf-8",
     )
+    path.chmod(0o600)
 
     assert cli.main(["sync", "status", "--state-dir", str(state)]) == 0
     rendered = capsys.readouterr().out
@@ -159,11 +161,14 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
 
     assert "LoadCredential=peer:/etc/synapse-fleet/credentials/%i" in unit
     assert "signed licence" in unit
+    assert "StateDirectoryMode=0700" in unit
+    assert "UMask=0077" in unit
     assert "--config /etc/synapse-fleet/%i.json" in unit
     assert "FLEET_TOKEN" not in unit
     assert "EnvironmentFile=" not in unit
     assert "$FLEET" not in unit
     assert "never enter `ExecStart`" in runbook
+    assert "service umask `0077`" in runbook
     assert example["scheduler"] == {
         "max_concurrency": 4,
         "max_pages": 16,

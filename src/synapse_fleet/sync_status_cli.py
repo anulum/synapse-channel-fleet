@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
+from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.sync_cli_scheduling import render_sync_progress
 from synapse_fleet.sync_status import read_status
 from synapse_fleet.wire_compatibility import (
@@ -48,7 +49,11 @@ def run_sync_status(
         ``0`` after a snapshot is rendered, or ``1`` before the daemon has
         written one.
     """
-    snapshot = read_status(state_dir)
+    try:
+        snapshot = read_status(state_dir)
+    except JournalIntegrityError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if snapshot is None:
         print("no status snapshot yet (daemon not run?)", file=sys.stderr)
         return 1

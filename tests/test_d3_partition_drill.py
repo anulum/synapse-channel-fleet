@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+import pytest
+
 from d3_partition_test_support import (
     EDGE_HUB,
     NAMESPACE,
@@ -34,13 +36,17 @@ from d3_partition_test_support import (
     running_peer_hub,
     write_config,
 )
+from multihub_serving_test_support import write_multihub_test_material
 
 
 def _assert_success(result: subprocess.CompletedProcess[str], *, phase: str) -> None:
     assert result.returncode == 0, f"{phase}\nstdout={result.stdout}\nstderr={result.stderr}"
 
 
-def test_real_partition_freezes_then_heals_deterministically(tmp_path: Path) -> None:
+def test_real_partition_freezes_then_heals_deterministically(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Prove deny/freeze/heal through the public CLIs and a real TCP outage."""
     peer_db = tmp_path / "peer.db"
     edge_db = tmp_path / "edge.db"
@@ -52,14 +58,36 @@ def test_real_partition_freezes_then_heals_deterministically(tmp_path: Path) -> 
     heal_receipt = tmp_path / "heal.json"
     verdict_path = tmp_path / "verdict.json"
 
-    with running_peer_hub(tmp_path, db_path=peer_db) as peer_uri:
+    relay_port = free_port()
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id=PEER_HUB,
+        senders=(EDGE_HUB, "fleet-d3-partition-test"),
+    )
+    monkeypatch.setenv("SSL_CERT_FILE", str(serving.server_certificate))
+    with running_peer_hub(
+        tmp_path,
+        db_path=peer_db,
+        advertised_host=f"127.0.0.1:{relay_port}",
+        serving=serving,
+    ) as peer_uri:
         peer_port = urlsplit(peer_uri).port
         assert peer_port is not None
-        relay = TcpRelay(free_port(), peer_port)
+        relay = TcpRelay(relay_port, peer_port, secure=True)
         relay.start()
         try:
-            config = write_config(tmp_path, state_dir=state_dir, peer_uri=relay.uri)
-            with running_edge_hub(tmp_path, db_path=edge_db, peer_uri=relay.uri) as edge_uri:
+            config = write_config(
+                tmp_path,
+                state_dir=state_dir,
+                peer_uri=relay.uri,
+                serving=serving,
+            )
+            with running_edge_hub(
+                tmp_path,
+                db_path=edge_db,
+                peer_uri=relay.uri,
+                watch_material=serving,
+            ) as edge_uri:
                 baseline = run_phase(
                     "baseline",
                     (

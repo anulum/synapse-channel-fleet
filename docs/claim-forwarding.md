@@ -103,9 +103,11 @@ synapse-fleet forward status \
   --json
 ```
 
-The status writer uses a separate kernel lock, an owner-only temporary file,
-file `fsync`, atomic replacement, and directory `fsync`. Corrupt status fails
-closed; it is never silently reset.
+The status writer tightens the state directory to `0700`, opens a verified
+owner-only regular lock without following links, uses an owner-only temporary
+file, performs file `fsync`, atomic replacement, and directory `fsync`.
+Status reads are bounded, stable, no-follow, and reject duplicate or non-finite
+JSON fields. Corrupt status fails closed; it is never silently reset.
 
 ## Acceptance boundary
 

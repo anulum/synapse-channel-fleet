@@ -9,6 +9,7 @@
 
 import hashlib
 import json
+import os
 import stat
 
 import pytest
@@ -17,6 +18,7 @@ from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 
 from synapse_fleet.journal_checkpoint import (
+    MAX_CHECKPOINT_BYTES,
     MAX_OPAQUE_ANCHORS,
     CheckpointPeer,
     JournalCheckpoint,
@@ -27,6 +29,7 @@ from synapse_fleet.journal_checkpoint import (
     write_checkpoint,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.safe_input_files import UnsafeInputFileError
 
 
 def _hub_event(hub_id, seq, ts, kind, **payload):
@@ -169,6 +172,32 @@ def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
         load_checkpoint(tmp_path)
 
 
+def test_checkpoint_loader_refuses_links_and_oversized_files(tmp_path):
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    path = write_checkpoint(tmp_path, checkpoint)
+    alias = path.with_name("checkpoint-alias.json")
+    os.link(path, alias)
+    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        load_checkpoint(tmp_path)
+
+    alias.unlink()
+    path.write_bytes(b"x" * (MAX_CHECKPOINT_BYTES + 1))
+    path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        load_checkpoint(tmp_path)
+
+
+def test_checkpoint_loader_refuses_symlinked_parent(tmp_path):
+    target = tmp_path / "target"
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    write_checkpoint(target, checkpoint)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="not a directory"):
+        load_checkpoint(redirected)
+
+
 @pytest.mark.parametrize(
     ("values", "match"),
     [
@@ -261,6 +290,38 @@ def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes():
         )
 
 
+def test_checkpoint_accepts_exact_additive_core_state_and_legacy_projection(
+    monkeypatch,
+):
+    class AdditiveObservedState:
+        def to_dict(self):
+            return {
+                "board": {},
+                "board_policy": {"mode": "display-only-lww"},
+                "board_provenance": {},
+                "progress": [],
+                "observed_claims": {},
+            }
+
+    monkeypatch.setattr(
+        "synapse_fleet.journal_checkpoint.fold_observed_state",
+        lambda _events: AdditiveObservedState(),
+    )
+    current = AdditiveObservedState().to_dict()
+    legacy = {
+        "board": current["board"],
+        "progress": current["progress"],
+        "observed_claims": current["observed_claims"],
+    }
+
+    current_checkpoint = JournalCheckpoint(1.0, {}, (), current)
+    legacy_checkpoint = JournalCheckpoint(1.0, {}, (), legacy)
+
+    assert current_checkpoint.observed_state == current
+    assert legacy_checkpoint.observed_state == legacy
+    assert decode_checkpoint(legacy_checkpoint.to_bytes()) == legacy_checkpoint
+
+
 def _tampered(checkpoint, mutate):
     document = json.loads(checkpoint.to_bytes())
     mutate(document)
@@ -350,16 +411,15 @@ def test_decoder_rejects_invalid_envelope_digest_and_peer_digest():
 
 def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
-    path = write_checkpoint(tmp_path, checkpoint)
-    path_type = type(path)
-    original_read = path_type.read_bytes
+    write_checkpoint(tmp_path, checkpoint)
 
-    def fail_checkpoint_read(candidate):
-        if candidate == path:
-            raise OSError("injected checkpoint read refusal")
-        return original_read(candidate)
+    def fail_checkpoint_read(*_args, **_kwargs):
+        raise UnsafeInputFileError("injected checkpoint read refusal")
 
-    monkeypatch.setattr(path_type, "read_bytes", fail_checkpoint_read)
+    monkeypatch.setattr(
+        "synapse_fleet.journal_checkpoint.read_owner_only_file_nofollow",
+        fail_checkpoint_read,
+    )
     with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):
         load_checkpoint(tmp_path)
 

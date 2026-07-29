@@ -19,6 +19,10 @@ from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.persistence import EventStore
 
 from licence_test_support import sign_document, trust_document, write_json, write_licence_material
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 
 
 def _free_port():
@@ -88,7 +92,16 @@ async def test_valid_licence_admits_a_real_cli_process_and_live_hub_pull(tmp_pat
     material = write_licence_material(tmp_path, hub_limit=2)
     store = EventStore(tmp_path / "hub.db")
     port = _free_port()
-    hub = SynapseHub(hub_id="hub-b", journal=store)
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id="hub-b",
+        senders=("fleet-licence-e2e",),
+    )
+    hub = SynapseHub(
+        hub_id="hub-b",
+        journal=store,
+        multihub_serving_policy=injected_serving_policy(serving),
+    )
     store.append("task_update", {"task_id": "licence-e2e"})
     hub_task = asyncio.create_task(hub.serve("127.0.0.1", port))
     try:

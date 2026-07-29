@@ -22,7 +22,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
+from synapse_channel.core.tls import certificate_sha256_pin
+
 from licence_test_support import write_licence_material
+from multihub_serving_test_support import MultiHubTestMaterial
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "demos" / "d3" / "partition_drill.sh"
@@ -76,10 +79,29 @@ def _terminate(process: subprocess.Popen[str]) -> None:
 
 
 @contextmanager
-def running_peer_hub(tmp_path: Path, *, db_path: Path) -> Iterator[str]:
+def running_peer_hub(
+    tmp_path: Path,
+    *,
+    db_path: Path,
+    advertised_host: str | None = None,
+    serving: MultiHubTestMaterial | None = None,
+) -> Iterator[str]:
     """Run the dedicated peer hub and yield its direct URI."""
     port = free_port()
     log_path = tmp_path / "peer-hub.log"
+    advertised_args = () if advertised_host is None else ("--advertised-host", advertised_host)
+    serving_args = (
+        ()
+        if serving is None
+        else (
+            "--tls-certfile",
+            str(serving.server_certificate),
+            "--tls-keyfile",
+            str(serving.server_key),
+            "--multihub-serving-policy",
+            str(serving.serving_policy),
+        )
+    )
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
             [
@@ -93,6 +115,8 @@ def running_peer_hub(tmp_path: Path, *, db_path: Path) -> Iterator[str]:
                 PEER_HUB,
                 "--db",
                 str(db_path),
+                *advertised_args,
+                *serving_args,
             ],
             cwd=ROOT,
             stdout=log,
@@ -101,16 +125,35 @@ def running_peer_hub(tmp_path: Path, *, db_path: Path) -> Iterator[str]:
         )
         try:
             _wait_for_port(process, port, "peer hub", log_path)
-            yield f"ws://127.0.0.1:{port}"
+            scheme = "wss" if serving is not None else "ws"
+            yield f"{scheme}://127.0.0.1:{port}"
         finally:
             _terminate(process)
 
 
 @contextmanager
-def running_edge_hub(tmp_path: Path, *, db_path: Path, peer_uri: str) -> Iterator[str]:
+def running_edge_hub(
+    tmp_path: Path,
+    *,
+    db_path: Path,
+    peer_uri: str,
+    watch_material: MultiHubTestMaterial | None = None,
+) -> Iterator[str]:
     """Run the edge hub with a real standing watch through ``peer_uri``."""
     port = free_port()
     log_path = tmp_path / "edge-hub.log"
+    watch_security_args = (
+        ()
+        if watch_material is None
+        else (
+            "--multihub-watch-pin",
+            f"{PEER_HUB}={certificate_sha256_pin(watch_material.server_certificate)}",
+            "--multihub-client-certfile",
+            str(watch_material.client_certificate),
+            "--multihub-client-keyfile",
+            str(watch_material.client_key),
+        )
+    )
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
             [
@@ -130,6 +173,7 @@ def running_edge_hub(tmp_path: Path, *, db_path: Path, peer_uri: str) -> Iterato
                 f"{PEER_HUB}={peer_uri}",
                 "--multihub-watch-interval",
                 "1",
+                *watch_security_args,
             ],
             cwd=ROOT,
             stdout=log,
@@ -187,15 +231,17 @@ def _serve_relay(listen_port: int, target_port: int) -> None:
 class TcpRelay:
     """A real loopback TCP link that tests can stop and restart on one port."""
 
-    def __init__(self, listen_port: int, target_port: int) -> None:
+    def __init__(self, listen_port: int, target_port: int, *, secure: bool = False) -> None:
         self.listen_port = listen_port
         self.target_port = target_port
+        self.secure = secure
         self._process: multiprocessing.Process | None = None
 
     @property
     def uri(self) -> str:
         """Return the stable WebSocket URI clients use through the relay."""
-        return f"ws://127.0.0.1:{self.listen_port}"
+        scheme = "wss" if self.secure else "ws"
+        return f"{scheme}://127.0.0.1:{self.listen_port}"
 
     def start(self) -> None:
         """Start the relay on its stable listening port."""
@@ -271,10 +317,33 @@ def git_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def write_config(tmp_path: Path, *, state_dir: Path, peer_uri: str) -> Path:
+def write_config(
+    tmp_path: Path,
+    *,
+    state_dir: Path,
+    peer_uri: str,
+    serving: MultiHubTestMaterial | None = None,
+) -> Path:
     """Write a signed-licence, one-peer Fleet version-two configuration."""
     material = write_licence_material(tmp_path, hub_limit=2)
     config = tmp_path / "fleet.json"
+    peer: dict[str, object] = {
+        "id": PEER_HUB,
+        "uri": peer_uri,
+        "interval": 1,
+        "limit": 500,
+    }
+    if serving is not None:
+        peer.update(
+            {
+                "client_certificate_file": str(serving.client_certificate),
+                "client_key_file": str(serving.client_key),
+                "trust": {
+                    "config": str(serving.fleet_trust_config),
+                    "federation_store": str(serving.fleet_federation_store),
+                },
+            }
+        )
     document = {
         "version": 2,
         "local_id": "fleet-d3-partition-test",
@@ -287,7 +356,7 @@ def write_config(tmp_path: Path, *, state_dir: Path, peer_uri: str) -> Path:
             "max_events": 10_000,
             "max_peer_seconds": 5,
         },
-        "peers": [{"id": PEER_HUB, "uri": peer_uri, "interval": 1, "limit": 500}],
+        "peers": [peer],
     }
     config.write_text(json.dumps(document), encoding="utf-8")
     config.chmod(0o600)

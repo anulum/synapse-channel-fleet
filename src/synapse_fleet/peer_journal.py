@@ -115,11 +115,12 @@ class PeerJournal:
         if not create:
             return
         try:
-            self._journal_dir.mkdir(parents=True, exist_ok=True)
-            self._cursor_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
+            ensure_owner_directory(self._root, label="Fleet state directory")
+            ensure_owner_directory(self._journal_dir, label="peer-journal directory")
+            ensure_owner_directory(self._cursor_dir, label="peer-cursor directory")
+            ensure_owner_directory(self._segment_root, label="journal segment root")
+        except JournalIntegrityError as exc:
             raise JournalIntegrityError(f"cannot create peer-journal layout: {exc}") from exc
-        ensure_owner_directory(self._segment_root, label="journal segment root")
 
     @property
     def state_dir(self) -> Path:

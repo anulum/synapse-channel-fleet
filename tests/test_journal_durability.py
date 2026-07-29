@@ -7,15 +7,24 @@
 # SYNAPSE Fleet — peer-journal crash-durability tests
 """Inject every persistence-boundary failure and kill a real append process."""
 
+import os
 import stat
 import subprocess  # nosec B404
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from journal_test_support import cursor_path, event, journal_path
 from synapse_fleet import journal_storage
+from synapse_fleet.journal_storage import (
+    MAX_ACTIVE_JOURNAL_BYTES,
+    MAX_CURSOR_BYTES,
+    MAX_JOURNAL_APPEND_BYTES,
+    read_cursor,
+    replace_cursor,
+)
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
 
@@ -24,11 +33,11 @@ from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
     [
         ("_write_all", 1),
         ("_sync_file", 1),
-        ("_sync_directory", 1),
+        ("_sync_parent_descriptor", 2),
         ("_write_all", 2),
         ("_sync_file", 2),
         ("_replace", 1),
-        ("_sync_directory", 2),
+        ("_sync_parent_descriptor", 1),
     ],
 )
 def test_failure_at_each_persistence_boundary_never_leaves_cursor_ahead(
@@ -87,7 +96,7 @@ def test_read_only_journal_refuses_without_advancing_cursor(tmp_path):
     path = journal_path(state)
     path.chmod(0o400)
     try:
-        with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
+        with pytest.raises(JournalIntegrityError, match="mode must be 0600"):
             journal.append_events("hub-b", [event(2)])
     finally:
         path.chmod(0o600)
@@ -108,6 +117,151 @@ def test_invalid_batch_is_refused_before_any_write(tmp_path):
 
     assert journal_path(state).read_bytes() == before_journal
     assert cursor_path(state).read_bytes() == before_cursor
+
+
+def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path):
+    state = tmp_path / "state"
+    journal_dir = state / "journal"
+    journal_dir.mkdir(parents=True, mode=0o700)
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"victim")
+    victim.chmod(0o644)
+    path = journal_dir / "hub-b.jsonl"
+    path.symlink_to(victim)
+
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
+        journal_storage.append_journal(path, "hub-b", b"event\n")
+    with pytest.raises(JournalIntegrityError, match="unavailable"):
+        journal_storage.read_journal(path, "hub-b")
+
+    assert victim.read_bytes() == b"victim"
+    assert stat.S_IMODE(victim.stat().st_mode) == 0o644
+
+
+def test_active_journal_refuses_redirected_parent(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    target_dir = tmp_path / "target"
+    target_dir.mkdir(mode=0o700)
+    target = target_dir / "hub-b.jsonl"
+    target.write_bytes(b"original\n")
+    journal_dir = state / "journal"
+    journal_dir.symlink_to(target_dir, target_is_directory=True)
+    path = journal_dir / target.name
+
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
+        journal_storage.append_journal(path, "hub-b", b"event\n")
+    with pytest.raises(JournalIntegrityError, match="Not a directory"):
+        journal_storage.read_journal(path, "hub-b")
+
+    assert target.read_bytes() == b"original\n"
+
+
+def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path):
+    state = tmp_path / "state"
+    journal_dir = state / "journal"
+    journal_dir.mkdir(parents=True, mode=0o700)
+    path = journal_dir / "hub-b.jsonl"
+    os.mkfifo(path)
+    with pytest.raises(JournalIntegrityError, match="regular file"):
+        journal_storage.read_journal(path, "hub-b")
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
+        journal_storage.append_journal(path, "hub-b", b"event\n")
+
+    path.unlink()
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"victim")
+    os.link(victim, path)
+    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        journal_storage.append_journal(path, "hub-b", b"event\n")
+    assert victim.read_bytes() == b"victim"
+
+    path.unlink()
+    path.write_bytes(b"")
+    path.chmod(0o600)
+    os.truncate(path, MAX_ACTIVE_JOURNAL_BYTES + 1)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        journal_storage.read_journal(path, "hub-b")
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        journal_storage.append_journal(path, "hub-b", b"x" * (MAX_JOURNAL_APPEND_BYTES + 1))
+
+    os.truncate(path, MAX_ACTIVE_JOURNAL_BYTES)
+    with pytest.raises(JournalIntegrityError, match="append would exceed"):
+        journal_storage.append_journal(path, "hub-b", b"x")
+    assert path.stat().st_size == MAX_ACTIVE_JOURNAL_BYTES
+
+
+def test_active_journal_maps_metadata_read_failure_to_integrity_error(tmp_path, monkeypatch):
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir(mode=0o700)
+    path = journal_dir / "hub-b.jsonl"
+    original_stat = os.stat
+
+    def fail_target_stat(candidate, **kwargs):
+        if candidate == path.name:
+            raise OSError("metadata unavailable")
+        return original_stat(candidate, **kwargs)
+
+    monkeypatch.setattr(journal_storage.os, "stat", fail_target_stat)
+
+    with pytest.raises(JournalIntegrityError, match="metadata unavailable"):
+        journal_storage.read_journal(path, "hub-b")
+
+
+def test_active_journal_refuses_without_secure_append_capability(tmp_path, monkeypatch):
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir(mode=0o700)
+    monkeypatch.setattr(journal_storage.os, "O_NOFOLLOW", 0)
+
+    with pytest.raises(JournalIntegrityError, match="secure journal append is unavailable"):
+        journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
+
+
+def test_active_journal_refuses_filesystem_anchor():
+    with pytest.raises(JournalIntegrityError, match="anchor is not an owned state directory"):
+        journal_storage.append_journal(Path("/"), "hub-b", b"event\n")
+
+
+def test_active_journal_requires_owner_only_parent(tmp_path):
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir(mode=0o700)
+    journal_dir.chmod(0o755)
+
+    with pytest.raises(
+        JournalIntegrityError,
+        match="state directory must be effective-user-owned mode 0700",
+    ):
+        journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
+
+
+def test_active_journal_rejects_open_nonregular_descriptor(tmp_path):
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir(mode=0o700)
+    path = journal_dir / "hub-b.jsonl"
+    os.mkfifo(path)
+    reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        with pytest.raises(JournalIntegrityError, match="journal must be a regular file"):
+            journal_storage.append_journal(path, "hub-b", b"event\n")
+    finally:
+        os.close(reader)
+
+
+def test_active_journal_rejects_foreign_owner_metadata(tmp_path, monkeypatch):
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir(mode=0o700)
+    effective_user = journal_storage.os.geteuid()
+    calls = 0
+
+    def change_effective_user_after_parent_check():
+        nonlocal calls
+        calls += 1
+        return effective_user if calls == 1 else effective_user + 1
+
+    monkeypatch.setattr(journal_storage.os, "geteuid", change_effective_user_after_parent_check)
+
+    with pytest.raises(JournalIntegrityError, match="journal is not owned"):
+        journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
 def test_zero_progress_write_refuses_without_advancing_cursor(tmp_path, monkeypatch):
@@ -150,7 +304,7 @@ from synapse_fleet.peer_journal import PeerJournal
 state = Path(sys.argv[1])
 marker = Path(sys.argv[2])
 
-def pause_before_replace(source, destination):
+def pause_before_replace(*_args):
     marker.write_text("journal-and-temp-fsynced", encoding="utf-8")
     time.sleep(60)
 
@@ -188,3 +342,37 @@ PeerJournal(state).append_events(
     assert report.tail == 2
     with pytest.raises(JournalIntegrityError, match="behind"):
         reopened.read_events("hub-b")
+
+
+def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path):
+    cursor_dir = tmp_path / "cursor"
+    cursor_dir.mkdir(mode=0o700)
+    path = cursor_dir / "hub-b.cursor"
+    victim = tmp_path / "victim.cursor"
+    victim.write_text("7", encoding="ascii")
+    victim.chmod(0o600)
+    path.symlink_to(victim)
+    with pytest.raises(JournalIntegrityError, match="unavailable"):
+        read_cursor(path, "hub-b")
+
+    path.unlink()
+    os.link(victim, path)
+    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        read_cursor(path, "hub-b")
+
+    path.unlink()
+    path.write_bytes(b"1" * (MAX_CURSOR_BYTES + 1))
+    path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        read_cursor(path, "hub-b")
+
+    path.unlink()
+    cursor_dir.rmdir()
+    redirected = tmp_path / "redirected"
+    redirected.mkdir(mode=0o700)
+    cursor_dir.symlink_to(redirected, target_is_directory=True)
+    with pytest.raises(JournalIntegrityError, match="Not a directory"):
+        read_cursor(path, "hub-b")
+    with pytest.raises(JournalIntegrityError, match="cannot persist cursor"):
+        replace_cursor(path, "hub-b", 8)
+    assert list(redirected.iterdir()) == []

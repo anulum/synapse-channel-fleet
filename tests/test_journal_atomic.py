@@ -9,6 +9,7 @@
 
 import os
 import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,56 @@ def test_directory_preparation_creates_owner_only_layout(tmp_path):
     ensure_owner_directory(path, label="segment directory")
 
     assert stat.S_IMODE(path.stat().st_mode) == 0o700
+
+
+def test_directory_preparation_refuses_redirected_components(tmp_path):
+    target = tmp_path / "redirect-target"
+    target.mkdir(mode=0o755)
+    redirected = tmp_path / "state"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="cannot prepare"):
+        ensure_owner_directory(redirected, label="Fleet state directory")
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+    assert list(target.iterdir()) == []
+
+
+def test_directory_preparation_refuses_redirected_parent(tmp_path):
+    target = tmp_path / "redirect-target"
+    target.mkdir(mode=0o755)
+    redirected = tmp_path / "state"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="cannot prepare"):
+        ensure_owner_directory(redirected / "journal", label="peer-journal directory")
+
+    assert not (target / "journal").exists()
+
+
+def test_directory_preparation_refuses_anchor_and_missing_secure_primitives(tmp_path, monkeypatch):
+    with pytest.raises(JournalIntegrityError, match="filesystem anchor"):
+        ensure_owner_directory(tmp_path.anchor, label="Fleet state directory")
+
+    monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
+    with pytest.raises(JournalIntegrityError, match="secure directory traversal"):
+        ensure_owner_directory(tmp_path / "state", label="Fleet state directory")
+
+
+@pytest.mark.parametrize(
+    ("metadata", "match"),
+    [
+        (SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=os.geteuid()), "not a directory"),
+        (SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid() + 1), "effective user"),
+    ],
+)
+def test_directory_preparation_validates_final_descriptor(tmp_path, monkeypatch, metadata, match):
+    target = tmp_path / "state"
+    target.mkdir()
+    monkeypatch.setattr(journal_atomic.os, "stat", lambda _descriptor: metadata)
+
+    with pytest.raises(JournalIntegrityError, match=match):
+        ensure_owner_directory(target, label="Fleet state directory")
 
 
 def test_atomic_replace_failure_preserves_original_and_cleans_temporary(tmp_path, monkeypatch):
@@ -127,7 +178,7 @@ def test_metadata_operations_wrap_os_failures(tmp_path, monkeypatch, operation, 
         raise OSError("injected refusal")
 
     if target == "mkdir":
-        monkeypatch.setattr(journal_atomic.Path, "mkdir", fail)
+        monkeypatch.setattr(journal_atomic.os, "mkdir", fail)
     elif target in {"unlink", "rmdir"}:
         monkeypatch.setattr(journal_atomic.Path, target, fail)
     else:

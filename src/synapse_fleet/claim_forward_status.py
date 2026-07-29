@@ -13,20 +13,50 @@ import fcntl
 import json
 import math
 import os
+import stat
 import tempfile
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
+from synapse_fleet.journal_atomic import ensure_owner_directory, open_owner_directory_nofollow
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
+
 FORWARD_STATUS_VERSION = 1
 FORWARD_STATUS_NAME = "claim-forward-status.json"
 _LOCK_NAME = ".claim-forward-status.lock"
 _COUNTERS = ("forwarded", "granted", "denied", "failed", "retries", "deduplicated")
 
+MAX_FORWARD_STATUS_BYTES = 65_536
+"""Maximum encoded bytes accepted for one claim-forward counter status."""
+
 
 class ForwardStatusError(RuntimeError):
     """Claim-forward status is inaccessible, corrupt, or has an invalid schema."""
+
+
+class _DuplicateStatusField(ValueError):
+    """Signal one repeated claim-forward status field."""
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build one JSON object while refusing duplicate field names."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateStatusField(key)
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> None:
+    """Reject non-finite constants outside strict JSON."""
+    raise ValueError(f"non-finite constant {value!r}")
 
 
 def _validate_counters(value: object, label: str) -> dict[str, int]:
@@ -48,8 +78,14 @@ def _validate_counters(value: object, label: str) -> dict[str, int]:
 def _decode_status(raw: bytes) -> dict[str, Any]:
     """Decode the strict version-one status document."""
     try:
-        document: object = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        document: object = json.loads(
+            raw,
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+    except _DuplicateStatusField as exc:
+        raise ForwardStatusError(f"claim-forward status repeats field {str(exc)!r}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
         raise ForwardStatusError("claim-forward status is not valid JSON") from None
     if not isinstance(document, dict):
         raise ForwardStatusError("claim-forward status must be an object")
@@ -78,13 +114,59 @@ def _decode_status(raw: bytes) -> dict[str, Any]:
 def _read_unlocked(path: Path) -> dict[str, Any] | None:
     """Read strict status without acquiring its sibling lock."""
     try:
-        raw = path.read_bytes()
+        directory_descriptor = open_owner_directory_nofollow(
+            path.parent,
+            label="claim-forward status directory",
+            missing_ok=True,
+        )
+    except JournalIntegrityError as exc:
+        raise ForwardStatusError(str(exc)) from None
+    if directory_descriptor is None:
+        return None
+    try:
+        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
     except FileNotFoundError:
         return None
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__
         raise ForwardStatusError(f"claim-forward status is unreadable: {reason}") from None
+    finally:
+        os.close(directory_descriptor)
+    try:
+        raw = read_owner_only_file_nofollow(
+            path,
+            label="claim-forward status",
+            max_bytes=MAX_FORWARD_STATUS_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
+        raise ForwardStatusError(str(exc)) from None
     return _decode_status(raw)
+
+
+def _open_lock(root: Path) -> int:
+    """Open and verify the owner-only regular status lock without following links."""
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow:
+        raise ForwardStatusError("claim-forward status lock no-follow open is unavailable")
+    descriptor = -1
+    try:
+        descriptor = os.open(root / _LOCK_NAME, flags | nofollow, 0o600)
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ForwardStatusError("claim-forward status lock must be a regular file")
+        if metadata.st_nlink != 1:
+            raise ForwardStatusError("claim-forward status lock must have one link")
+        if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+            raise ForwardStatusError("claim-forward status lock has the wrong owner")
+        os.fchmod(descriptor, 0o600)
+        return descriptor
+    except BaseException:
+        if descriptor >= 0:
+            os.close(descriptor)
+        raise
 
 
 def _sync_directory(path: Path) -> None:
@@ -147,11 +229,10 @@ def record_forward_metrics(
     """
     root = Path(state_dir)
     try:
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock_descriptor = os.open(root / _LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
-        os.fchmod(lock_descriptor, 0o600)
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
+        ensure_owner_directory(root, label="claim-forward status directory")
+        lock_descriptor = _open_lock(root)
+    except (JournalIntegrityError, OSError) as exc:
+        reason = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
         raise ForwardStatusError(
             f"claim-forward status directory is unavailable: {reason}"
         ) from None

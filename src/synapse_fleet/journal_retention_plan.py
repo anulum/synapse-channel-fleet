@@ -11,20 +11,34 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
-from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes,
+    ensure_owner_directory,
+    open_owner_directory_nofollow,
+)
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 
 PRUNE_PLAN_FILE_NAME = "prune-plan-v1.json"
 """Transaction-plan filename inside one peer segment directory."""
 
 PRUNE_QUARANTINE_DIRECTORY = ".prune-quarantine-v1"
 """Fixed same-filesystem quarantine used while a prune is in flight."""
+
+MAX_PRUNE_PLAN_BYTES = 1_048_576
+"""Maximum accepted durable prune-plan representation."""
+
+MAX_PRUNE_PLAN_FILENAMES = 4_096
+"""Maximum segment filenames admitted by one prune transaction."""
 
 _PLAN_VERSION = 1
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -107,6 +121,10 @@ class PrunePlan:
             raise JournalIntegrityError("journal prune source and target manifests must differ")
         if not isinstance(self.filenames, tuple) or not self.filenames:
             raise JournalIntegrityError("journal prune filenames must be a non-empty tuple")
+        if len(self.filenames) > MAX_PRUNE_PLAN_FILENAMES:
+            raise JournalIntegrityError(
+                f"journal prune filenames must contain at most {MAX_PRUNE_PLAN_FILENAMES} entries"
+            )
         if len(set(self.filenames)) != len(self.filenames):
             raise JournalIntegrityError("journal prune filenames must be unique")
         if self.filenames != tuple(sorted(self.filenames)):
@@ -198,15 +216,31 @@ def prune_quarantine_path(segment_dir: Path) -> Path:
 def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
     """Load an owner-only plan or return ``None`` when no prune is active."""
     path = prune_plan_path(segment_dir)
+    directory_descriptor = open_owner_directory_nofollow(
+        segment_dir,
+        label="journal prune-plan directory",
+        missing_ok=True,
+    )
+    if directory_descriptor is None:
+        return None
     try:
-        raw = path.read_bytes()
-        mode = stat.S_IMODE(path.stat().st_mode)
+        os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
     except FileNotFoundError:
         return None
     except OSError as exc:
         raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
-    if mode != 0o600:
-        raise JournalIntegrityError(f"journal prune plan mode must be 0600, got {mode:04o}")
+    finally:
+        os.close(directory_descriptor)
+    try:
+        raw = read_owner_only_file_nofollow(
+            path,
+            label="journal prune plan",
+            max_bytes=MAX_PRUNE_PLAN_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
     return decode_prune_plan(raw)
 
 

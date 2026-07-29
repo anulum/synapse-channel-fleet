@@ -8,10 +8,12 @@
 """Prove live contention, process-death recovery, and owner-only metadata."""
 
 import json
+import os
 import stat
 import subprocess  # nosec B404
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -165,18 +167,82 @@ def test_contention_error_tolerates_unreadable_metadata(tmp_path, monkeypatch):
     state = tmp_path / "state"
     PeerJournal(state)
     first = StateDirectoryLock(state, "first")
-    original_read_text = journal_lock_module.Path.read_text
 
-    def refuse_lock_metadata(path, *args, **kwargs):
-        if path == first.path:
-            raise OSError("metadata unavailable")
-        return original_read_text(path, *args, **kwargs)
+    def refuse_metadata(_descriptor, _limit):
+        raise OSError("metadata unavailable")
 
     with first:
-        monkeypatch.setattr(journal_lock_module.Path, "read_text", refuse_lock_metadata)
+        monkeypatch.setattr(journal_lock_module.os, "read", refuse_metadata)
         with pytest.raises(JournalLockError, match=r"live writer$"):
             with StateDirectoryLock(state, "second"):
                 pytest.fail("second writer acquired the lock")
+
+
+def test_writer_lock_refuses_symlink_without_altering_target(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    victim = tmp_path / "victim.json"
+    victim.write_text("victim-content", encoding="utf-8")
+    victim.chmod(0o644)
+    (state / ".synapse-fleet.writer.lock").symlink_to(victim)
+
+    with pytest.raises(JournalLockError, match="cannot acquire"):
+        with StateDirectoryLock(state, "daemon"):
+            pytest.fail("writer lock followed a symlink")
+
+    assert victim.read_text(encoding="utf-8") == "victim-content"
+    assert stat.S_IMODE(victim.stat().st_mode) == 0o644
+
+
+def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    lock_path = state / ".synapse-fleet.writer.lock"
+    victim = tmp_path / "victim.json"
+    victim.write_text("victim-content", encoding="utf-8")
+    victim.chmod(0o644)
+    os.link(victim, lock_path)
+
+    with pytest.raises(JournalLockError, match="exactly one link"):
+        with StateDirectoryLock(state, "daemon"):
+            pytest.fail("writer lock accepted a hard link")
+    assert victim.read_text(encoding="utf-8") == "victim-content"
+    assert stat.S_IMODE(victim.stat().st_mode) == 0o644
+
+    lock_path.unlink()
+    os.mkfifo(lock_path)
+    with pytest.raises(JournalLockError, match="regular file"):
+        with StateDirectoryLock(state, "daemon"):
+            pytest.fail("writer lock accepted a FIFO")
+
+
+def test_writer_lock_fails_closed_without_nofollow_support(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    monkeypatch.delattr(journal_lock_module.os, "O_NOFOLLOW")
+
+    with pytest.raises(JournalLockError, match="no-follow"):
+        with StateDirectoryLock(state, "daemon"):
+            pytest.fail("writer lock opened without no-follow support")
+
+
+def test_writer_lock_refuses_descriptor_owned_by_another_user(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    original_fstat = journal_lock_module.os.fstat
+
+    def different_owner(descriptor):
+        metadata = original_fstat(descriptor)
+        return SimpleNamespace(
+            st_mode=metadata.st_mode,
+            st_nlink=metadata.st_nlink,
+            st_uid=metadata.st_uid + 1,
+        )
+
+    monkeypatch.setattr(journal_lock_module.os, "fstat", different_owner)
+    with pytest.raises(JournalLockError, match="effective user"):
+        with StateDirectoryLock(state, "daemon"):
+            pytest.fail("writer lock accepted a foreign-owned descriptor")
 
 
 def test_unentered_lock_exit_is_a_no_op(tmp_path):

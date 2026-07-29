@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
-from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES, JournalPolicy
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
 
 FLEET_CONFIG_VERSION = 2
@@ -297,7 +297,11 @@ def _parse_journal(value: object) -> JournalPolicy:
         label="journal",
     )
     return JournalPolicy(
-        segment_max_bytes=_positive_int(journal["segment_max_bytes"], "segment_max_bytes"),
+        segment_max_bytes=_positive_int(
+            journal["segment_max_bytes"],
+            "segment_max_bytes",
+            maximum=MAX_SEGMENT_MAX_BYTES,
+        ),
         segment_max_events=_positive_int(journal["segment_max_events"], "segment_max_events"),
     )
 

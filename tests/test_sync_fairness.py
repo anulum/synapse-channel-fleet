@@ -16,6 +16,10 @@ from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
@@ -44,7 +48,16 @@ async def _wait_for_listener(port):
 async def test_live_healthy_peer_advances_while_another_peer_times_out(tmp_path):
     healthy_port = _free_port()
     healthy_store = EventStore(tmp_path / "healthy.db")
-    healthy_hub = SynapseHub(hub_id="healthy", journal=healthy_store)
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id="healthy",
+        senders=("fleet-a",),
+    )
+    healthy_hub = SynapseHub(
+        hub_id="healthy",
+        journal=healthy_store,
+        multihub_serving_policy=injected_serving_policy(serving),
+    )
     healthy_store.append("task_update", {"task_id": "live"})
     healthy_task = asyncio.create_task(healthy_hub.serve("127.0.0.1", healthy_port))
 

@@ -9,9 +9,11 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
+import stat
 import time
 from pathlib import Path
 from types import TracebackType
@@ -88,16 +90,36 @@ class StateDirectoryLock:
             raise JournalLockError(f"state-directory lock is already held by {self._owner!r}")
         descriptor = -1
         try:
-            descriptor = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            if not nofollow:
+                raise OSError(errno.ENOTSUP, "no-follow writer-lock open is unavailable")
+            flags = (
+                os.O_RDWR
+                | os.O_CREAT
+                | nofollow
+                | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NONBLOCK", 0)
+            )
+            descriptor = os.open(self._path, flags, 0o600)
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise OSError(errno.EINVAL, "writer lock must be a regular file")
+            if metadata.st_nlink != 1:
+                raise OSError(
+                    errno.EMLINK,
+                    f"writer lock must have exactly one link, found {metadata.st_nlink}",
+                )
+            if not hasattr(os, "geteuid") or metadata.st_uid != os.geteuid():
+                raise OSError(errno.EPERM, "writer lock is not owned by the effective user")
             os.fchmod(descriptor, 0o600)
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                detail = self._current_metadata()
+                detail = self._current_metadata(descriptor)
                 raise JournalLockError(
                     "state directory already has a live writer" + (f": {detail}" if detail else "")
                 ) from exc
-            metadata = json.dumps(
+            payload = json.dumps(
                 {
                     "owner": self._owner,
                     "pid": os.getpid(),
@@ -108,9 +130,9 @@ class StateDirectoryLock:
             ).encode("utf-8")
             os.ftruncate(descriptor, 0)
             os.lseek(descriptor, 0, os.SEEK_SET)
-            written = os.write(descriptor, metadata)
-            if written != len(metadata):
-                raise OSError(f"short lock metadata write: {written}/{len(metadata)}")
+            written = os.write(descriptor, payload)
+            if written != len(payload):
+                raise OSError(f"short lock metadata write: {written}/{len(payload)}")
             os.fsync(descriptor)
         except JournalLockError:
             os.close(descriptor)
@@ -122,10 +144,12 @@ class StateDirectoryLock:
         self._descriptor = descriptor
         return self
 
-    def _current_metadata(self) -> str:
-        """Return bounded lock metadata for a contention error."""
+    @staticmethod
+    def _current_metadata(descriptor: int) -> str:
+        """Return bounded lock metadata from the already-validated descriptor."""
         try:
-            return self._path.read_text(encoding="utf-8")[:200]
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            return os.read(descriptor, 201)[:200].decode("utf-8", errors="replace")
         except OSError:
             return ""
 

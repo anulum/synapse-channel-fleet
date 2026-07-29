@@ -254,6 +254,7 @@ def test_explicit_journal_rotation_limits_are_strict_and_preserved(tmp_path):
             "unknown fields: extra",
         ),
         ({"segment_max_bytes": 0, "segment_max_events": 1}, "positive integer"),
+        ({"segment_max_bytes": 64 * 1024**2 + 1, "segment_max_events": 1}, "must not exceed"),
         ({"segment_max_bytes": 1, "segment_max_events": True}, "positive integer"),
     ],
 )

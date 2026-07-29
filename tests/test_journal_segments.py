@@ -8,6 +8,7 @@
 """Rotation, legacy compatibility, checksum verification, and fail-closed paths."""
 
 import json
+import os
 import stat
 
 import pytest
@@ -25,12 +26,15 @@ from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decod
 from synapse_fleet.journal_manifest_codec import encode_manifest_envelope
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_segments import (
+    MAX_SEALED_SEGMENT_BYTES,
+    MAX_SEGMENT_MANIFEST_BYTES,
     read_manifest,
     read_segment_state,
     seal_active_segment,
     write_manifest,
 )
 from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.safe_input_files import UnsafeInputFileError
 
 
 def test_event_limit_seals_active_files_and_preserves_legacy_reads(tmp_path):
@@ -84,8 +88,12 @@ def test_existing_unsegmented_journal_remains_readable(tmp_path):
     state = tmp_path / "state"
     journal = PeerJournal(state)
     raw, _last = encode_event_batch("hub-b", [event(1), event(2)], after_seq=0)
-    journal_path(state).write_bytes(raw)
-    (state / "cursor" / "hub-b.cursor").write_text("2")
+    active = journal_path(state)
+    active.write_bytes(raw)
+    active.chmod(0o600)
+    cursor = state / "cursor" / "hub-b.cursor"
+    cursor.write_text("2")
+    cursor.chmod(0o600)
 
     assert [stored.seq for stored in journal.read_events("hub-b")] == [1, 2]
     assert journal.segment_state("hub-b").manifest.segments == ()
@@ -154,7 +162,7 @@ def test_valid_manifest_with_wrong_decoded_event_count_fails_closed(tmp_path):
         journal.read_events("hub-b")
 
 
-@pytest.mark.parametrize("surface", ["manifest-read", "segment-read", "segment-stat"])
+@pytest.mark.parametrize("surface", ["manifest-read", "segment-read"])
 def test_metadata_io_failures_are_bounded(tmp_path, monkeypatch, surface):
     state = tmp_path / "state"
     journal = PeerJournal(
@@ -164,25 +172,148 @@ def test_metadata_io_failures_are_bounded(tmp_path, monkeypatch, surface):
     journal.append_events("hub-b", [event(1)])
     manifest = manifest_path(state)
     segment = segment_paths(state)[0]
-    path_type = type(manifest)
-    original_read = path_type.read_bytes
-    original_stat = path_type.stat
+    original_read = journal_segments.read_owner_only_file_nofollow
 
-    def guarded_read(path):
+    def guarded_read(path, **kwargs):
         if (surface == "manifest-read" and path == manifest) or (
             surface == "segment-read" and path == segment
         ):
-            raise OSError("injected read refusal")
-        return original_read(path)
+            raise UnsafeInputFileError("injected descriptor refusal")
+        return original_read(path, **kwargs)
 
-    def guarded_stat(path, *args, **kwargs):
-        if surface == "segment-stat" and path == segment:
-            raise OSError("injected stat refusal")
-        return original_stat(path, *args, **kwargs)
-
-    monkeypatch.setattr(path_type, "read_bytes", guarded_read)
-    monkeypatch.setattr(path_type, "stat", guarded_stat)
+    monkeypatch.setattr(journal_segments, "read_owner_only_file_nofollow", guarded_read)
     with pytest.raises(JournalIntegrityError, match="unreadable"):
+        journal.read_events("hub-b")
+
+
+def test_manifest_metadata_failure_is_bounded(tmp_path, monkeypatch):
+    manifest = manifest_path(tmp_path)
+    manifest.parent.mkdir(parents=True, mode=0o700)
+    original_stat = os.stat
+
+    def refuse_target(path, **_kwargs):
+        if path == journal_segments.MANIFEST_FILE_NAME:
+            raise OSError("injected manifest metadata refusal")
+        return original_stat(path, **_kwargs)
+
+    monkeypatch.setattr(journal_segments.os, "stat", refuse_target)
+
+    with pytest.raises(JournalIntegrityError, match="metadata refusal"):
+        read_manifest(manifest.parent, "hub-b")
+
+
+@pytest.mark.parametrize("failure", ["metadata", "mode"])
+def test_segment_directory_metadata_and_mode_failures_are_bounded(
+    tmp_path,
+    monkeypatch,
+    failure,
+):
+    directory = segment_dir(tmp_path)
+    directory.mkdir(parents=True, mode=0o700)
+    if failure == "metadata":
+
+        def refuse_target(*_args, **_kwargs):
+            raise JournalIntegrityError("injected segment-directory metadata refusal")
+
+        monkeypatch.setattr(journal_segments, "open_owner_directory_nofollow", refuse_target)
+        match = "metadata refusal"
+    else:
+        directory.chmod(0o755)
+        match = "effective-user-owned mode 0700"
+
+    with pytest.raises(JournalIntegrityError, match=match):
+        read_manifest(directory, "hub-b")
+
+
+def test_non_posix_segment_directory_fails_closed(tmp_path, monkeypatch):
+    directory = segment_dir(tmp_path)
+    directory.mkdir(parents=True, mode=0o700)
+    monkeypatch.setattr(journal_segments.os, "name", "nt")
+
+    with pytest.raises(JournalIntegrityError, match="secure directory traversal is unavailable"):
+        read_manifest(directory, "hub-b")
+
+
+def test_manifest_reader_refuses_redirected_special_wrong_mode_and_oversize_paths(tmp_path):
+    manifest = manifest_path(tmp_path)
+    manifest.parent.mkdir(parents=True, mode=0o700)
+    raw = SegmentManifest(peer_id="hub-b").to_bytes()
+    victim = tmp_path / "victim.json"
+    victim.write_bytes(raw)
+    victim.chmod(0o600)
+    manifest.symlink_to(victim)
+    with pytest.raises(JournalIntegrityError, match="unavailable"):
+        read_manifest(manifest.parent, "hub-b")
+
+    manifest.unlink()
+    os.mkfifo(manifest, 0o600)
+    with pytest.raises(JournalIntegrityError, match="regular file"):
+        read_manifest(manifest.parent, "hub-b")
+
+    manifest.unlink()
+    manifest.write_bytes(raw)
+    manifest.chmod(0o400)
+    with pytest.raises(JournalIntegrityError, match="mode must be 0600"):
+        read_manifest(manifest.parent, "hub-b")
+
+    manifest.chmod(0o600)
+    os.truncate(manifest, MAX_SEGMENT_MANIFEST_BYTES + 1)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        read_manifest(manifest.parent, "hub-b")
+
+
+def test_manifest_reader_refuses_redirected_parent(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    manifest = target / journal_segments.MANIFEST_FILE_NAME
+    manifest.write_bytes(SegmentManifest(peer_id="hub-b").to_bytes())
+    manifest.chmod(0o600)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="not a directory"):
+        read_manifest(redirected, "hub-b")
+
+
+def test_empty_redirected_segment_directory_is_refused(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="not a directory"):
+        read_segment_state(tmp_path / "missing-active.jsonl", redirected, "hub-b")
+
+
+def test_sealed_segment_reader_refuses_symlink_hardlink_and_oversize_paths(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1, segment_max_events=10),
+    )
+    journal.append_events("hub-b", [event(1)])
+    segment = segment_paths(state)[0]
+    raw = segment.read_bytes()
+    victim = tmp_path / "victim.jsonl"
+    victim.write_bytes(raw)
+    victim.chmod(0o400)
+
+    segment.unlink()
+    segment.symlink_to(victim)
+    with pytest.raises(JournalIntegrityError, match="unavailable"):
+        journal.read_events("hub-b")
+
+    segment.unlink()
+    os.link(victim, segment)
+    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        journal.read_events("hub-b")
+
+    segment.unlink()
+    segment.write_bytes(raw)
+    segment.chmod(0o600)
+    os.truncate(segment, MAX_SEALED_SEGMENT_BYTES + 1)
+    segment.chmod(0o400)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
         journal.read_events("hub-b")
 
 
@@ -210,7 +341,9 @@ def test_active_overlap_is_rejected_after_a_sealed_prefix(tmp_path):
     )
     journal.append_events("hub-b", [event(1)])
     raw, _last = encode_event_batch("hub-b", [event(1)], after_seq=0)
-    journal_path(state).write_bytes(raw)
+    active = journal_path(state)
+    active.write_bytes(raw)
+    active.chmod(0o600)
 
     with pytest.raises(JournalIntegrityError, match="overlaps"):
         journal.read_events("hub-b")
@@ -230,6 +363,7 @@ def test_seal_refuses_a_preexisting_unlisted_destination(tmp_path):
         previous_chain_sha256=None,
     )
     segment_dir(state).mkdir(parents=True)
+    segment_dir(state).chmod(0o700)
     (segment_dir(state) / record.filename).write_bytes(b"collision")
 
     with pytest.raises(JournalIntegrityError, match="unlisted entries"):
@@ -326,11 +460,11 @@ def test_segment_directory_read_error_is_bounded(tmp_path, monkeypatch):
     state = tmp_path / "state"
     PeerJournal(state)
     directory = segment_dir(state)
-    directory.mkdir()
+    directory.mkdir(mode=0o700)
 
-    def refuse(_path):
+    def refuse(_descriptor):
         raise OSError("injected directory refusal")
 
-    monkeypatch.setattr(type(directory), "iterdir", refuse)
+    monkeypatch.setattr(journal_segments.os, "listdir", refuse)
     with pytest.raises(JournalIntegrityError, match="segment directory"):
         read_segment_state(journal_path(state), directory, "hub-b")

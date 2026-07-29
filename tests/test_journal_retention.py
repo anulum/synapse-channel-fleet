@@ -120,6 +120,18 @@ def test_prune_removes_only_checkpoint_prefix_and_append_uses_compact_base(tmp_p
     assert unchanged.segments_removed == 0
 
 
+def test_prune_batches_a_large_checkpoint_prefix(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    monkeypatch.setattr(journal_retention, "MAX_PRUNE_PLAN_FILENAMES", 1)
+
+    report = prune_before_checkpoint(journal)[0]
+
+    assert report.segments_removed == 2
+    assert report.base_last_seq == checkpoint.peers["hub-b"].sealed_last_seq
+    assert segment_paths(state) == []
+    assert journal.verified_checkpoint() == checkpoint
+
+
 def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path):
     state = tmp_path / "state"
     journal = PeerJournal(
@@ -200,8 +212,11 @@ def test_target_manifest_failure_finishes_quarantine_cleanup(tmp_path, monkeypat
 def test_orphaned_quarantine_fails_closed(tmp_path):
     state = tmp_path / "state"
     journal = PeerJournal(state)
-    quarantine = prune_quarantine_path(segment_dir(state))
-    quarantine.mkdir(parents=True, mode=0o700)
+    peer_segments = segment_dir(state)
+    peer_segments.mkdir(parents=True, mode=0o700)
+    peer_segments.chmod(0o700)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
 
     with pytest.raises(JournalIntegrityError, match="orphaned"):
         journal.segment_state("hub-b")

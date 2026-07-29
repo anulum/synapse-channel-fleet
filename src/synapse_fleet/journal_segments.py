@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import hashlib
-import stat
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,15 +20,26 @@ from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     durable_rename,
     ensure_owner_directory,
+    open_owner_directory_nofollow,
     seal_read_only,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError, decode_journal
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_policy import JournalPolicy
-from synapse_fleet.journal_storage import read_journal
+from synapse_fleet.journal_storage import MAX_ACTIVE_JOURNAL_BYTES, read_journal
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 
 MANIFEST_FILE_NAME = "manifest.json"
 """Checksum-chain manifest filename inside one peer segment directory."""
+
+MAX_SEGMENT_MANIFEST_BYTES = 8 * 1024 * 1024
+"""Maximum accepted checksum-chain manifest representation."""
+
+MAX_SEALED_SEGMENT_BYTES = MAX_ACTIVE_JOURNAL_BYTES
+"""Maximum retained segment size admitted by the current storage policy."""
 
 
 @dataclass(frozen=True)
@@ -71,22 +82,33 @@ class SegmentState:
         return self.manifest.sealed_last_seq
 
 
-def _read_bytes(path: Path, *, label: str) -> bytes:
-    """Read one required metadata or segment file with a bounded error."""
+def _read_owned_bytes(
+    path: Path,
+    *,
+    label: str,
+    expected_mode: int,
+    max_bytes: int,
+) -> bytes:
+    """Read one bounded single-link owner file through a held descriptor."""
     try:
-        return path.read_bytes()
-    except OSError as exc:
+        return read_owner_only_file_nofollow(
+            path,
+            label=label,
+            max_bytes=max_bytes,
+            expected_posix_mode=expected_mode,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"{label} is unreadable: {exc}") from exc
 
 
-def _require_mode(path: Path, expected: int, *, label: str) -> None:
-    """Require one exact owner-only file mode."""
-    try:
-        mode = stat.S_IMODE(path.stat().st_mode)
-    except OSError as exc:
-        raise JournalIntegrityError(f"{label} metadata is unreadable: {exc}") from exc
-    if mode != expected:
-        raise JournalIntegrityError(f"{label} mode must be {expected:04o}, got {mode:04o}")
+def _open_segment_directory(segment_dir: Path, *, peer_id: str) -> int | None:
+    """Open the peer segment directory through a complete no-follow traversal."""
+    return open_owner_directory_nofollow(
+        segment_dir,
+        label=f"segment directory for {peer_id!r}",
+        missing_ok=True,
+    )
 
 
 def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, bytes]:
@@ -110,16 +132,26 @@ def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, byt
     JournalIntegrityError
         If the manifest is unreadable, has the wrong mode, or fails decoding.
     """
+    directory_descriptor = _open_segment_directory(segment_dir, peer_id=peer_id)
+    if directory_descriptor is None:
+        return SegmentManifest(peer_id=peer_id), b""
     path = segment_dir / MANIFEST_FILE_NAME
     try:
-        raw = path.read_bytes()
+        os.stat(MANIFEST_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
     except FileNotFoundError:
         return SegmentManifest(peer_id=peer_id), b""
     except OSError as exc:
         raise JournalIntegrityError(
             f"segment manifest for {peer_id!r} is unreadable: {exc}"
         ) from exc
-    _require_mode(path, 0o600, label=f"segment manifest for {peer_id!r}")
+    finally:
+        os.close(directory_descriptor)
+    raw = _read_owned_bytes(
+        path,
+        label=f"segment manifest for {peer_id!r}",
+        expected_mode=0o600,
+        max_bytes=MAX_SEGMENT_MANIFEST_BYTES,
+    )
     return decode_manifest(raw, peer_id), raw
 
 
@@ -166,15 +198,18 @@ def read_segment_state(active_path: Path, segment_dir: Path, peer_id: str) -> Se
     """
     manifest, manifest_data = read_manifest(segment_dir, peer_id)
     expected_names = {record.filename for record in manifest.segments}
-    if segment_dir.exists():
+    directory_descriptor = _open_segment_directory(segment_dir, peer_id=peer_id)
+    if directory_descriptor is not None:
         try:
             actual_names = {
-                path.name for path in segment_dir.iterdir() if path.name != MANIFEST_FILE_NAME
+                name for name in os.listdir(directory_descriptor) if name != MANIFEST_FILE_NAME
             }
         except OSError as exc:
             raise JournalIntegrityError(
                 f"segment directory for {peer_id!r} is unreadable: {exc}"
             ) from exc
+        finally:
+            os.close(directory_descriptor)
         extras = actual_names - expected_names
         missing = expected_names - actual_names
         if extras:
@@ -192,8 +227,12 @@ def read_segment_state(active_path: Path, segment_dir: Path, peer_id: str) -> Se
     retained_bytes = len(manifest_data)
     for record in manifest.segments:
         path = segment_dir / record.filename
-        _require_mode(path, 0o400, label=f"sealed segment {record.filename!r}")
-        data = _read_bytes(path, label=f"sealed segment {record.filename!r}")
+        data = _read_owned_bytes(
+            path,
+            label=f"sealed segment {record.filename!r}",
+            expected_mode=0o400,
+            max_bytes=MAX_SEALED_SEGMENT_BYTES,
+        )
         retained_bytes += len(data)
         if len(data) != record.byte_count:
             raise JournalIntegrityError(f"sealed segment {record.filename!r} byte count changed")

@@ -25,6 +25,7 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_checkpoint import CheckpointPeer, JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_retention_plan import (
+    MAX_PRUNE_PLAN_FILENAMES,
     PrunePlan,
     load_prune_plan,
     prune_plan_path,
@@ -205,54 +206,52 @@ def _prune_peer(
     peer_id: str,
     proof: CheckpointPeer,
 ) -> PruneReport:
-    """Commit one peer's checkpoint-covered segment-prefix removal."""
+    """Commit one peer's checkpoint-covered prefix in bounded transactions."""
     recover_prune(segment_dir, peer_id)
-    state = read_segment_state(active_path, segment_dir, peer_id)
-    target, removed = state.manifest.prune_through(proof.sealed_chain_sha256)
-    removed_bytes = sum(record.byte_count for record in removed)
-    if not removed:
-        return PruneReport(
+    removed_count = 0
+    removed_bytes = 0
+    while True:
+        state = read_segment_state(active_path, segment_dir, peer_id)
+        _complete_target, eligible = state.manifest.prune_through(proof.sealed_chain_sha256)
+        if not eligible:
+            return PruneReport(
+                peer_id=peer_id,
+                checkpoint_cursor=proof.cursor,
+                segments_removed=removed_count,
+                segment_bytes_removed=removed_bytes,
+                base_last_seq=state.manifest.base_last_seq,
+                remaining_segments=len(state.manifest.segments),
+            )
+
+        batch = eligible[:MAX_PRUNE_PLAN_FILENAMES]
+        target, removed = state.manifest.prune_through(batch[-1].chain_sha256)
+        source_manifest, source_data = read_manifest(segment_dir, peer_id)
+        if source_manifest != state.manifest or not source_data:
+            raise JournalIntegrityError(f"journal prune source changed for {peer_id!r}")
+        target_data = target.to_bytes()
+        plan = PrunePlan.create(
             peer_id=peer_id,
-            checkpoint_cursor=proof.cursor,
-            segments_removed=0,
-            segment_bytes_removed=0,
-            base_last_seq=state.manifest.base_last_seq,
-            remaining_segments=len(state.manifest.segments),
+            source_manifest=source_data,
+            target_manifest=target_data,
+            filenames=tuple(record.filename for record in removed),
         )
+        write_prune_plan(segment_dir, plan)
+        quarantine = prune_quarantine_path(segment_dir)
+        ensure_owner_directory(quarantine, label=f"prune quarantine for {peer_id!r}")
+        for record in removed:
+            durable_rename(
+                segment_dir / record.filename,
+                quarantine / record.filename,
+                label=f"prune segment {record.filename!r}",
+            )
+        write_manifest(segment_dir, target)
+        recover_prune(segment_dir, peer_id)
 
-    source_manifest, source_data = read_manifest(segment_dir, peer_id)
-    if source_manifest != state.manifest or not source_data:
-        raise JournalIntegrityError(f"journal prune source changed for {peer_id!r}")
-    target_data = target.to_bytes()
-    plan = PrunePlan.create(
-        peer_id=peer_id,
-        source_manifest=source_data,
-        target_manifest=target_data,
-        filenames=tuple(record.filename for record in removed),
-    )
-    write_prune_plan(segment_dir, plan)
-    quarantine = prune_quarantine_path(segment_dir)
-    ensure_owner_directory(quarantine, label=f"prune quarantine for {peer_id!r}")
-    for record in removed:
-        durable_rename(
-            segment_dir / record.filename,
-            quarantine / record.filename,
-            label=f"prune segment {record.filename!r}",
-        )
-    write_manifest(segment_dir, target)
-    recover_prune(segment_dir, peer_id)
-
-    verified = read_segment_state(active_path, segment_dir, peer_id)
-    if verified.manifest != target:
-        raise JournalIntegrityError(f"journal prune postcondition failed for {peer_id!r}")
-    return PruneReport(
-        peer_id=peer_id,
-        checkpoint_cursor=proof.cursor,
-        segments_removed=len(removed),
-        segment_bytes_removed=removed_bytes,
-        base_last_seq=target.base_last_seq,
-        remaining_segments=len(target.segments),
-    )
+        verified = read_segment_state(active_path, segment_dir, peer_id)
+        if verified.manifest != target:
+            raise JournalIntegrityError(f"journal prune postcondition failed for {peer_id!r}")
+        removed_count += len(removed)
+        removed_bytes += sum(record.byte_count for record in removed)
 
 
 def prune_before_checkpoint(

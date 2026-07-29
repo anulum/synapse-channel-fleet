@@ -16,12 +16,97 @@ seconds assigned by the daemon's injected clock.
 from __future__ import annotations
 
 import json
+import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
+from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes,
+    ensure_owner_directory,
+    open_owner_directory_nofollow,
+)
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 from synapse_fleet.wire_compatibility import WireCompatibility
 
 STATUS_FILE_NAME = "status.json"
+
+MAX_STATUS_BYTES = 1_048_576
+"""Maximum encoded bytes accepted for one daemon status snapshot."""
+
+MAX_STATUS_PEERS = 4_096
+"""Maximum peer rows accepted from one daemon status snapshot."""
+
+
+class _DuplicateStatusField(ValueError):
+    """Signal one repeated field while decoding strict status JSON."""
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build one JSON object while refusing duplicate field names."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateStatusField(key)
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> None:
+    """Reject non-finite JSON constants not admitted by RFC 8259."""
+    raise ValueError(f"non-finite constant {value!r}")
+
+
+def _validate_status_document(document: object) -> dict[str, object]:
+    """Validate the stable root and peer fields consumed by Fleet commands."""
+    if not isinstance(document, dict):
+        raise JournalIntegrityError("sync status snapshot must contain a JSON object")
+    root = cast("dict[str, object]", document)
+    local_id = root.get("local_id")
+    written_at = root.get("written_at")
+    peers = root.get("peers")
+    if not isinstance(local_id, str) or not local_id:
+        raise JournalIntegrityError("sync status snapshot has no valid local_id")
+    if (
+        isinstance(written_at, bool)
+        or not isinstance(written_at, int | float)
+        or not math.isfinite(written_at)
+    ):
+        raise JournalIntegrityError("sync status snapshot has no finite written_at")
+    if not isinstance(peers, list):
+        raise JournalIntegrityError("sync status snapshot has no peer array")
+    if len(peers) > MAX_STATUS_PEERS:
+        raise JournalIntegrityError(
+            f"sync status snapshot exceeds the {MAX_STATUS_PEERS}-peer safety bound"
+        )
+    peer_ids: set[str] = set()
+    for index, value in enumerate(peers):
+        if not isinstance(value, dict):
+            raise JournalIntegrityError(f"sync status peer {index} must be an object")
+        peer = cast("dict[str, object]", value)
+        peer_id = peer.get("peer_id")
+        cursor = peer.get("cursor")
+        failures = peer.get("consecutive_failures")
+        last_error = peer.get("last_error")
+        if not isinstance(peer_id, str) or not peer_id:
+            raise JournalIntegrityError(f"sync status peer {index} has no valid peer_id")
+        if peer_id in peer_ids:
+            raise JournalIntegrityError(f"sync status repeats peer {peer_id!r}")
+        peer_ids.add(peer_id)
+        if isinstance(cursor, bool) or not isinstance(cursor, int) or cursor < 0:
+            raise JournalIntegrityError(f"sync status peer {peer_id!r} has an invalid cursor")
+        if isinstance(failures, bool) or not isinstance(failures, int) or failures < 0:
+            raise JournalIntegrityError(
+                f"sync status peer {peer_id!r} has an invalid failure count"
+            )
+        if last_error is not None and not isinstance(last_error, str):
+            raise JournalIntegrityError(f"sync status peer {peer_id!r} has an invalid last_error")
+    return root
 
 
 @dataclass(frozen=True)
@@ -153,10 +238,20 @@ def write_status(state_dir: str | Path, status: SyncStatus) -> Path:
     Path
         Location of the written file.
     """
-    path = Path(state_dir) / STATUS_FILE_NAME
-    temporary = path.with_suffix(".json.new")
-    temporary.write_text(json.dumps(status.to_dict(), sort_keys=True, indent=2) + "\n")
-    temporary.replace(path)
+    root = Path(state_dir)
+    path = root / STATUS_FILE_NAME
+    try:
+        payload = (
+            json.dumps(status.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise JournalIntegrityError(f"cannot encode sync status snapshot: {exc}") from exc
+    if len(payload) > MAX_STATUS_BYTES:
+        raise JournalIntegrityError(
+            f"sync status snapshot exceeds the {MAX_STATUS_BYTES}-byte safety bound"
+        )
+    ensure_owner_directory(root, label="Fleet status directory")
+    atomic_replace_bytes(path, payload, label="sync status snapshot")
     return path
 
 
@@ -173,7 +268,38 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
     dict[str, object] | None
         Parsed snapshot, or ``None`` when the daemon has not written one.
     """
-    path = Path(state_dir) / STATUS_FILE_NAME
-    if not path.exists():
+    root = Path(state_dir)
+    path = root / STATUS_FILE_NAME
+    directory_descriptor = open_owner_directory_nofollow(
+        root,
+        label="Fleet status directory",
+        missing_ok=True,
+    )
+    if directory_descriptor is None:
         return None
-    return dict(json.loads(path.read_text()))
+    try:
+        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise JournalIntegrityError(f"sync status snapshot is unavailable: {exc}") from None
+    finally:
+        os.close(directory_descriptor)
+    try:
+        raw = read_owner_only_file_nofollow(
+            path,
+            label="sync status snapshot",
+            max_bytes=MAX_STATUS_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+        document = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+    except _DuplicateStatusField as exc:
+        raise JournalIntegrityError(f"sync status snapshot repeats field {str(exc)!r}") from None
+    except (UnsafeInputFileError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
+    return _validate_status_document(document)

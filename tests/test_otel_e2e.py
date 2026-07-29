@@ -170,7 +170,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
     assert diagnostic_attributes["synapse.owner"] == "agent-b"
     assert diagnostic_attributes["synapse.paths"] == "src/b.py"
     assert "synapse.text" not in diagnostic_attributes
-    assert "synapse.worktree" not in diagnostic_attributes
+    assert diagnostic_attributes["synapse.worktree"] == str(ROOT)
     assert (
         read_export_receipt(diagnostic_receipt_path).attribute_profile
         is OtelAttributeProfile.DIAGNOSTIC

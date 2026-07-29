@@ -9,7 +9,16 @@
 
 import json
 
-from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+import pytest
+
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.sync_status import (
+    MAX_STATUS_PEERS,
+    PeerSyncStatus,
+    SyncStatus,
+    _validate_status_document,
+    write_status,
+)
 from synapse_fleet.sync_status_cli import run_sync_status
 from synapse_fleet.wire_compatibility import WireCompatibility
 
@@ -17,6 +26,109 @@ from synapse_fleet.wire_compatibility import WireCompatibility
 def test_missing_snapshot_exits_one(tmp_path, capsys):
     assert run_sync_status(tmp_path, json_output=False) == 1
     assert "no status snapshot" in capsys.readouterr().err
+
+
+def test_corrupt_snapshot_exits_one_without_a_traceback(tmp_path, capsys):
+    path = tmp_path / "status.json"
+    path.write_text("{", encoding="utf-8")
+    path.chmod(0o600)
+
+    assert run_sync_status(tmp_path, json_output=True) == 1
+
+    error = capsys.readouterr().err
+    assert error.startswith("error: sync status snapshot is invalid:")
+    assert "Traceback" not in error
+
+
+def test_invalid_snapshot_schema_exits_one_without_rendering(tmp_path, capsys):
+    path = tmp_path / "status.json"
+    path.write_text(
+        '{"local_id":"fleet-a","written_at":1,"peers":{}}',
+        encoding="utf-8",
+    )
+    path.chmod(0o600)
+
+    assert run_sync_status(tmp_path, json_output=False) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: sync status snapshot has no peer array\n"
+
+
+@pytest.mark.parametrize(
+    "document, error",
+    [
+        ([], "JSON object"),
+        ({"local_id": "", "written_at": 1, "peers": []}, "local_id"),
+        ({"local_id": "a", "written_at": True, "peers": []}, "written_at"),
+        ({"local_id": "a", "written_at": float("inf"), "peers": []}, "written_at"),
+        ({"local_id": "a", "written_at": 1, "peers": [None]}, "must be an object"),
+        (
+            {
+                "local_id": "a",
+                "written_at": 1,
+                "peers": [
+                    {"peer_id": "", "cursor": 0, "consecutive_failures": 0, "last_error": None}
+                ],
+            },
+            "peer_id",
+        ),
+        (
+            {
+                "local_id": "a",
+                "written_at": 1,
+                "peers": [
+                    {"peer_id": "b", "cursor": True, "consecutive_failures": 0, "last_error": None}
+                ],
+            },
+            "cursor",
+        ),
+        (
+            {
+                "local_id": "a",
+                "written_at": 1,
+                "peers": [
+                    {"peer_id": "b", "cursor": 0, "consecutive_failures": -1, "last_error": None}
+                ],
+            },
+            "failure count",
+        ),
+        (
+            {
+                "local_id": "a",
+                "written_at": 1,
+                "peers": [
+                    {"peer_id": "b", "cursor": 0, "consecutive_failures": 0, "last_error": 7}
+                ],
+            },
+            "last_error",
+        ),
+        (
+            {
+                "local_id": "a",
+                "written_at": 1,
+                "peers": [
+                    {"peer_id": "b", "cursor": 0, "consecutive_failures": 0, "last_error": None},
+                    {"peer_id": "b", "cursor": 1, "consecutive_failures": 0, "last_error": None},
+                ],
+            },
+            "repeats peer",
+        ),
+    ],
+)
+def test_schema_validator_refuses_unsafe_render_inputs(document, error):
+    with pytest.raises(JournalIntegrityError, match=error):
+        _validate_status_document(document)
+
+
+def test_schema_validator_bounds_peer_rows():
+    document = {
+        "local_id": "fleet-a",
+        "written_at": 1,
+        "peers": [None] * (MAX_STATUS_PEERS + 1),
+    }
+    with pytest.raises(JournalIntegrityError, match="peer safety bound"):
+        _validate_status_document(document)
 
 
 def test_json_output_preserves_the_additive_wire_object(tmp_path, capsys):
@@ -77,7 +189,8 @@ def test_human_output_renders_skew_progress_wire_age_and_warning(tmp_path, capsy
 
 
 def test_human_output_accepts_a_legacy_snapshot_without_wire_fields(tmp_path, capsys):
-    (tmp_path / "status.json").write_text(
+    path = tmp_path / "status.json"
+    path.write_text(
         json.dumps(
             {
                 "local_id": "fleet-a",
@@ -94,6 +207,7 @@ def test_human_output_accepts_a_legacy_snapshot_without_wire_fields(tmp_path, ca
             }
         )
     )
+    path.chmod(0o600)
 
     assert run_sync_status(tmp_path, json_output=False, clock=lambda: 1025.0) == 0
 

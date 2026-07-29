@@ -8,6 +8,7 @@
 """Exercise config-bound claims, retries, failures, and durable status."""
 
 import json
+import os
 import time
 
 import pytest
@@ -260,7 +261,29 @@ def test_duplicate_and_oversized_claim_files_fail_before_forwarding(tmp_path, ca
 
     claim_path.write_bytes(b"{" + b" " * claim_forward_cli.MAX_CLAIM_FILE_BYTES)
     assert cli.main(_argv(config_path, claim_path)) == 2
-    assert "safety bound" in capsys.readouterr().err
+    assert f"exceeds {claim_forward_cli.MAX_CLAIM_FILE_BYTES} bytes" in capsys.readouterr().err
+
+
+def test_claim_file_symlink_is_rejected_before_forwarding(tmp_path, capsys):
+    config_path, claim_path, _token_path = _setup(tmp_path)
+    target = tmp_path / "service-readable.json"
+    target.write_text('{"note":"must not be forwarded through a link"}', encoding="utf-8")
+    claim_path.unlink()
+    claim_path.symlink_to(target)
+
+    assert cli.main(_argv(config_path, claim_path)) == 2
+    assert "claim file is unavailable" in capsys.readouterr().err
+    assert not (tmp_path / "state/claim-forward-status.json").exists()
+
+
+def test_claim_file_fifo_is_rejected_without_blocking(tmp_path, capsys):
+    config_path, claim_path, _token_path = _setup(tmp_path)
+    claim_path.unlink()
+    os.mkfifo(claim_path)
+
+    assert cli.main(_argv(config_path, claim_path)) == 2
+    assert "claim file must be a regular file" in capsys.readouterr().err
+    assert not (tmp_path / "state/claim-forward-status.json").exists()
 
 
 def test_missing_claim_file_and_invalid_policy_are_safe(tmp_path, capsys):
@@ -279,8 +302,10 @@ def test_status_before_first_forward_and_corruption_are_reported(tmp_path, capsy
     assert cli.main(["forward", "status", "--state-dir", str(state_dir)]) == 1
     assert "no claim-forward status" in capsys.readouterr().err
 
-    state_dir.mkdir()
-    (state_dir / "claim-forward-status.json").write_text("{", encoding="utf-8")
+    state_dir.mkdir(mode=0o700)
+    status = state_dir / "claim-forward-status.json"
+    status.write_text("{", encoding="utf-8")
+    status.chmod(0o600)
     assert cli.main(["forward", "status", "--state-dir", str(state_dir)]) == 2
     assert "not valid JSON" in capsys.readouterr().err
 

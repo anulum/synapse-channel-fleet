@@ -8,13 +8,16 @@
 """Prove strict cumulative counters and owner-only atomic persistence."""
 
 import json
+import os
 import stat
+from types import SimpleNamespace
 
 import pytest
 
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
+    MAX_FORWARD_STATUS_BYTES,
     ForwardStatusError,
     read_forward_status,
     record_forward_metrics,
@@ -61,6 +64,58 @@ def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path):
     assert stat.S_IMODE((tmp_path / ".claim-forward-status.lock").stat().st_mode) == 0o600
 
 
+def test_existing_state_directory_is_tightened_to_owner_only(tmp_path):
+    tmp_path.chmod(0o755)
+
+    record_forward_metrics(tmp_path, ZERO)
+
+    assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o700
+
+
+def test_reader_refuses_symlink_duplicate_fields_and_oversized_status(tmp_path):
+    target = tmp_path / "target.json"
+    target.write_text(
+        json.dumps({"version": 1, "written_at": 1.0, "counters": ZERO}),
+        encoding="utf-8",
+    )
+    status = tmp_path / FORWARD_STATUS_NAME
+    status.symlink_to(target)
+    with pytest.raises(ForwardStatusError, match="unavailable"):
+        read_forward_status(tmp_path)
+
+    status.unlink()
+    target.chmod(0o600)
+    os.link(target, status)
+    with pytest.raises(ForwardStatusError, match="exactly one link"):
+        read_forward_status(tmp_path)
+
+    status.unlink()
+    status.write_text(
+        '{"version":1,"version":1,"written_at":1,"counters":' + json.dumps(ZERO) + "}",
+        encoding="utf-8",
+    )
+    status.chmod(0o600)
+    with pytest.raises(ForwardStatusError, match="repeats field 'version'"):
+        read_forward_status(tmp_path)
+
+    status.write_bytes(b" " * (MAX_FORWARD_STATUS_BYTES + 1))
+    with pytest.raises(ForwardStatusError, match="exceeds"):
+        read_forward_status(tmp_path)
+
+
+def test_lock_symlink_is_refused_without_changing_its_target(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("preserve", encoding="utf-8")
+    victim.chmod(0o644)
+    (tmp_path / ".claim-forward-status.lock").symlink_to(victim)
+
+    with pytest.raises(ForwardStatusError, match="directory is unavailable"):
+        record_forward_metrics(tmp_path, ZERO)
+
+    assert victim.read_text(encoding="utf-8") == "preserve"
+    assert stat.S_IMODE(victim.stat().st_mode) == 0o644
+
+
 @pytest.mark.parametrize(
     "document",
     [
@@ -79,21 +134,85 @@ def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path):
 def test_corrupt_or_unknown_status_schema_fails_closed(tmp_path, document):
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_text(json.dumps(document), encoding="utf-8")
+    path.chmod(0o600)
     with pytest.raises(ForwardStatusError):
         read_forward_status(tmp_path)
 
 
 @pytest.mark.parametrize("raw", [b"{", b"\xff"])
 def test_invalid_status_json_fails_closed(tmp_path, raw):
-    (tmp_path / FORWARD_STATUS_NAME).write_bytes(raw)
+    path = tmp_path / FORWARD_STATUS_NAME
+    path.write_bytes(raw)
+    path.chmod(0o600)
     with pytest.raises(ForwardStatusError, match="not valid JSON"):
         read_forward_status(tmp_path)
 
 
 def test_unreadable_status_path_fails_closed(tmp_path):
     (tmp_path / FORWARD_STATUS_NAME).mkdir()
+    with pytest.raises(ForwardStatusError, match="regular file"):
+        read_forward_status(tmp_path)
+
+
+def test_lock_requires_platform_nofollow_support(tmp_path, monkeypatch):
+    monkeypatch.delattr(claim_forward_status.os, "O_NOFOLLOW")
+
+    with pytest.raises(ForwardStatusError, match="no-follow open is unavailable"):
+        record_forward_metrics(tmp_path, ZERO)
+
+
+def test_status_metadata_failure_is_bounded(tmp_path, monkeypatch):
+    path = tmp_path / FORWARD_STATUS_NAME
+    path.write_text("{}", encoding="utf-8")
+    path.chmod(0o600)
+    original_stat = os.stat
+
+    def refuse_metadata(path, **kwargs):
+        if path == FORWARD_STATUS_NAME:
+            raise PermissionError("metadata denied")
+        return original_stat(path, **kwargs)
+
+    monkeypatch.setattr(claim_forward_status.os, "stat", refuse_metadata)
     with pytest.raises(ForwardStatusError, match="unreadable"):
         read_forward_status(tmp_path)
+
+
+def test_status_reader_refuses_redirected_empty_parent(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(ForwardStatusError, match="not a directory"):
+        read_forward_status(redirected)
+
+
+@pytest.mark.parametrize(
+    "replacement, message",
+    [
+        ({"st_mode": stat.S_IFDIR | 0o700}, "regular file"),
+        ({"st_nlink": 2}, "one link"),
+        ({"st_uid": -1}, "wrong owner"),
+    ],
+)
+def test_public_writer_refuses_invalid_lock_descriptor_metadata(
+    tmp_path, monkeypatch, replacement, message
+):
+    real_fstat = claim_forward_status.os.fstat
+
+    def invalid_metadata(descriptor):
+        metadata = real_fstat(descriptor)
+        fields = {
+            "st_mode": metadata.st_mode,
+            "st_nlink": metadata.st_nlink,
+            "st_uid": metadata.st_uid,
+        }
+        fields.update(replacement)
+        return SimpleNamespace(**fields)
+
+    monkeypatch.setattr(claim_forward_status.os, "fstat", invalid_metadata)
+    with pytest.raises(ForwardStatusError, match=message):
+        record_forward_metrics(tmp_path, ZERO)
 
 
 @pytest.mark.parametrize(

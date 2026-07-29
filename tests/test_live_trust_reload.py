@@ -29,6 +29,10 @@ from synapse_channel.core.tls import certificate_sha256_pin
 from websockets.asyncio.client import connect as ws_connect
 from websockets.asyncio.server import serve as ws_serve
 
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 from synapse_fleet import cli
 from synapse_fleet.cli import _default_fetcher_factory
 from synapse_fleet.federation_trust import FederationTrust
@@ -140,7 +144,16 @@ def _seeded_hub(tmp_path):
         },
         durable=True,
     )
-    return store, SynapseHub(hub_id="syn-peer", journal=store)
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id="syn-peer-serving",
+        senders=("fleet-a",),
+    )
+    return store, SynapseHub(
+        hub_id="syn-peer",
+        journal=store,
+        multihub_serving_policy=injected_serving_policy(serving),
+    )
 
 
 def _write_trust_config(path, certfiles, signing_key_ids):

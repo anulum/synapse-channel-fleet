@@ -22,6 +22,8 @@ User=synapse-fleet
 Group=synapse-fleet
 LoadCredential=peer:/etc/synapse-fleet/credentials/%i
 StateDirectory=synapse-fleet/%i
+StateDirectoryMode=0700
+UMask=0077
 ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
   --config /etc/synapse-fleet/%i.json
 Restart=on-failure

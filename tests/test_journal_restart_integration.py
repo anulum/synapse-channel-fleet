@@ -18,6 +18,10 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 
 from journal_test_support import segment_paths
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.observed_view import build_observed_view
@@ -75,7 +79,16 @@ async def test_live_hub_restart_uses_checkpoint_then_fetches_only_new_suffix(tmp
             durable=True,
         )
     port = _free_port()
-    hub = SynapseHub(hub_id="syn-peer", journal=peer_store)
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id="syn-peer",
+        senders=("fleet-a",),
+    )
+    hub = SynapseHub(
+        hub_id="syn-peer",
+        journal=peer_store,
+        multihub_serving_policy=injected_serving_policy(serving),
+    )
     server = asyncio.create_task(hub.serve("127.0.0.1", port))
     state = tmp_path / "state"
     policy = JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1)

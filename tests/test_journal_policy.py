@@ -12,6 +12,7 @@ import pytest
 from synapse_fleet.journal_policy import (
     DEFAULT_SEGMENT_MAX_BYTES,
     DEFAULT_SEGMENT_MAX_EVENTS,
+    MAX_SEGMENT_MAX_BYTES,
     JournalPolicy,
 )
 
@@ -42,6 +43,12 @@ def test_policy_rejects_non_positive_or_coerced_limits(field, value):
     values[field] = value
     with pytest.raises(ValueError, match=field):
         JournalPolicy(**values)
+
+
+def test_segment_byte_threshold_has_a_hard_upper_bound():
+    assert JournalPolicy(segment_max_bytes=MAX_SEGMENT_MAX_BYTES).segment_max_bytes == 64 * 1024**2
+    with pytest.raises(ValueError, match="segment_max_bytes must be <="):
+        JournalPolicy(segment_max_bytes=MAX_SEGMENT_MAX_BYTES + 1)
 
 
 @pytest.mark.parametrize(

@@ -9,12 +9,16 @@
 
 import hashlib
 import json
+import os
 import stat
 
 import pytest
 
+from synapse_fleet import journal_retention_plan
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_retention_plan import (
+    MAX_PRUNE_PLAN_BYTES,
+    MAX_PRUNE_PLAN_FILENAMES,
     PrunePlan,
     decode_prune_plan,
     load_prune_plan,
@@ -22,6 +26,7 @@ from synapse_fleet.journal_retention_plan import (
     prune_quarantine_path,
     write_prune_plan,
 )
+from synapse_fleet.safe_input_files import UnsafeInputFileError
 
 _FIRST = "00000000000000000001-00000000000000000001-00000000000000000001-0123456789abcdef.jsonl"
 _SECOND = "00000000000000000002-00000000000000000002-00000000000000000002-fedcba9876543210.jsonl"
@@ -88,6 +93,16 @@ def test_plan_rejects_invalid_identity_digests_and_file_sets(changes, match):
         _plan(**changes)
 
 
+def test_plan_rejects_excessive_filename_cardinality():
+    filenames = tuple(
+        f"{value:020d}-{value:020d}-{value:020d}-{value:016x}.jsonl"
+        for value in range(1, MAX_PRUNE_PLAN_FILENAMES + 2)
+    )
+
+    with pytest.raises(JournalIntegrityError, match="at most 4096"):
+        _plan(filenames=filenames)
+
+
 def test_plan_load_rejects_wrong_mode_and_missing_is_none(tmp_path):
     segment_dir = tmp_path / "segments" / "hub-b"
     assert load_prune_plan(segment_dir) is None
@@ -126,17 +141,85 @@ def test_plan_decoder_rejects_tampering_schema_and_version(tmp_path):
 def test_plan_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
     segment_dir = tmp_path / "segments" / "hub-b"
     path = write_prune_plan(segment_dir, _plan(filenames=(_FIRST,)))
-    path_type = type(path)
-    original_read = path_type.read_bytes
+    original_read = journal_retention_plan.read_owner_only_file_nofollow
 
-    def fail_plan_read(candidate):
+    def fail_plan_read(candidate, **kwargs):
         if candidate == path:
-            raise OSError("injected plan read refusal")
-        return original_read(candidate)
+            raise UnsafeInputFileError("injected plan read refusal")
+        return original_read(candidate, **kwargs)
 
-    monkeypatch.setattr(path_type, "read_bytes", fail_plan_read)
+    monkeypatch.setattr(journal_retention_plan, "read_owner_only_file_nofollow", fail_plan_read)
     with pytest.raises(JournalIntegrityError, match="plan is unreadable"):
         load_prune_plan(segment_dir)
+
+
+def test_plan_load_wraps_metadata_failure(tmp_path, monkeypatch):
+    segment_dir = tmp_path / "segments" / "hub-b"
+    segment_dir.mkdir(parents=True, mode=0o700)
+    original_stat = os.stat
+
+    def fail_plan_metadata(candidate, **_kwargs):
+        if candidate == journal_retention_plan.PRUNE_PLAN_FILE_NAME:
+            raise OSError("injected plan metadata refusal")
+        return original_stat(candidate, **_kwargs)
+
+    monkeypatch.setattr(journal_retention_plan.os, "stat", fail_plan_metadata)
+
+    with pytest.raises(JournalIntegrityError, match="metadata refusal"):
+        load_prune_plan(segment_dir)
+
+
+def test_plan_encoder_wraps_non_json_value(monkeypatch):
+    def reject_json(*_args, **_kwargs):
+        raise TypeError("injected non-JSON value")
+
+    monkeypatch.setattr(journal_retention_plan.json, "dumps", reject_json)
+
+    with pytest.raises(JournalIntegrityError, match="not strict JSON"):
+        _plan(filenames=(_FIRST,)).to_bytes()
+
+
+def test_plan_load_refuses_redirected_special_hardlinked_and_oversize_paths(tmp_path):
+    segment_dir = tmp_path / "segments" / "hub-b"
+    segment_dir.mkdir(parents=True, mode=0o700)
+    path = prune_plan_path(segment_dir)
+    raw = _plan(filenames=(_FIRST,)).to_bytes()
+    victim = tmp_path / "victim.json"
+    victim.write_bytes(raw)
+    victim.chmod(0o600)
+    path.symlink_to(victim)
+    with pytest.raises(JournalIntegrityError, match="unavailable"):
+        load_prune_plan(segment_dir)
+
+    path.unlink()
+    os.mkfifo(path, 0o600)
+    with pytest.raises(JournalIntegrityError, match="regular file"):
+        load_prune_plan(segment_dir)
+
+    path.unlink()
+    os.link(victim, path)
+    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        load_prune_plan(segment_dir)
+
+    path.unlink()
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    os.truncate(path, MAX_PRUNE_PLAN_BYTES + 1)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        load_prune_plan(segment_dir)
+
+
+def test_plan_load_refuses_redirected_parent(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    path = prune_plan_path(target)
+    path.write_bytes(_plan(filenames=(_FIRST,)).to_bytes())
+    path.chmod(0o600)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(JournalIntegrityError, match="not a directory"):
+        load_prune_plan(redirected)
 
 
 @pytest.mark.parametrize(

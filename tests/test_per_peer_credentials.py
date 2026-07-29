@@ -20,6 +20,10 @@ from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.persistence import EventStore
 
 from licence_test_support import write_licence_material
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 
 
 def _free_port():
@@ -68,6 +72,13 @@ async def test_real_process_uses_distinct_tokens_without_argv_status_or_log_leak
             hub_id=peer_id,
             journal=stores[peer_id],
             authenticator=TokenAuthenticator([tokens[peer_id]]),
+            multihub_serving_policy=injected_serving_policy(
+                write_multihub_test_material(
+                    tmp_path,
+                    hub_id=peer_id,
+                    senders=("fleet-process",),
+                )
+            ),
         )
         for peer_id in stores
     }

@@ -17,6 +17,9 @@ DEFAULT_SEGMENT_MAX_BYTES = 16 * 1024 * 1024
 DEFAULT_SEGMENT_MAX_EVENTS = 50_000
 """Default active-segment event ceiling before sealing."""
 
+MAX_SEGMENT_MAX_BYTES = 64 * 1024 * 1024
+"""Largest configurable active-segment threshold (64 MiB)."""
+
 
 @dataclass(frozen=True)
 class JournalPolicy:
@@ -34,7 +37,8 @@ class JournalPolicy:
     Raises
     ------
     ValueError
-        If either limit is boolean, non-integer, or not positive.
+        If either limit is boolean, non-integer, not positive, or the byte
+        threshold exceeds the supported recovery ceiling.
     """
 
     segment_max_bytes: int = DEFAULT_SEGMENT_MAX_BYTES
@@ -48,6 +52,8 @@ class JournalPolicy:
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.segment_max_bytes > MAX_SEGMENT_MAX_BYTES:
+            raise ValueError(f"segment_max_bytes must be <= {MAX_SEGMENT_MAX_BYTES}")
 
     def should_seal(self, *, byte_count: int, event_count: int) -> bool:
         """Return whether either active-segment limit has been reached.

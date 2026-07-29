@@ -10,12 +10,96 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import stat
 import tempfile
 from pathlib import Path
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_storage import _sync_directory, _sync_file, _write_all
+
+_DIRECTORY_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+"""Immutable platform capability used by secure directory traversal."""
+
+
+def open_owner_directory_nofollow(
+    path: Path,
+    *,
+    label: str,
+    missing_ok: bool = False,
+) -> int | None:
+    """Open one effective-user-owned mode-0700 directory without link traversal.
+
+    Parameters
+    ----------
+    path : Path
+        Directory whose complete component chain must be opened without
+        following symbolic links.
+    label : str
+        Bounded object name used only in errors.
+    missing_ok : bool, optional
+        Return ``None`` when any component is absent.
+
+    Returns
+    -------
+    int | None
+        Held final-directory descriptor, or ``None`` when explicitly allowed
+        and the path is absent. The caller owns a returned descriptor.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If secure traversal is unavailable or the final directory has unsafe
+        type, ownership, or permissions.
+    """
+    descriptor = -1
+    try:
+        nofollow = _DIRECTORY_NOFOLLOW
+        directory = getattr(os, "O_DIRECTORY", 0)
+        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+            raise OSError(errno.ENOTSUP, "secure directory traversal is unavailable")
+        absolute = Path(os.path.abspath(path))
+        components = absolute.parts[1:]
+        if not components:
+            raise OSError(errno.EPERM, "filesystem anchor is not an owned state directory")
+        flags = (
+            os.O_RDONLY
+            | directory
+            | nofollow
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(absolute.anchor, flags)
+        for component in components:
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        metadata = os.fstat(descriptor)
+        mode = stat.S_IMODE(metadata.st_mode)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise OSError(errno.ENOTDIR, "owned state path is not a directory")
+        if metadata.st_uid != os.geteuid() or mode != 0o700:
+            raise OSError(
+                errno.EPERM,
+                f"owned state directory must be effective-user-owned mode 0700, got {mode:04o}",
+            )
+        result = descriptor
+        descriptor = -1
+        return result
+    except FileNotFoundError:
+        if missing_ok:
+            return None
+        raise JournalIntegrityError(f"cannot open {label}: path is missing") from None
+    except OSError as exc:
+        if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+            raise JournalIntegrityError(
+                f"cannot open {label}: path component is not a directory"
+            ) from exc
+        raise JournalIntegrityError(f"cannot open {label}: {exc}") from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
 
 def ensure_owner_directory(path: Path, *, label: str) -> None:
@@ -33,13 +117,60 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
     JournalIntegrityError
         If creation, chmod, or directory fsync fails.
     """
+    descriptor = -1
     try:
-        path.mkdir(parents=True, exist_ok=True)
-        os.chmod(path, 0o700)
-        _sync_directory(path)
-        _sync_directory(path.parent)
+        nofollow = _DIRECTORY_NOFOLLOW
+        directory = getattr(os, "O_DIRECTORY", 0)
+        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+            raise OSError(errno.ENOTSUP, "secure directory traversal is unavailable")
+        absolute = Path(os.path.abspath(path))
+        components = absolute.parts[1:]
+        if not components:
+            raise OSError(errno.EPERM, "filesystem anchor cannot be an owned state directory")
+        flags = (
+            os.O_RDONLY
+            | directory
+            | nofollow
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(absolute.anchor, flags)
+        for index, component in enumerate(components):
+            child = -1
+            try:
+                created = False
+                try:
+                    child = os.open(component, flags, dir_fd=descriptor)
+                except FileNotFoundError:
+                    os.mkdir(component, 0o700, dir_fd=descriptor)
+                    os.fsync(descriptor)
+                    child = os.open(component, flags, dir_fd=descriptor)
+                    created = True
+                metadata = os.stat(child)
+                final = index == len(components) - 1
+                if created or final:
+                    if not stat.S_ISDIR(metadata.st_mode):
+                        raise OSError(errno.ENOTDIR, "owned state path is not a directory")
+                    if metadata.st_uid != os.geteuid():
+                        raise OSError(
+                            errno.EPERM,
+                            "owned state directory is not owned by the effective user",
+                        )
+                    os.fchmod(child, 0o700)
+                    os.fsync(child)
+                if final:
+                    os.fsync(descriptor)
+            except BaseException:
+                if child >= 0:
+                    os.close(child)
+                raise
+            os.close(descriptor)
+            descriptor = child
     except OSError as exc:
         raise JournalIntegrityError(f"cannot prepare {label}: {exc}") from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
 
 def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:

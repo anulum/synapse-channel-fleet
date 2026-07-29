@@ -40,9 +40,12 @@ and finite positive `max_peer_seconds`. No string or boolean coercion occurs.
 
 `journal`, when present, requires positive integer `segment_max_bytes` and
 `segment_max_events`. Fleet seals the active peer journal when either limit is
-reached. Omitting the object uses 16 MiB and 50,000 events. Rotation never
-deletes evidence; checkpoint creation and prune are explicit maintenance
-commands documented in
+reached. The byte threshold cannot exceed 64 MiB. Omitting the object uses
+16 MiB and 50,000 events. One encoded append is capped at 8 MiB, so the
+recoverable active suffix is hard-bounded at 72 MiB if interruption occurs
+after journal fsync but before sealing. A suffix at that ceiling must be sealed
+before another append. Rotation never deletes evidence;
+checkpoint creation and prune are explicit maintenance commands documented in
 [Bounded journal segments and explicit retention](journal-retention.md).
 
 Each peer requires:

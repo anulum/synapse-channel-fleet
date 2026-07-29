@@ -30,6 +30,10 @@ from synapse_channel.core.persistence import EventStore
 from websockets.asyncio.client import connect as ws_connect
 from websockets.asyncio.server import serve as ws_serve
 
+from multihub_serving_test_support import (
+    injected_serving_policy,
+    write_multihub_test_material,
+)
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.pinned_transport import pinned_connector
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
@@ -146,7 +150,16 @@ def _seeded_hub(tmp_path):
         ts=2.0,
         durable=True,
     )
-    return store, SynapseHub(hub_id="syn-peer", journal=store)
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id="syn-peer",
+        senders=("fleet-a",),
+    )
+    return store, SynapseHub(
+        hub_id="syn-peer",
+        journal=store,
+        multihub_serving_policy=injected_serving_policy(serving),
+    )
 
 
 def _daemon_through_proxy(tmp_path, proxy_port, certfile):

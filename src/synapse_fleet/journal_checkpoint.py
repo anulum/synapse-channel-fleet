@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import stat
+import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,11 +23,19 @@ from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
 
-from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes,
+    ensure_owner_directory,
+    open_owner_directory_nofollow,
+)
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
     encode_event_batch,
     is_known_kind,
+)
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
 )
 
 CHECKPOINT_VERSION = 1
@@ -38,6 +46,9 @@ CHECKPOINT_FILE_NAME = "observed-v1.json"
 
 MAX_OPAQUE_ANCHORS = 1_024
 """Maximum uninterpreted peer events retained verbatim in one checkpoint."""
+
+MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
+"""Maximum accepted durable checkpoint representation."""
 
 _CLAIM_KINDS = frozenset({EventKind.CLAIM, EventKind.TASK_UPDATE, EventKind.RELEASE})
 _SHA256_CHARS = frozenset("0123456789abcdef")
@@ -52,7 +63,7 @@ _PEER_FIELDS = frozenset(
     }
 )
 _ANCHOR_FIELDS = frozenset({"hub_id", "seq", "ts", "kind", "payload"})
-_STATE_FIELDS = frozenset({"board", "progress", "observed_claims"})
+_LEGACY_STATE_FIELDS = frozenset({"board", "progress", "observed_claims"})
 _CHECKPOINT_FIELDS = frozenset({"version", "created_at", "peers", "anchors", "observed_state"})
 _ENVELOPE_FIELDS = frozenset({"checkpoint", "sha256"})
 
@@ -275,13 +286,22 @@ class JournalCheckpoint:
             encode_event_batch(peer_id, events, after_seq=0)
         if checkpoint_anchors(self.anchors) != self.anchors:
             raise JournalIntegrityError("checkpoint anchors are not a minimal fold basis")
-        if (
-            not isinstance(self.observed_state, Mapping)
-            or set(self.observed_state) != _STATE_FIELDS
-        ):
+        if not isinstance(self.observed_state, Mapping):
             raise JournalIntegrityError("checkpoint observed_state fields are invalid")
         expected_state = fold_observed_state(self.anchors).to_dict()
-        if _canonical_bytes(self.observed_state) != _canonical_bytes(expected_state):
+        state_fields = set(self.observed_state)
+        expected_fields = set(expected_state)
+        if state_fields == expected_fields:
+            comparable_state = expected_state
+        elif state_fields == _LEGACY_STATE_FIELDS and _LEGACY_STATE_FIELDS < expected_fields:
+            # Pre-additive v1 files remain safe because anchors, not this
+            # redundant projection, seed every replay under the current Core.
+            comparable_state = {
+                field: expected_state[field] for field in sorted(_LEGACY_STATE_FIELDS)
+            }
+        else:
+            raise JournalIntegrityError("checkpoint observed_state fields are invalid")
+        if _canonical_bytes(self.observed_state) != _canonical_bytes(comparable_state):
             raise JournalIntegrityError("checkpoint observed_state does not match its anchors")
 
     @classmethod
@@ -427,15 +447,31 @@ def checkpoint_path(state_dir: str | Path) -> Path:
 def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
     """Read the current checkpoint or return ``None`` before creation."""
     path = checkpoint_path(state_dir)
+    directory_descriptor = open_owner_directory_nofollow(
+        path.parent,
+        label="journal checkpoint directory",
+        missing_ok=True,
+    )
+    if directory_descriptor is None:
+        return None
     try:
-        raw = path.read_bytes()
-        mode = stat.S_IMODE(path.stat().st_mode)
+        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
     except FileNotFoundError:
         return None
     except OSError as exc:
         raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
-    if mode != 0o600:
-        raise JournalIntegrityError(f"journal checkpoint mode must be 0600, got {mode:04o}")
+    finally:
+        os.close(directory_descriptor)
+    try:
+        raw = read_owner_only_file_nofollow(
+            path,
+            label="journal checkpoint",
+            max_bytes=MAX_CHECKPOINT_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
     return decode_checkpoint(raw)
 
 

@@ -36,6 +36,7 @@ from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
 MAX_CLAIM_FILE_BYTES = 1024 * 1024
@@ -96,15 +97,13 @@ def configure_forward_parser(
 def _load_claim_body(path: str | Path, task_id: str) -> dict[str, Any]:
     """Read one JSON claim object and bind its authoritative task id."""
     try:
-        with Path(path).open("rb") as handle:
-            raw = handle.read(MAX_CLAIM_FILE_BYTES + 1)
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise ForwardCommandError(f"claim file is unavailable: {reason}") from None
-    if len(raw) > MAX_CLAIM_FILE_BYTES:
-        raise ForwardCommandError(
-            f"claim file exceeds the {MAX_CLAIM_FILE_BYTES}-byte safety bound"
+        raw = read_regular_file_nofollow(
+            Path(path),
+            label="claim file",
+            max_bytes=MAX_CLAIM_FILE_BYTES,
         )
+    except UnsafeInputFileError as exc:
+        raise ForwardCommandError(str(exc)) from None
     try:
         document: object = json.loads(raw, object_pairs_hook=_unique_object)
     except _DuplicateClaimField as exc:

@@ -7,6 +7,9 @@
 # SYNAPSE Fleet — tests for the durable peer mirror
 """Round-trips, monotonicity, corruption refusal on real files."""
 
+import os
+import stat
+
 import pytest
 
 from journal_test_support import cursor_path, event, journal_path
@@ -28,6 +31,18 @@ def test_fresh_journal_has_zero_cursor_and_no_events(journal):
     assert journal.read_events("hub-b") == []
     assert journal.peers() == []
     assert journal.state_dir.name == "state"
+
+
+def test_layout_is_owner_only_even_under_a_permissive_process_umask(tmp_path):
+    previous = os.umask(0o022)
+    try:
+        journal = PeerJournal(tmp_path / "state")
+    finally:
+        os.umask(previous)
+
+    root = journal.state_dir
+    for path in (root, root / "journal", root / "cursor", root / "journal" / "segments"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o700
 
 
 def test_layout_creation_refuses_a_file_as_the_state_directory(tmp_path):
@@ -169,7 +184,9 @@ def test_cursor_behind_refuses_reads_and_forward_repair(journal, tmp_path):
 
 
 def test_cursor_only_peer_is_visible_and_can_repair_back_to_empty_tail(journal, tmp_path):
-    cursor_path(tmp_path / "state", "hub-c").write_text("4")
+    path = cursor_path(tmp_path / "state", "hub-c")
+    path.write_text("4")
+    path.chmod(0o600)
 
     assert journal.peers() == ["hub-c"]
     report = journal.inspect("hub-c")

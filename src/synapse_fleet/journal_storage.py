@@ -10,14 +10,30 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import re
-import tempfile
+import secrets
+import stat
 from pathlib import Path
 
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 
 _CURSOR_PATTERN = re.compile(r"^[0-9]+$")
+
+MAX_JOURNAL_APPEND_BYTES = 8 * 1024 * 1024
+"""Largest single encoded append batch accepted by the storage boundary."""
+
+MAX_ACTIVE_JOURNAL_BYTES = MAX_SEGMENT_MAX_BYTES + MAX_JOURNAL_APPEND_BYTES
+"""Hard recovery ceiling: maximum configured suffix plus one durable batch."""
+
+MAX_CURSOR_BYTES = 32
+"""Maximum accepted decimal cursor representation."""
 
 
 def _write_all(file_descriptor: int, data: bytes) -> None:
@@ -35,6 +51,11 @@ def _sync_file(file_descriptor: int) -> None:
     os.fsync(file_descriptor)
 
 
+def _sync_parent_descriptor(file_descriptor: int) -> None:
+    """Synchronise one already-validated parent directory descriptor."""
+    os.fsync(file_descriptor)
+
+
 def _sync_directory(path: Path) -> None:
     """Synchronise directory-entry updates."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
@@ -45,9 +66,66 @@ def _sync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def _replace(source: str, destination: Path) -> None:
+def _replace(
+    source: str,
+    destination: str,
+    source_dir_fd: int | None = None,
+    destination_dir_fd: int | None = None,
+) -> None:
     """Replace one path atomically."""
-    os.replace(source, destination)
+    os.replace(
+        source,
+        destination,
+        src_dir_fd=source_dir_fd,
+        dst_dir_fd=destination_dir_fd,
+    )
+
+
+def _open_owner_directory_descriptor(path: Path) -> int:
+    """Open one owner-only directory through a complete no-follow traversal."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    directory = getattr(os, "O_DIRECTORY", 0)
+    if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+        raise OSError(errno.ENOTSUP, "secure state-directory traversal is unavailable")
+    absolute = Path(os.path.abspath(path))
+    components = absolute.parts[1:]
+    if not components:
+        raise OSError(errno.EPERM, "filesystem anchor is not an owned state directory")
+    flags = (
+        os.O_RDONLY
+        | directory
+        | nofollow
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    descriptor = os.open(absolute.anchor, flags)
+    try:
+        for component in components:
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        metadata = os.fstat(descriptor)
+        mode = stat.S_IMODE(metadata.st_mode)
+        if metadata.st_uid != os.geteuid() or mode != 0o700:
+            raise OSError(
+                errno.EPERM,
+                f"state directory must be effective-user-owned mode 0700, got {mode:04o}",
+            )
+        result = descriptor
+        descriptor = -1
+        return result
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def _owner_file_exists(parent_descriptor: int, filename: str) -> bool:
+    """Return whether one leaf exists beneath a held directory descriptor."""
+    try:
+        os.stat(filename, dir_fd=parent_descriptor, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def read_journal(path: Path, peer_id: str) -> bytes:
@@ -70,11 +148,25 @@ def read_journal(path: Path, peer_id: str) -> bytes:
     JournalIntegrityError
         If the journal exists but cannot be read.
     """
+    parent_descriptor = -1
     try:
-        return path.read_bytes()
-    except FileNotFoundError:
-        return b""
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        if not _owner_file_exists(parent_descriptor, path.name):
+            return b""
     except OSError as exc:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+    finally:
+        if parent_descriptor >= 0:
+            os.close(parent_descriptor)
+    try:
+        return read_owner_only_file_nofollow(
+            path,
+            label=f"journal for {peer_id!r}",
+            max_bytes=MAX_ACTIVE_JOURNAL_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
 
 
@@ -98,11 +190,26 @@ def read_cursor(path: Path, peer_id: str) -> int:
     JournalIntegrityError
         If the file is unreadable or is not an exact non-negative decimal.
     """
+    parent_descriptor = -1
     try:
-        raw = path.read_text(encoding="ascii")
-    except FileNotFoundError:
-        return 0
-    except (OSError, UnicodeError) as exc:
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        if not _owner_file_exists(parent_descriptor, path.name):
+            return 0
+    except OSError as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    finally:
+        if parent_descriptor >= 0:
+            os.close(parent_descriptor)
+    try:
+        encoded = read_owner_only_file_nofollow(
+            path,
+            label=f"cursor file for {peer_id!r}",
+            max_bytes=MAX_CURSOR_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+        raw = encoded.decode("ascii")
+    except (UnicodeError, UnsafeInputFileError) as exc:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
     if _CURSOR_PATTERN.fullmatch(raw) is None:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}")
@@ -127,20 +234,55 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
         If open, permission restriction, write, file fsync, or directory fsync
         fails. The cursor is untouched.
     """
+    if len(data) > MAX_JOURNAL_APPEND_BYTES:
+        raise JournalIntegrityError(
+            f"journal append for {peer_id!r} exceeds {MAX_JOURNAL_APPEND_BYTES} bytes"
+        )
     descriptor = -1
+    parent_descriptor = -1
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory = getattr(os, "O_DIRECTORY", 0)
+        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+            raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        file_flags = (
+            os.O_WRONLY
+            | os.O_APPEND
+            | os.O_CREAT
+            | nofollow
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(path.name, file_flags, 0o600, dir_fd=parent_descriptor)
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise OSError(errno.EINVAL, "journal must be a regular file")
+        if metadata.st_nlink != 1:
+            raise OSError(
+                errno.EMLINK,
+                f"journal must have exactly one link, found {metadata.st_nlink}",
+            )
+        if metadata.st_uid != os.geteuid():
+            raise OSError(errno.EPERM, "journal is not owned by the effective user")
+        if metadata.st_size > MAX_ACTIVE_JOURNAL_BYTES - len(data):
+            raise OSError(
+                errno.EFBIG,
+                f"journal append would exceed {MAX_ACTIVE_JOURNAL_BYTES} bytes",
+            )
         os.fchmod(descriptor, 0o600)
         _write_all(descriptor, data)
         _sync_file(descriptor)
         os.close(descriptor)
         descriptor = -1
-        _sync_directory(path.parent)
+        _sync_parent_descriptor(parent_descriptor)
     except OSError as exc:
         raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}: {exc}") from exc
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+        if parent_descriptor >= 0:
+            os.close(parent_descriptor)
 
 
 def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
@@ -163,20 +305,28 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
     """
     descriptor = -1
     temporary: str | None = None
+    parent_descriptor = -1
     try:
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            dir=path.parent,
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        temporary = f".{path.name}.{secrets.token_hex(16)}.tmp"
+        descriptor = os.open(
+            temporary,
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=parent_descriptor,
         )
         os.fchmod(descriptor, 0o600)
         _write_all(descriptor, str(cursor).encode("ascii"))
         _sync_file(descriptor)
         os.close(descriptor)
         descriptor = -1
-        _replace(temporary, path)
+        _replace(temporary, path.name, parent_descriptor, parent_descriptor)
         temporary = None
-        _sync_directory(path.parent)
+        _sync_parent_descriptor(parent_descriptor)
     except OSError as exc:
         raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}: {exc}") from exc
     finally:
@@ -184,4 +334,6 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
             os.close(descriptor)
         if temporary is not None:
             with contextlib.suppress(OSError):
-                os.unlink(temporary)
+                os.unlink(temporary, dir_fd=parent_descriptor)
+        if parent_descriptor >= 0:
+            os.close(parent_descriptor)

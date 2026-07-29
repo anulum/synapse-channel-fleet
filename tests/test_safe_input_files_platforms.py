@@ -104,10 +104,93 @@ def test_windows_path_branch_refuses_symlink_leaf(
     target.write_bytes(b"payload")
     link = tmp_path / "link.bin"
     link.symlink_to(target)
-    monkeypatch.setattr(os, "name", "nt")
 
-    with pytest.raises(UnsafeInputFileError, match="final path is a symlink"):
+    def _refuse(candidate: Path) -> int:
+        raise OSError(None, "reparse-point input refused", str(candidate))
+
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(safe_input_files, "_open_windows_nofollow_descriptor", _refuse)
+
+    with pytest.raises(UnsafeInputFileError, match="reparse-point input refused"):
         read_regular_file_nofollow(link, label="input")
+
+
+@pytest.mark.parametrize(
+    ("raw", "normalised"),
+    [
+        (r"\\?\C:\Fleet\state\..\input.json", r"C:\Fleet\input.json"),
+        (r"\\?\UNC\Server\Share\Fleet\input.json", r"\\Server\Share\Fleet\input.json"),
+        (r"C:/Fleet/input.json", r"C:\Fleet\input.json"),
+    ],
+)
+def test_windows_final_path_normalisation(raw: str, normalised: str) -> None:
+    assert safe_input_files._normalise_windows_path(raw) == normalised
+
+
+def test_windows_held_handle_path_accepts_exact_normalised_identity() -> None:
+    safe_input_files._validate_windows_handle_path(
+        lexical_path=r"C:\Fleet\state\input.json",
+        resolved_path=r"\\?\C:\Fleet\state\input.json",
+        file_attributes=0x80,
+    )
+
+
+def test_windows_held_handle_path_refuses_leaf_reparse_and_resolved_parent() -> None:
+    with pytest.raises(OSError, match="reparse-point input refused"):
+        safe_input_files._validate_windows_handle_path(
+            lexical_path=r"C:\Fleet\state\input.json",
+            resolved_path=r"\\?\C:\Fleet\state\input.json",
+            file_attributes=safe_input_files._WINDOWS_REPARSE_ATTRIBUTE,
+        )
+    with pytest.raises(OSError, match="reparse-point parent input refused"):
+        safe_input_files._validate_windows_handle_path(
+            lexical_path=r"C:\Fleet\alias\input.json",
+            resolved_path=r"\\?\D:\custody\input.json",
+            file_attributes=0x80,
+        )
+    with pytest.raises(OSError, match="reparse-point parent input refused"):
+        safe_input_files._validate_windows_handle_path(
+            lexical_path=r"C:\Fleet\Alias\input.json",
+            resolved_path=r"\\?\C:\Fleet\alias\input.json",
+            file_attributes=0x80,
+        )
+
+
+def test_windows_branch_delegates_to_native_held_handle_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "input.bin"
+    calls: list[Path] = []
+
+    def _open(candidate: Path) -> int:
+        calls.append(candidate)
+        return 73
+
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(safe_input_files, "_open_windows_nofollow_descriptor", _open)
+
+    assert safe_input_files._open_nofollow_descriptor(path) == 73
+    assert calls == [path]
+
+
+def test_windows_native_reader_refuses_leaf_and_parent_symlinks(tmp_path: Path) -> None:
+    if os.name != "nt":
+        return
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir()
+    target = real_parent / "input.bin"
+    target.write_bytes(b"must-not-cross-link")
+    assert read_regular_file_nofollow(target, label="input") == b"must-not-cross-link"
+    leaf = tmp_path / "leaf.bin"
+    parent = tmp_path / "parent"
+    leaf.symlink_to(target)
+    parent.symlink_to(real_parent, target_is_directory=True)
+
+    with pytest.raises(UnsafeInputFileError, match="reparse-point"):
+        read_regular_file_nofollow(leaf, label="input")
+    with pytest.raises(UnsafeInputFileError, match="reparse-point"):
+        read_regular_file_nofollow(parent / "input.bin", label="input")
 
 
 def test_windows_owner_proof_failure_is_refused_before_read(
@@ -118,6 +201,11 @@ def test_windows_owner_proof_failure_is_refused_before_read(
     path = tmp_path / "credential.pem"
     path.write_bytes(b"private-material")
     monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(
+        safe_input_files,
+        "_open_windows_nofollow_descriptor",
+        lambda candidate: os.open(candidate, os.O_RDONLY),
+    )
 
     def _refuse_owner(_path: Path, *, label: str) -> None:
         del label
@@ -136,6 +224,11 @@ def test_windows_owner_proof_is_rechecked_after_read(
     path = tmp_path / "credential.pem"
     path.write_bytes(b"private-material")
     monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(
+        safe_input_files,
+        "_open_windows_nofollow_descriptor",
+        lambda candidate: os.open(candidate, os.O_RDONLY),
+    )
     calls = 0
 
     def _replace_after_first_proof(_path: Path, *, label: str) -> None:

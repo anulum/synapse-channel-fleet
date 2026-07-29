@@ -42,9 +42,30 @@ The optional configuration object sets positive integer rotation limits:
 }
 ```
 
-These are the defaults when `journal` is omitted. Reaching either limit seals
-the active file. No Fleet configuration schedules deletion, and the daemon
-never invokes prune automatically.
+These are the defaults when `journal` is omitted. `segment_max_bytes` cannot
+exceed 64 MiB. Reaching either limit seals the active file. A single encoded
+append cannot exceed 8 MiB; therefore an interruption after durable append and
+before sealing can leave at most a 72 MiB active recovery suffix. Larger or
+non-regular active files fail closed before allocation, and a suffix at the
+ceiling must be sealed before another append. No Fleet configuration schedules
+deletion, and the daemon never invokes prune automatically.
+
+Secure journal mutation and state-directory traversal currently require POSIX
+descriptor primitives (`O_NOFOLLOW`, `O_DIRECTORY`, `openat`, and `fsync`). On
+platforms without those primitives Fleet fails closed before changing journal
+state. Portable operator inputs retain their separately documented Windows
+handle and ownership checks.
+
+### Upgrade custody for earlier unbounded state
+
+Before upgrading a state directory created with an earlier build that admitted
+larger rotation thresholds, stop its daemon and use that earlier build to
+complete or roll back any interrupted prune. Create a fresh checkpoint and
+prune its covered prefix, then verify that every remaining active or sealed
+segment is at most 72 MiB. Preserve a filesystem-level copy until the upgraded
+`journal verify` succeeds. The upgraded reader deliberately refuses a larger
+legacy file rather than allocating from untrusted length or silently rewriting
+evidence.
 
 ## Checkpoint and restart contract
 
@@ -104,6 +125,11 @@ Prune is a per-peer filesystem transaction:
    quarantine;
 3. atomically install and fsync the compact target manifest; and
 4. delete the quarantined files, directory, and plan with directory fsyncs.
+
+Each durable plan names at most 4,096 segment files and occupies at most 1 MiB.
+When a checkpoint covers a larger prefix, Fleet completes multiple ordered
+transactions and returns their aggregate removal count. This preserves bounded
+recovery metadata without imposing an operator-visible history ceiling.
 
 Every normal journal read checks for an interrupted plan first. If the source
 manifest is still current, Fleet restores every quarantined segment. If the

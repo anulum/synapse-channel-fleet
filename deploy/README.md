@@ -62,6 +62,10 @@ systemctl enable --now synapse-fleet-sync@hubA
 
 State (segmented mirror + checkpoint + cursors + status) lives under
 `/var/lib/synapse-fleet/<identity>/`, managed by systemd `StateDirectory`.
+A `0700` state-directory mode plus service umask `0077` keep directory names,
+status, active journal data, and atomic temporary files private to the Fleet
+service identity. Fleet also tightens every state subdirectory and output file
+it creates, so direct CLI operation retains the same owner-only boundary.
 A daemon-lifetime kernel lock refuses a second writer for the same directory.
 On restart, the daemon verifies the checkpoint and checksum-chained segments,
 decodes only the suffix after each checkpoint cursor, and resumes only when

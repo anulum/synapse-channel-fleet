@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess  # nosec B404
 import sys
@@ -27,6 +28,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
+from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.federated_otel import FederatedOtelBatch, build_federated_otel_projection
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.otel_journal import FederatedJournalSnapshot, load_federated_journal
@@ -52,6 +54,11 @@ class LiveHub:
     hub_id: str
     uri: str
     db_path: Path
+    ca_certificate: Path
+    client_certificate: Path
+    client_key: Path
+    fleet_trust_config: Path
+    fleet_federation_store: Path
 
 
 @dataclass(frozen=True)
@@ -231,6 +238,11 @@ def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
     port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
     log_path = tmp_path / f"{hub_id}.log"
+    serving = write_multihub_test_material(
+        tmp_path,
+        hub_id=hub_id,
+        senders=("fleet-otel-e2e",),
+    )
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
             [
@@ -244,6 +256,12 @@ def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
                 hub_id,
                 "--db",
                 str(db_path),
+                "--tls-certfile",
+                str(serving.server_certificate),
+                "--tls-keyfile",
+                str(serving.server_key),
+                "--multihub-serving-policy",
+                str(serving.serving_policy),
             ],
             cwd=ROOT,
             stdout=log,
@@ -261,7 +279,16 @@ def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
             else:
                 detail = log_path.read_text(encoding="utf-8")
                 raise AssertionError(f"hub {hub_id} did not become ready\n{detail}")
-            yield LiveHub(hub_id=hub_id, uri=f"ws://127.0.0.1:{port}", db_path=db_path)
+            yield LiveHub(
+                hub_id=hub_id,
+                uri=f"wss://localhost:{port}",
+                db_path=db_path,
+                ca_certificate=serving.server_certificate,
+                client_certificate=serving.client_certificate,
+                client_key=serving.client_key,
+                fleet_trust_config=serving.fleet_trust_config,
+                fleet_federation_store=serving.fleet_federation_store,
+            )
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -274,9 +301,12 @@ def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
 
 def run_synapse(hub: LiveHub, name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     """Run one packaged Core command against ``hub``."""
+    environment = os.environ.copy()
+    environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
     return subprocess.run(  # nosec B603
         [str(SYNAPSE_BIN), *arguments, "--uri", hub.uri, "--name", name],
         cwd=ROOT,
+        env=environment,
         check=False,
         capture_output=True,
         text=True,
@@ -291,6 +321,8 @@ def run_lock(
     path: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run one real lock/release lifecycle around ``true``."""
+    environment = os.environ.copy()
+    environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
     return subprocess.run(  # nosec B603
         [
             str(SYNAPSE_BIN),
@@ -306,6 +338,7 @@ def run_lock(
             "/usr/bin/true",
         ],
         cwd=ROOT,
+        env=environment,
         check=False,
         capture_output=True,
         text=True,
@@ -366,7 +399,21 @@ def write_live_fleet_config(
             "max_events": 10_000,
             "max_peer_seconds": 5,
         },
-        "peers": [{"id": hub.hub_id, "uri": hub.uri, "interval": 1, "limit": 500} for hub in hubs],
+        "peers": [
+            {
+                "id": hub.hub_id,
+                "uri": hub.uri,
+                "client_certificate_file": str(hub.client_certificate),
+                "client_key_file": str(hub.client_key),
+                "trust": {
+                    "config": str(hub.fleet_trust_config),
+                    "federation_store": str(hub.fleet_federation_store),
+                },
+                "interval": 1,
+                "limit": 500,
+            }
+            for hub in hubs
+        ],
     }
     config.write_text(json.dumps(document), encoding="utf-8")
     config.chmod(0o600)
