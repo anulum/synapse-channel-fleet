@@ -205,26 +205,26 @@ async def test_peer_rows_join_the_status_snapshot(state):
     assert peer.consecutive_failures == 2
 
 
-async def test_malformed_status_entries_are_skipped(state):
+async def test_malformed_status_entries_fail_closed(state):
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
-    (state / "status.json").write_text(
+    status_path = state / "status.json"
+    status_path.write_text(
         '{"local_id": "fleet-a", "written_at": 1.0, "peers": ["not-a-dict", {"no_peer_id": true}]}'
     )
-    view = await build_observed_view(state, clock=lambda: NOW)
-    (peer,) = view.peers
-    assert peer.last_success_at is None
-    assert peer.consecutive_failures == 0
+    status_path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="peer 0 must be an object"):
+        await build_observed_view(state, clock=lambda: NOW)
 
 
-async def test_status_with_non_list_peers_is_tolerated(state):
+async def test_status_with_non_list_peers_fails_closed(state):
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
-    (state / "status.json").write_text(
-        '{"local_id": "fleet-a", "written_at": 1.0, "peers": "bogus"}'
-    )
-    view = await build_observed_view(state, clock=lambda: NOW)
-    assert view.peers[0].last_success_at is None
+    status_path = state / "status.json"
+    status_path.write_text('{"local_id": "fleet-a", "written_at": 1.0, "peers": "bogus"}')
+    status_path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="peer array"):
+        await build_observed_view(state, clock=lambda: NOW)
 
 
 async def test_corrupt_mirror_fails_closed(state):

@@ -26,7 +26,7 @@ from synapse_fleet.doctor import (
     diagnose,
     not_after_from_cert,
 )
-from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
@@ -123,12 +123,14 @@ async def test_no_status_snapshot_age_is_none(tmp_path):
     assert report.status_age_s is None
 
 
-async def test_malformed_status_written_at_is_ignored(tmp_path):
+async def test_malformed_status_written_at_is_refused(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
-    (state / "status.json").write_text('{"local_id": "fleet-a", "written_at": "soon", "peers": []}')
-    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
-    assert report.status_age_s is None
+    status_path = state / "status.json"
+    status_path.write_text('{"local_id": "fleet-a", "written_at": "soon", "peers": []}')
+    status_path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="finite written_at"):
+        await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
 
 
 @pytest.mark.parametrize(
@@ -151,16 +153,15 @@ async def test_malformed_status_written_at_is_ignored(tmp_path):
         ],
     ],
 )
-async def test_malformed_recorded_wire_status_is_ignored(tmp_path, peers):
+async def test_malformed_recorded_wire_status_is_refused(tmp_path, peers):
     state = tmp_path / "state"
     state.mkdir()
-    (state / "status.json").write_text(
-        json.dumps({"local_id": "fleet-a", "written_at": NOW, "peers": peers})
-    )
+    status_path = state / "status.json"
+    status_path.write_text(json.dumps({"local_id": "fleet-a", "written_at": NOW, "peers": peers}))
+    status_path.chmod(0o600)
 
-    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
-
-    assert report.peers[0].wire_compatibility is None
+    with pytest.raises(JournalIntegrityError, match="peer array|must be an object"):
+        await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
 
 
 async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path):

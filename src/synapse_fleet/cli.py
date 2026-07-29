@@ -302,17 +302,21 @@ def _run_doctor(args: argparse.Namespace) -> int:
     except (ValueError, FleetTrustError, FleetConfigError, TokenSourceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    report = asyncio.run(
-        diagnose(
-            local_id=args.local_id,
-            links=links,
-            state_dir=args.state_dir,
-            fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
-            federation_store=args.federation_store,
-            tls_prober=tls_prober,
-            max_clock_skew_seconds=args.max_clock_skew,
+    try:
+        report = asyncio.run(
+            diagnose(
+                local_id=args.local_id,
+                links=links,
+                state_dir=args.state_dir,
+                fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
+                federation_store=args.federation_store,
+                tls_prober=tls_prober,
+                max_clock_skew_seconds=args.max_clock_skew,
+            )
         )
-    )
+    except JournalIntegrityError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         print(json.dumps(report.to_dict(), sort_keys=True))
     else:

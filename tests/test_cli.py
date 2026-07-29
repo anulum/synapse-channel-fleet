@@ -260,6 +260,35 @@ def test_doctor_json_output(tmp_path, fake_transport, capsys):
     assert parsed["peers"][0]["peer_id"] == "hub-b"
 
 
+def test_doctor_invalid_status_exits_one_without_traceback(tmp_path, fake_transport, capsys):
+    state = tmp_path / "state"
+    state.mkdir()
+    status_path = state / "status.json"
+    status_path.write_text(
+        '{"local_id":"fleet-a","written_at":1,"peers":{}}',
+        encoding="utf-8",
+    )
+    status_path.chmod(0o600)
+
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://peer:8876",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err == "error: sync status snapshot has no peer array\n"
+    assert "Traceback" not in captured.err
+
+
 def test_health_command_renders_empty_counts_only_report(tmp_path, capsys):
     assert cli.main(["health", "--state-dir", str(tmp_path), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
@@ -552,7 +581,9 @@ def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
 def test_observed_corrupt_mirror_exits_one(tmp_path, capsys):
     state = tmp_path / "state"
     (state / "journal").mkdir(parents=True)
-    (state / "journal" / "hub-b.jsonl").write_text("garbage\n")
+    mirror = state / "journal" / "hub-b.jsonl"
+    mirror.write_text("garbage\n")
+    mirror.chmod(0o600)
     (state / "cursor").mkdir()
     assert cli.main(["observed", "--state-dir", str(state)]) == 1
     assert "corrupt" in capsys.readouterr().err

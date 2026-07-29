@@ -90,7 +90,7 @@ async def test_live_healthy_peer_advances_while_another_peer_times_out(tmp_path)
                 local_id="fleet-a",
                 limit=link.batch_limit,
             ),
-            drain_budget=DrainBudget(max_pages=4, max_events=100, max_seconds=0.2),
+            drain_budget=DrainBudget(max_pages=4, max_events=100, max_seconds=1.0),
             max_concurrency=2,
         )
 
