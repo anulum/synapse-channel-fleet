@@ -59,8 +59,8 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.14"
-    assert contract.test_window.current == "0.99.14"
+    assert contract.product_requirement == "synapse-channel==0.99.17"
+    assert contract.test_window.current == "0.99.17"
     assert contract.test_window.n_minus_1 == "0.99.5"
     assert contract.wire_versions.hub_protocol == 2
     assert contract.wire_versions.federation_store == 1
@@ -70,8 +70,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.14 is published as an immutable PyPI wheel" in contract_doc
-    assert "a5a207d525f0c5bb2ab5df8b505de618c73383d556ecfe3e0339e4ab4798848b" in contract_doc
+    assert "Core 0.99.17 is published as an immutable PyPI wheel" in contract_doc
+    assert "7498ec03ac3c4931ff39b1c3dfcc0fb8a978913aa2f41cf210717c7b9fdbe960" in contract_doc
     assert "does not replace the" in contract_doc
     assert "multi-platform CI, SBOM, provenance, or publication gates owned by RC03" in " ".join(
         contract_doc.split()
@@ -92,7 +92,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"
-    assert windows_trust.released_core_version == "0.99.14"
+    assert windows_trust.released_core_version == "0.99.17"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.secure_path",
@@ -101,11 +101,11 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     )
     assert capabilities["multihub-serving-policy"].status == "supported"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
-    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.14"
+    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.17"
     assert capabilities["multihub-serving-policy"].required_core_symbols
     relay = capabilities["operator-relay-dead-letter-forwarding"]
     assert relay.status == "supported"
-    assert relay.released_core_version == "0.99.14"
+    assert relay.released_core_version == "0.99.17"
 
 
 def test_supported_capability_requires_exact_product_release() -> None:
@@ -170,7 +170,7 @@ def test_promoted_capability_module_must_exist_in_the_installed_product_core() -
             "must declare required Core symbols",
         ),
         (
-            lambda item: item.update(released_core_version="0.99.14"),
+            lambda item: item.update(released_core_version="0.99.17"),
             "pending Core capabilities must not assert",
         ),
         (
@@ -219,7 +219,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "client-mtls-follower",
-            {"released_core_version": "0.99.14"},
+            {"released_core_version": "0.99.17"},
             "must not assert Core release evidence",
         ),
         (
@@ -229,7 +229,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "hub-local-coordination-security-clients",
-            {"released_core_version": "0.99.14"},
+            {"released_core_version": "0.99.17"},
             "must not assert Fleet support evidence",
         ),
         (
@@ -430,7 +430,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
-    product["requirement"] = "synapse-channel>=0.99.14"
+    product["requirement"] = "synapse-channel>=0.99.17"
     with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
         parse_core_compatibility(json.dumps(payload))
 
@@ -491,7 +491,7 @@ def test_runtime_validator_rejects_imported_core_version_drift(
 ) -> None:
     def import_shadow(name: str) -> object:
         if name == "synapse_channel":
-            return SimpleNamespace(__version__="0.99.17", __file__=__file__)
+            return SimpleNamespace(__version__="0.99.14", __file__=__file__)
         return import_module(name)
 
     monkeypatch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_shadow)
@@ -505,29 +505,29 @@ def test_runtime_validator_rejects_unverifiable_core_provenance(
     tmp_path: Path,
 ) -> None:
     def import_without_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.14", __file__=None)
+        return SimpleNamespace(__version__="0.99.17", __file__=None)
 
     with monkeypatch.context() as patch:
         patch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_without_file)
         with pytest.raises(CoreCompatibilityError, match="no verifiable source path"):
-            runtime._validate_imported_core_provenance("0.99.14")
+            runtime._validate_imported_core_provenance("0.99.17")
 
     missing_init = tmp_path / "missing" / "synapse_channel" / "__init__.py"
 
     def import_missing_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.14", __file__=str(missing_init))
+        return SimpleNamespace(__version__="0.99.17", __file__=str(missing_init))
 
     monkeypatch.setattr(
         "synapse_fleet.core_compatibility_runtime.import_module", import_missing_file
     )
     with pytest.raises(CoreCompatibilityError, match="provenance could not be verified"):
-        runtime._validate_imported_core_provenance("0.99.14")
+        runtime._validate_imported_core_provenance("0.99.17")
 
 
 @pytest.mark.parametrize(
     ("validator", "metadata_version"),
     [
-        (validate_installed_core_compatibility, "0.99.14"),
+        (validate_installed_core_compatibility, "0.99.17"),
         (validate_diagnostic_core_compatibility, "0.99.5"),
     ],
 )

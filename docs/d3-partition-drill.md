@@ -52,7 +52,7 @@ Use dedicated demonstration hubs and a new Fleet state directory. Do not point
 the drill at a production hub or journal: event stores and observed views can
 contain identity, task, path, and claim metadata.
 
-The safest physical layout for Core `0.99.2` is:
+The safest physical layout for the current product Core `0.99.17` is:
 
 - hub B listens on peer-host loopback;
 - an authenticated encrypted tunnel exposes hub B at a loopback endpoint on
@@ -60,11 +60,15 @@ The safest physical layout for Core `0.99.2` is:
 - hub A's `--multihub-watch` and Fleet's sole peer both use that endpoint; and
 - the operator drops and restores the tunnel outside the demo script.
 
-This avoids putting a standing-watch token in process arguments. Core 0.99.2
+This avoids putting a standing-watch token in process arguments. Core 0.99.17
 supports `--token-file` for hub clients, but its separate
 `--multihub-watch-token` option has no token-file form. Do not move that secret
 into argv to make the demonstration convenient. Use a loopback hub behind the
 authenticated link, or an equivalently isolated and reviewed transport.
+
+The compatibility manifest's immutable Core 0.99.2 partition profile records
+historical implementation evidence only. A fresh physical ceremony must record
+the exact current Fleet/Core artifact pair separately.
 
 Start hub B on its host with its durable demonstration database:
 

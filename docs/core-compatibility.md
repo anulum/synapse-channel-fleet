@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.14`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.17`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.14 is published as an immutable PyPI wheel with SHA-256
-`a5a207d525f0c5bb2ab5df8b505de618c73383d556ecfe3e0339e4ab4798848b`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.14/json). The pin
-matches the dogfood hub runtime after the SYNAPSE-CHANNEL v0.99.14 release.
+Core 0.99.17 is published as an immutable PyPI wheel with SHA-256
+`7498ec03ac3c4931ff39b1c3dfcc0fb8a978913aa2f41cf210717c7b9fdbe960`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.17/json). The pin is the
+latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.14 and the previous
+Compatibility CI exercises the current product Core 0.99.17 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -49,7 +49,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.14 also closes the separate release gate for the
+Fleet-supported. Core 0.99.17 also closes the separate release gate for the
 multi-hub serving policy and secure relay/dead-letter route; both are now
 supported and bound to their required symbols in that exact installed artifact.
 

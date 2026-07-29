@@ -13,6 +13,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Promote the exact product Core pin to the latest published release,
+  `synapse-channel==0.99.17`, and bind active compatibility, locks, provenance,
+  and physical-D3 operator instructions to that artifact. The four immutable
+  Core 0.99.2 D3 implementation-evidence tuples remain unchanged.
+
 - Promote the exact product Core pin to `synapse-channel==0.99.14` and bind
   current compatibility and provenance input to the released wheel digest.
   Core multihub serving policy plus operator-relay/dead-letter forwarding are

@@ -28,6 +28,8 @@ def test_runbook_pins_three_phases_clock_custody_and_no_auto_grant() -> None:
     assert "source.backup(target)" in runbook
     assert "Do not use production journals" in prose
     assert "Raw `--token` values are refused" in prose
+    assert "synapse-channel==0.99.17" in runbook
+    assert "historical implementation evidence" in prose
     assert "never appears in argv" in prose
     assert "remote release automatically granted work" in prose
     assert "not a distributed scheduler or a consensus system" in prose
