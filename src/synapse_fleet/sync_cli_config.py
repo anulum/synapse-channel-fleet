@@ -202,6 +202,11 @@ def _runtime_from_legacy(args: argparse.Namespace) -> ResolvedSyncConfig:
         raise FleetConfigError(
             "legacy sync flags require --state-dir, --local-id, and at least one --peer"
         )
+    seen_peer_ids: set[str] = set()
+    for peer_id, _uri in args.peer:
+        if peer_id in seen_peer_ids:
+            raise FleetConfigError(f"legacy sync --peer contains duplicate id {peer_id!r}")
+        seen_peer_ids.add(peer_id)
     print(
         "warning: legacy sync flags are deprecated; use --config with per-peer token_file",
         file=sys.stderr,

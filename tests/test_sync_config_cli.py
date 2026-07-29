@@ -289,6 +289,36 @@ def test_legacy_mode_cannot_bypass_licence_admission(tmp_path, capsys):
     assert "require --licence-file and --licence-trust-store" in capsys.readouterr().err
 
 
+def test_legacy_sync_rejects_duplicate_peer_ids_before_licence_or_state(tmp_path, capsys):
+    state_dir = tmp_path / "state"
+
+    code = cli.main(
+        [
+            "sync",
+            "run",
+            "--state-dir",
+            str(state_dir),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://127.0.0.1:9",
+            "--peer",
+            "hub-b=ws://127.0.0.1:10",
+            "--licence-file",
+            "/definitely/missing/fleet.licence.json",
+            "--licence-trust-store",
+            "/definitely/missing/licence-trust.json",
+            "--once",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err == "error: legacy sync --peer contains duplicate id 'hub-b'\n"
+    assert not state_dir.exists()
+
+
 def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
     captured = []
 

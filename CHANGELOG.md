@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Reject duplicate legacy `sync run --peer` ids before warning, licence or
+  trust reads, durable-state creation, and transport. Two endpoints can no
+  longer reach daemon construction under one journal identity.
+
 - Reject duplicate doctor peer ids before config, journal, or transport work in
   both configured and unconfigured modes. Two endpoints can no longer be
   diagnosed against one durable mirror identity.

@@ -213,8 +213,10 @@ The old `sync run --state-dir ... --local-id ... --peer ...` flags remain for
 one compatibility window and pass through one converter. It emits a
 deprecation warning and requires explicit `--licence-file` plus
 `--licence-trust-store`; licence enforcement cannot be bypassed through the
-legacy path. Global `--interval`, `--limit`, trust flags, scheduler flags, and
-especially inline `--token` cannot be mixed with `--config`.
+legacy path. Repeated `--peer` entries must have unique peer IDs; duplicates
+fail before the deprecation warning, licence or trust reads, durable-state
+creation, and transport. Global `--interval`, `--limit`, trust flags, scheduler
+flags, and especially inline `--token` cannot be mixed with `--config`.
 
 An inline legacy token is process-visible by definition. Do not use that path
 for a service. The systemd unit and all new examples use only versioned config
