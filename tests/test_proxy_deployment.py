@@ -21,6 +21,7 @@ import socket
 import ssl
 import subprocess  # nosec B404
 import time
+from pathlib import Path
 
 import pytest
 from synapse_channel.core.hub import SynapseHub
@@ -235,3 +236,11 @@ async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path):
     assert peer.last_error is not None
     assert "certificate" in peer.last_error.lower() or "ssl" in peer.last_error.lower()
     assert peer.clock_skew_seconds is None
+
+
+def test_nat_proxy_doctor_example_pairs_trust_config_with_federation_store() -> None:
+    guide = Path("docs/nat-proxy-deployment.md").read_text(encoding="utf-8")
+    doctor_block = guide.split("synapse-fleet doctor \\", maxsplit=1)[1].split("```", maxsplit=1)[0]
+
+    assert "--trust-config /etc/synapse-fleet/trust.json" in doctor_block
+    assert "--federation-store /etc/synapse-fleet/federation.json" in doctor_block

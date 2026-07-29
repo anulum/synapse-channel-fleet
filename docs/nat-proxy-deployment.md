@@ -101,6 +101,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
      --state-dir /var/lib/synapse-fleet/hubB --local-id hubB \
      --peer hubA=wss://hub-a.example \
      --trust-config /etc/synapse-fleet/trust.json \
+     --federation-store /etc/synapse-fleet/federation.json \
      --max-clock-skew 2.0
    ```
 
