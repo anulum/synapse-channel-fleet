@@ -16,7 +16,8 @@ signatures and equality offline, with only the receipts and public keys.
 
 The shipped script is [`demos/d3/audit_equality.sh`](../demos/d3/audit_equality.sh).
 It has three explicit phases so neither a database nor a private signing key
-crosses a machine boundary.
+crosses a machine boundary. An installed Fleet environment provides it at
+`/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/audit_equality.sh`.
 
 ## What the verdict proves
 
@@ -65,7 +66,7 @@ machine.
 Run on the machine that owns the authoritative hub database:
 
 ```bash
-demos/d3/audit_equality.sh source \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/audit_equality.sh source \
   --db /var/lib/synapse/hub.db \
   --source-id hub-a \
   --signing-key /etc/synapse/receipt.key \
@@ -88,7 +89,7 @@ Stop the writer for a bounded maintenance window, then run:
 
 ```bash
 systemctl stop synapse-fleet-sync@hub-b
-demos/d3/audit_equality.sh mirror \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/audit_equality.sh mirror \
   --source-receipt /var/lib/synapse/evidence/hub-a-source.json \
   --source-key /var/lib/synapse/evidence/hub-a-receipt.key.pub \
   --state-dir /var/lib/synapse-fleet/hub-b \
@@ -117,7 +118,7 @@ Transfer these four public artefacts to the offline machine:
 No database, Fleet state directory, hub connection, or private key is used:
 
 ```bash
-demos/d3/audit_equality.sh offline \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/audit_equality.sh offline \
   --source-receipt ./hub-a-source.json \
   --mirror-receipt ./hub-a-mirror.json \
   --source-key ./hub-a-receipt.key.pub \

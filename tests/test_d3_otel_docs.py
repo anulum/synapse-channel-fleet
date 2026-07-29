@@ -16,9 +16,13 @@ def test_runbook_pins_export_offline_capture_and_clock_contract() -> None:
     """Keep the two-phase physical ceremony executable from the public guide."""
     runbook = (ROOT / "docs" / "d3-otel-federated-trace.md").read_text(encoding="utf-8")
     prose = " ".join(runbook.split())
+    installed_script = (
+        "/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/otel_federated_trace.sh"
+    )
 
-    assert "otel_federated_trace.sh export" in runbook
-    assert "otel_federated_trace.sh offline" in runbook
+    assert f"bash {installed_script} export" in runbook
+    assert f"bash {installed_script} offline" in runbook
+    assert "\ndemos/d3/otel_federated_trace.sh " not in runbook
     assert "--collector-endpoint http://127.0.0.1:4318" in runbook
     assert "--python-bin /opt/synapse-fleet/.venv/bin/python" in runbook
     assert "--clock-skew hub-a=+0.012" in runbook

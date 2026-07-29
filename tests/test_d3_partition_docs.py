@@ -16,9 +16,11 @@ def test_runbook_pins_all_phases_link_control_and_clock_contract() -> None:
     """Keep the physical ceremony executable without hidden automation."""
     runbook = (_ROOT / "docs" / "d3-partition-drill.md").read_text(encoding="utf-8")
     prose = " ".join(runbook.split())
+    installed_script = "/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh"
 
     for phase in ("baseline", "peer-release", "partition", "heal", "offline"):
-        assert f"partition_drill.sh {phase}" in runbook
+        assert f"bash {installed_script} {phase}" in runbook
+    assert "\ndemos/d3/partition_drill.sh " not in runbook
     assert "--multihub-watch hub-b=ws://127.0.0.1:9888" in runbook
     assert "--peer-uri ws://127.0.0.1:8876" in runbook
     assert "operator drops and restores the tunnel outside the demo script" in prose

@@ -225,3 +225,33 @@ def test_deployment_assets_have_a_deterministic_wheel_install_path():
     assert ".venv/share/synapse-fleet/fleet.example.json" in runbook
     assert ".venv/share/synapse-fleet/synapse-fleet-sync@.service" in runbook
     assert ".venv/.../deploy/" not in runbook
+
+
+def test_d3_assets_have_a_complete_deterministic_wheel_install_path():
+    metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    expected = {
+        "audit_equality.sh",
+        "dependency_evidence_io.py",
+        "dependency_unblock.sh",
+        "dependency_unblock_validate.py",
+        "otel_federated_trace.sh",
+        "otel_federated_trace_common.sh",
+        "otel_federated_trace_validate.py",
+        "partition_drill.sh",
+        "partition_drill_common.sh",
+        "partition_drill_contract.py",
+        "partition_drill_io.py",
+        "partition_drill_offline.py",
+        "partition_drill_phases.py",
+        "partition_drill_validate.py",
+    }
+    source_assets = {
+        path.name
+        for path in (ROOT / "demos" / "d3").iterdir()
+        if path.is_file() and path.suffix in {".py", ".sh"}
+    }
+
+    assert source_assets == expected
+    assert '"share/synapse-fleet/demos/d3"' in metadata
+    assert '"demos/d3/*.sh"' in metadata
+    assert '"demos/d3/*.py"' in metadata

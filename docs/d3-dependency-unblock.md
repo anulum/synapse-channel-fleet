@@ -13,6 +13,8 @@ This ceremony records a producer on hub B, then a dependent consumer on hub A,
 and verifies their relationship from copies of both durable event stores. The
 shipped script is
 [`demos/d3/dependency_unblock.sh`](../demos/d3/dependency_unblock.sh).
+An installed Fleet environment provides it at
+`/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/dependency_unblock.sh`.
 
 A positive offline verdict proves one bounded statement: Core derived exactly
 one direct `federation:dependency` edge from the producer release on hub B to
@@ -76,7 +78,7 @@ the recorded deployment values.
 Run against hub B's live URI and its matching event store:
 
 ```bash
-demos/d3/dependency_unblock.sh producer \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/dependency_unblock.sh producer \
   --uri wss://hub-b.example:8876 \
   --db /var/lib/synapse-b/hub.db \
   --hub-id hub-b \
@@ -97,7 +99,7 @@ release if a later command fails.
 Run only after the producer phase reports success:
 
 ```bash
-demos/d3/dependency_unblock.sh consumer \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/dependency_unblock.sh consumer \
   --uri wss://hub-a.example:8876 \
   --db /var/lib/synapse-a/hub.db \
   --hub-id hub-a \
@@ -158,7 +160,7 @@ unexpected hub labels fail before the causality query:
 ```bash
 HUB_B_MINUS_HUB_A_SECONDS='+0.014'
 
-demos/d3/dependency_unblock.sh offline \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/dependency_unblock.sh offline \
   --producer-db ./evidence/hub-b.db \
   --consumer-db ./evidence/hub-a.db \
   --producer-hub hub-b \

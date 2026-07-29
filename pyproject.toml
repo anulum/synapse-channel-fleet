@@ -64,6 +64,10 @@ synapse_fleet = ["core_compatibility.json", "core_compatibility.json.license", "
   "deploy/fleet.example.json.license",
   "deploy/*.service",
 ]
+"share/synapse-fleet/demos/d3" = [
+  "demos/d3/*.sh",
+  "demos/d3/*.py",
+]
 
 [tool.ruff]
 line-length = 100

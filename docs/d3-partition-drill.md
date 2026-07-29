@@ -14,6 +14,8 @@ contest while its link to the peer is down, Fleet freezes the semantic observed
 view at its last verified cursor, and both surfaces converge deterministically
 after the same link heals. The shipped entry point is
 [`demos/d3/partition_drill.sh`](../demos/d3/partition_drill.sh).
+An installed Fleet environment provides it at
+`/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh`.
 
 A positive verdict does **not** claim consensus, automatic remote grants, or
 discovery of a new contest created after disconnection. The contest is created
@@ -104,7 +106,7 @@ untracked path is refused. Use one collision-free run id across all phases.
 Run while the controlled link is healthy:
 
 ```bash
-demos/d3/partition_drill.sh baseline \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh baseline \
   --run-id d3-partition-20260712-01 \
   --namespace D3-PARTITION \
   --edge-hub hub-a \
@@ -134,7 +136,7 @@ hub-B link outside the script. Do not stop either hub or delete Fleet state.
 On the peer host, use hub B's local endpoint and matching event store:
 
 ```bash
-demos/d3/partition_drill.sh peer-release \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh peer-release \
   --run-id d3-partition-20260712-01 \
   --namespace D3-PARTITION \
   --edge-hub hub-a \
@@ -155,7 +157,7 @@ claim-then-release timeline without contacting hub A.
 Keep the link down and run:
 
 ```bash
-demos/d3/partition_drill.sh partition \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh partition \
   --run-id d3-partition-20260712-01 \
   --namespace D3-PARTITION \
   --edge-hub hub-a \
@@ -180,7 +182,7 @@ time and endpoint identity. Do not replace either hub or the Fleet state
 directory. Then run:
 
 ```bash
-demos/d3/partition_drill.sh heal \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh heal \
   --run-id d3-partition-20260712-01 \
   --namespace D3-PARTITION \
   --edge-hub hub-a \
@@ -212,7 +214,7 @@ the verdict also embeds each exact input hash. Run with no hub or Fleet network
 access:
 
 ```bash
-demos/d3/partition_drill.sh offline \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/partition_drill.sh offline \
   --baseline ./evidence/baseline.json \
   --peer-release ./evidence/peer-release.json \
   --partition ./evidence/partition.json \

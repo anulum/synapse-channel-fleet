@@ -16,9 +16,11 @@ def test_runbook_pins_three_phases_clock_custody_and_no_auto_grant() -> None:
     """Keep the public ceremony executable without widening its claim."""
     runbook = (_ROOT / "docs" / "d3-dependency-unblock.md").read_text(encoding="utf-8")
     prose = " ".join(runbook.split())
+    installed_script = "/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/dependency_unblock.sh"
 
     for phase in ("producer", "consumer", "offline"):
-        assert f"dependency_unblock.sh {phase}" in runbook
+        assert f"bash {installed_script} {phase}" in runbook
+    assert "\ndemos/d3/dependency_unblock.sh " not in runbook
     assert "--clock-skew hub-b=0" in runbook
     assert '"hub-a=${HUB_B_MINUS_HUB_A_SECONDS}"' in runbook
     assert "exactly the two named hubs' clock measurements" in prose

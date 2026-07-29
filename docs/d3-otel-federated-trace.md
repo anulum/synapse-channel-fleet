@@ -13,6 +13,8 @@ This ceremony drains at least two dedicated hubs into one Fleet state
 directory, projects their verified journals as one federated causal trace, and
 pushes the result through Core's OTLP/HTTP exporter. The shipped entry point is
 [`demos/d3/otel_federated_trace.sh`](../demos/d3/otel_federated_trace.sh).
+An installed Fleet environment provides it at
+`/opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/otel_federated_trace.sh`.
 
 A positive local verdict proves that a collector-side raw OTLP request contains
 the exact stable span identities, service, hub set, trace count, and resolvable
@@ -95,7 +97,7 @@ two and always declare the profile.
 Run on the Fleet host after both dedicated hubs are reachable:
 
 ```bash
-demos/d3/otel_federated_trace.sh export \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/otel_federated_trace.sh export \
   --fleet-config /etc/synapse-fleet/d3-otel.json \
   --state-dir /var/lib/synapse-fleet/d3-otel \
   --collector-endpoint http://127.0.0.1:4318 \
@@ -146,7 +148,7 @@ Run with no hub, Fleet, collector, Grafana, or Jaeger network access. Supply the
 interpreter in which Fleet was installed with its `otel` extra:
 
 ```bash
-demos/d3/otel_federated_trace.sh offline \
+bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/d3/otel_federated_trace.sh offline \
   --receipt ./evidence/otel-export-receipt.json \
   --collector-capture ./evidence/collector-request.pb \
   --host-label collector-chassis-record-03 \
