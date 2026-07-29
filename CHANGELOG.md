@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Bound forwarded claim and owner-verdict JSON to 64 levels and 4,096 aggregate
+  members, reject over-bound claim files before transport/status work, and
+  convert decoder recursion into stable invalid-input output.
+
 - Validate claim-forward identifiers, retry settings, and timeout before config
   or licence input, and reject an absent configured peer before licence reads.
   Malformed local commands no longer consume external authority first.

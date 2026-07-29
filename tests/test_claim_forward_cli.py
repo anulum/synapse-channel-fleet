@@ -264,6 +264,26 @@ def test_duplicate_and_oversized_claim_files_fail_before_forwarding(tmp_path, ca
     assert f"exceeds {claim_forward_cli.MAX_CLAIM_FILE_BYTES} bytes" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ('{"nested":' * 12_000 + "0" + "}" * 12_000, "supported JSON nesting"),
+        ('{"nested":' * 70 + "0" + "}" * 70, "JSON depth bound"),
+        (json.dumps({"items": [0] * 4_097}), "JSON bound"),
+    ],
+)
+def test_structurally_unbounded_claim_files_fail_without_status_or_transport(
+    tmp_path, capsys, raw, match
+):
+    config_path, claim_path, _token_path = _setup(tmp_path, with_token=False)
+    claim_path.write_text(raw, encoding="utf-8")
+
+    assert cli.main(_argv(config_path, claim_path)) == 2
+    diagnostic = capsys.readouterr().err
+    assert match in diagnostic
+    assert not (tmp_path / "state").exists()
+
+
 def test_claim_file_symlink_is_rejected_before_forwarding(tmp_path, capsys):
     config_path, claim_path, _token_path = _setup(tmp_path)
     target = tmp_path / "service-readable.json"

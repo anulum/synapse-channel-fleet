@@ -23,6 +23,12 @@ from synapse_channel.core.multihub_claim_wire import (
     encode_claim_forward_request,
 )
 
+MAX_FORWARD_JSON_DEPTH = 64
+"""Maximum nesting depth of a complete forwarded request or owner verdict."""
+
+MAX_FORWARD_JSON_MEMBERS = 4096
+"""Maximum aggregate object fields and array items in one protocol tree."""
+
 
 class ClaimForwardProtocolError(RuntimeError):
     """A request or owner verdict cannot safely participate in forwarding."""
@@ -48,11 +54,19 @@ class FingerprintedRequest:
 
 
 def _require_json_tree(value: object, label: str) -> None:
-    """Reject non-JSON values, non-string keys, and non-finite floats."""
-    stack = [value]
-    visited: set[int] = set()
+    """Reject non-JSON, cyclic, non-finite, or structurally unbounded trees."""
+    stack: list[tuple[object, int, bool]] = [(value, 0, False)]
+    active_containers: set[int] = set()
+    member_count = 0
     while stack:
-        current = stack.pop()
+        current, depth, leaving = stack.pop()
+        if leaving:
+            active_containers.remove(id(current))
+            continue
+        if depth > MAX_FORWARD_JSON_DEPTH:
+            raise ClaimForwardProtocolError(
+                f"{label} exceeds the {MAX_FORWARD_JSON_DEPTH}-level JSON depth bound"
+            )
         if current is None or isinstance(current, (str, bool, int)):
             continue
         if isinstance(current, float):
@@ -61,19 +75,31 @@ def _require_json_tree(value: object, label: str) -> None:
             raise ClaimForwardProtocolError(f"{label} must contain finite JSON data")
         if isinstance(current, Mapping):
             marker = id(current)
-            if marker in visited:
-                continue
-            visited.add(marker)
+            if marker in active_containers:
+                raise ClaimForwardProtocolError(f"{label} must contain finite JSON data")
             if any(not isinstance(key, str) for key in current):
                 raise ClaimForwardProtocolError(f"{label} JSON object keys must all be strings")
-            stack.extend(current.values())
+            member_count += len(current)
+            if member_count > MAX_FORWARD_JSON_MEMBERS:
+                raise ClaimForwardProtocolError(
+                    f"{label} exceeds the {MAX_FORWARD_JSON_MEMBERS}-member JSON bound"
+                )
+            active_containers.add(marker)
+            stack.append((current, depth, True))
+            stack.extend((item, depth + 1, False) for item in current.values())
             continue
         if isinstance(current, list):
             marker = id(current)
-            if marker in visited:
-                continue
-            visited.add(marker)
-            stack.extend(current)
+            if marker in active_containers:
+                raise ClaimForwardProtocolError(f"{label} must contain finite JSON data")
+            member_count += len(current)
+            if member_count > MAX_FORWARD_JSON_MEMBERS:
+                raise ClaimForwardProtocolError(
+                    f"{label} exceeds the {MAX_FORWARD_JSON_MEMBERS}-member JSON bound"
+                )
+            active_containers.add(marker)
+            stack.append((current, depth, True))
+            stack.extend((item, depth + 1, False) for item in current)
             continue
         raise ClaimForwardProtocolError(f"{label} must contain finite JSON data")
 

@@ -11,6 +11,8 @@ import pytest
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
 from synapse_fleet.claim_forward_protocol import (
+    MAX_FORWARD_JSON_DEPTH,
+    MAX_FORWARD_JSON_MEMBERS,
     ClaimForwardProtocolError,
     fingerprint_request,
     validate_owner_result,
@@ -86,6 +88,54 @@ def test_shared_and_circular_containers_are_handled_without_recursion():
     circular.append(circular)
     with pytest.raises(ClaimForwardProtocolError, match="finite JSON"):
         fingerprint_request(_request(claim={"cycle": circular}))
+
+    mapping_cycle: dict[str, object] = {}
+    mapping_cycle["self"] = mapping_cycle
+    with pytest.raises(ClaimForwardProtocolError, match="finite JSON"):
+        fingerprint_request(_request(claim={"cycle": mapping_cycle}))
+
+
+def test_request_json_depth_and_member_bounds_are_explicit():
+    value: object = 0
+    for _ in range(MAX_FORWARD_JSON_DEPTH + 1):
+        value = {"nested": value}
+    with pytest.raises(ClaimForwardProtocolError, match="JSON depth bound"):
+        fingerprint_request(_request(claim={"value": value}))
+
+    with pytest.raises(ClaimForwardProtocolError, match="JSON bound"):
+        fingerprint_request(_request(claim={"items": [0] * (MAX_FORWARD_JSON_MEMBERS + 1)}))
+    with pytest.raises(ClaimForwardProtocolError, match="JSON bound"):
+        fingerprint_request(
+            _request(
+                claim={f"field-{index}": index for index in range(MAX_FORWARD_JSON_MEMBERS + 1)}
+            )
+        )
+
+
+def test_canonical_encoder_failure_is_normalized(monkeypatch):
+    def fail_encoder(*_args, **_kwargs):
+        raise RecursionError("synthetic encoder depth failure")
+
+    monkeypatch.setattr("synapse_fleet.claim_forward_protocol.json.dumps", fail_encoder)
+    with pytest.raises(ClaimForwardProtocolError, match="finite JSON"):
+        fingerprint_request(_request())
+
+
+def test_owner_verdict_json_depth_and_member_bounds_are_explicit():
+    request = _request()
+    value: object = 0
+    for _ in range(MAX_FORWARD_JSON_DEPTH + 1):
+        value = [value]
+    deep = _result(request, grant={"nested": value})
+    with pytest.raises(ClaimForwardProtocolError, match="JSON depth bound"):
+        validate_owner_result(request, deep, now=1000.0, expected_owner_hub_id="owner")
+
+    wide = _result(
+        request,
+        grant={"items": [0] * (MAX_FORWARD_JSON_MEMBERS + 1)},
+    )
+    with pytest.raises(ClaimForwardProtocolError, match="JSON bound"):
+        validate_owner_result(request, wide, now=1000.0, expected_owner_hub_id="owner")
 
 
 def test_validated_grant_and_denial_shapes_are_detached():

@@ -21,7 +21,7 @@ from typing import Any, cast
 from synapse_channel.core.multihub_claim_transport import forward_claim
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
-from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
+from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError, _require_json_tree
 from synapse_fleet.claim_forward_status import (
     ForwardStatusError,
     read_forward_status,
@@ -111,6 +111,8 @@ def _load_claim_body(path: str | Path, task_id: str) -> dict[str, Any]:
         raise ForwardCommandError(f"claim file repeats JSON field {str(exc)!r}") from None
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ForwardCommandError("claim file is not valid JSON") from None
+    except RecursionError:
+        raise ForwardCommandError("claim file exceeds supported JSON nesting") from None
     if not isinstance(document, dict):
         raise ForwardCommandError("claim file must contain a JSON object")
     claim = cast("dict[str, Any]", document)
@@ -118,6 +120,7 @@ def _load_claim_body(path: str | Path, task_id: str) -> dict[str, Any]:
     if configured_task is not None and configured_task != task_id:
         raise ForwardCommandError("claim file task_id does not match --task-id")
     claim["task_id"] = task_id
+    _require_json_tree(claim, "claim file")
     return claim
 
 

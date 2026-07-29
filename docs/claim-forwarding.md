@@ -17,8 +17,10 @@ wrong-hub response, or expired grant into a successful lease.
 
 The claim body is a JSON object. Fleet injects `task_id`; a body that already
 contains a different value is rejected. Duplicate JSON fields, non-object
-documents, non-finite/non-JSON values, and files larger than 1 MiB fail before
-network use.
+documents, non-finite/non-JSON values, more than 64 levels, more than 4,096
+aggregate object fields and array items, and files larger than 1 MiB fail before
+network or forwarding-status use. Decoder recursion is reported as invalid
+claim input rather than escaping the CLI.
 
 ```json
 {
@@ -72,8 +74,9 @@ Only two states deduplicate:
 
 The default cache holds at most 1,024 entries and applies a 300-second local
 TTL. LRU eviction bounds memory under request churn. Denials, missing/expired
-leases, non-finite fields, mismatched task/namespace/claimant fields, and
-unexpected owner identities never enter the cache.
+leases, non-finite or structurally over-bound fields, mismatched
+task/namespace/claimant fields, and unexpected owner identities never enter the
+cache. The same 64-level and 4,096-member limits apply to owner verdicts.
 
 The CLI constructs a fresh forwarder for each invocation, so it retains no
 grant across processes. A long-lived library consumer must call:
