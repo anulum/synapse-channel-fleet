@@ -179,6 +179,78 @@ def test_parser_enforces_installed_core_promotion_invariants(
         parse_core_compatibility(json.dumps(payload))
 
 
+@pytest.mark.parametrize(
+    ("capability_id", "updates", "message"),
+    [
+        ("multihub-serving-policy", {"owner": "operator"}, "owner is unsupported"),
+        ("multihub-serving-policy", {"mode": "publish"}, "mode is unsupported"),
+        ("multihub-serving-policy", {"status": "ready"}, "status is unsupported"),
+        (
+            "multihub-serving-policy",
+            {"promotion_gate": "manual"},
+            "promotion gate is unsupported",
+        ),
+        ("multihub-serving-policy", {"surfaces": []}, "surfaces must not be empty"),
+        (
+            "client-mtls-follower",
+            {"owner": "core"},
+            "fleet-source capabilities must be Fleet-owned",
+        ),
+        (
+            "client-mtls-follower",
+            {"released_core_version": "0.99.14"},
+            "must not assert Core release evidence",
+        ),
+        (
+            "hub-local-coordination-security-clients",
+            {"owner": "fleet"},
+            "core-ownership capabilities must be Core-owned",
+        ),
+        (
+            "hub-local-coordination-security-clients",
+            {"released_core_version": "0.99.14"},
+            "must not assert Fleet support evidence",
+        ),
+        (
+            "multihub-serving-policy",
+            {"status": "core-owned"},
+            "require a supported or pending status",
+        ),
+    ],
+)
+def test_parser_rejects_every_capability_boundary_mismatch(
+    capability_id: str,
+    updates: dict[str, object],
+    message: str,
+) -> None:
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    assert isinstance(capabilities, list)
+    capability = next(
+        item
+        for item in capabilities
+        if isinstance(item, dict) and item.get("capability_id") == capability_id
+    )
+    capability.update(updates)
+
+    with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_parser_rejects_empty_and_noncanonical_capability_collections() -> None:
+    payload = _payload()
+    payload["capability_support"] = []
+    with pytest.raises(CoreCompatibilityError, match="non-empty array"):
+        parse_core_compatibility(json.dumps(payload))
+
+    payload = _payload()
+    capabilities = payload["capability_support"]
+    assert isinstance(capabilities, list)
+    capabilities.reverse()
+    with pytest.raises(CoreCompatibilityError, match="unique and canonically sorted"):
+        parse_core_compatibility(json.dumps(payload))
+
+
 def test_diagnostic_validator_refuses_the_product_environment() -> None:
     with pytest.raises(CoreCompatibilityError, match="not the diagnostic N-1 release"):
         validate_diagnostic_core_compatibility()

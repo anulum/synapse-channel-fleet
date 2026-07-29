@@ -15,6 +15,7 @@ import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.fleet_health import (
     FleetHealthError,
     build_configured_fleet_health,
@@ -143,6 +144,19 @@ def test_aggregates_core_health_and_unresolved_partition_lifecycle(tmp_path: Pat
         assert secret not in encoded
 
 
+def test_dead_letter_without_escalation_is_amber(tmp_path: Path) -> None:
+    journal = PeerJournal(tmp_path)
+    journal.append_events(
+        "peer",
+        [_event(1, EventKind.DELIVERY_RECEIPT_IMMEDIATE, {"dead_lettered": True})],
+    )
+
+    report = build_fleet_health(tmp_path, clock=lambda: 50.0)
+
+    assert report.level == "amber"
+    assert report.dead_lettered_messages == 1
+
+
 def test_valid_heal_clears_active_partition_but_preserves_history_counts(tmp_path: Path) -> None:
     journal = PeerJournal(tmp_path)
     journal.append_events(
@@ -178,6 +192,19 @@ def test_unproven_heal_does_not_clear_partition(tmp_path: Path) -> None:
 
     assert report.active_partitions == 1
     assert report.level == "red"
+
+
+def test_partition_without_namespace_counts_history_without_false_active_state(
+    tmp_path: Path,
+) -> None:
+    journal = PeerJournal(tmp_path)
+    journal.append_events("peer", [_event(1, EventKind.MULTIHUB_PARTITION, {})])
+
+    report = build_fleet_health(tmp_path, clock=lambda: 50.0)
+
+    assert report.partition_events == 1
+    assert report.active_partitions == 0
+    assert report.level == "green"
 
 
 def test_corrupt_mirror_refuses_health_instead_of_partial_projection(tmp_path: Path) -> None:
@@ -304,6 +331,97 @@ def test_configured_readiness_rejects_duplicate_status_fields(tmp_path: Path) ->
 
     with pytest.raises(FleetHealthError, match="duplicate field"):
         build_configured_fleet_health(config, clock=lambda: 105.0)
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("[]", "must be an object"),
+        ('{"local_id":1,"written_at":100,"peers":[]}', "identity or peer array"),
+        ('{"local_id":"a","written_at":NaN,"peers":[]}', "non-finite"),
+        ('{"local_id":"a","written_at":true,"peers":[]}', "written_at must be finite"),
+        ('{"local_id":"a","written_at":100,"peers":[null]}', "entry 0 must be an object"),
+        (
+            '{"local_id":"a","written_at":100,"peers":[{"peer_id":"",'
+            '"consecutive_failures":0,"last_error":null,"caught_up":true}]}',
+            "invalid peer id",
+        ),
+        (
+            '{"local_id":"a","written_at":100,"peers":['
+            '{"peer_id":"p","consecutive_failures":0,"last_error":null,"caught_up":true},'
+            '{"peer_id":"p","consecutive_failures":0,"last_error":null,"caught_up":true}]}',
+            "names one peer twice",
+        ),
+        (
+            '{"local_id":"a","written_at":100,"peers":[{"peer_id":"p",'
+            '"consecutive_failures":true,"last_error":null,"caught_up":true}]}',
+            "invalid failure count",
+        ),
+        (
+            '{"local_id":"a","written_at":100,"peers":[{"peer_id":"p",'
+            '"consecutive_failures":0,"last_error":7,"caught_up":true}]}',
+            "invalid last error",
+        ),
+        (
+            '{"local_id":"a","written_at":100,"peers":[{"peer_id":"p",'
+            '"consecutive_failures":0,"last_error":null,"caught_up":"yes"}]}',
+            "invalid caught-up state",
+        ),
+    ],
+)
+def test_configured_readiness_refuses_malformed_status_schema(
+    tmp_path: Path,
+    raw: str,
+    message: str,
+) -> None:
+    config = _write_config(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "status.json").write_text(raw, encoding="utf-8")
+
+    with pytest.raises(FleetHealthError, match=message):
+        build_configured_fleet_health(config, clock=lambda: 105.0)
+
+
+@pytest.mark.parametrize("max_status_age", [0.0, -1.0, float("inf"), float("nan")])
+def test_configured_readiness_refuses_invalid_status_age(
+    tmp_path: Path,
+    max_status_age: float,
+) -> None:
+    config = _write_config(tmp_path)
+
+    with pytest.raises(FleetHealthError, match="positive and finite"):
+        build_configured_fleet_health(config, max_status_age=max_status_age)
+
+
+def test_configured_readiness_accepts_complete_pinned_peer_inputs(tmp_path: Path) -> None:
+    material = write_multihub_test_material(
+        tmp_path,
+        hub_id="secret-peer-name",
+        senders=("secret-local-identity",),
+    )
+    config = _write_config(
+        tmp_path,
+        peer={
+            "id": "secret-peer-name",
+            "uri": "wss://127.0.0.1:8876",
+            "client_certificate_file": str(material.client_certificate),
+            "client_key_file": str(material.client_key),
+            "interval": 5.0,
+            "limit": 10,
+            "trust": {
+                "config": str(material.fleet_trust_config),
+                "federation_store": str(material.fleet_federation_store),
+            },
+        },
+    )
+    _write_ready_state(tmp_path, written_at=100.0)
+
+    report = build_configured_fleet_health(config, clock=lambda: 105.0)
+
+    assert report.level == "green"
+    assert report.unpinned_peers == 0
+    assert report.invalid_peer_inputs == 0
 
 
 def test_configured_readiness_counts_invalid_token_without_disclosing_it(tmp_path: Path) -> None:
