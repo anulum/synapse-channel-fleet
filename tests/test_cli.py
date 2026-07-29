@@ -1458,6 +1458,34 @@ def test_doctor_config_refuses_crosswired_runtime_coordinates(
     assert "token-b-value" not in error
 
 
+def test_unconfigured_doctor_refuses_duplicate_peer_ids_before_state_or_transport(
+    tmp_path, fake_transport, capsys
+):
+    state = tmp_path / "state"
+
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(state),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "duplicate=ws://127.0.0.1:9",
+            "--peer",
+            "duplicate=ws://127.0.0.1:10",
+            "--json",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "target" not in fake_transport
+    assert not state.exists()
+    assert captured.out == ""
+    assert captured.err == "error: doctor --peer contains duplicate id 'duplicate'\n"
+
+
 def test_doctor_config_token_file_wins_over_deprecated_token(tmp_path, monkeypatch, capsys):
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(

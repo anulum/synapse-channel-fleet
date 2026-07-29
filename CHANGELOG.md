@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Reject duplicate doctor peer ids before config, journal, or transport work in
+  both configured and unconfigured modes. Two endpoints can no longer be
+  diagnosed against one durable mirror identity.
+
 - Reject non-finite or negative doctor clock-skew thresholds before journal or
   transport work. NaN and infinity can no longer silently disable skew alerts;
   zero remains a valid strict threshold.

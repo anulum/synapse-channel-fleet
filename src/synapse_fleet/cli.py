@@ -224,6 +224,11 @@ def _doctor_config(args: argparse.Namespace) -> FleetConfig | None:
 
 def _validate_doctor_config_binding(args: argparse.Namespace, config: FleetConfig | None) -> None:
     """Bind explicit doctor coordinates to the versioned credential authority."""
+    seen: set[str] = set()
+    for peer_id, _uri in args.peer:
+        if peer_id in seen:
+            raise FleetConfigError(f"doctor --peer contains duplicate id {peer_id!r}")
+        seen.add(peer_id)
     if config is None:
         return
     if args.local_id != config.local_id:
@@ -231,11 +236,7 @@ def _validate_doctor_config_binding(args: argparse.Namespace, config: FleetConfi
     if Path(args.state_dir).expanduser().absolute() != config.state_dir.absolute():
         raise FleetConfigError("doctor state_dir disagrees with --config")
     configured_peers = {peer.peer_id: peer.uri for peer in config.peers}
-    seen: set[str] = set()
     for peer_id, uri in args.peer:
-        if peer_id in seen:
-            raise FleetConfigError(f"doctor --peer contains duplicate id {peer_id!r}")
-        seen.add(peer_id)
         configured_uri = configured_peers.get(peer_id)
         if configured_uri is None:
             raise FleetConfigError(f"doctor peer {peer_id!r} is absent from --config")

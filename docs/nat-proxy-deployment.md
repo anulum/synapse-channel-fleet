@@ -110,6 +110,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
    supplied alone; a store-only invocation is not an ungated fallback.
    `--max-clock-skew` must be finite and nonnegative; malformed thresholds are
    rejected before journal or transport work instead of disabling skew alerts.
+   Each repeated `--peer` must name a distinct peer id; duplicate ids are
+   rejected before state or transport because one id owns one durable mirror.
 
 A wrong or stale pin fails closed: the TLS handshake is refused, the poll
 records a failure, and the cursor does not advance. `sync status` shows the
