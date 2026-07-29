@@ -29,6 +29,9 @@ MAX_FORWARD_JSON_DEPTH = 64
 MAX_FORWARD_JSON_MEMBERS = 4096
 """Maximum aggregate object fields and array items in one protocol tree."""
 
+MAX_FORWARD_JSON_BYTES = 1_048_576
+"""Maximum canonical bytes in one complete forwarded request or owner verdict."""
+
 
 class ClaimForwardProtocolError(RuntimeError):
     """A request or owner verdict cannot safely participate in forwarding."""
@@ -115,7 +118,13 @@ def _canonical_json(value: object, label: str) -> tuple[bytes, object]:
             ensure_ascii=False,
             allow_nan=False,
         ).encode("utf-8")
+        if len(canonical) > MAX_FORWARD_JSON_BYTES:
+            raise ClaimForwardProtocolError(
+                f"{label} exceeds the {MAX_FORWARD_JSON_BYTES}-byte JSON bound"
+            )
         return canonical, json.loads(canonical)
+    except ClaimForwardProtocolError:
+        raise
     except (TypeError, ValueError, OverflowError, RecursionError, json.JSONDecodeError):
         raise ClaimForwardProtocolError(f"{label} must contain finite JSON data") from None
 

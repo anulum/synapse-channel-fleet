@@ -21,7 +21,12 @@ from typing import Any, cast
 from synapse_channel.core.multihub_claim_transport import forward_claim
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
-from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError, _require_json_tree
+from synapse_fleet.claim_forward_protocol import (
+    MAX_FORWARD_JSON_BYTES,
+    ClaimForwardProtocolError,
+    _require_json_tree,
+    fingerprint_request,
+)
 from synapse_fleet.claim_forward_status import (
     ForwardStatusError,
     read_forward_status,
@@ -40,7 +45,7 @@ from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connecto
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
-MAX_CLAIM_FILE_BYTES = 1024 * 1024
+MAX_CLAIM_FILE_BYTES = MAX_FORWARD_JSON_BYTES
 """Maximum claim JSON bytes, matching Core's default inbound frame bound."""
 
 
@@ -218,6 +223,13 @@ def _run_claim(args: argparse.Namespace) -> int:
         config, peer = _find_peer(args.config, args.credentials_dir, args.peer)
         state_dir = str(config.state_dir)
         claim = _load_claim_body(args.claim_file, args.task_id)
+        request = ClaimForwardRequest(
+            namespace=args.namespace,
+            claimant=args.claimant,
+            task_id=args.task_id,
+            claim=claim,
+        )
+        fingerprint_request(request)
         token_source = (
             TokenFileSource(peer.token_file, peer.peer_id) if peer.token_file is not None else None
         )
@@ -233,12 +245,6 @@ def _run_claim(args: argparse.Namespace) -> int:
             forward=transport,
             policy=retry_policy,
             expected_owner_hub_id=peer.peer_id,
-        )
-        request = ClaimForwardRequest(
-            namespace=args.namespace,
-            claimant=args.claimant,
-            task_id=args.task_id,
-            claim=claim,
         )
         result = asyncio.run(forwarder.forward_claim(request))
     except ClaimForwardExhausted as exc:

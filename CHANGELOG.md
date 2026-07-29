@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Cap complete canonical forwarded requests and owner verdicts at the Core
+  1 MiB frame bound, including wrapper overhead, and preflight CLI requests
+  before credential, trust, transport, forwarder, or status construction.
+
 - Bound forwarded claim and owner-verdict JSON to 64 levels and 4,096 aggregate
   members, reject over-bound claim files before transport/status work, and
   convert decoder recursion into stable invalid-input output.

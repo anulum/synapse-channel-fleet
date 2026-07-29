@@ -20,7 +20,10 @@ contains a different value is rejected. Duplicate JSON fields, non-object
 documents, non-finite/non-JSON values, more than 64 levels, more than 4,096
 aggregate object fields and array items, and files larger than 1 MiB fail before
 network or forwarding-status use. Decoder recursion is reported as invalid
-claim input rather than escaping the CLI.
+claim input rather than escaping the CLI. The complete canonical request after
+Fleet injects identifiers and `task_id` must also fit the 1 MiB Core frame
+contract; a source file below 1 MiB is not accepted when wrapping pushes the
+wire object over that limit.
 
 ```json
 {
@@ -77,6 +80,8 @@ TTL. LRU eviction bounds memory under request churn. Denials, missing/expired
 leases, non-finite or structurally over-bound fields, mismatched
 task/namespace/claimant fields, and unexpected owner identities never enter the
 cache. The same 64-level and 4,096-member limits apply to owner verdicts.
+Complete canonical requests and verdicts are each capped at 1 MiB for library
+and CLI callers.
 
 The CLI constructs a fresh forwarder for each invocation, so it retains no
 grant across processes. A long-lived library consumer must call:

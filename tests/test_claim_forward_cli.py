@@ -284,6 +284,28 @@ def test_structurally_unbounded_claim_files_fail_without_status_or_transport(
     assert not (tmp_path / "state").exists()
 
 
+def test_sub_limit_claim_file_cannot_expand_past_wire_bound(tmp_path, monkeypatch, capsys):
+    forwarded = []
+
+    async def record_forward(*_args, **_kwargs):
+        forwarded.append(True)
+        raise AssertionError("over-bound request reached transport")
+
+    monkeypatch.setattr(claim_forward_cli, "forward_claim", record_forward)
+    config_path, claim_path, _token_path = _setup(tmp_path, with_token=False)
+    claim_path.write_text(
+        json.dumps({"blob": "x" * (claim_forward_cli.MAX_CLAIM_FILE_BYTES - 64)}),
+        encoding="utf-8",
+    )
+    assert claim_path.stat().st_size <= claim_forward_cli.MAX_CLAIM_FILE_BYTES
+
+    assert cli.main(_argv(config_path, claim_path)) == 2
+    diagnostic = capsys.readouterr().err
+    assert "byte JSON bound" in diagnostic
+    assert forwarded == []
+    assert not (tmp_path / "state").exists()
+
+
 def test_claim_file_symlink_is_rejected_before_forwarding(tmp_path, capsys):
     config_path, claim_path, _token_path = _setup(tmp_path)
     target = tmp_path / "service-readable.json"

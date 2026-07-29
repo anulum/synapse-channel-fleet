@@ -11,6 +11,7 @@ import pytest
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
 from synapse_fleet.claim_forward_protocol import (
+    MAX_FORWARD_JSON_BYTES,
     MAX_FORWARD_JSON_DEPTH,
     MAX_FORWARD_JSON_MEMBERS,
     ClaimForwardProtocolError,
@@ -119,6 +120,25 @@ def test_canonical_encoder_failure_is_normalized(monkeypatch):
     monkeypatch.setattr("synapse_fleet.claim_forward_protocol.json.dumps", fail_encoder)
     with pytest.raises(ClaimForwardProtocolError, match="finite JSON"):
         fingerprint_request(_request())
+
+
+def test_request_and_owner_verdict_canonical_bytes_are_bounded():
+    oversized = "x" * (MAX_FORWARD_JSON_BYTES + 1)
+    request = _request(claim={"blob": oversized})
+    with pytest.raises(ClaimForwardProtocolError, match="byte JSON bound"):
+        fingerprint_request(request)
+
+    ordinary = _request()
+    verdict = ClaimForwardResult(
+        granted=False,
+        task_id=ordinary.task_id,
+        namespace=ordinary.namespace,
+        owner_hub_id="owner",
+        detail=oversized,
+        grant=None,
+    )
+    with pytest.raises(ClaimForwardProtocolError, match="byte JSON bound"):
+        validate_owner_result(ordinary, verdict, now=1000.0, expected_owner_hub_id="owner")
 
 
 def test_owner_verdict_json_depth_and_member_bounds_are_explicit():
