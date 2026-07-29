@@ -396,6 +396,36 @@ def test_health_command_rejects_two_state_sources(tmp_path):
         )
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "expected_options"),
+    [
+        (["--credentials-dir", "/definitely/missing"], "--credentials-dir"),
+        (["--max-status-age", "300"], "--max-status-age"),
+        (
+            ["--credentials-dir", "/definitely/missing", "--max-status-age", "300"],
+            "--credentials-dir, --max-status-age",
+        ),
+    ],
+)
+def test_health_state_mode_rejects_configured_readiness_options_before_read(
+    tmp_path, monkeypatch, capsys, extra_args, expected_options
+):
+    def fail_health(_state_dir):
+        pytest.fail("state health must not be read after a mode-contract error")
+
+    monkeypatch.setattr(cli, "build_fleet_health", fail_health)
+
+    code = cli.main(["health", "--state-dir", str(tmp_path), "--json", *extra_args])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err == (
+        "error: health --state-dir does not accept configured-readiness options: "
+        f"{expected_options}; use --config\n"
+    )
+
+
 def test_doctor_unreachable_reports_and_exits_one(tmp_path, monkeypatch, capsys):
     def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
         async def fetch(after_seq):

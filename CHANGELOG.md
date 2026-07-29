@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Reject configured-readiness-only health options in semantic-only state mode.
+  `--credentials-dir` and an explicitly supplied `--max-status-age` now fail
+  before retained state is read instead of being silently ignored by a green
+  report.
+
 - Make `synapse-fleet doctor` require the trust config and federation store in
   both directions. A store-only invocation now fails before file access or
   transport instead of silently ignoring the operator's federation authority;

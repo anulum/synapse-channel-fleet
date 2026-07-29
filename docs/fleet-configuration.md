@@ -191,6 +191,9 @@ status snapshot, checks snapshot age and local-identity agreement, counts poll
 failures, incomplete drains, and wire-negotiation warnings, and validates token,
 trust, pinned-certificate, and paired client-identity inputs without connecting
 to any peer. `--max-status-age SECONDS` defaults to 300 seconds.
+Both `--credentials-dir` and `--max-status-age` are configured-readiness inputs
+and require `--config`; state-directory mode rejects them instead of silently
+producing a green semantic-only report.
 
 Configured readiness is red when expected journals or status peers are absent,
 unexpected peers are present, the status is absent or stale, the local identity

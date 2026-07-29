@@ -52,6 +52,7 @@ from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import (
+    DEFAULT_MAX_STATUS_AGE_SECONDS,
     FleetHealthError,
     build_configured_fleet_health,
     build_fleet_health,
@@ -489,6 +490,23 @@ def _run_observed(args: argparse.Namespace) -> int:
 
 def _run_health(args: argparse.Namespace) -> int:
     """Render content-minimized health from the local retained mirrors."""
+    if not args.config:
+        configured_options = [
+            option
+            for option, value in (
+                ("--credentials-dir", args.credentials_dir),
+                ("--max-status-age", args.max_status_age),
+            )
+            if value is not None
+        ]
+        if configured_options:
+            joined_options = ", ".join(configured_options)
+            print(
+                "error: health --state-dir does not accept configured-readiness "
+                f"options: {joined_options}; use --config",
+                file=sys.stderr,
+            )
+            return 2
     try:
         if args.config:
             report = build_configured_fleet_health(
@@ -496,7 +514,11 @@ def _run_health(args: argparse.Namespace) -> int:
                 credentials_directory=(
                     None if args.credentials_dir is None else Path(args.credentials_dir)
                 ),
-                max_status_age=args.max_status_age,
+                max_status_age=(
+                    DEFAULT_MAX_STATUS_AGE_SECONDS
+                    if args.max_status_age is None
+                    else args.max_status_age
+                ),
             )
         else:
             report = build_fleet_health(args.state_dir)

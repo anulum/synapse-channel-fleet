@@ -108,3 +108,15 @@ def test_doctor_token_help_marks_it_deprecated(capsys):
     assert "--config token_file)" in normalized
     assert "federation store file; must be paired with" in normalized
     assert "operator trust config; must be paired with --federation-store" in normalized
+
+
+def test_health_parser_preserves_whether_configured_age_was_explicit():
+    parser = build_parser()
+
+    default_age = parser.parse_args(["health", "--config", "fleet.json"])
+    explicit_age = parser.parse_args(
+        ["health", "--config", "fleet.json", "--max-status-age", "300"]
+    )
+
+    assert default_age.max_status_age is None
+    assert explicit_age.max_status_age == 300.0

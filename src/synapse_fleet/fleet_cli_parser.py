@@ -171,14 +171,17 @@ def build_parser() -> argparse.ArgumentParser:
     health.add_argument(
         "--credentials-dir",
         default=None,
-        help="systemd credential directory used by configured readiness",
+        help="configured readiness only; requires --config",
     )
     health.add_argument(
         "--max-status-age",
         type=float,
-        default=300.0,
+        default=None,
         metavar="SECONDS",
-        help="configured mode: status snapshot age beyond which readiness is red",
+        help=(
+            "configured readiness only; requires --config; status snapshot age beyond "
+            "which readiness is red (default: 300)"
+        ),
     )
     health.add_argument("--json", action="store_true", help="raw counts-only JSON output")
 
