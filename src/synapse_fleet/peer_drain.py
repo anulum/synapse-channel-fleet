@@ -319,7 +319,7 @@ async def drain_peer(
             _page.truncated = len(accepted) < len(fresh)
             if accepted:
                 _warn_forward_compatible_kinds(peer_id, accepted, warned_unknown_kinds)
-                journal.append_events(peer_id, accepted)
+            journal.append_events(peer_id, accepted)
             durable_tail = journal.cursor(peer_id)
             _page.new_events = len(accepted)
             return [event for event in raw_events if event.seq <= durable_tail]

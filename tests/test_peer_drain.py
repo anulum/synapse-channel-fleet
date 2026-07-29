@@ -62,6 +62,22 @@ async def test_real_event_store_drains_to_a_short_page(tmp_path):
     assert journal.cursor("hub-b") == follower.cursor("hub-b") == 5
 
 
+async def test_successful_empty_poll_persists_the_observed_peer(tmp_path):
+    store = EventStore(tmp_path / "empty-peer.db")
+    journal = PeerJournal(tmp_path / "state")
+    follower = MultiHubFollower()
+    try:
+        result = await _drain(store, journal, follower)
+    finally:
+        store.close()
+
+    assert result.caught_up is True
+    assert result.new_events == 0
+    assert journal.peers() == ["hub-b"]
+    assert journal.cursor("hub-b") == follower.cursor("hub-b") == 0
+    assert journal.inspect("hub-b").healthy is True
+
+
 async def test_page_budget_is_resumable_without_duplicates(tmp_path):
     store = EventStore(tmp_path / "peer.db")
     for index in range(7):

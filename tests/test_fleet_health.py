@@ -238,6 +238,43 @@ def test_configured_readiness_is_green_and_counts_only(tmp_path: Path) -> None:
         assert secret not in encoded
 
 
+def test_configured_readiness_accepts_a_durably_observed_empty_peer(tmp_path: Path) -> None:
+    config = _write_config(tmp_path)
+    state = tmp_path / "state"
+    PeerJournal(state).append_events("secret-peer-name", [])
+    write_status(
+        state,
+        SyncStatus(
+            local_id="secret-local-identity",
+            written_at=100.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="secret-peer-name",
+                    cursor=0,
+                    last_success_at=100.0,
+                    next_attempt_at=105.0,
+                    caught_up=True,
+                    wire_compatibility=WireCompatibility(
+                        local_version=2,
+                        peer_version=2,
+                        effective_version=2,
+                        warning=None,
+                        observed_at=100.0,
+                    ),
+                )
+            ],
+        ),
+    )
+
+    report = build_configured_fleet_health(config, clock=lambda: 105.0)
+
+    assert report.level == "green"
+    assert report.peer_count == 1
+    assert report.retained_events == 0
+    assert report.missing_peer_journals == 0
+    assert report.status_present is True
+
+
 def test_configured_readiness_is_red_when_expected_evidence_is_absent(tmp_path: Path) -> None:
     config = _write_config(tmp_path)
 

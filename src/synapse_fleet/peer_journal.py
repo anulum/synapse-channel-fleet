@@ -444,7 +444,7 @@ class PeerJournal:
         return events
 
     def append_events(self, peer_id: str, events: list[StoredEvent]) -> int:
-        """Durably append one fully validated batch before advancing its cursor.
+        """Durably record one observed peer batch before advancing its cursor.
 
         Parameters
         ----------
@@ -457,6 +457,9 @@ class PeerJournal:
         -------
         int
             New verified journal tail, or the current tail for an empty batch.
+            The first successful empty observation persists a zero-cursor marker
+            so configured health can distinguish an empty peer from one never
+            contacted.
 
         Raises
         ------
@@ -466,8 +469,11 @@ class PeerJournal:
             boundary fails. The cursor is never written before journal fsync.
         """
         self.read_events(peer_id)
-        current = self.cursor(peer_id)
+        cursor_path = self._cursor_path(peer_id)
+        current = read_cursor(cursor_path, peer_id)
         if not events:
+            if not cursor_path.exists():
+                replace_cursor(cursor_path, peer_id, current)
             return current
         encoded, last = encode_event_batch(peer_id, events, after_seq=current)
         append_journal(self._journal_path(peer_id), peer_id, encoded)

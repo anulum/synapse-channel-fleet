@@ -120,9 +120,22 @@ def test_appends_accumulate_across_instances(tmp_path):
     assert [e.seq for e in second.read_events("hub-b")] == [1, 2]
 
 
-def test_empty_append_is_a_no_op(journal):
+def test_empty_append_does_not_advance_an_existing_peer(journal):
     journal.append_events("hub-b", [_event(1)])
     assert journal.append_events("hub-b", []) == 1
+
+
+def test_first_empty_append_persists_an_observed_peer_marker(journal, tmp_path):
+    assert journal.append_events("hub-empty", []) == 0
+
+    marker = cursor_path(tmp_path / "state", "hub-empty")
+    first_inode = marker.stat().st_ino
+    assert journal.append_events("hub-empty", []) == 0
+    assert marker.read_bytes() == b"0"
+    assert marker.stat().st_ino == first_inode
+    assert stat.S_IMODE(marker.stat().st_mode) == 0o600
+    assert journal.peers() == ["hub-empty"]
+    assert journal.inspect("hub-empty").healthy is True
 
 
 def test_non_monotonic_batch_is_refused_whole(journal):
