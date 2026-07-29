@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — user-manager replacement sync daemon
+#
+# The instance is a filesystem-safe config selector, not the Fleet identity.
+# Exact local_id, including slash-qualified governed identities, comes from the
+# versioned JSON. Credentials are copied into systemd's protected runtime
+# directory and never expanded into the command line or environment.
+[Unit]
+Description=SYNAPSE fleet user sync daemon (%i)
+After=network-online.target
+Wants=network-online.target
+ConditionFileIsExecutable=/opt/synapse-fleet/.venv/bin/synapse-fleet
+ConditionPathExists=%h/.config/synapse-fleet/%i.json
+
+[Service]
+Type=exec
+LoadCredential=peer:%h/.config/synapse-fleet/credentials/%i
+StateDirectory=synapse-fleet/%i
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/opt/synapse-fleet/.venv/bin/synapse-fleet config validate \
+  %h/.config/synapse-fleet/%i.json --credentials-dir %d
+ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
+  --config %h/.config/synapse-fleet/%i.json
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=default.target

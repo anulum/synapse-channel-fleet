@@ -25,7 +25,9 @@ python3 -m venv /opt/synapse-fleet/.venv
 # 2. non-secret config + owner-only source credentials (once)
 install -d -m 0750 /etc/synapse-fleet
 install -d -m 0700 /etc/synapse-fleet/credentials/hubA
-install -m 0640 deploy/fleet.example.json /etc/synapse-fleet/hubA.json
+install -m 0640 \
+  /opt/synapse-fleet/.venv/share/synapse-fleet/fleet.example.json \
+  /etc/synapse-fleet/hubA.json
 install -m 0644 /secure-delivery/licence-trust.json \
   /etc/synapse-fleet/licence-trust.json
 install -m 0600 /secure-delivery/fleet.licence.json \
@@ -50,8 +52,9 @@ install -m 0400 /etc/synapse-fleet/credentials/hubA/fleet.licence.json \
 rm -rf "$check_dir"
 
 # 3. systemd template instance (once)
-cp /opt/synapse-fleet/.venv/.../deploy/synapse-fleet-sync@.service \
-  /etc/systemd/system/
+install -m 0644 \
+  /opt/synapse-fleet/.venv/share/synapse-fleet/synapse-fleet-sync@.service \
+  /etc/systemd/system/synapse-fleet-sync@.service
 systemctl daemon-reload
 systemctl enable --now synapse-fleet-sync@hubA
 
@@ -86,6 +89,41 @@ hub plus configured peer count before reading bearer files or opening sockets.
 Renewal or scope changes require an atomic source replacement and service
 restart. The verification is local and sends no licence or usage data. See
 [Offline Fleet licence verification](../docs/licence-verification.md).
+
+## Replacing a historical user-manager unit
+
+The supported replacement for an earlier user unit is
+`synapse-fleet-user-sync@.service`. Replacement is mandatory: deleting the
+historical file without installing the audited unit does not close the host
+remediation. Keep the replacement disabled while staging and validating it;
+activation is a separate operator decision.
+
+Install the production package under `/opt/synapse-fleet` as above. Choose a
+filesystem-safe instance such as `governed`, then place its non-secret config
+at `~/.config/synapse-fleet/governed.json` and owner-only credential sources
+under `~/.config/synapse-fleet/credentials/governed/`. The instance selects
+those paths only. Put the exact governed identity, for example
+`SYNAPSE-CHANNEL-FLEET/codex-2970473`, in the JSON `local_id`; never encode a
+slash-qualified identity in `%i`.
+
+The JSON `state_dir` must name the matching user state directory, normally
+`~/.local/state/synapse-fleet/governed`. Credential references retain the
+`credential:peer_<source filename>` form used by the system deployment.
+
+```bash
+install -d -m 0700 ~/.config/systemd/user
+install -m 0644 \
+  /opt/synapse-fleet/.venv/share/synapse-fleet/synapse-fleet-user-sync@.service \
+  ~/.config/systemd/user/synapse-fleet-sync@.service
+systemctl --user daemon-reload
+systemd-analyze --user verify synapse-fleet-sync@governed.service
+systemctl --user is-enabled synapse-fleet-sync@governed.service
+```
+
+The final command must report `disabled` until the operator separately
+authorises activation. The replacement runs `config validate` before every
+start, loads credential sources through `LoadCredential=`, and passes only the
+non-secret config path to `ExecStart`.
 
 ## Forwarding an operator claim
 

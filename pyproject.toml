@@ -58,6 +58,13 @@ where = ["src"]
 [tool.setuptools.package-data]
 synapse_fleet = ["core_compatibility.json", "core_compatibility.json.license", "py.typed"]
 
+[tool.setuptools.data-files]
+"share/synapse-fleet" = [
+  "deploy/fleet.example.json",
+  "deploy/fleet.example.json.license",
+  "deploy/*.service",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"

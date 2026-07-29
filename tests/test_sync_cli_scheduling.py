@@ -186,3 +186,42 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
     assert parsed.licence_file == tmp_path / "runtime-credentials/peer_fleet.licence.json"
     assert str(parsed.licence_trust_store) == "/etc/synapse-fleet/licence-trust.json"
     assert parsed.peers[0].token_file == tmp_path / "runtime-credentials/peer_hubB.token"
+
+
+def test_user_systemd_replacement_keeps_identity_and_credentials_out_of_argv():
+    unit = (ROOT / "deploy" / "synapse-fleet-user-sync@.service").read_text(encoding="utf-8")
+    runbook = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+
+    assert "LoadCredential=peer:%h/.config/synapse-fleet/credentials/%i" in unit
+    assert "StateDirectory=synapse-fleet/%i" in unit
+    assert "StateDirectoryMode=0700" in unit
+    assert "UMask=0077" in unit
+    assert "config validate" in unit
+    assert "%h/.config/synapse-fleet/%i.json --credentials-dir %d" in unit
+    assert "--config %h/.config/synapse-fleet/%i.json" in unit
+    assert "ConditionFileIsExecutable=/opt/synapse-fleet/.venv/bin/synapse-fleet" in unit
+    assert "WantedBy=default.target" in unit
+    assert "User=" not in unit
+    assert "Group=" not in unit
+    assert "FLEET_TOKEN" not in unit
+    assert "EnvironmentFile=" not in unit
+    assert "$FLEET" not in unit
+    assert "slash-qualified identity in `%i`" in runbook
+    assert "Replacement is mandatory: deleting the" in runbook
+    assert "historical file without installing the audited unit" in runbook
+    assert "must report `disabled`" in runbook
+    assert ".venv/share/synapse-fleet/synapse-fleet-user-sync@.service" in runbook
+
+
+def test_deployment_assets_have_a_deterministic_wheel_install_path():
+    metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    runbook = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+
+    assert "[tool.setuptools.data-files]" in metadata
+    assert '"share/synapse-fleet"' in metadata
+    assert '"deploy/fleet.example.json"' in metadata
+    assert '"deploy/fleet.example.json.license"' in metadata
+    assert '"deploy/*.service"' in metadata
+    assert ".venv/share/synapse-fleet/fleet.example.json" in runbook
+    assert ".venv/share/synapse-fleet/synapse-fleet-sync@.service" in runbook
+    assert ".venv/.../deploy/" not in runbook
