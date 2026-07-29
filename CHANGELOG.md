@@ -14,7 +14,7 @@ Contact: www.anulum.li | protoscience@anulum.li
 ### Changed
 
 - Promote the exact product Core pin to the latest published release,
-  `synapse-channel==0.99.17`, and bind active compatibility, locks, provenance,
+  `synapse-channel==0.99.18`, and bind active compatibility, locks, provenance,
   and physical-D3 operator instructions to that artifact. The four immutable
   Core 0.99.2 D3 implementation-evidence tuples remain unchanged.
 
@@ -46,6 +46,12 @@ Contact: www.anulum.li | protoscience@anulum.li
   the separate RC03 gate.
 
 ### Fixed
+
+- Preserve Core 0.99.18 content-bound task parents and payload-free board
+  conflicts through journal retention. Version-two checkpoints retain the
+  latest snapshot per hub/task plus the available causal-parent closure,
+  define an explicit causal-history horizon, and refuse oversize output before
+  any prune; version-one checkpoints are never promoted as version-two proof.
 
 - Make `synapse-fleet doctor` classify configured peer aliases through their
   validated federation domain ids. Pinned sync and doctor now agree when an

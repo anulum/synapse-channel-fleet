@@ -53,6 +53,7 @@ async def test_checkpoint_operations_replay_only_suffix_with_exact_core_fold(tmp
     assert len(segment_paths(state, "hub-b")) == 1
     assert first.peers["hub-a"].cursor == 2
     assert first.peers["hub-a"].event_count == 2
+    assert "t" in first.observed_state["board_conflicts"]
     assert make_replay_plan(journal).suffixes == {"hub-a": (), "hub-b": ()}
 
     suffix = [
@@ -84,6 +85,7 @@ async def test_checkpoint_operations_replay_only_suffix_with_exact_core_fold(tmp
     second = journal.create_checkpoint(clock=lambda: 60.0)
     assert second.peers["hub-a"].event_count == 4
     assert second.observed_state == full.to_dict()
+    assert "t" in second.observed_state["board_conflicts"]
     assert verify_checkpoint(journal) == second
     assert journal.replay_plan().suffixes == {"hub-a": (), "hub-b": ()}
 

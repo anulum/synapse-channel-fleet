@@ -1346,9 +1346,9 @@ stevedore==5.5.0 \
     # via
     #   -r requirements-tools.in
     #   bandit
-synapse-channel==0.99.17 \
-    --hash=sha256:7498ec03ac3c4931ff39b1c3dfcc0fb8a978913aa2f41cf210717c7b9fdbe960 \
-    --hash=sha256:f900b6973d067226f0287e905aad2b99fac1f7957052cbfbe330e0bdc58ff2a9
+synapse-channel==0.99.18 \
+    --hash=sha256:1392b5693d0146d42cc5e9725448ef20a8afe3d5fc62ff705dbce53595392e1e \
+    --hash=sha256:c8fc00b6c90a2ffbaa583e5c3eca4c2ca589a2d02f78b9170befe5ac1a40032e
     # via -r requirements-test.in
 tomli==2.4.1 \
     --hash=sha256:01f520d4f53ef97964a240a035ec2a869fe1a37dde002b57ebc4417a27ccd853 \

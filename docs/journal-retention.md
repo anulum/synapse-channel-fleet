@@ -24,7 +24,7 @@ journal/<peer>.jsonl                         mutable active suffix
 journal/segments/<peer>/manifest.json       checksummed ordered chain
 journal/segments/<peer>/<range>.jsonl       immutable mode-0400 segment
 cursor/<peer>.cursor                        exact durable tail
-checkpoint/observed-v1.json                 checksummed global fold basis
+checkpoint/observed-v2.json                 checksummed causal global fold basis
 ```
 
 The manifest records every segment's sequence range, byte count, content
@@ -79,9 +79,16 @@ synapse-fleet journal checkpoint \
 
 Checkpoint creation first verifies every cursor and segment chain, then force
 seals each non-empty active suffix. It stores per-peer cursors and chain
-proofs, cumulative event counts, and the minimal order-preserving event basis
-needed to reproduce Core's observed-state fold. It atomically replaces the
-owner-only checkpoint and verifies the persisted result.
+proofs, cumulative event counts, and the order-preserving event basis needed
+to reproduce Core's observed-state fold. Version two retains the latest task
+snapshot per hub/task plus every available content-bound parent in those
+heads' causal closure. This preserves current conflict and causal-head
+semantics while keeping ordinary same-hub update streams bounded. The
+checkpoint becomes the causal-history horizon: a later event that names an
+older pruned snapshot remains visibly unresolved because that parent can no
+longer be verified. The checkpoint byte bound refuses unreviewed growth before
+any prune. Fleet atomically replaces the owner-only checkpoint and verifies
+the persisted result.
 
 On restart, Fleet verifies the checkpoint and its segment ancestry, seeds the
 Core follower from the checkpoint anchors/cursors, and decodes only events
@@ -109,6 +116,14 @@ Add repeatable `--peer PEER_ID` arguments to prune a subset. The explicit
 corrupt, stale, or ancestry-mismatched checkpoint. It removes no active suffix
 and no segment after the checkpoint's proven head. Repeating it against the
 same checkpoint is a verified no-op.
+
+Core 0.99.18 introduced content-bound task parents and payload-free board
+conflicts, so an `observed-v1.json` file cannot prove the version-two causal
+basis. It is never imported as version two. An unpruned journal can create a
+fresh `observed-v2.json` from its complete retained history. If a version-one
+checkpoint already authorised prefix pruning, restore the complete journal
+from backup before upgrading; verification otherwise fails closed on the
+unproven compacted base.
 
 The verify report includes `retained_bytes`, `sealed_segment_count`,
 `oldest_segment_at`, `base_last_seq`, `checkpoint_cursor`,

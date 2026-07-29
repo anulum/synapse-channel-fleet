@@ -22,6 +22,10 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.core.task_causality import (
+    TASK_CAUSAL_PARENT_FIELD,
+    parse_task_causal_parent,
+)
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -38,10 +42,10 @@ from synapse_fleet.safe_input_files import (
     read_owner_only_file_nofollow,
 )
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 """Current observed-state checkpoint schema version."""
 
-CHECKPOINT_FILE_NAME = "observed-v1.json"
+CHECKPOINT_FILE_NAME = "observed-v2.json"
 """Current checkpoint filename beneath the state checkpoint directory."""
 
 MAX_OPAQUE_ANCHORS = 1_024
@@ -150,33 +154,55 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     Returns
     -------
     tuple[HubEvent, ...]
-        Latest board event per task, every grow-only progress event, the latest
-        claim-or-release event per task, and every event kind unknown to this
-        pinned Core, in deterministic order. Unknown events stay opaque until
-        an upgraded Core can interpret or safely compact them.
+        The latest board snapshot per hub/task plus its available causal-parent
+        closure, every grow-only progress event, the latest claim-or-release
+        event per task, and every event kind unknown to this pinned Core, in
+        deterministic order. Unknown events stay opaque until an upgraded Core
+        can interpret or safely compact them.
     """
-    board: dict[str, HubEvent] = {}
+    merged = merge_event_logs(events)
+    board_events: dict[tuple[str, int], HubEvent] = {}
+    board_heads: dict[tuple[str, str], HubEvent] = {}
     claims: dict[str, HubEvent] = {}
     progress: list[HubEvent] = []
     opaque: list[HubEvent] = []
-    for event in merge_event_logs(events):
+    for event in merged:
         if not is_known_kind(event.kind):
             opaque.append(event)
             continue
         task_id = _task_id(event)
         if event.kind == EventKind.LEDGER_TASK and task_id:
-            board[task_id] = event
+            board_events[event.identity] = event
+            identity = (event.hub_id, task_id)
+            previous = board_heads.get(identity)
+            if previous is None or event.seq > previous.seq:
+                board_heads[identity] = event
         elif event.kind == EventKind.LEDGER_PROGRESS:
             progress.append(event)
         elif event.kind in _CLAIM_KINDS and task_id:
             claims[task_id] = event
+
+    retained_board = {event.identity: event for event in board_heads.values()}
+    pending = list(retained_board.values())
+    while pending:
+        event = pending.pop()
+        try:
+            parent = parse_task_causal_parent(event.payload.get(TASK_CAUSAL_PARENT_FIELD))
+        except ValueError:
+            continue
+        if parent is None or parent.identity in retained_board:
+            continue
+        parent_event = board_events.get(parent.identity)
+        if parent_event is not None:
+            retained_board[parent.identity] = parent_event
+            pending.append(parent_event)
     if len(opaque) > MAX_OPAQUE_ANCHORS:
         raise JournalIntegrityError(
             f"checkpoint has {len(opaque)} forward-compatible events, exceeding the "
             f"opaque-anchor limit {MAX_OPAQUE_ANCHORS}; upgrade Fleet's pinned Core "
             "before checkpointing or pruning this peer journal"
         )
-    return merge_event_logs(board.values(), progress, claims.values(), opaque)
+    return merge_event_logs(retained_board.values(), progress, claims.values(), opaque)
 
 
 @dataclass(frozen=True)
@@ -250,7 +276,7 @@ class CheckpointPeer:
 
 @dataclass(frozen=True)
 class JournalCheckpoint:
-    """Version-one Core-observed state plus exact replay anchors."""
+    """Version-two Core-observed state plus exact causal replay anchors."""
 
     created_at: float
     peers: Mapping[str, CheckpointPeer]
@@ -283,7 +309,11 @@ class JournalCheckpoint:
                 )
             )
         for peer_id, events in grouped.items():
-            encode_event_batch(peer_id, events, after_seq=0)
+            encode_event_batch(
+                peer_id,
+                sorted(events, key=lambda event: event.seq),
+                after_seq=0,
+            )
         if checkpoint_anchors(self.anchors) != self.anchors:
             raise JournalIntegrityError("checkpoint anchors are not a minimal fold basis")
         if not isinstance(self.observed_state, Mapping):
@@ -337,7 +367,7 @@ class JournalCheckpoint:
         )
 
     def to_dict(self) -> dict[str, object]:
-        """Return the strict version-one checkpoint mapping."""
+        """Return the strict version-two checkpoint mapping."""
         return {
             "version": CHECKPOINT_VERSION,
             "created_at": self.created_at,
@@ -358,10 +388,16 @@ class JournalCheckpoint:
     def to_bytes(self) -> bytes:
         """Return the checksummed canonical JSON checkpoint."""
         body = self.to_dict()
-        return (
+        encoded = (
             _canonical_bytes({"checkpoint": body, "sha256": _sha256(_canonical_bytes(body))})
             + b"\n"
         )
+        if len(encoded) > MAX_CHECKPOINT_BYTES:
+            raise JournalIntegrityError(
+                f"journal checkpoint exceeds {MAX_CHECKPOINT_BYTES} bytes; retain the full "
+                "journal and raise the reviewed checkpoint limit before pruning"
+            )
+        return encoded
 
 
 def _decode_anchor(value: object) -> HubEvent:
@@ -388,7 +424,7 @@ def _decode_anchor(value: object) -> HubEvent:
 
 
 def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
-    """Decode and self-verify a version-one journal checkpoint.
+    """Decode and self-verify a version-two journal checkpoint.
 
     Parameters
     ----------
@@ -440,7 +476,7 @@ def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
 
 
 def checkpoint_path(state_dir: str | Path) -> Path:
-    """Return the canonical version-one checkpoint path."""
+    """Return the canonical version-two checkpoint path."""
     return Path(state_dir) / "checkpoint" / CHECKPOINT_FILE_NAME
 
 

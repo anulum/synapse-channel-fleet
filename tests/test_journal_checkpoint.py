@@ -14,8 +14,10 @@ import stat
 
 import pytest
 from synapse_channel.core.journal import EventKind
+from synapse_channel.core.multihub_equivocation import event_fingerprint
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
+from synapse_channel.core.task_causality import TASK_CAUSAL_PARENT_FIELD
 
 from synapse_fleet import journal_checkpoint
 from synapse_fleet.journal_checkpoint import (
@@ -70,12 +72,129 @@ def test_checkpoint_is_a_minimal_basis_with_exact_core_fold():
     assert checkpoint.observed_state == fold_observed_state(merge_event_logs(events)).to_dict()
     assert [(event.kind, event.seq) for event in checkpoint.anchors] == [
         (EventKind.LEDGER_TASK, 1),
+        (EventKind.LEDGER_TASK, 1),
         (EventKind.LEDGER_PROGRESS, 2),
         (EventKind.LEDGER_PROGRESS, 2),
         (EventKind.RELEASE, 3),
     ]
     assert checkpoint.observed_state["observed_claims"] == {}
     assert len(checkpoint.observed_state["progress"]) == 2
+
+
+def test_checkpoint_retains_causal_parent_closure_of_current_heads():
+    first = _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t", status="open")
+    prefix = [
+        first,
+        _hub_event("hub-a", 2, 20.0, EventKind.LEDGER_TASK, task_id="t", status="working"),
+        _hub_event("hub-b", 1, 30.0, EventKind.LEDGER_TASK, task_id="t", status="blocked"),
+    ]
+    child = _hub_event(
+        "hub-c",
+        1,
+        50.0,
+        EventKind.LEDGER_TASK,
+        task_id="t",
+        status="done",
+        **{
+            TASK_CAUSAL_PARENT_FIELD: {
+                "hub_id": first.hub_id,
+                "seq": first.seq,
+                "event_fingerprint": event_fingerprint(first),
+            }
+        },
+    )
+
+    checkpoint = JournalCheckpoint.create(
+        created_at=60.0,
+        peers={"hub-a": _peer(2), "hub-b": _peer(1), "hub-c": _peer(1)},
+        events=(*prefix, child),
+    )
+
+    expected = fold_observed_state(merge_event_logs(prefix, [child])).to_dict()
+    assert first in checkpoint.anchors
+    assert checkpoint.observed_state == expected
+    assert (
+        checkpoint.observed_state["board_conflicts"]["t"]["contenders"][-1]["causal_parent_status"]
+        == "verified"
+    )
+
+
+def test_checkpoint_makes_a_later_reference_before_the_causal_horizon_unresolved():
+    first = _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t", status="open")
+    checkpoint = JournalCheckpoint.create(
+        created_at=30.0,
+        peers={"hub-a": _peer(2)},
+        events=[
+            first,
+            _hub_event("hub-a", 2, 20.0, EventKind.LEDGER_TASK, task_id="t", status="working"),
+        ],
+    )
+    child = _hub_event(
+        "hub-b",
+        1,
+        40.0,
+        EventKind.LEDGER_TASK,
+        task_id="t",
+        status="done",
+        **{
+            TASK_CAUSAL_PARENT_FIELD: {
+                "hub_id": first.hub_id,
+                "seq": first.seq,
+                "event_fingerprint": event_fingerprint(first),
+            }
+        },
+    )
+
+    advanced = JournalCheckpoint.create(
+        created_at=50.0,
+        peers={"hub-a": _peer(2), "hub-b": _peer(1)},
+        events=(*checkpoint.anchors, child),
+    )
+
+    assert first not in checkpoint.anchors
+    contenders = advanced.observed_state["board_conflicts"]["t"]["contenders"]
+    assert contenders[-1]["causal_parent_status"] == "missing"
+
+
+def test_checkpoint_uses_latest_local_sequence_when_timestamps_run_backwards():
+    latest = _hub_event(
+        "hub-a",
+        2,
+        10.0,
+        EventKind.LEDGER_TASK,
+        task_id="t",
+        status="latest-sequence",
+    )
+    checkpoint = JournalCheckpoint.create(
+        created_at=30.0,
+        peers={"hub-a": _peer(2)},
+        events=[
+            _hub_event("hub-a", 1, 20.0, EventKind.LEDGER_TASK, task_id="t", status="old"),
+            latest,
+        ],
+    )
+
+    assert checkpoint.anchors == (latest,)
+    assert checkpoint.observed_state["board"]["t"]["status"] == "latest-sequence"
+
+
+def test_checkpoint_preserves_invalid_parent_status_without_following_it():
+    head = _hub_event(
+        "hub-a",
+        1,
+        10.0,
+        EventKind.LEDGER_TASK,
+        task_id="t",
+        **{TASK_CAUSAL_PARENT_FIELD: {"invalid": True}},
+    )
+    checkpoint = JournalCheckpoint.create(
+        created_at=20.0,
+        peers={"hub-a": _peer(1)},
+        events=[head],
+    )
+
+    assert checkpoint.anchors == (head,)
+    assert checkpoint.observed_state["board_provenance"]["t"]["causal_parent_status"] == "invalid"
 
 
 def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors():
@@ -155,6 +274,7 @@ def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
     path = write_checkpoint(tmp_path, checkpoint)
 
     assert path == checkpoint_path(tmp_path)
+    assert path.name == "observed-v2.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert load_checkpoint(tmp_path) == checkpoint
     assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
@@ -188,6 +308,15 @@ def test_checkpoint_loader_refuses_links_and_oversized_files(tmp_path):
     path.chmod(0o600)
     with pytest.raises(JournalIntegrityError, match="exceeds"):
         load_checkpoint(tmp_path)
+
+
+def test_checkpoint_refuses_to_serialize_past_its_read_bound(monkeypatch):
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    encoded = checkpoint.to_bytes()
+    monkeypatch.setattr(journal_checkpoint, "MAX_CHECKPOINT_BYTES", len(encoded) - 1)
+
+    with pytest.raises(JournalIntegrityError, match="retain the full journal"):
+        checkpoint.to_bytes()
 
 
 def test_checkpoint_loader_refuses_symlinked_parent(tmp_path):
@@ -242,8 +371,8 @@ def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors():
             anchors=tuple(reversed(valid.anchors)),
             observed_state=valid.observed_state,
         )
-    old_and_new_board = checkpoint_anchors(events) + (events[0],)
-    ordered = merge_event_logs(old_and_new_board)
+    anchors_with_fold_ignored_chat = checkpoint_anchors(events) + (events[-1],)
+    ordered = merge_event_logs(anchors_with_fold_ignored_chat)
     with pytest.raises(JournalIntegrityError, match="minimal fold basis"):
         JournalCheckpoint(
             created_at=valid.created_at,
@@ -372,7 +501,7 @@ def test_decoder_rejects_checksum_peer_anchor_and_schema_tampering():
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
-        (lambda body: body.update(version=2), "unsupported"),
+        (lambda body: body.update(version=1), "unsupported"),
         (lambda body: body.update(peers=[]), "peers must be an object"),
         (lambda body: body.update(anchors={}), "anchors must be a list"),
         (lambda body: body.update(observed_state=[]), "observed_state must be an object"),

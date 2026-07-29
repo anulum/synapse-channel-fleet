@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.17`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.18`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.17 is published as an immutable PyPI wheel with SHA-256
-`7498ec03ac3c4931ff39b1c3dfcc0fb8a978913aa2f41cf210717c7b9fdbe960`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.17/json). The pin is the
+Core 0.99.18 is published as an immutable PyPI wheel with SHA-256
+`1392b5693d0146d42cc5e9725448ef20a8afe3d5fc62ff705dbce53595392e1e`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.18/json). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.17 and the previous
+Compatibility CI exercises the current product Core 0.99.18 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -49,9 +49,11 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.17 also closes the separate release gate for the
-multi-hub serving policy and secure relay/dead-letter route; both are now
-supported and bound to their required symbols in that exact installed artifact.
+Fleet-supported. Core 0.99.18 also supplies content-bound task-parent semantics
+that Fleet's version-two checkpoint preserves across current causal heads, and
+closes the separate release gate for the multi-hub serving policy and secure
+relay/dead-letter route. These surfaces are bound to their required symbols in
+that exact installed artifact.
 
 Each capability also declares one promotion gate. Fleet-owned implementations
 use `fleet-source`; deliberately unimplemented Core-local surfaces use

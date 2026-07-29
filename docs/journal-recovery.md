@@ -33,7 +33,7 @@ flowchart TD
     SEGROOT --> MANIFEST["manifest.json<br/>checksummed ordered chain"]
     SEGROOT --> SEALED["&lt;range&gt;.jsonl<br/>immutable mode-0400 segments"]
     SEGROOT --> PRUNE["prune-plan-v1.json + .prune-quarantine-v1<br/>explicit retention only"]
-    ROOT --> CHECKPOINT["checkpoint/observed-v1.json<br/>checksummed fold basis and chain proofs"]
+    ROOT --> CHECKPOINT["checkpoint/observed-v2.json<br/>checksummed causal fold basis and chain proofs"]
 ```
 
 The cursor is not evidence by itself. A healthy peer requires the active suffix,
