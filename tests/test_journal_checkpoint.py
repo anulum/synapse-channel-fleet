@@ -17,6 +17,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 
+from synapse_fleet import journal_checkpoint
 from synapse_fleet.journal_checkpoint import (
     MAX_CHECKPOINT_BYTES,
     MAX_OPAQUE_ANCHORS,
@@ -161,6 +162,8 @@ def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
 
 def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
     assert load_checkpoint(tmp_path) is None
+    checkpoint_path(tmp_path).parent.mkdir(mode=0o700)
+    assert load_checkpoint(tmp_path) is None
     checkpoint = JournalCheckpoint.create(
         created_at=1.0,
         peers={},
@@ -281,6 +284,8 @@ def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes():
         JournalCheckpoint(1.0, [], (), {})
     with pytest.raises(JournalIntegrityError, match="observed_state fields"):
         JournalCheckpoint(1.0, {}, (), {})
+    with pytest.raises(JournalIntegrityError, match="observed_state fields"):
+        JournalCheckpoint(1.0, {}, (), [])
     with pytest.raises(JournalIntegrityError, match="not strict JSON"):
         JournalCheckpoint(
             1.0,
@@ -420,6 +425,18 @@ def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
         "synapse_fleet.journal_checkpoint.read_owner_only_file_nofollow",
         fail_checkpoint_read,
     )
+    with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):
+        load_checkpoint(tmp_path)
+
+
+def test_checkpoint_load_wraps_filesystem_metadata_failure(tmp_path, monkeypatch):
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    write_checkpoint(tmp_path, checkpoint)
+
+    def fail_checkpoint_stat(*_args, **_kwargs):
+        raise PermissionError("injected checkpoint metadata refusal")
+
+    monkeypatch.setattr(journal_checkpoint.os, "stat", fail_checkpoint_stat)
     with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):
         load_checkpoint(tmp_path)
 

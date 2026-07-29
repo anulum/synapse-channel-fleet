@@ -209,6 +209,31 @@ def test_target_manifest_failure_finishes_quarantine_cleanup(tmp_path, monkeypat
     assert journal.append_events("hub-b", [_event(3)]) == 3
 
 
+def test_target_manifest_recovery_resumes_after_partial_quarantine_cleanup(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    original_unlink = journal_retention.durable_unlink
+    removed = 0
+
+    def fail_second_segment(path, *, label, missing_ok=False):
+        nonlocal removed
+        if label.startswith("pruned segment"):
+            removed += 1
+            if removed == 2:
+                raise JournalIntegrityError("injected second unlink refusal")
+        return original_unlink(path, label=label, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(journal_retention, "durable_unlink", fail_second_segment)
+        with pytest.raises(JournalIntegrityError, match="injected second unlink refusal"):
+            prune_before_checkpoint(journal)
+
+    peer_segments = segment_dir(state)
+    assert len(list(prune_quarantine_path(peer_segments).iterdir())) == 1
+    assert recover_prune(peer_segments, "hub-b") is True
+    assert segment_paths(state) == []
+    assert journal.verified_checkpoint() == checkpoint
+
+
 def test_orphaned_quarantine_fails_closed(tmp_path):
     state = tmp_path / "state"
     journal = PeerJournal(state)
@@ -220,6 +245,67 @@ def test_orphaned_quarantine_fails_closed(tmp_path):
 
     with pytest.raises(JournalIntegrityError, match="orphaned"):
         journal.segment_state("hub-b")
+
+
+def test_retention_wraps_filesystem_metadata_and_listing_failures(tmp_path, monkeypatch):
+    path = tmp_path / "entry"
+    path.write_text("x", encoding="utf-8")
+
+    def fail_lstat(_path):
+        raise PermissionError("denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "lstat", fail_lstat)
+        with pytest.raises(JournalIntegrityError, match="metadata is unreadable"):
+            journal_retention._regular_file_exists(path, label="test entry")
+
+    state, journal, checkpoint = _segmented_journal(tmp_path / "quarantine")
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+
+    original_lstat = type(quarantine).lstat
+    with monkeypatch.context() as patch:
+
+        def fail_quarantine_lstat(candidate):
+            if candidate == quarantine:
+                raise PermissionError("denied")
+            return original_lstat(candidate)
+
+        patch.setattr(type(quarantine), "lstat", fail_quarantine_lstat)
+        with pytest.raises(JournalIntegrityError, match="quarantine is unreadable"):
+            recover_prune(peer_segments, "hub-b")
+
+    original_iterdir = type(quarantine).iterdir
+    with monkeypatch.context() as patch:
+
+        def fail_quarantine_iterdir(candidate):
+            if candidate == quarantine:
+                raise PermissionError("denied")
+            return original_iterdir(candidate)
+
+        patch.setattr(type(quarantine), "iterdir", fail_quarantine_iterdir)
+        with pytest.raises(JournalIntegrityError, match="quarantine is unreadable"):
+            recover_prune(peer_segments, "hub-b")
+
+
+def test_orphaned_quarantine_metadata_failure_is_bounded(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    peer_segments = segment_dir(state)
+    peer_segments.mkdir(parents=True, mode=0o700)
+    peer_segments.chmod(0o700)
+    quarantine = prune_quarantine_path(peer_segments)
+    original_lstat = type(quarantine).lstat
+
+    def fail_quarantine_lstat(candidate):
+        if candidate == quarantine:
+            raise PermissionError("denied")
+        return original_lstat(candidate)
+
+    monkeypatch.setattr(type(quarantine), "lstat", fail_quarantine_lstat)
+    with pytest.raises(JournalIntegrityError, match="quarantine is unreadable"):
+        recover_prune(peer_segments, "hub-b")
 
 
 def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path):

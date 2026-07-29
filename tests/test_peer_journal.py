@@ -13,6 +13,7 @@ import stat
 import pytest
 
 from journal_test_support import cursor_path, event, journal_path
+from synapse_fleet import journal_storage
 from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
@@ -33,6 +34,21 @@ def test_fresh_journal_has_zero_cursor_and_no_events(journal):
     assert journal.state_dir.name == "state"
 
 
+def test_read_only_facade_does_not_create_layout(tmp_path):
+    state = tmp_path / "absent-state"
+    journal = PeerJournal(state, create=False)
+
+    assert journal.state_dir == state
+    assert journal.peers() == []
+    assert not state.exists()
+
+
+def test_writer_lock_factory_is_bound_to_the_state_directory(journal):
+    lock = journal.writer_lock("maintenance")
+
+    assert lock.path == journal.state_dir / ".synapse-fleet.writer.lock"
+
+
 def test_layout_is_owner_only_even_under_a_permissive_process_umask(tmp_path):
     previous = os.umask(0o022)
     try:
@@ -51,6 +67,39 @@ def test_layout_creation_refuses_a_file_as_the_state_directory(tmp_path):
 
     with pytest.raises(JournalIntegrityError, match="cannot create peer-journal layout"):
         PeerJournal(state)
+
+
+def test_storage_refuses_when_secure_directory_traversal_is_unavailable(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    monkeypatch.setattr(journal_storage.os, "name", "nt")
+
+    with pytest.raises(
+        JournalIntegrityError, match="secure state-directory traversal is unavailable"
+    ):
+        journal_storage.read_cursor(state / "cursor" / "hub-b.cursor", "hub-b")
+
+
+def test_peer_enumeration_rejects_unexpected_and_unreadable_segment_entries(
+    journal, tmp_path, monkeypatch
+):
+    segment_root = tmp_path / "state" / "journal" / "segments"
+    unexpected = segment_root / "not-a-peer-file"
+    unexpected.write_text("x", encoding="utf-8")
+    with pytest.raises(JournalIntegrityError, match="unexpected entry"):
+        journal.peers()
+    unexpected.unlink()
+
+    original_iterdir = type(segment_root).iterdir
+
+    def fail_segment_listing(candidate):
+        if candidate == segment_root:
+            raise PermissionError("injected segment listing refusal")
+        return original_iterdir(candidate)
+
+    monkeypatch.setattr(type(segment_root), "iterdir", fail_segment_listing)
+    with pytest.raises(JournalIntegrityError, match="segment root is unreadable"):
+        journal.peers()
 
 
 def test_append_read_round_trip_preserves_events(journal):
@@ -195,6 +244,22 @@ def test_cursor_only_peer_is_visible_and_can_repair_back_to_empty_tail(journal, 
 
     assert journal.repair_cursor("hub-c").healthy is True
     assert journal.cursor("hub-c") == 0
+
+
+def test_segment_state_can_skip_transaction_recovery(journal, monkeypatch):
+    def refuse_recovery(*_args, **_kwargs):
+        raise AssertionError("recovery must remain disabled")
+
+    monkeypatch.setattr(peer_journal_module, "recover_prune", refuse_recovery)
+    assert journal.segment_state("hub-b", recover=False).manifest.peer_id == "hub-b"
+
+
+def test_repair_cursor_is_a_no_op_when_the_journal_is_healthy(journal):
+    journal.append_events("hub-b", [_event(1)])
+    report = journal.repair_cursor("hub-b")
+
+    assert report.healthy is True
+    assert report.cursor == report.tail == 1
 
 
 @pytest.mark.parametrize("raw", ["-1", "+1", " 1", "1\n", "True"])
