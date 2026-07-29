@@ -90,6 +90,16 @@ async def _await_listening(port):
     raise TimeoutError(f"nothing listening on {port}")
 
 
+async def _await_name_released(hub, name):
+    """Wait for the disposable proxy's upstream socket to leave the hub."""
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while asyncio.get_running_loop().time() < deadline:
+        if hub.clients.agent_sockets.get(name) is None:
+            return
+        await asyncio.sleep(0.001)
+    raise TimeoutError(f"hub did not release disposable identity {name!r}")
+
+
 async def _tls_terminating_proxy(certfile, keyfile, backend_uri, *, port=None):
     """Serve a TLS-terminating WebSocket proxy on a selected local port."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -291,6 +301,10 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
         )
 
         async def run_due_cycle():
+            # The daemon's production loop waits a real poll interval. This
+            # test advances only its virtual clock, so synchronize with the
+            # disposable TLS proxy's upstream teardown before reconnecting.
+            await _await_name_released(hub, "fleet-a")
             clock[0] += 2.0
             return await daemon.run_cycle()
 
