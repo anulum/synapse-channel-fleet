@@ -20,7 +20,7 @@ def test_runbook_pins_export_offline_capture_and_clock_contract() -> None:
     assert "otel_federated_trace.sh export" in runbook
     assert "otel_federated_trace.sh offline" in runbook
     assert "--collector-endpoint http://127.0.0.1:4318" in runbook
-    assert "--python-bin /opt/synapse-fleet/bin/python" in runbook
+    assert "--python-bin /opt/synapse-fleet/.venv/bin/python" in runbook
     assert "--clock-skew hub-a=+0.012" in runbook
     assert "--clock-skew hub-b=-0.004" in runbook
     assert "local clock minus reference clock" in prose

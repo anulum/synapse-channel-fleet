@@ -153,7 +153,7 @@ demos/d3/otel_federated_trace.sh offline \
   --clock-skew hub-a=+0.012 \
   --clock-skew hub-b=-0.004 \
   --skew-warn-seconds 2 \
-  --python-bin /opt/synapse-fleet/bin/python \
+  --python-bin /opt/synapse-fleet/.venv/bin/python \
   --out ./evidence/otel-offline-verdict.json
 ```
 
