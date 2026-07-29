@@ -10,7 +10,8 @@
 from __future__ import annotations
 
 from importlib import import_module
-from importlib.metadata import PackageNotFoundError, requires, version
+from importlib.metadata import PackageNotFoundError, distribution, requires, version
+from pathlib import Path
 
 from synapse_fleet.core_compatibility import (
     ConsumedModule,
@@ -37,6 +38,30 @@ def _installed_core_version(contract: CoreCompatibility) -> str:
             "installed Fleet metadata has no single exact product Core pin"
         )
     return installed_core
+
+
+def _validate_imported_core_provenance(installed_core_version: str) -> None:
+    """Bind imported Core code to the distribution selected by metadata."""
+    core_package = import_module("synapse_channel")
+    imported_version = getattr(core_package, "__version__", None)
+    if imported_version != installed_core_version:
+        raise CoreCompatibilityError("imported Core version disagrees with installed distribution")
+
+    imported_file = getattr(core_package, "__file__", None)
+    if not isinstance(imported_file, str):
+        raise CoreCompatibilityError("imported Core package has no verifiable source path")
+    try:
+        expected_file = distribution("synapse-channel").locate_file("synapse_channel/__init__.py")
+        imported_path = Path(imported_file).resolve(strict=True)
+        expected_path = Path(str(expected_file)).resolve(strict=True)
+    except (FileNotFoundError, PackageNotFoundError, RuntimeError, OSError) as exc:
+        raise CoreCompatibilityError(
+            "installed Core package provenance could not be verified"
+        ) from exc
+    if imported_path != expected_path:
+        raise CoreCompatibilityError(
+            "imported Core package does not come from installed distribution"
+        )
 
 
 def _validate_symbol_inventory(
@@ -127,6 +152,7 @@ def validate_installed_core_compatibility(
     installed_core_version = _installed_core_version(contract)
     if installed_core_version != contract.product_core_version:
         raise CoreCompatibilityError("installed Core version disagrees with product requirement")
+    _validate_imported_core_provenance(installed_core_version)
     _validate_core_seams(
         contract,
         installed_core_version=installed_core_version,
@@ -165,6 +191,7 @@ def validate_diagnostic_core_compatibility(
     installed_core_version = _installed_core_version(contract)
     if installed_core_version != contract.test_window.n_minus_1:
         raise CoreCompatibilityError("installed Core is not the diagnostic N-1 release")
+    _validate_imported_core_provenance(installed_core_version)
     _validate_core_seams(
         contract,
         installed_core_version=installed_core_version,

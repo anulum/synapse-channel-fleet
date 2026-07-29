@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Callable
 from dataclasses import replace
+from importlib import import_module
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -189,6 +192,7 @@ def test_diagnostic_validator_excludes_product_only_imports(
         consumed_modules=(ConsumedModule("synapse_channel.core.product_only", ("Future",)),),
     )
     monkeypatch.setattr(runtime, "_installed_core_version", lambda _contract: "0.99.5")
+    monkeypatch.setattr(runtime, "_validate_imported_core_provenance", lambda _version: None)
 
     assert validate_diagnostic_core_compatibility(contract) is contract
 
@@ -389,6 +393,73 @@ def test_runtime_validator_rejects_metadata_and_core_drift(
         validate_installed_core_compatibility(replace(contract, product_core_version="0.0.0"))
 
 
+def test_runtime_validator_rejects_imported_core_version_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def import_shadow(name: str) -> object:
+        if name == "synapse_channel":
+            return SimpleNamespace(__version__="0.99.17", __file__=__file__)
+        return import_module(name)
+
+    monkeypatch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_shadow)
+
+    with pytest.raises(CoreCompatibilityError, match="imported Core version disagrees"):
+        validate_installed_core_compatibility()
+
+
+def test_runtime_validator_rejects_unverifiable_core_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def import_without_file(_name: str) -> object:
+        return SimpleNamespace(__version__="0.99.14", __file__=None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_without_file)
+        with pytest.raises(CoreCompatibilityError, match="no verifiable source path"):
+            runtime._validate_imported_core_provenance("0.99.14")
+
+    missing_init = tmp_path / "missing" / "synapse_channel" / "__init__.py"
+
+    def import_missing_file(_name: str) -> object:
+        return SimpleNamespace(__version__="0.99.14", __file__=str(missing_init))
+
+    monkeypatch.setattr(
+        "synapse_fleet.core_compatibility_runtime.import_module", import_missing_file
+    )
+    with pytest.raises(CoreCompatibilityError, match="provenance could not be verified"):
+        runtime._validate_imported_core_provenance("0.99.14")
+
+
+@pytest.mark.parametrize(
+    ("validator", "metadata_version"),
+    [
+        (validate_installed_core_compatibility, "0.99.14"),
+        (validate_diagnostic_core_compatibility, "0.99.5"),
+    ],
+)
+def test_runtime_validators_reject_core_source_shadowing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    validator: Callable[[], object],
+    metadata_version: str,
+) -> None:
+    shadow_init = tmp_path / "synapse_channel" / "__init__.py"
+    shadow_init.parent.mkdir()
+    shadow_init.write_text("# source-shadow probe\n", encoding="utf-8")
+
+    def import_shadow(name: str) -> object:
+        if name == "synapse_channel":
+            return SimpleNamespace(__version__=metadata_version, __file__=str(shadow_init))
+        return import_module(name)
+
+    monkeypatch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_shadow)
+    monkeypatch.setattr(runtime, "_installed_core_version", lambda _contract: metadata_version)
+
+    with pytest.raises(CoreCompatibilityError, match="does not come from installed distribution"):
+        validator()
+
+
 def test_runtime_validator_rejects_wire_store_and_symbol_drift() -> None:
     contract = load_core_compatibility()
 
@@ -422,4 +493,5 @@ def test_diagnostic_validator_accepts_only_the_explicit_n_minus_1_boundary(
             "_installed_core_version",
             lambda _contract: contract.test_window.n_minus_1,
         )
+        patch.setattr(runtime, "_validate_imported_core_provenance", lambda _version: None)
         assert validate_diagnostic_core_compatibility(contract) is contract
