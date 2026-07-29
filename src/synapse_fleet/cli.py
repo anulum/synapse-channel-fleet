@@ -291,6 +291,9 @@ def _run_doctor(args: argparse.Namespace) -> int:
         ``0`` when every peer is healthy, ``1`` when any peer has a
         warning or is unreachable, ``2`` on bad configuration.
     """
+    if args.credentials_dir is not None and args.config is None:
+        print("error: doctor --credentials-dir requires --config", file=sys.stderr)
+        return 2
     if bool(args.trust_config) != bool(args.federation_store):
         print(
             "error: --trust-config and --federation-store must be used together",

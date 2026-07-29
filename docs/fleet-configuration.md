@@ -134,9 +134,12 @@ The same directory carries the named-licensee licence. If the source is
 
 `credential:NAME` resolves only inside systemd's
 `$CREDENTIALS_DIRECTORY` (or the explicit `--credentials-dir` used by
-`config validate`). It cannot contain a slash or escape that directory. The
-unit argv contains only the non-secret config path; it has no token-bearing
-environment file or expanded token argument.
+`config validate` and config-backed runtime/readiness commands). It cannot
+contain a slash or escape that directory. `doctor --credentials-dir` requires
+`--config`; an unconfigured diagnosis rejects the directory instead of
+silently ignoring its credential authority. The unit argv contains only the
+non-secret config path; it has no token-bearing environment file or expanded
+token argument.
 
 systemd snapshots `LoadCredential=` data when the unit starts. Replace the
 owner-only source and restart the service to activate a systemd-managed token.

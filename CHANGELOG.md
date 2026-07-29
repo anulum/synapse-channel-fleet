@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Require `doctor --credentials-dir` to be paired with `--config`. An
+  unconfigured diagnosis now fails before file access or transport instead of
+  silently ignoring the selected systemd credential authority.
+
 - Reject configured-readiness-only health options in semantic-only state mode.
   `--credentials-dir` and an explicitly supplied `--max-status-age` now fail
   before retained state is read instead of being silently ignored by a green

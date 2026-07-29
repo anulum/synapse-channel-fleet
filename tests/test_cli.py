@@ -1513,6 +1513,35 @@ def test_doctor_bad_config_exits_two(tmp_path, capsys):
     assert "unavailable" in capsys.readouterr().err
 
 
+def test_doctor_rejects_credentials_directory_without_config_before_diagnosis(
+    tmp_path, monkeypatch, capsys
+):
+    async def fail_diagnosis(**_kwargs):
+        pytest.fail("doctor must not diagnose after a credential-mode error")
+
+    monkeypatch.setattr(cli, "diagnose", fail_diagnosis)
+
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "hub-b=ws://127.0.0.1:9",
+            "--credentials-dir",
+            "/definitely/missing/credentials",
+            "--json",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err == "error: doctor --credentials-dir requires --config\n"
+
+
 def test_doctor_unsafe_token_file_exits_two(tmp_path, capsys):
     config = _doctor_fleet_config(tmp_path, [("hub-b", "ws://peer:8876", "token-b-value")])
     (tmp_path / "hub-b.token").chmod(0o644)
