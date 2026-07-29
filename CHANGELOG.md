@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Make `synapse-fleet doctor` require the trust config and federation store in
+  both directions. A store-only invocation now fails before file access or
+  transport instead of silently ignoring the operator's federation authority;
+  help and NAT/proxy guidance expose the paired contract.
+
 - Preserve Core 0.99.18 content-bound task parents and payload-free board
   conflicts through journal retention. Version-two checkpoints retain the
   latest snapshot per hub/task plus the available causal-parent closure,

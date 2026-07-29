@@ -145,12 +145,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="absolute peer clock skew, in seconds, past which the doctor warns",
     )
     doctor.add_argument(
-        "--federation-store", default=None, help="federation store file for peering checks"
+        "--federation-store",
+        default=None,
+        help="federation store file; must be paired with --trust-config",
     )
     doctor.add_argument(
         "--trust-config",
         default=None,
-        help="operator trust config; pinned peers are probed through their pinned certificate",
+        help=(
+            "operator trust config; must be paired with --federation-store; pinned peers "
+            "are probed through their pinned certificate"
+        ),
     )
     doctor.add_argument("--json", action="store_true", help="raw JSON output")
 

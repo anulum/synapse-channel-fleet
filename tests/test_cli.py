@@ -1083,7 +1083,14 @@ async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkey
     assert await probe("127.0.0.1", 8890) == 456.0
 
 
-def test_doctor_trust_config_requires_store(tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("flag", "filename"),
+    [
+        ("--trust-config", "trust.json"),
+        ("--federation-store", "federation.json"),
+    ],
+)
+def test_doctor_trust_inputs_must_be_paired(tmp_path, capsys, flag, filename):
     code = cli.main(
         [
             "doctor",
@@ -1093,12 +1100,14 @@ def test_doctor_trust_config_requires_store(tmp_path, capsys):
             "fleet-a",
             "--peer",
             "hub-b=wss://127.0.0.1:8890",
-            "--trust-config",
-            str(tmp_path / "trust.json"),
+            flag,
+            str(tmp_path / filename),
         ]
     )
     assert code == 2
-    assert "requires --federation-store" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "--trust-config and --federation-store must be used together" in captured.err
+    assert captured.out == ""
 
 
 def test_doctor_bad_trust_config_exits_two(tmp_path, capsys):

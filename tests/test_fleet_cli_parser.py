@@ -103,5 +103,8 @@ def test_doctor_token_help_marks_it_deprecated(capsys):
     with pytest.raises(SystemExit):
         build_parser().parse_args(["doctor", "--help"])
     help_text = capsys.readouterr().out
-    assert "deprecated inline bearer token (process-visible; use" in help_text
-    assert "--config token_file)" in help_text
+    normalized = " ".join(help_text.split())
+    assert "deprecated inline bearer token (process-visible; use" in normalized
+    assert "--config token_file)" in normalized
+    assert "federation store file; must be paired with" in normalized
+    assert "operator trust config; must be paired with --federation-store" in normalized
