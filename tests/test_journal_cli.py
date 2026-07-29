@@ -9,6 +9,8 @@
 
 import json
 
+import pytest
+
 from journal_test_support import cursor_path, event, journal_path, segment_paths
 from synapse_fleet import cli
 from synapse_fleet.journal_policy import JournalPolicy
@@ -187,3 +189,30 @@ def test_verify_rejects_an_unsafe_explicit_peer_id(tmp_path, capsys):
 
     assert _command("verify", state, "--peer", "../escape") == 1
     assert "peer_id must match" in capsys.readouterr().err
+    assert not state.exists()
+
+
+@pytest.mark.parametrize(
+    ("action", "extra"),
+    [
+        ("verify", []),
+        ("repair-cursor", []),
+        ("prune", ["--before-checkpoint"]),
+    ],
+)
+def test_explicit_absent_peer_is_rejected_before_state_creation(tmp_path, capsys, action, extra):
+    state = tmp_path / action
+
+    assert _command(action, state, *extra, "--peer", "absent") == 1
+    assert capsys.readouterr().err == "error: Fleet state has no retained peer: 'absent'\n"
+    assert not state.exists()
+
+
+@pytest.mark.parametrize("action", ["verify", "prune"])
+def test_duplicate_peer_selectors_are_rejected_before_state_creation(tmp_path, capsys, action):
+    state = tmp_path / action
+    extra = ["--before-checkpoint"] if action == "prune" else []
+
+    assert _command(action, state, *extra, "--peer", "hub-b", "--peer", "hub-b") == 1
+    assert capsys.readouterr().err == "error: journal --peer contains duplicate id 'hub-b'\n"
+    assert not state.exists()

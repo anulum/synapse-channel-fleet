@@ -140,6 +140,12 @@ synapse-fleet journal repair-cursor \
   --peer hubB --json
 ```
 
+Every explicit `--peer` selector must name one peer already represented by the
+retained cursor, journal, or segment state. Unsafe, duplicate, and absent peer
+ids fail before the command creates or locks a mutable journal layout. Omit the
+selector from `journal verify` or `journal prune` to operate on all retained
+peers.
+
 The command re-verifies the journal under the writer lock, moves only an ahead
 cursor backward to the verified tail, durably replaces the cursor, and verifies
 the postcondition. It never truncates, rewrites, or deletes a journal event. A

@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Reject unsafe, duplicate, or absent explicit journal peer selectors before
+  mutable state construction. Verification and repair no longer invent a
+  healthy cursor-zero report for a peer without retained evidence.
+
 - Reject duplicate legacy `sync run --peer` ids before warning, licence or
   trust reads, durable-state creation, and transport. Two endpoints can no
   longer reach daemon construction under one journal identity.

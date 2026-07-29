@@ -23,7 +23,7 @@ from synapse_fleet.journal_merkle import (
 )
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
-from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_journal import PeerJournal, _validate_peer_id
 
 
 def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
@@ -150,6 +150,21 @@ def _render_prune_reports(reports: list[PruneReport], *, as_json: bool) -> None:
         print(report.render())
 
 
+def _explicit_peer_ids(args: argparse.Namespace) -> list[str] | None:
+    """Validate and normalize state-backed explicit peer selectors."""
+    selected = getattr(args, "peer", None)
+    if selected is None:
+        return None
+    peer_ids = selected if isinstance(selected, list) else [selected]
+    seen: set[str] = set()
+    for peer_id in peer_ids:
+        _validate_peer_id(peer_id)
+        if peer_id in seen:
+            raise ValueError(f"journal --peer contains duplicate id {peer_id!r}")
+        seen.add(peer_id)
+    return peer_ids
+
+
 def run_journal_command(args: argparse.Namespace) -> int:
     """Run one journal verification or repair action.
 
@@ -181,6 +196,17 @@ def run_journal_command(args: argparse.Namespace) -> int:
         if args.journal_action == "source-merkle":
             return run_source_merkle_command(args)
 
+        selected_peer_ids = _explicit_peer_ids(args)
+        if selected_peer_ids is not None:
+            retained_peer_ids = set(PeerJournal(args.state_dir, create=False).peers())
+            missing_peer_ids = [
+                peer_id for peer_id in selected_peer_ids if peer_id not in retained_peer_ids
+            ]
+            if missing_peer_ids:
+                if args.journal_action == "merkle":
+                    raise ValueError(f"peer {missing_peer_ids[0]!r} has no durable mirror")
+                rendered = ", ".join(repr(peer_id) for peer_id in missing_peer_ids)
+                raise ValueError(f"Fleet state has no retained peer: {rendered}")
         journal = PeerJournal(args.state_dir)
         if args.journal_action == "verify":
             peer_ids = journal.peers() if args.peer is None else args.peer
