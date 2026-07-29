@@ -299,6 +299,11 @@ def _run_doctor(args: argparse.Namespace) -> int:
             for peer_id, uri in args.peer
         ]
         tls_prober = _trust_dispatching_prober(links, trust)
+        peer_domain_ids = (
+            None
+            if trust is None
+            else {link.peer_id: trust.snapshot_for(link.peer_id).peer.domain_id for link in links}
+        )
     except (ValueError, FleetTrustError, FleetConfigError, TokenSourceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -310,6 +315,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 state_dir=args.state_dir,
                 fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
                 federation_store=args.federation_store,
+                peer_domain_ids=peer_domain_ids,
                 tls_prober=tls_prober,
                 max_clock_skew_seconds=args.max_clock_skew,
             )

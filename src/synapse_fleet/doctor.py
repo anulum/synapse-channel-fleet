@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import ssl
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -259,6 +259,7 @@ async def diagnose(
     state_dir: str | Path,
     fetcher_factory: Callable[[PeerLink], EventFetcher],
     federation_store: str | Path | None = None,
+    peer_domain_ids: Mapping[str, str] | None = None,
     tls_prober: TlsProber | None = None,
     clock: Callable[[], float] = time.time,
     monotonic: Callable[[], float] = time.monotonic,
@@ -278,6 +279,10 @@ async def diagnose(
         Builds the probe fetcher per link (probes use a bounded limit).
     federation_store : str | Path | None
         Optional federation store file; enables peering-state checks.
+    peer_domain_ids : Mapping[str, str] | None
+        Optional validated mapping from Fleet peer aliases to federation
+        domain ids. When supplied, a missing alias remains unknown instead of
+        being inferred from the URI or silently treated as a domain id.
     tls_prober : TlsProber | None
         Certificate expiry prober for ``wss://`` peers; defaults to the
         real TLS handshake against the system trust store. Findings from
@@ -378,7 +383,11 @@ async def diagnose(
 
         peering_state: str | None = None
         if records is not None:
-            peering_state = _peering_state(records.get(link.peer_id), now)
+            domain_id = (
+                link.peer_id if peer_domain_ids is None else peer_domain_ids.get(link.peer_id)
+            )
+            record = None if domain_id is None else records.get(domain_id)
+            peering_state = _peering_state(record, now)
             if peering_state != "active":
                 warnings.append(f"peering {peering_state}")
 

@@ -868,7 +868,7 @@ def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     assert [p["peer_id"] for p in status["peers"]] == ["hub-b", "hub-c"]
 
 
-def _pinned_setup(tmp_path, *, expires_at=None):
+def _pinned_setup(tmp_path, *, expires_at=None, peer_id="hub-b", domain_id="hub-b"):
     """Build a matching certificate, federation store, and trust config."""
     import subprocess  # nosec B404
 
@@ -908,7 +908,7 @@ def _pinned_setup(tmp_path, *, expires_at=None):
     )
     pin = certificate_sha256_pin(certfile)
     peer = FederationPeer(
-        domain_id="hub-b",
+        domain_id=domain_id,
         namespaces=frozenset({"PROJ"}),
         certificate_pins=frozenset({pin}),
         signing_key_ids=frozenset({"key-b"}),
@@ -931,8 +931,8 @@ def _pinned_setup(tmp_path, *, expires_at=None):
             {
                 "version": 1,
                 "peers": {
-                    "hub-b": {
-                        "domain_id": "hub-b",
+                    peer_id: {
+                        "domain_id": domain_id,
                         "namespace": "PROJ",
                         "signing_key_ids": ["key-b"],
                         "certfiles": [str(certfile)],
@@ -1154,6 +1154,51 @@ def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_tr
     )
     assert probed == [("127.0.0.1", 8890)]
     assert code in (0, 1)
+
+
+def test_doctor_maps_fleet_alias_to_federation_domain(
+    tmp_path, monkeypatch, fake_transport, capsys
+):
+    from synapse_fleet import live_trust_fetcher
+
+    fake_transport["events"] = []
+    _certfile, store, trust_path = _pinned_setup(
+        tmp_path, peer_id="operator-alias", domain_id="hub-b"
+    )
+
+    def fake_pinned_prober(_certificate_pem, **_kwargs):
+        async def probe(_host, _port):
+            return 1e12
+
+        return probe
+
+    def fake_pinned_fetcher(_uri, **_kwargs):
+        async def fetch(_after_seq):
+            return []
+
+        return fetch
+
+    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
+    monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_pinned_fetcher)
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--local-id",
+            "fleet-a",
+            "--peer",
+            "operator-alias=wss://127.0.0.1:8890",
+            "--federation-store",
+            str(store),
+            "--trust-config",
+            str(trust_path),
+            "--json",
+        ]
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert report["peers"][0]["peering_state"] == "active"
 
 
 def test_doctor_parser_carries_the_clock_skew_threshold():

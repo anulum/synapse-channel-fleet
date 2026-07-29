@@ -332,6 +332,39 @@ async def test_unknown_peer_in_store_is_warned(tmp_path):
     assert report.peers[0].peering_state == "unknown-peer"
 
 
+@pytest.mark.parametrize(
+    ("revoked", "expires_at", "expected"),
+    [
+        (False, NOW + 86400.0, "active"),
+        (True, None, "revoked"),
+        (False, NOW - 1.0, "expired"),
+    ],
+)
+async def test_peering_state_uses_validated_alias_to_domain_mapping(
+    tmp_path, revoked, expires_at, expected
+):
+    store = _store(tmp_path, revoked=revoked, expires_at=expires_at)
+    report = await _diagnose(
+        tmp_path,
+        links=[PeerLink(peer_id="operator-alias", uri="ws://peer:8876")],
+        fetcher_factory=_reachable_fetcher(0),
+        federation_store=store,
+        peer_domain_ids={"operator-alias": "hub-b"},
+    )
+    assert report.peers[0].peering_state == expected
+
+
+async def test_explicit_domain_mapping_does_not_fallback_for_missing_alias(tmp_path):
+    store = _store(tmp_path, expires_at=NOW + 86400.0)
+    report = await _diagnose(
+        tmp_path,
+        fetcher_factory=_reachable_fetcher(0),
+        federation_store=store,
+        peer_domain_ids={},
+    )
+    assert report.peers[0].peering_state == "unknown-peer"
+
+
 def test_not_after_from_cert_parses_and_tolerates_missing():
     assert not_after_from_cert({"notAfter": "Oct  1 14:26:21 2026 GMT"}) == pytest.approx(
         1790864781.0

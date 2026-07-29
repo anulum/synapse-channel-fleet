@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Make `synapse-fleet doctor` classify configured peer aliases through their
+  validated federation domain ids. Pinned sync and doctor now agree when an
+  operator-facing peer id differs from the domain-keyed federation store;
+  missing mappings remain `unknown-peer`, and revocation stays fail-closed.
+
 - Normalize source-distribution member order, ownership, modes, and timestamps,
   plus gzip metadata, against the commit `SOURCE_DATE_EPOCH`. Supply-chain CI
   now builds the raw sdist outside the artifact directory and emits a safe,
