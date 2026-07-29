@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +24,91 @@ from synapse_fleet.safe_input_files import (
     read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
+
+
+class _FakeWindowsFunction:
+    def __init__(self, implementation: Callable[..., object]) -> None:
+        self._implementation = implementation
+        self.argtypes: list[object] | None = None
+        self.restype: object | None = None
+
+    def __call__(self, *args: object) -> object:
+        return self._implementation(*args)
+
+
+def _install_fake_windows_file_api(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    transfer: Callable[[int, int], int],
+    failure: str | None = None,
+) -> tuple[list[tuple[object, ...]], list[int]]:
+    resolved_path = r"\\?\C:\Fleet\input.json"
+    create_calls: list[tuple[object, ...]] = []
+    closed_handles: list[int] = []
+
+    def create_file(*args: object) -> int | None:
+        create_calls.append(args)
+        if failure == "create":
+            return None
+        return 97
+
+    def get_information(
+        _handle: object,
+        _information_class: object,
+        information: object,
+        _size: object,
+    ) -> int:
+        if failure == "information":
+            return 0
+        information._obj.FileAttributes = 0x80  # type: ignore[attr-defined]
+        return 1
+
+    def get_final_path(
+        _handle: object,
+        buffer: object,
+        _size: object,
+        _flags: object,
+    ) -> int:
+        if buffer is None:
+            if failure == "size":
+                return 0
+            return len(resolved_path) + 1
+        if failure == "resolved":
+            return 0
+        if failure == "grown":
+            return len(resolved_path) + 1
+        buffer.value = resolved_path  # type: ignore[attr-defined]
+        return len(resolved_path)
+
+    def close_handle(handle: object) -> int:
+        closed_handles.append(int(handle))
+        return 1
+
+    kernel32 = SimpleNamespace(
+        CreateFileW=_FakeWindowsFunction(create_file),
+        GetFileInformationByHandleEx=_FakeWindowsFunction(get_information),
+        GetFinalPathNameByHandleW=_FakeWindowsFunction(get_final_path),
+        CloseHandle=_FakeWindowsFunction(close_handle),
+    )
+    monkeypatch.setattr(
+        ctypes,
+        "WinDLL",
+        lambda name, *, use_last_error: kernel32,
+        raising=False,
+    )
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    monkeypatch.setattr(
+        ctypes,
+        "WinError",
+        lambda code: OSError(code, f"simulated Win32 error {code}"),
+        raising=False,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "msvcrt",
+        SimpleNamespace(open_osfhandle=transfer),
+    )
+    return create_calls, closed_handles
 
 
 def test_windows_owner_validator_resolves_product_core_capability(
@@ -174,9 +262,109 @@ def test_windows_branch_delegates_to_native_held_handle_open(
     assert calls == [path]
 
 
+def test_windows_native_open_uses_read_only_nondelete_sharing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transfers: list[tuple[int, int]] = []
+
+    def transfer(handle: int, flags: int) -> int:
+        transfers.append((handle, flags))
+        return 41
+
+    create_calls, closed_handles = _install_fake_windows_file_api(
+        monkeypatch,
+        transfer=transfer,
+    )
+
+    descriptor = safe_input_files._open_windows_nofollow_descriptor(Path(r"C:\Fleet\input.json"))
+
+    assert descriptor == 41
+    assert len(create_calls) == 1
+    create = create_calls[0]
+    assert create[1] == 0x80000000  # GENERIC_READ
+    assert create[2] == 0x00000001  # FILE_SHARE_READ; write/delete are withheld
+    assert int(create[5]) & 0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT
+    assert int(create[5]) & 0x02000000  # FILE_FLAG_BACKUP_SEMANTICS
+    assert transfers == [(97, os.O_RDONLY | getattr(os, "O_BINARY", 0))]
+    assert closed_handles == []  # CRT descriptor owns the transferred handle
+
+
+def test_windows_native_open_closes_handle_when_crt_transfer_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reject_transfer(_handle: int, _flags: int) -> int:
+        raise OSError("injected CRT transfer refusal")
+
+    _create_calls, closed_handles = _install_fake_windows_file_api(
+        monkeypatch,
+        transfer=reject_transfer,
+    )
+
+    with pytest.raises(OSError, match="injected CRT transfer refusal"):
+        safe_input_files._open_windows_nofollow_descriptor(Path(r"C:\Fleet\input.json"))
+
+    assert closed_handles == [97]
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_closed"),
+    [
+        ("create", []),
+        ("information", [97]),
+        ("size", [97]),
+        ("resolved", [97]),
+        ("grown", [97]),
+    ],
+)
+def test_windows_native_open_failure_paths_close_untransferred_handle(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected_closed: list[int],
+) -> None:
+    _create_calls, closed_handles = _install_fake_windows_file_api(
+        monkeypatch,
+        transfer=lambda _handle, _flags: 41,
+        failure=failure,
+    )
+
+    with pytest.raises(OSError):
+        safe_input_files._open_windows_nofollow_descriptor(Path(r"C:\Fleet\input.json"))
+
+    assert closed_handles == expected_closed
+
+
+def test_owner_only_reader_enforces_exact_mode_and_single_link(tmp_path: Path) -> None:
+    path = tmp_path / "credential.pem"
+    path.write_bytes(b"private-material")
+    path.chmod(0o600)
+
+    with pytest.raises(UnsafeInputFileError, match="mode must be 0400"):
+        read_owner_only_file_nofollow(
+            path,
+            label="client key",
+            expected_posix_mode=0o400,
+        )
+    assert (
+        read_owner_only_file_nofollow(
+            path,
+            label="client key",
+            expected_posix_mode=0o600,
+        )
+        == b"private-material"
+    )
+
+    alias = tmp_path / "credential-alias.pem"
+    os.link(path, alias)
+    with pytest.raises(UnsafeInputFileError, match="exactly one link"):
+        read_owner_only_file_nofollow(
+            path,
+            label="client key",
+            require_single_link=True,
+        )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires native Windows reparse-point support")
 def test_windows_native_reader_refuses_leaf_and_parent_symlinks(tmp_path: Path) -> None:
-    if os.name != "nt":
-        return
     real_parent = tmp_path / "real-parent"
     real_parent.mkdir()
     target = real_parent / "input.bin"
