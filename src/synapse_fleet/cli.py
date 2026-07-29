@@ -50,7 +50,7 @@ from synapse_fleet.doctor import (
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
-from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
+from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import (
     FleetHealthError,
     build_configured_fleet_health,
@@ -214,19 +214,47 @@ def _trust_dispatching_prober(
     return _probe
 
 
-def _doctor_token_sources(args: argparse.Namespace) -> dict[str, TokenSource]:
-    """Resolve validated per-peer token sources from the versioned config.
+def _doctor_config(args: argparse.Namespace) -> FleetConfig | None:
+    """Load the optional versioned doctor configuration."""
+    if args.config is None:
+        return None
+    return load_fleet_config(args.config, credentials_directory=args.credentials_dir)
+
+
+def _validate_doctor_config_binding(args: argparse.Namespace, config: FleetConfig | None) -> None:
+    """Bind explicit doctor coordinates to the versioned credential authority."""
+    if config is None:
+        return
+    if args.local_id != config.local_id:
+        raise FleetConfigError("doctor local_id disagrees with --config")
+    if Path(args.state_dir).expanduser().absolute() != config.state_dir.absolute():
+        raise FleetConfigError("doctor state_dir disagrees with --config")
+    configured_peers = {peer.peer_id: peer.uri for peer in config.peers}
+    seen: set[str] = set()
+    for peer_id, uri in args.peer:
+        if peer_id in seen:
+            raise FleetConfigError(f"doctor --peer contains duplicate id {peer_id!r}")
+        seen.add(peer_id)
+        configured_uri = configured_peers.get(peer_id)
+        if configured_uri is None:
+            raise FleetConfigError(f"doctor peer {peer_id!r} is absent from --config")
+        if uri != configured_uri:
+            raise FleetConfigError(f"doctor peer {peer_id!r} URI disagrees with --config")
+
+
+def _doctor_token_sources(config: FleetConfig | None) -> dict[str, TokenSource]:
+    """Resolve validated per-peer token sources from one bound config.
 
     Parameters
     ----------
-    args : argparse.Namespace
-        Parsed ``doctor`` arguments.
+    config : FleetConfig | None
+        Bound versioned configuration, or ``None`` for the legacy surface.
 
     Returns
     -------
     dict[str, TokenSource]
         File-backed token source per configured peer id; empty without
-        ``--config``. A configured source always wins over the deprecated
+        a config. A configured source always wins over the deprecated
         global ``--token`` for its peer.
 
     Raises
@@ -236,9 +264,8 @@ def _doctor_token_sources(args: argparse.Namespace) -> dict[str, TokenSource]:
     TokenSourceError
         If a configured token file is missing or unsafe.
     """
-    if args.config is None:
+    if config is None:
         return {}
-    config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
     sources: dict[str, TokenSource] = {}
     for peer in config.peers:
         if peer.token_file is None:
@@ -275,7 +302,9 @@ def _run_doctor(args: argparse.Namespace) -> int:
             trust = FederationTrust.load(
                 federation_store=args.federation_store, trust_config=args.trust_config
             )
-        token_sources = _doctor_token_sources(args)
+        config = _doctor_config(args)
+        _validate_doctor_config_binding(args, config)
+        token_sources = _doctor_token_sources(config)
         if args.token is not None:
             print(
                 "warning: doctor --token is deprecated (process-visible); "

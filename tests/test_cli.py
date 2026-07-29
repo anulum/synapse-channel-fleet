@@ -1349,6 +1349,51 @@ def test_doctor_config_gives_each_peer_its_own_token(tmp_path, monkeypatch, caps
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.parametrize(
+    ("local_id", "state_suffix", "peers", "message"),
+    [
+        ("fleet-other", "state", ("hub-b=ws://peer-b:8876",), "local_id disagrees"),
+        ("fleet-a", "other-state", ("hub-b=ws://peer-b:8876",), "state_dir disagrees"),
+        ("fleet-a", "state", ("hub-b=ws://substituted:8876",), "URI disagrees"),
+        ("fleet-a", "state", ("hub-other=ws://peer-b:8876",), "is absent"),
+        (
+            "fleet-a",
+            "state",
+            ("hub-b=ws://peer-b:8876", "hub-b=ws://peer-b:8876"),
+            "duplicate id",
+        ),
+    ],
+)
+def test_doctor_config_refuses_crosswired_runtime_coordinates(
+    tmp_path, monkeypatch, capsys, local_id, state_suffix, peers, message
+):
+    seen = _token_capturing_transport(monkeypatch)
+    config = _doctor_fleet_config(
+        tmp_path,
+        [("hub-b", "ws://peer-b:8876", "token-b-value")],
+    )
+
+    peer_args = [item for peer in peers for item in ("--peer", peer)]
+    code = cli.main(
+        [
+            "doctor",
+            "--state-dir",
+            str(tmp_path / state_suffix),
+            "--local-id",
+            local_id,
+            *peer_args,
+            "--config",
+            str(config),
+        ]
+    )
+
+    assert code == 2
+    assert seen == {}
+    error = capsys.readouterr().err
+    assert message in error
+    assert "token-b-value" not in error
+
+
 def test_doctor_config_token_file_wins_over_deprecated_token(tmp_path, monkeypatch, capsys):
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(
