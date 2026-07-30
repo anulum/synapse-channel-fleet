@@ -38,6 +38,7 @@ ZERO = {
 
 def test_status_is_absent_before_first_forward(tmp_path):
     assert read_forward_status(tmp_path) is None
+    assert read_forward_status(tmp_path / "missing") is None
 
 
 def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path):
@@ -157,6 +158,14 @@ def test_unreadable_status_path_fails_closed(tmp_path):
         read_forward_status(tmp_path)
 
 
+def test_reader_requires_platform_nofollow_support(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, ZERO)
+    monkeypatch.delattr(claim_forward_status.os, "O_NOFOLLOW")
+
+    with pytest.raises(ForwardStatusError, match="status no-follow open is unavailable"):
+        read_forward_status(tmp_path)
+
+
 def test_lock_requires_platform_nofollow_support(tmp_path, monkeypatch):
     monkeypatch.delattr(claim_forward_status.os, "O_NOFOLLOW")
 
@@ -227,15 +236,92 @@ def test_status_metadata_failure_is_bounded(tmp_path, monkeypatch):
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_text("{}", encoding="utf-8")
     path.chmod(0o600)
-    original_stat = os.stat
+    original_fstat = os.fstat
 
-    def refuse_metadata(path, **kwargs):
-        if path == FORWARD_STATUS_NAME:
+    def refuse_metadata(descriptor):
+        target = os.readlink(f"/proc/self/fd/{descriptor}")
+        if target.endswith(FORWARD_STATUS_NAME):
             raise PermissionError("metadata denied")
-        return original_stat(path, **kwargs)
+        return original_fstat(descriptor)
 
-    monkeypatch.setattr(claim_forward_status.os, "stat", refuse_metadata)
+    monkeypatch.setattr(claim_forward_status.os, "fstat", refuse_metadata)
     with pytest.raises(ForwardStatusError, match="unreadable"):
+        read_forward_status(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "replacement, message",
+    [
+        ({"st_uid": -1}, "wrong owner"),
+        ({"st_mode": stat.S_IFREG | 0o640}, "mode must be 0600"),
+    ],
+)
+def test_status_reader_refuses_unsafe_descriptor_metadata(
+    tmp_path, monkeypatch, replacement, message
+):
+    record_forward_metrics(tmp_path, ZERO)
+    real_fstat = os.fstat
+
+    def invalid_status_metadata(descriptor):
+        metadata = real_fstat(descriptor)
+        target = os.readlink(f"/proc/self/fd/{descriptor}")
+        if not target.endswith(FORWARD_STATUS_NAME):
+            return metadata
+        fields = {
+            name: getattr(metadata, name)
+            for name in (
+                "st_mode",
+                "st_nlink",
+                "st_uid",
+                "st_dev",
+                "st_ino",
+                "st_size",
+                "st_mtime_ns",
+                "st_ctime_ns",
+            )
+        }
+        fields.update(replacement)
+        return SimpleNamespace(**fields)
+
+    monkeypatch.setattr(claim_forward_status.os, "fstat", invalid_status_metadata)
+
+    with pytest.raises(ForwardStatusError, match=message):
+        read_forward_status(tmp_path)
+
+
+def test_status_reader_detects_growth_beyond_metadata_bound(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, ZERO)
+    real_read = os.read
+    reads = 0
+
+    def growing_read(descriptor, amount):
+        nonlocal reads
+        target = os.readlink(f"/proc/self/fd/{descriptor}")
+        if not target.endswith(FORWARD_STATUS_NAME):
+            return real_read(descriptor, amount)
+        reads += 1
+        return b"x" * amount if reads == 1 else b"x"
+
+    monkeypatch.setattr(claim_forward_status.os, "read", growing_read)
+
+    with pytest.raises(ForwardStatusError, match="exceeds"):
+        read_forward_status(tmp_path)
+
+
+def test_status_reader_detects_metadata_change_during_read(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, ZERO)
+    real_identity = claim_forward_status._status_identity
+    calls = 0
+
+    def changing_identity(metadata):
+        nonlocal calls
+        calls += 1
+        identity = real_identity(metadata)
+        return identity if calls == 1 else (*identity[:-1], identity[-1] + 1)
+
+    monkeypatch.setattr(claim_forward_status, "_status_identity", changing_identity)
+
+    with pytest.raises(ForwardStatusError, match="changed while it was being read"):
         read_forward_status(tmp_path)
 
 
@@ -264,6 +350,9 @@ def test_public_writer_refuses_invalid_lock_descriptor_metadata(
 
     def invalid_metadata(descriptor):
         metadata = real_fstat(descriptor)
+        target = os.readlink(f"/proc/self/fd/{descriptor}")
+        if not target.endswith(".claim-forward-status.lock"):
+            return metadata
         fields = {
             "st_mode": metadata.st_mode,
             "st_nlink": metadata.st_nlink,
@@ -445,13 +534,65 @@ def test_pre_replace_file_sync_failure_preserves_prior_status(tmp_path, monkeypa
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
 
 
+def test_temporary_open_failure_is_bounded_and_cleans_by_descriptor(tmp_path, monkeypatch):
+    prior = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
+    real_open = os.open
+
+    def refuse_temporary(path, flags, mode=0o777, *, dir_fd=None):
+        if isinstance(path, str) and path.startswith(f".{FORWARD_STATUS_NAME}."):
+            raise PermissionError("temporary open refused")
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(claim_forward_status.os, "open", refuse_temporary)
+
+    with pytest.raises(ForwardStatusError, match="unwritable"):
+        record_forward_metrics(
+            tmp_path,
+            {**ZERO, "forwarded": 1},
+            clock=lambda: 2.0,
+        )
+
+    assert read_forward_status(tmp_path) == prior
+    assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+
+
 def test_failed_directory_sync_reports_visible_commit_ambiguity(tmp_path, monkeypatch):
     def fail_sync(_path):
         raise OSError("storage refused sync")
 
-    monkeypatch.setattr(claim_forward_status, "_sync_directory", fail_sync)
+    monkeypatch.setattr(claim_forward_status, "_sync_directory_descriptor", fail_sync)
     with pytest.raises(ForwardStatusCommitAmbiguousError, match="do not retry blindly"):
         record_forward_metrics(tmp_path, ZERO)
 
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
     assert read_forward_status(tmp_path)["counters"] == ZERO
+
+
+def test_path_swap_cannot_separate_status_write_from_locked_directory(tmp_path, monkeypatch):
+    root = tmp_path / "state"
+    redirected = tmp_path / "redirected"
+    redirected.mkdir(mode=0o700)
+    moved = tmp_path / "locked-original"
+    real_write = claim_forward_status._write_unlocked
+
+    def swap_then_write(directory_descriptor, document):
+        root.rename(moved)
+        root.symlink_to(redirected, target_is_directory=True)
+        return real_write(directory_descriptor, document)
+
+    monkeypatch.setattr(claim_forward_status, "_write_unlocked", swap_then_write)
+
+    result = record_forward_metrics(
+        root,
+        {**ZERO, "forwarded": 1},
+        clock=lambda: 1.0,
+    )
+
+    assert result["counters"]["forwarded"] == 1
+    assert root.is_symlink()
+    assert sorted(path.name for path in moved.iterdir()) == [
+        ".claim-forward-status.lock",
+        FORWARD_STATUS_NAME,
+    ]
+    assert list(redirected.iterdir()) == []
+    assert read_forward_status(moved) == result

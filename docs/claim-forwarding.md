@@ -121,6 +121,9 @@ synapse-fleet forward status \
 The status writer tightens the state directory to `0700`, opens a verified
 owner-only regular lock without following links, uses an owner-only temporary
 file, performs file `fsync`, atomic replacement, and directory `fsync`.
+One held no-follow owner-directory descriptor binds the lock, status read,
+temporary creation, replacement, cleanup, and directory sync to the same inode;
+replacing the configured path cannot redirect the write away from its lock.
 Lock acquisition failures use the stable status-error boundary. If explicit
 unlock fails, successful descriptor close remains the POSIX release operation;
 a close failure reports that the status may already have committed.

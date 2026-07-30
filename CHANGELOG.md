@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Bind claim-forward status locking, reads, temporary creation, replacement,
+  cleanup, and directory synchronization to one held no-follow owner-directory
+  descriptor. A concurrent state-path replacement can no longer redirect the
+  status write away from the directory whose lock is held.
+
 - Distinguish pre-replacement claim-status write failures from post-replacement
   directory-durability ambiguity. Library callers receive an explicit
   commit-ambiguous error, while the CLI warns and preserves the claim verdict's

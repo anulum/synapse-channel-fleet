@@ -13,8 +13,8 @@ import fcntl
 import json
 import math
 import os
+import secrets
 import stat
-import tempfile
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -22,10 +22,6 @@ from typing import Any, cast
 
 from synapse_fleet.journal_atomic import ensure_owner_directory, open_owner_directory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.safe_input_files import (
-    UnsafeInputFileError,
-    read_owner_only_file_nofollow,
-)
 
 FORWARD_STATUS_VERSION = 1
 FORWARD_STATUS_NAME = "claim-forward-status.json"
@@ -126,6 +122,76 @@ def _decode_status(raw: bytes) -> dict[str, Any]:
     }
 
 
+def _status_identity(metadata: os.stat_result) -> tuple[int, ...]:
+    """Return metadata fields that must remain stable during a status read."""
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_uid,
+        stat.S_IMODE(metadata.st_mode),
+        metadata.st_nlink,
+        metadata.st_size,
+        metadata.st_mtime_ns,
+        metadata.st_ctime_ns,
+    )
+
+
+def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
+    """Read strict status relative to one held owner-directory descriptor."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow:
+        raise ForwardStatusError("claim-forward status no-follow open is unavailable")
+    flags = os.O_RDONLY | nofollow | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = -1
+    try:
+        descriptor = os.open(FORWARD_STATUS_NAME, flags, dir_fd=directory_descriptor)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise ForwardStatusError(f"claim-forward status is unavailable: {reason}") from None
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ForwardStatusError("claim-forward status must be a regular file")
+        if metadata.st_nlink != 1:
+            raise ForwardStatusError(
+                f"claim-forward status must have exactly one link, found {metadata.st_nlink}"
+            )
+        if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+            raise ForwardStatusError("claim-forward status has the wrong owner")
+        mode = stat.S_IMODE(metadata.st_mode)
+        if mode != 0o600:
+            raise ForwardStatusError(f"claim-forward status mode must be 0600, got {mode:04o}")
+        if metadata.st_size > MAX_FORWARD_STATUS_BYTES:
+            raise ForwardStatusError(
+                f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
+            )
+        chunks: list[bytes] = []
+        total = 0
+        while total <= MAX_FORWARD_STATUS_BYTES:
+            chunk = os.read(descriptor, MAX_FORWARD_STATUS_BYTES + 1 - total)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > MAX_FORWARD_STATUS_BYTES:
+            raise ForwardStatusError(
+                f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
+            )
+        if _status_identity(metadata) != _status_identity(os.fstat(descriptor)):
+            raise ForwardStatusError("claim-forward status changed while it was being read")
+    except ForwardStatusError:
+        raise
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise ForwardStatusError(f"claim-forward status is unreadable: {reason}") from None
+    finally:
+        os.close(descriptor)
+    return _decode_status(raw)
+
+
 def _read_unlocked(path: Path) -> dict[str, Any] | None:
     """Read strict status without acquiring its sibling lock."""
     try:
@@ -139,28 +205,12 @@ def _read_unlocked(path: Path) -> dict[str, Any] | None:
     if directory_descriptor is None:
         return None
     try:
-        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise ForwardStatusError(f"claim-forward status is unreadable: {reason}") from None
+        return _read_from_directory(directory_descriptor)
     finally:
         os.close(directory_descriptor)
-    try:
-        raw = read_owner_only_file_nofollow(
-            path,
-            label="claim-forward status",
-            max_bytes=MAX_FORWARD_STATUS_BYTES,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except UnsafeInputFileError as exc:
-        raise ForwardStatusError(str(exc)) from None
-    return _decode_status(raw)
 
 
-def _open_lock(root: Path) -> int:
+def _open_lock(directory_descriptor: int) -> int:
     """Open and verify the owner-only regular status lock without following links."""
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
@@ -168,7 +218,12 @@ def _open_lock(root: Path) -> int:
         raise ForwardStatusError("claim-forward status lock no-follow open is unavailable")
     descriptor = -1
     try:
-        descriptor = os.open(root / _LOCK_NAME, flags | nofollow, 0o600)
+        descriptor = os.open(
+            _LOCK_NAME,
+            flags | nofollow,
+            0o600,
+            dir_fd=directory_descriptor,
+        )
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise ForwardStatusError("claim-forward status lock must be a regular file")
@@ -201,13 +256,9 @@ def _close_lock(descriptor: int, *, acquired: bool) -> None:
         ) from None
 
 
-def _sync_directory(path: Path) -> None:
-    """Fsync the directory containing a replaced status file."""
-    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+def _sync_directory_descriptor(directory_descriptor: int) -> None:
+    """Fsync the held directory containing the replaced status file."""
+    os.fsync(directory_descriptor)
 
 
 def _encode_status(document: Mapping[str, object]) -> bytes:
@@ -223,27 +274,51 @@ def _encode_status(document: Mapping[str, object]) -> bytes:
     return encoded
 
 
-def _write_unlocked(path: Path, document: Mapping[str, object]) -> None:
-    """Atomically replace one owner-only status and sync its directory."""
+def _write_unlocked(
+    directory_descriptor: int,
+    document: Mapping[str, object],
+) -> None:
+    """Replace status relative to one held directory and sync that directory."""
     encoded = _encode_status(document)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    temporary = Path(temporary_name)
+    temporary = f".{FORWARD_STATUS_NAME}.{secrets.token_hex(16)}.tmp"
+    descriptor = -1
     try:
+        descriptor = os.open(
+            temporary,
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=directory_descriptor,
+        )
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb", closefd=True) as handle:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        temporary.replace(path)
+        descriptor = -1
+        os.replace(
+            temporary,
+            FORWARD_STATUS_NAME,
+            src_dir_fd=directory_descriptor,
+            dst_dir_fd=directory_descriptor,
+        )
+        temporary = ""
     except BaseException:
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
         try:
-            os.close(descriptor)
-        except OSError:
+            os.unlink(temporary, dir_fd=directory_descriptor)
+        except FileNotFoundError:
             pass
-        temporary.unlink(missing_ok=True)
         raise
     try:
-        _sync_directory(path.parent)
+        _sync_directory_descriptor(directory_descriptor)
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__
         raise ForwardStatusCommitAmbiguousError(
@@ -307,10 +382,23 @@ def record_forward_metrics(
     )
 
     root = Path(state_dir)
+    directory_descriptor = -1
     try:
         ensure_owner_directory(root, label="claim-forward status directory")
-        lock_descriptor = _open_lock(root)
+        directory_descriptor = cast(
+            "int",
+            open_owner_directory_nofollow(
+                root,
+                label="claim-forward status directory",
+            ),
+        )
+        lock_descriptor = _open_lock(directory_descriptor)
+    except ForwardStatusError:
+        os.close(directory_descriptor)
+        raise
     except (JournalIntegrityError, OSError) as exc:
+        if directory_descriptor >= 0:
+            os.close(directory_descriptor)
         reason = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
         raise ForwardStatusError(
             f"claim-forward status directory is unavailable: {reason}"
@@ -325,8 +413,7 @@ def record_forward_metrics(
                 f"claim-forward status lock is unavailable: {reason}"
             ) from None
         lock_acquired = True
-        path = root / FORWARD_STATUS_NAME
-        existing = _read_unlocked(path)
+        existing = _read_from_directory(directory_descriptor)
         current = (
             {name: 0 for name in _COUNTERS}
             if existing is None
@@ -342,10 +429,13 @@ def record_forward_metrics(
             "counters": counters,
         }
         try:
-            _write_unlocked(path, document)
+            _write_unlocked(directory_descriptor, document)
         except OSError as exc:
             reason = exc.strerror or type(exc).__name__
             raise ForwardStatusError(f"claim-forward status is unwritable: {reason}") from None
         return document
     finally:
-        _close_lock(lock_descriptor, acquired=lock_acquired)
+        try:
+            _close_lock(lock_descriptor, acquired=lock_acquired)
+        finally:
+            os.close(directory_descriptor)
