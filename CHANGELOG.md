@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Stabilize claim-forward status lock acquisition and release failures. A
+  refused explicit unlock no longer reports a false write failure when closing
+  the descriptor successfully releases the lock; close failure explicitly
+  reports that the status may already be committed.
+
 - Bound claim-forward counters to JSON's exact interoperable integer range on
   delta input, cumulative addition, and status read. Differently configured
   Python runtimes can no longer write under-byte-limit counters that peers or

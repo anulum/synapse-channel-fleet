@@ -163,6 +163,65 @@ def test_lock_requires_platform_nofollow_support(tmp_path, monkeypatch):
         record_forward_metrics(tmp_path, ZERO)
 
 
+def test_lock_acquisition_failure_is_a_stable_precommit_error(tmp_path, monkeypatch):
+    def refuse_lock(_descriptor, operation):
+        if operation == claim_forward_status.fcntl.LOCK_EX:
+            raise PermissionError("lock acquisition refused")
+        raise AssertionError("unlock attempted without acquisition")
+
+    monkeypatch.setattr(claim_forward_status.fcntl, "flock", refuse_lock)
+
+    with pytest.raises(ForwardStatusError, match="lock is unavailable"):
+        record_forward_metrics(tmp_path, ZERO)
+
+    assert not (tmp_path / FORWARD_STATUS_NAME).exists()
+
+
+def test_unlock_failure_uses_descriptor_close_and_does_not_false_fail(tmp_path, monkeypatch):
+    real_flock = claim_forward_status.fcntl.flock
+
+    def refuse_explicit_unlock(descriptor, operation):
+        if operation == claim_forward_status.fcntl.LOCK_UN:
+            raise PermissionError("lock release refused")
+        return real_flock(descriptor, operation)
+
+    monkeypatch.setattr(claim_forward_status.fcntl, "flock", refuse_explicit_unlock)
+
+    first = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
+    second = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 2.0)
+
+    assert first["counters"]["forwarded"] == 1
+    assert second["counters"]["forwarded"] == 2
+    assert read_forward_status(tmp_path) == second
+
+
+def test_lock_close_failure_is_stable_and_commit_ambiguous(tmp_path, monkeypatch):
+    real_open_lock = claim_forward_status._open_lock
+    real_close = claim_forward_status.os.close
+    lock_descriptor = -1
+    injected = False
+
+    def remember_lock(root):
+        nonlocal lock_descriptor
+        lock_descriptor = real_open_lock(root)
+        return lock_descriptor
+
+    def fail_lock_close(descriptor):
+        nonlocal injected
+        real_close(descriptor)
+        if descriptor == lock_descriptor and not injected:
+            injected = True
+            raise OSError("lock close refused")
+
+    monkeypatch.setattr(claim_forward_status, "_open_lock", remember_lock)
+    monkeypatch.setattr(claim_forward_status.os, "close", fail_lock_close)
+
+    with pytest.raises(ForwardStatusError, match="status may already be committed"):
+        record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
+
+    assert read_forward_status(tmp_path)["counters"]["forwarded"] == 1
+
+
 def test_status_metadata_failure_is_bounded(tmp_path, monkeypatch):
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_text("{}", encoding="utf-8")

@@ -180,6 +180,23 @@ def _open_lock(root: Path) -> int:
         raise
 
 
+def _close_lock(descriptor: int, *, acquired: bool) -> None:
+    """Release one lock, using successful descriptor close as the fallback."""
+    if acquired:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        except OSError:
+            pass
+    try:
+        os.close(descriptor)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        ambiguity = "; status may already be committed" if acquired else ""
+        raise ForwardStatusError(
+            f"claim-forward status lock could not be closed: {reason}{ambiguity}"
+        ) from None
+
+
 def _sync_directory(path: Path) -> None:
     """Fsync the directory containing a replaced status file."""
     descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -278,8 +295,16 @@ def record_forward_metrics(
         raise ForwardStatusError(
             f"claim-forward status directory is unavailable: {reason}"
         ) from None
+    lock_acquired = False
     try:
-        fcntl.flock(lock_descriptor, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock_descriptor, fcntl.LOCK_EX)
+        except OSError as exc:
+            reason = exc.strerror or type(exc).__name__
+            raise ForwardStatusError(
+                f"claim-forward status lock is unavailable: {reason}"
+            ) from None
+        lock_acquired = True
         path = root / FORWARD_STATUS_NAME
         existing = _read_unlocked(path)
         current = (
@@ -303,7 +328,4 @@ def record_forward_metrics(
             raise ForwardStatusError(f"claim-forward status is unwritable: {reason}") from None
         return document
     finally:
-        try:
-            fcntl.flock(lock_descriptor, fcntl.LOCK_UN)
-        finally:
-            os.close(lock_descriptor)
+        _close_lock(lock_descriptor, acquired=lock_acquired)

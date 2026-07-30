@@ -121,6 +121,9 @@ synapse-fleet forward status \
 The status writer tightens the state directory to `0700`, opens a verified
 owner-only regular lock without following links, uses an owner-only temporary
 file, performs file `fsync`, atomic replacement, and directory `fsync`.
+Lock acquisition failures use the stable status-error boundary. If explicit
+unlock fails, successful descriptor close remains the POSIX release operation;
+a close failure reports that the status may already have committed.
 Counter deltas are JSON-encoded and bounded before state construction; the
 exact accumulated document is bounded again before replacement. Status reads
 use the same 65,536-byte bound, are stable and no-follow, and reject duplicate
