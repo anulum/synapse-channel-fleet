@@ -86,6 +86,12 @@ held root. Replacing the configured state path, including replacing it and then
 restoring it before the transaction returns, cannot redirect any of those
 writes into the replacement tree.
 
+Peer discovery uses bounded descriptor-relative enumeration under one held
+owner state root as well. Journal leaves, cursor leaves, and peer segment
+directories therefore contribute identities from one root generation. Matching
+journal or cursor names must be regular leaves, peer segment entries must be
+owner-only directories, and each directory refuses more than 4,097 entries.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

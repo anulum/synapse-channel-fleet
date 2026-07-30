@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -53,6 +54,9 @@ from synapse_fleet.journal_storage import (
 
 _PEER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
+MAX_JOURNAL_DIRECTORY_ENTRIES = 4_097
+"""Largest bounded peer directory, including the journal segment root."""
+
 __all__ = [
     "JournalIntegrityError",
     "JournalLockError",
@@ -79,6 +83,51 @@ def _validate_peer_id(peer_id: str) -> None:
         raise ValueError(
             f"peer_id must match [A-Za-z0-9][A-Za-z0-9._-]* (max 128), got {peer_id!r}"
         )
+
+
+def _bounded_directory_names(directory_descriptor: int, *, label: str) -> list[str]:
+    """Enumerate one held directory without admitting an unbounded entry set."""
+    names: list[str] = []
+    try:
+        with os.scandir(directory_descriptor) as entries:
+            for entry in entries:
+                names.append(entry.name)
+                if len(names) > MAX_JOURNAL_DIRECTORY_ENTRIES:
+                    raise JournalIntegrityError(
+                        f"{label} exceeds the {MAX_JOURNAL_DIRECTORY_ENTRIES}-entry safety bound"
+                    )
+    except JournalIntegrityError:
+        raise
+    except OSError as exc:
+        raise JournalIntegrityError(f"{label} is unreadable: {exc}") from exc
+    return names
+
+
+def _peer_leaf_names(
+    directory_descriptor: int,
+    *,
+    suffix: str,
+    label: str,
+) -> set[str]:
+    """Return peer ids from regular matching leaves beneath a held directory."""
+    peers: set[str] = set()
+    for name in _bounded_directory_names(directory_descriptor, label=label):
+        if not name.endswith(suffix):
+            continue
+        peer_id = name[: -len(suffix)]
+        _validate_peer_id(peer_id)
+        try:
+            metadata = os.stat(
+                name,
+                dir_fd=directory_descriptor,
+                follow_symlinks=False,
+            )
+        except OSError as exc:
+            raise JournalIntegrityError(f"{label} entry {name!r} is unreadable: {exc}") from exc
+        if not stat.S_ISREG(metadata.st_mode):
+            raise JournalIntegrityError(f"{label} contains unexpected entry {name!r}")
+        peers.add(peer_id)
+    return peers
 
 
 class PeerJournal:
@@ -223,24 +272,98 @@ class PeerJournal:
         list[str]
             Peer identifiers represented by either durable surface.
         """
-        journal_peers = {path.stem for path in self._journal_dir.glob("*.jsonl")}
-        cursor_peers = {path.stem for path in self._cursor_dir.glob("*.cursor")}
-        segment_peers: set[str] = set()
-        if not self._segment_root.exists() and not self._segment_root.is_symlink():
-            segment_entries = []
-        else:
-            try:
-                segment_entries = list(self._segment_root.iterdir())
-            except OSError as exc:
-                raise JournalIntegrityError(f"journal segment root is unreadable: {exc}") from exc
-        for entry in segment_entries:
-            if not entry.is_dir():
-                raise JournalIntegrityError(
-                    f"journal segment root contains unexpected entry {entry.name!r}"
+        root_descriptor = open_owner_directory_nofollow(
+            self._root,
+            label="Fleet state directory",
+            missing_ok=True,
+        )
+        if root_descriptor is None:
+            return []
+        journal_descriptor = -1
+        cursor_descriptor = -1
+        segment_root_descriptor = -1
+        try:
+            opened_journal = open_owner_subdirectory_nofollow(
+                root_descriptor,
+                "journal",
+                label="peer-journal directory",
+                missing_ok=True,
+            )
+            if opened_journal is not None:
+                journal_descriptor = opened_journal
+                opened_segment_root = open_owner_subdirectory_nofollow(
+                    journal_descriptor,
+                    "segments",
+                    label="journal segment root",
+                    missing_ok=True,
                 )
-            _validate_peer_id(entry.name)
-            segment_peers.add(entry.name)
-        return sorted(journal_peers | cursor_peers | segment_peers)
+                if opened_segment_root is not None:
+                    segment_root_descriptor = opened_segment_root
+            opened_cursor = open_owner_subdirectory_nofollow(
+                root_descriptor,
+                "cursor",
+                label="peer-cursor directory",
+                missing_ok=True,
+            )
+            if opened_cursor is not None:
+                cursor_descriptor = opened_cursor
+            journal_peers = (
+                _peer_leaf_names(
+                    journal_descriptor,
+                    suffix=".jsonl",
+                    label="peer-journal directory",
+                )
+                if journal_descriptor >= 0
+                else set()
+            )
+            cursor_peers = (
+                _peer_leaf_names(
+                    cursor_descriptor,
+                    suffix=".cursor",
+                    label="peer-cursor directory",
+                )
+                if cursor_descriptor >= 0
+                else set()
+            )
+            segment_peers: set[str] = set()
+            if segment_root_descriptor >= 0:
+                for name in _bounded_directory_names(
+                    segment_root_descriptor,
+                    label="journal segment root",
+                ):
+                    _validate_peer_id(name)
+                    try:
+                        metadata = os.stat(
+                            name,
+                            dir_fd=segment_root_descriptor,
+                            follow_symlinks=False,
+                        )
+                    except OSError as exc:
+                        raise JournalIntegrityError(
+                            f"journal segment root entry {name!r} is unreadable: {exc}"
+                        ) from exc
+                    if not stat.S_ISDIR(metadata.st_mode):
+                        raise JournalIntegrityError(
+                            f"journal segment root contains unexpected entry {name!r}"
+                        )
+                    segment_descriptor = open_owner_subdirectory_nofollow(
+                        segment_root_descriptor,
+                        name,
+                        label=f"segment directory for {name!r}",
+                    )
+                    if segment_descriptor is None:  # pragma: no cover - missing_ok is false
+                        raise AssertionError("required peer segment directory was not opened")
+                    os.close(segment_descriptor)
+                    segment_peers.add(name)
+            return sorted(journal_peers | cursor_peers | segment_peers)
+        finally:
+            if segment_root_descriptor >= 0:
+                os.close(segment_root_descriptor)
+            if cursor_descriptor >= 0:
+                os.close(cursor_descriptor)
+            if journal_descriptor >= 0:
+                os.close(journal_descriptor)
+            os.close(root_descriptor)
 
     def segment_state(self, peer_id: str, *, recover: bool = True) -> SegmentState:
         """Return the strictly verified segment chain and active suffix.

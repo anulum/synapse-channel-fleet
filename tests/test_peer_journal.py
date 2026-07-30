@@ -77,6 +77,45 @@ def test_read_events_stays_on_one_state_root_generation(tmp_path, monkeypatch, a
 
 
 @pytest.mark.parametrize("aba_restore", [False, True])
+def test_peer_enumeration_stays_on_one_state_root_generation(
+    tmp_path,
+    monkeypatch,
+    aba_restore,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    displaced_replacement = tmp_path / "displaced-replacement"
+    original = PeerJournal(state)
+    other = PeerJournal(replacement)
+    original.append_events("validated-original", [event(1)])
+    other.append_events("replacement-other", [event(9)])
+    real_names = peer_journal_module._bounded_directory_names
+    calls = 0
+
+    def names_then_swap(directory_descriptor, *, label):
+        nonlocal calls
+        result = real_names(directory_descriptor, label=label)
+        calls += 1
+        if calls == 1:
+            state.rename(original_tree)
+            replacement.rename(state)
+        elif calls == 2 and aba_restore:
+            state.rename(displaced_replacement)
+            original_tree.rename(state)
+        return result
+
+    monkeypatch.setattr(peer_journal_module, "_bounded_directory_names", names_then_swap)
+
+    assert original.peers() == ["validated-original"]
+
+    replacement_root = displaced_replacement if aba_restore else state
+    with monkeypatch.context() as patch:
+        patch.setattr(peer_journal_module, "_bounded_directory_names", real_names)
+        assert PeerJournal(replacement_root).peers() == ["replacement-other"]
+
+
+@pytest.mark.parametrize("aba_restore", [False, True])
 @pytest.mark.parametrize("seal", [False, True])
 def test_append_stays_on_validated_state_root_through_optional_seal(
     tmp_path,
@@ -205,15 +244,102 @@ def test_peer_enumeration_rejects_unexpected_and_unreadable_segment_entries(
         journal.peers()
     unexpected.unlink()
 
-    original_iterdir = type(segment_root).iterdir
+    real_names = peer_journal_module._bounded_directory_names
 
-    def fail_segment_listing(candidate):
-        if candidate == segment_root:
-            raise PermissionError("injected segment listing refusal")
-        return original_iterdir(candidate)
+    def fail_segment_listing(directory_descriptor, *, label):
+        if label == "journal segment root":
+            raise JournalIntegrityError("journal segment root is unreadable: injected refusal")
+        return real_names(directory_descriptor, label=label)
 
-    monkeypatch.setattr(type(segment_root), "iterdir", fail_segment_listing)
+    monkeypatch.setattr(peer_journal_module, "_bounded_directory_names", fail_segment_listing)
     with pytest.raises(JournalIntegrityError, match="segment root is unreadable"):
+        journal.peers()
+
+
+def test_peer_enumeration_bounds_entries_and_rejects_matching_symlink(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    cursor_dir = state / "cursor"
+    (cursor_dir / "one.tmp").write_bytes(b"")
+    (cursor_dir / "two.tmp").write_bytes(b"")
+    cursor_descriptor = os.open(cursor_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        monkeypatch.setattr(peer_journal_module, "MAX_JOURNAL_DIRECTORY_ENTRIES", 1)
+        with pytest.raises(JournalIntegrityError, match="entry safety bound"):
+            peer_journal_module._bounded_directory_names(
+                cursor_descriptor,
+                label="peer-cursor directory",
+            )
+    finally:
+        os.close(cursor_descriptor)
+
+    monkeypatch.setattr(peer_journal_module, "MAX_JOURNAL_DIRECTORY_ENTRIES", 4_097)
+    victim = tmp_path / "victim.cursor"
+    victim.write_text("0", encoding="ascii")
+    (cursor_dir / "linked.cursor").symlink_to(victim)
+    with pytest.raises(JournalIntegrityError, match="unexpected entry"):
+        journal.peers()
+
+
+def test_peer_enumeration_maps_listing_and_matching_leaf_stat_failures(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    cursor = state / "cursor" / "hub-b.cursor"
+    cursor.write_text("0", encoding="ascii")
+    cursor.chmod(0o600)
+    real_scandir = peer_journal_module.os.scandir
+
+    def fail_scandir(candidate):
+        if isinstance(candidate, int):
+            raise OSError("injected listing refusal")
+        return real_scandir(candidate)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(peer_journal_module.os, "scandir", fail_scandir)
+        with pytest.raises(JournalIntegrityError, match="injected listing refusal"):
+            journal.peers()
+
+    real_stat = peer_journal_module.os.stat
+
+    def fail_cursor_stat(candidate, **kwargs):
+        if candidate == "hub-b.cursor":
+            raise OSError("injected leaf stat refusal")
+        return real_stat(candidate, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(peer_journal_module.os, "stat", fail_cursor_stat)
+        with pytest.raises(JournalIntegrityError, match="injected leaf stat refusal"):
+            journal.peers()
+
+
+@pytest.mark.parametrize("surface", ["journal", "cursor"])
+def test_peer_enumeration_supports_bounded_partial_read_only_layouts(tmp_path, surface):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    child = state / surface
+    child.mkdir(mode=0o700)
+    suffix = ".jsonl" if surface == "journal" else ".cursor"
+    leaf = child / f"hub-b{suffix}"
+    leaf.write_bytes(b"")
+    leaf.chmod(0o600)
+
+    assert PeerJournal(state, create=False).peers() == ["hub-b"]
+
+
+def test_peer_enumeration_maps_segment_entry_stat_failure(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    segment = state / "journal" / "segments" / "hub-b"
+    segment.mkdir(mode=0o700)
+    real_stat = peer_journal_module.os.stat
+
+    def fail_segment_stat(candidate, **kwargs):
+        if candidate == "hub-b" and kwargs.get("dir_fd") is not None:
+            raise OSError("injected segment stat refusal")
+        return real_stat(candidate, **kwargs)
+
+    monkeypatch.setattr(peer_journal_module.os, "stat", fail_segment_stat)
+    with pytest.raises(JournalIntegrityError, match="injected segment stat refusal"):
         journal.peers()
 
 

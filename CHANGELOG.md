@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Enumerate journal, cursor, and segment peer identities through bounded held
+  directory descriptors beneath one owner-validated state root. Whole-root
+  replacement can no longer synthesize a peer set from different state
+  generations, and matching non-regular leaves fail closed.
+
 - Keep peer append, cursor replacement, and optional segment sealing beneath
   the same owner-validated state-root descriptor used for preflight. Persistent
   whole-root replacement and ABA restoration can no longer redirect a
