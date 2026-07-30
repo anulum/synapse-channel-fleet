@@ -68,6 +68,11 @@ bounded owner-only leaf read and stable metadata recheck. Replacing a configured
 path with a different ordinary owner directory therefore cannot crosswire a
 validated manifest, checkpoint, prune plan, or status snapshot.
 
+The active journal and cursor readers apply the same rule: leaf presence and
+bounded content are obtained beneath one held owner-directory descriptor, so a
+same-owner parent replacement cannot redirect evidence or its resume marker
+between validation and content read.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

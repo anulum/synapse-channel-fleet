@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Retain validated journal and cursor parent descriptors through their bounded
+  owner-only leaf reads. Same-owner directory replacement can no longer
+  crosswire active evidence bytes or the corresponding resume marker.
+
 - Keep each validated metadata parent descriptor through the bounded owner-only
   leaf read. Same-owner directory replacement can no longer crosswire status,
   manifest, checkpoint, or prune-plan snapshots after directory validation.

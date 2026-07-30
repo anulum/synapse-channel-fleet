@@ -157,6 +157,34 @@ def test_active_journal_refuses_redirected_parent(tmp_path):
     assert target.read_bytes() == b"original\n"
 
 
+def test_active_journal_read_stays_bound_to_validated_parent_during_swap(
+    tmp_path,
+    monkeypatch,
+):
+    journal_dir = tmp_path / "journal"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    journal_dir.mkdir(mode=0o700)
+    replacement.mkdir(mode=0o700)
+    path = journal_dir / "hub-b.jsonl"
+    path.write_bytes(b"validated-original")
+    path.chmod(0o600)
+    replacement_path = replacement / path.name
+    replacement_path.write_bytes(b"replacement-other")
+    replacement_path.chmod(0o600)
+    real_read = journal_storage.read_owner_only_file_at
+
+    def swap_then_read(parent_descriptor, name, **kwargs):
+        journal_dir.rename(original)
+        replacement.rename(journal_dir)
+        return real_read(parent_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(journal_storage, "read_owner_only_file_at", swap_then_read)
+
+    assert journal_storage.read_journal(path, "hub-b") == b"validated-original"
+    assert path.read_bytes() == b"replacement-other"
+
+
 def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path):
     state = tmp_path / "state"
     journal_dir = state / "journal"
@@ -366,6 +394,11 @@ def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path):
     with pytest.raises(JournalIntegrityError, match="exceeds"):
         read_cursor(path, "hub-b")
 
+    path.write_bytes(b"\xff")
+    path.chmod(0o600)
+    with pytest.raises(JournalIntegrityError, match="unreadable"):
+        read_cursor(path, "hub-b")
+
     path.unlink()
     cursor_dir.rmdir()
     redirected = tmp_path / "redirected"
@@ -376,3 +409,28 @@ def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path):
     with pytest.raises(JournalIntegrityError, match="cannot persist cursor"):
         replace_cursor(path, "hub-b", 8)
     assert list(redirected.iterdir()) == []
+
+
+def test_cursor_read_stays_bound_to_validated_parent_during_swap(tmp_path, monkeypatch):
+    cursor_dir = tmp_path / "cursor"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    cursor_dir.mkdir(mode=0o700)
+    replacement.mkdir(mode=0o700)
+    path = cursor_dir / "hub-b.cursor"
+    path.write_text("7", encoding="ascii")
+    path.chmod(0o600)
+    replacement_path = replacement / path.name
+    replacement_path.write_text("99", encoding="ascii")
+    replacement_path.chmod(0o600)
+    real_read = journal_storage.read_owner_only_file_at
+
+    def swap_then_read(parent_descriptor, name, **kwargs):
+        cursor_dir.rename(original)
+        replacement.rename(cursor_dir)
+        return real_read(parent_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(journal_storage, "read_owner_only_file_at", swap_then_read)
+
+    assert read_cursor(path, "hub-b") == 7
+    assert path.read_text(encoding="ascii") == "99"

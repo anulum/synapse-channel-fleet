@@ -21,7 +21,7 @@ from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
-    read_owner_only_file_nofollow,
+    read_owner_only_file_at,
 )
 
 _CURSOR_PATTERN = re.compile(r"^[0-9]+$")
@@ -153,14 +153,9 @@ def read_journal(path: Path, peer_id: str) -> bytes:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         if not _owner_file_exists(parent_descriptor, path.name):
             return b""
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
-    finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
-    try:
-        return read_owner_only_file_nofollow(
-            path,
+        return read_owner_only_file_at(
+            parent_descriptor,
+            path.name,
             label=f"journal for {peer_id!r}",
             max_bytes=MAX_ACTIVE_JOURNAL_BYTES,
             expected_posix_mode=0o600,
@@ -168,6 +163,11 @@ def read_journal(path: Path, peer_id: str) -> bytes:
         )
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+    except OSError as exc:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+    finally:
+        if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
+            os.close(parent_descriptor)
 
 
 def read_cursor(path: Path, peer_id: str) -> int:
@@ -195,21 +195,24 @@ def read_cursor(path: Path, peer_id: str) -> int:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         if not _owner_file_exists(parent_descriptor, path.name):
             return 0
-    except OSError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
-    finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
-    try:
-        encoded = read_owner_only_file_nofollow(
-            path,
+        encoded = read_owner_only_file_at(
+            parent_descriptor,
+            path.name,
             label=f"cursor file for {peer_id!r}",
             max_bytes=MAX_CURSOR_BYTES,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    except OSError as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    finally:
+        if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
+            os.close(parent_descriptor)
+    try:
         raw = encoded.decode("ascii")
-    except (UnicodeError, UnsafeInputFileError) as exc:
+    except UnicodeError as exc:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
     if _CURSOR_PATTERN.fullmatch(raw) is None:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}")
