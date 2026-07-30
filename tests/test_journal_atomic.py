@@ -134,6 +134,32 @@ def test_atomic_replace_failure_preserves_original_and_cleans_temporary(tmp_path
     assert list(tmp_path.glob(".checkpoint.json.*.tmp")) == []
 
 
+def test_atomic_replace_stays_bound_to_held_directory_during_path_swap(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    original = tmp_path / "original"
+    redirect = tmp_path / "redirect"
+    redirect.mkdir(mode=0o700)
+    path = state / "manifest.json"
+    real_write_all = journal_atomic._write_all
+
+    def swap_then_write(descriptor, data):
+        state.rename(original)
+        state.symlink_to(redirect, target_is_directory=True)
+        real_write_all(descriptor, data)
+
+    monkeypatch.setattr(journal_atomic, "_write_all", swap_then_write)
+
+    atomic_replace_bytes(path, b"new\n", label="manifest")
+
+    assert (original / "manifest.json").read_bytes() == b"new\n"
+    assert list(original.glob(".manifest.json.*.tmp")) == []
+    assert list(redirect.iterdir()) == []
+
+
 def test_seal_rename_and_unlink_use_real_filesystem_boundaries(tmp_path):
     source_dir = tmp_path / "active"
     destination_dir = tmp_path / "segments"

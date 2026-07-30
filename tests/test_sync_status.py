@@ -131,6 +131,27 @@ def test_writer_is_owner_only_and_replaces_a_temporary_symlink_without_following
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+def test_writer_refuses_state_directory_swap_before_shared_replace(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    original = tmp_path / "original"
+    redirect = tmp_path / "redirect"
+    redirect.mkdir(mode=0o700)
+    real_atomic_replace = sync_status_module.atomic_replace_bytes
+
+    def swap_then_replace(path, data, *, label):
+        state.rename(original)
+        state.symlink_to(redirect, target_is_directory=True)
+        real_atomic_replace(path, data, label=label)
+
+    monkeypatch.setattr(sync_status_module, "atomic_replace_bytes", swap_then_replace)
+
+    with pytest.raises(JournalIntegrityError, match="path component is not a directory"):
+        write_status(state, _snapshot())
+
+    assert list(original.iterdir()) == []
+    assert list(redirect.iterdir()) == []
+
+
 @pytest.mark.parametrize(
     "raw, message",
     [

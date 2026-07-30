@@ -57,6 +57,12 @@ the active file into the peer's segment directory, changes it to owner-read-only
 mode, and atomically replaces the checksummed manifest. Checkpoint creation
 force seals a non-empty suffix before recording its chain proof.
 
+Shared metadata replacements for manifests, checkpoints, prune plans, and
+operator status hold one no-follow, owner-validated parent-directory descriptor
+from temporary-file creation through replacement, cleanup, and directory fsync.
+A concurrent rename or symlink substitution of the configured state path cannot
+redirect those writes into a different directory.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

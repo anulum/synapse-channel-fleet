@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Bind shared atomic metadata temporary creation, replacement, cleanup, and
+  directory synchronization to one held no-follow owner-directory descriptor.
+  Concurrent state-path replacement can no longer redirect status, manifest,
+  checkpoint, or prune-plan writes into another owner directory.
+
 - Map claim-forward status-file and held-directory descriptor close failures to
   stable errors. A directory close failure after successful replacement now
   preserves explicit commit ambiguity instead of leaking raw `OSError` and

@@ -12,12 +12,18 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import secrets
 import stat
-import tempfile
 from pathlib import Path
 
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_storage import _sync_directory, _sync_file, _write_all
+from synapse_fleet.journal_storage import (
+    _replace,
+    _sync_directory,
+    _sync_file,
+    _sync_parent_descriptor,
+    _write_all,
+)
 
 _DIRECTORY_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 """Immutable platform capability used by secure directory traversal."""
@@ -174,7 +180,7 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
 
 
 def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
-    """Atomically replace one owner-only metadata file and fsync its directory.
+    """Atomically replace metadata through one held owner-directory descriptor.
 
     Parameters
     ----------
@@ -191,30 +197,52 @@ def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
         If temporary creation, write, fsync, replacement, or directory fsync
         fails. Unique temporary files are removed on failure.
     """
-    descriptor = -1
+    directory_descriptor = -1
+    file_descriptor = -1
     temporary: str | None = None
     try:
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            dir=path.parent,
+        opened_directory = open_owner_directory_nofollow(
+            path.parent,
+            label=f"{label} directory",
         )
-        os.fchmod(descriptor, 0o600)
-        _write_all(descriptor, data)
-        _sync_file(descriptor)
-        os.close(descriptor)
-        descriptor = -1
-        os.replace(temporary, path)
+        if opened_directory is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required metadata directory was not opened")
+        directory_descriptor = opened_directory
+        temporary = f".{path.name}.{secrets.token_hex(16)}.tmp"
+        flags = (
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | _DIRECTORY_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        )
+        file_descriptor = os.open(
+            temporary,
+            flags,
+            0o600,
+            dir_fd=directory_descriptor,
+        )
+        os.fchmod(file_descriptor, 0o600)
+        _write_all(file_descriptor, data)
+        _sync_file(file_descriptor)
+        os.close(file_descriptor)
+        file_descriptor = -1
+        _replace(
+            temporary,
+            path.name,
+            directory_descriptor,
+            directory_descriptor,
+        )
         temporary = None
-        _sync_directory(path.parent)
+        _sync_parent_descriptor(directory_descriptor)
     except OSError as exc:
         raise JournalIntegrityError(f"cannot persist {label}: {exc}") from exc
     finally:
-        if descriptor >= 0:
-            os.close(descriptor)
+        if file_descriptor >= 0:
+            with contextlib.suppress(OSError):
+                os.close(file_descriptor)
         if temporary is not None:
             with contextlib.suppress(OSError):
-                os.unlink(temporary)
+                os.unlink(temporary, dir_fd=directory_descriptor)
+        if directory_descriptor >= 0:
+            with contextlib.suppress(OSError):
+                os.close(directory_descriptor)
 
 
 def durable_rename(source: Path, destination: Path, *, label: str) -> None:
