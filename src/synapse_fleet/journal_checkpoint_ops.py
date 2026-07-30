@@ -9,9 +9,9 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Protocol
 
 from synapse_channel.core.multihub_merge import HubEvent
@@ -20,8 +20,8 @@ from synapse_channel.core.persistence import StoredEvent
 from synapse_fleet.journal_checkpoint import (
     CheckpointPeer,
     JournalCheckpoint,
-    load_checkpoint,
-    write_checkpoint,
+    load_checkpoint_at,
+    write_checkpoint_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_replay import JournalReplayPlan
@@ -31,25 +31,30 @@ from synapse_fleet.journal_segments import SegmentState
 class CheckpointJournal(Protocol):
     """Filesystem operations required by checkpoint maintenance."""
 
-    @property
-    def state_dir(self) -> str | Path:
-        """Return the state-directory value accepted by checkpoint storage."""
+    def open_checkpoint_root(self) -> int:
+        """Prepare recovery and return one held owner state root."""
         ...
 
-    def peers(self) -> list[str]:
-        """Return every peer represented by durable journal state."""
+    def peers_at(self, state_descriptor: int) -> list[str]:
+        """Return peers beneath one held owner state root."""
         ...
 
-    def segment_state(self, peer_id: str) -> SegmentState:
-        """Return one peer's strictly verified raw journal state."""
+    def segment_state_at(self, state_descriptor: int, peer_id: str) -> SegmentState:
+        """Return one peer state beneath the held root."""
         ...
 
-    def cursor(self, peer_id: str) -> int:
-        """Return one peer's durable cursor."""
+    def cursor_at(self, state_descriptor: int, peer_id: str) -> int:
+        """Return one cursor beneath the held root."""
         ...
 
-    def seal_active(self, peer_id: str, *, force: bool = False) -> SegmentState:
-        """Seal one peer's active suffix when requested."""
+    def seal_active_at(
+        self,
+        state_descriptor: int,
+        peer_id: str,
+        *,
+        force: bool = False,
+    ) -> SegmentState:
+        """Seal one peer beneath the held root."""
         ...
 
 
@@ -108,6 +113,32 @@ def verify_checkpoint_proof(
         )
 
 
+def _verify_checkpoint_at(
+    journal: CheckpointJournal,
+    state_descriptor: int,
+) -> JournalCheckpoint | None:
+    """Verify one checkpoint transaction beneath a held state root."""
+    checkpoint = load_checkpoint_at(state_descriptor)
+    peer_ids = journal.peers_at(state_descriptor)
+    if checkpoint is not None:
+        missing = sorted(set(checkpoint.peers) - set(peer_ids))
+        if missing:
+            raise JournalIntegrityError(
+                "checkpoint peers are missing durable state: " + ", ".join(missing)
+            )
+    for peer_id in peer_ids:
+        state = journal.segment_state_at(state_descriptor, peer_id)
+        cursor = journal.cursor_at(state_descriptor, peer_id)
+        if state.tail != cursor:
+            relation = "behind" if cursor < state.tail else "ahead of"
+            raise JournalIntegrityError(
+                f"cursor {cursor} for {peer_id!r} is {relation} segmented journal tail {state.tail}"
+            )
+        proof = checkpoint.peers.get(peer_id) if checkpoint is not None else None
+        verify_checkpoint_proof(peer_id, state, cursor, proof)
+    return checkpoint
+
+
 def verify_checkpoint(journal: CheckpointJournal) -> JournalCheckpoint | None:
     """Load a checkpoint only when every durable proof still matches.
 
@@ -127,41 +158,33 @@ def verify_checkpoint(journal: CheckpointJournal) -> JournalCheckpoint | None:
         If an entire checkpointed peer vanished, any segment proof fails, or
         a cursor differs from its strictly decoded journal tail.
     """
-    checkpoint = load_checkpoint(journal.state_dir)
-    peer_ids = journal.peers()
-    if checkpoint is not None:
-        missing = sorted(set(checkpoint.peers) - set(peer_ids))
-        if missing:
-            raise JournalIntegrityError(
-                "checkpoint peers are missing durable state: " + ", ".join(missing)
-            )
-    for peer_id in peer_ids:
-        state = journal.segment_state(peer_id)
-        cursor = journal.cursor(peer_id)
-        if state.tail != cursor:
-            relation = "behind" if cursor < state.tail else "ahead of"
-            raise JournalIntegrityError(
-                f"cursor {cursor} for {peer_id!r} is {relation} segmented journal tail {state.tail}"
-            )
-        proof = checkpoint.peers.get(peer_id) if checkpoint is not None else None
-        verify_checkpoint_proof(peer_id, state, cursor, proof)
-    return checkpoint
+    state_descriptor = journal.open_checkpoint_root()
+    try:
+        return _verify_checkpoint_at(journal, state_descriptor)
+    finally:
+        os.close(state_descriptor)
 
 
 def make_replay_plan(journal: CheckpointJournal) -> JournalReplayPlan:
     """Return a verified checkpoint and only the raw suffix after it."""
-    checkpoint = verify_checkpoint(journal)
-    suffixes: dict[str, tuple[StoredEvent, ...]] = {}
-    for peer_id in journal.peers():
-        start = (
-            checkpoint.peers[peer_id].cursor
-            if checkpoint is not None and peer_id in checkpoint.peers
-            else 0
-        )
-        suffixes[peer_id] = tuple(
-            event for event in journal.segment_state(peer_id).events if event.seq > start
-        )
-    return JournalReplayPlan(checkpoint=checkpoint, suffixes=suffixes)
+    state_descriptor = journal.open_checkpoint_root()
+    try:
+        checkpoint = _verify_checkpoint_at(journal, state_descriptor)
+        suffixes: dict[str, tuple[StoredEvent, ...]] = {}
+        for peer_id in journal.peers_at(state_descriptor):
+            start = (
+                checkpoint.peers[peer_id].cursor
+                if checkpoint is not None and peer_id in checkpoint.peers
+                else 0
+            )
+            suffixes[peer_id] = tuple(
+                event
+                for event in journal.segment_state_at(state_descriptor, peer_id).events
+                if event.seq > start
+            )
+        return JournalReplayPlan(checkpoint=checkpoint, suffixes=suffixes)
+    finally:
+        os.close(state_descriptor)
 
 
 def persist_checkpoint(
@@ -183,39 +206,43 @@ def persist_checkpoint(
     JournalCheckpoint
         Persisted checkpoint after an exact read-back verification.
     """
-    previous = verify_checkpoint(journal)
-    peer_ids = journal.peers()
-    for peer_id in peer_ids:
-        journal.seal_active(peer_id, force=True)
+    state_descriptor = journal.open_checkpoint_root()
+    try:
+        previous = _verify_checkpoint_at(journal, state_descriptor)
+        peer_ids = journal.peers_at(state_descriptor)
+        for peer_id in peer_ids:
+            journal.seal_active_at(state_descriptor, peer_id, force=True)
 
-    events: list[HubEvent] = list(previous.anchors) if previous is not None else []
-    proofs: dict[str, CheckpointPeer] = {}
-    for peer_id in peer_ids:
-        state = journal.segment_state(peer_id)
-        cursor = journal.cursor(peer_id)
-        if state.tail != cursor:
-            detail = f"cursor {cursor} differs from tail {state.tail}"
-            raise JournalIntegrityError(f"checkpoint refused for {peer_id!r}: {detail}")
-        prior = previous.peers.get(peer_id) if previous is not None else None
-        verify_checkpoint_proof(peer_id, state, cursor, prior)
-        start = prior.cursor if prior is not None else 0
-        suffix = [event for event in state.events if event.seq > start]
-        events.extend(HubEvent.from_stored(peer_id, event) for event in suffix)
-        proofs[peer_id] = CheckpointPeer(
-            cursor=cursor,
-            base_last_seq=state.manifest.base_last_seq,
-            base_chain_sha256=state.manifest.base_chain_sha256,
-            sealed_last_seq=state.manifest.sealed_last_seq,
-            sealed_chain_sha256=state.manifest.head_chain_sha256,
-            event_count=(prior.event_count if prior is not None else 0) + len(suffix),
+        events: list[HubEvent] = list(previous.anchors) if previous is not None else []
+        proofs: dict[str, CheckpointPeer] = {}
+        for peer_id in peer_ids:
+            state = journal.segment_state_at(state_descriptor, peer_id)
+            cursor = journal.cursor_at(state_descriptor, peer_id)
+            if state.tail != cursor:
+                detail = f"cursor {cursor} differs from tail {state.tail}"
+                raise JournalIntegrityError(f"checkpoint refused for {peer_id!r}: {detail}")
+            prior = previous.peers.get(peer_id) if previous is not None else None
+            verify_checkpoint_proof(peer_id, state, cursor, prior)
+            start = prior.cursor if prior is not None else 0
+            suffix = [event for event in state.events if event.seq > start]
+            events.extend(HubEvent.from_stored(peer_id, event) for event in suffix)
+            proofs[peer_id] = CheckpointPeer(
+                cursor=cursor,
+                base_last_seq=state.manifest.base_last_seq,
+                base_chain_sha256=state.manifest.base_chain_sha256,
+                sealed_last_seq=state.manifest.sealed_last_seq,
+                sealed_chain_sha256=state.manifest.head_chain_sha256,
+                event_count=(prior.event_count if prior is not None else 0) + len(suffix),
+            )
+        checkpoint = JournalCheckpoint.create(
+            created_at=clock(),
+            peers=proofs,
+            events=events,
         )
-    checkpoint = JournalCheckpoint.create(
-        created_at=clock(),
-        peers=proofs,
-        events=events,
-    )
-    write_checkpoint(journal.state_dir, checkpoint)
-    verified = verify_checkpoint(journal)
-    if verified != checkpoint:
-        raise JournalIntegrityError("journal checkpoint postcondition verification failed")
-    return checkpoint
+        write_checkpoint_at(state_descriptor, checkpoint)
+        verified = _verify_checkpoint_at(journal, state_descriptor)
+        if verified != checkpoint:
+            raise JournalIntegrityError("journal checkpoint postcondition verification failed")
+        return checkpoint
+    finally:
+        os.close(state_descriptor)

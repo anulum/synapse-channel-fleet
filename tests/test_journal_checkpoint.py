@@ -20,6 +20,7 @@ from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.task_causality import TASK_CAUSAL_PARENT_FIELD
 
 from synapse_fleet import journal_checkpoint
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow
 from synapse_fleet.journal_checkpoint import (
     MAX_CHECKPOINT_BYTES,
     MAX_OPAQUE_ANCHORS,
@@ -29,6 +30,7 @@ from synapse_fleet.journal_checkpoint import (
     checkpoint_path,
     decode_checkpoint,
     load_checkpoint,
+    load_checkpoint_at,
     write_checkpoint,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -278,6 +280,37 @@ def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert load_checkpoint(tmp_path) == checkpoint
     assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
+
+
+def test_descriptor_relative_checkpoint_load_handles_missing_leaf_and_read_refusal(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    checkpoint_dir = state / "checkpoint"
+    checkpoint_dir.mkdir(parents=True, mode=0o700)
+    state.chmod(0o700)
+    root_descriptor = open_owner_directory_nofollow(
+        state,
+        label="Fleet state directory",
+    )
+    assert root_descriptor is not None
+    try:
+        assert load_checkpoint_at(root_descriptor) is None
+        path = checkpoint_dir / "observed-v2.json"
+        path.write_bytes(b"{}")
+        path.chmod(0o600)
+        monkeypatch.setattr(
+            journal_checkpoint,
+            "read_owner_only_file_at",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                UnsafeInputFileError("injected checkpoint refusal")
+            ),
+        )
+        with pytest.raises(JournalIntegrityError, match="injected checkpoint refusal"):
+            load_checkpoint_at(root_descriptor)
+    finally:
+        os.close(root_descriptor)
 
 
 def test_checkpoint_reader_stays_bound_to_validated_directory_during_swap(

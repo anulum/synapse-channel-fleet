@@ -29,8 +29,11 @@ from synapse_channel.core.task_causality import (
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
+    atomic_replace_bytes_at,
     ensure_owner_directory,
+    ensure_owner_subdirectory,
     open_owner_directory_nofollow,
+    open_owner_subdirectory_nofollow,
 )
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
@@ -478,6 +481,53 @@ def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
 def checkpoint_path(state_dir: str | Path) -> Path:
     """Return the canonical version-two checkpoint path."""
     return Path(state_dir) / "checkpoint" / CHECKPOINT_FILE_NAME
+
+
+def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
+    """Read the checkpoint beneath one held owner state root."""
+    directory_descriptor = open_owner_subdirectory_nofollow(
+        state_descriptor,
+        "checkpoint",
+        label="journal checkpoint directory",
+        missing_ok=True,
+    )
+    if directory_descriptor is None:
+        return None
+    try:
+        os.stat(CHECKPOINT_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            CHECKPOINT_FILE_NAME,
+            label="journal checkpoint",
+            max_bytes=MAX_CHECKPOINT_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except FileNotFoundError:
+        return None
+    except (OSError, UnsafeInputFileError) as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+    finally:
+        os.close(directory_descriptor)
+    return decode_checkpoint(raw)
+
+
+def write_checkpoint_at(state_descriptor: int, checkpoint: JournalCheckpoint) -> None:
+    """Persist one checkpoint beneath a held owner state root."""
+    directory_descriptor = ensure_owner_subdirectory(
+        state_descriptor,
+        "checkpoint",
+        label="journal checkpoint directory",
+    )
+    try:
+        atomic_replace_bytes_at(
+            directory_descriptor,
+            CHECKPOINT_FILE_NAME,
+            checkpoint.to_bytes(),
+            label="journal checkpoint",
+        )
+    finally:
+        os.close(directory_descriptor)
 
 
 def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:

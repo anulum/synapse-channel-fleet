@@ -92,6 +92,13 @@ directories therefore contribute identities from one root generation. Matching
 journal or cursor names must be regular leaves, peer segment entries must be
 owner-only directories, and each directory refuses more than 4,097 entries.
 
+Checkpoint verification, creation, and replay-plan derivation each retain one
+state-root descriptor for their complete transaction. Checkpoint bytes, peer
+selection, raw segment/cursor proofs, forced suffix sealing, checkpoint
+replacement, and final read-back all resolve beneath that root. Retention
+recovery runs before root acquisition; after acquisition, configured-path
+replacement or ABA restoration cannot redirect the checkpoint result.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

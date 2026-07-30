@@ -15,8 +15,9 @@ from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
 
-from journal_test_support import cursor_path, segment_dir, segment_paths
+from journal_test_support import cursor_path, journal_path, segment_dir, segment_paths
 from synapse_fleet import journal_checkpoint_ops
+from synapse_fleet.journal_checkpoint import checkpoint_path
 from synapse_fleet.journal_checkpoint_ops import (
     make_replay_plan,
     persist_checkpoint,
@@ -165,15 +166,15 @@ def test_checkpoint_refuses_concurrent_cursor_change_and_missing_write_postcondi
         "hub-a",
         [StoredEvent(1, 10.0, EventKind.LEDGER_TASK, {"task_id": "t"})],
     )
-    original_cursor = changing.cursor
+    original_cursor = changing.cursor_at
     calls = 0
 
-    def changed_cursor(peer_id):
+    def changed_cursor(state_descriptor, peer_id):
         nonlocal calls
         calls += 1
-        return original_cursor(peer_id) if calls == 1 else 0
+        return original_cursor(state_descriptor, peer_id) if calls == 1 else 0
 
-    monkeypatch.setattr(changing, "cursor", changed_cursor)
+    monkeypatch.setattr(changing, "cursor_at", changed_cursor)
     with pytest.raises(JournalIntegrityError, match="checkpoint refused"):
         persist_checkpoint(changing, clock=lambda: 20.0)
 
@@ -182,6 +183,117 @@ def test_checkpoint_refuses_concurrent_cursor_change_and_missing_write_postcondi
         "hub-a",
         [StoredEvent(1, 10.0, EventKind.LEDGER_TASK, {"task_id": "t"})],
     )
-    monkeypatch.setattr(journal_checkpoint_ops, "write_checkpoint", lambda *_args: None)
+    monkeypatch.setattr(journal_checkpoint_ops, "write_checkpoint_at", lambda *_args: None)
     with pytest.raises(JournalIntegrityError, match="postcondition"):
         persist_checkpoint(unwritten, clock=lambda: 20.0)
+
+
+@pytest.mark.parametrize("aba_restore", [False, True])
+def test_checkpoint_creation_stays_on_one_state_root_generation(
+    tmp_path,
+    monkeypatch,
+    aba_restore,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    displaced_replacement = tmp_path / "displaced-replacement"
+    original = PeerJournal(state)
+    other = PeerJournal(replacement)
+    original.append_events(
+        "hub-a",
+        [StoredEvent(1, 1.0, EventKind.LEDGER_TASK, {"task_id": "t", "source": "original"})],
+    )
+    other.append_events(
+        "hub-a",
+        [
+            StoredEvent(
+                1,
+                1.0,
+                EventKind.LEDGER_TASK,
+                {"task_id": "t", "source": "replacement"},
+            )
+        ],
+    )
+    real_peers_at = original.peers_at
+    calls = 0
+
+    def peers_then_swap(state_descriptor):
+        nonlocal calls
+        result = real_peers_at(state_descriptor)
+        calls += 1
+        if calls == 2:
+            state.rename(original_tree)
+            replacement.rename(state)
+        elif calls == 3 and aba_restore:
+            state.rename(displaced_replacement)
+            original_tree.rename(state)
+        return result
+
+    monkeypatch.setattr(original, "peers_at", peers_then_swap)
+
+    checkpoint = persist_checkpoint(original, clock=lambda: 2.0)
+
+    original_root = state if aba_restore else original_tree
+    replacement_root = displaced_replacement if aba_restore else state
+    assert checkpoint.observed_state["board"]["t"]["source"] == "original"
+    assert checkpoint_path(original_root).exists()
+    assert not checkpoint_path(replacement_root).exists()
+    assert len(segment_paths(original_root, "hub-a")) == 1
+    assert segment_paths(replacement_root, "hub-a") == []
+    assert not journal_path(original_root, "hub-a").exists()
+    assert journal_path(replacement_root, "hub-a").exists()
+
+
+@pytest.mark.parametrize("aba_restore", [False, True])
+def test_checkpoint_verification_stays_on_one_state_root_generation(
+    tmp_path,
+    monkeypatch,
+    aba_restore,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    displaced_replacement = tmp_path / "displaced-replacement"
+    original = PeerJournal(state)
+    other = PeerJournal(replacement)
+    original.append_events(
+        "hub-a",
+        [StoredEvent(1, 1.0, EventKind.LEDGER_TASK, {"task_id": "t", "source": "original"})],
+    )
+    other.append_events(
+        "hub-a",
+        [
+            StoredEvent(
+                1,
+                1.0,
+                EventKind.LEDGER_TASK,
+                {"task_id": "t", "source": "replacement"},
+            )
+        ],
+    )
+    expected = persist_checkpoint(original, clock=lambda: 2.0)
+    persist_checkpoint(other, clock=lambda: 3.0)
+    real_load = journal_checkpoint_ops.load_checkpoint_at
+    real_peers_at = original.peers_at
+    swapped = False
+
+    def load_then_swap(state_descriptor):
+        nonlocal swapped
+        result = real_load(state_descriptor)
+        state.rename(original_tree)
+        replacement.rename(state)
+        swapped = True
+        return result
+
+    def peers_then_restore(state_descriptor):
+        result = real_peers_at(state_descriptor)
+        if aba_restore and swapped:
+            state.rename(displaced_replacement)
+            original_tree.rename(state)
+        return result
+
+    monkeypatch.setattr(journal_checkpoint_ops, "load_checkpoint_at", load_then_swap)
+    monkeypatch.setattr(original, "peers_at", peers_then_restore)
+
+    assert verify_checkpoint(original) == expected

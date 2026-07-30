@@ -264,27 +264,35 @@ class PeerJournal:
                 os.close(cursor_descriptor)
             os.close(root_descriptor)
 
-    def peers(self) -> list[str]:
-        """Return every peer with a journal or cursor file, sorted.
+    def cursor_at(self, state_descriptor: int, peer_id: str) -> int:
+        """Return one cursor beneath a held owner state root."""
+        path = self._cursor_path(peer_id)
+        cursor_descriptor = open_owner_subdirectory_nofollow(
+            state_descriptor,
+            "cursor",
+            label="peer-cursor directory",
+        )
+        if cursor_descriptor is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required peer-cursor directory was not opened")
+        try:
+            return read_cursor_at(cursor_descriptor, path.name, peer_id)
+        finally:
+            os.close(cursor_descriptor)
+
+    def peers_at(self, state_descriptor: int) -> list[str]:
+        """Return every peer beneath one held owner state root.
 
         Returns
         -------
         list[str]
             Peer identifiers represented by either durable surface.
         """
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-            missing_ok=True,
-        )
-        if root_descriptor is None:
-            return []
         journal_descriptor = -1
         cursor_descriptor = -1
         segment_root_descriptor = -1
         try:
             opened_journal = open_owner_subdirectory_nofollow(
-                root_descriptor,
+                state_descriptor,
                 "journal",
                 label="peer-journal directory",
                 missing_ok=True,
@@ -300,7 +308,7 @@ class PeerJournal:
                 if opened_segment_root is not None:
                     segment_root_descriptor = opened_segment_root
             opened_cursor = open_owner_subdirectory_nofollow(
-                root_descriptor,
+                state_descriptor,
                 "cursor",
                 label="peer-cursor directory",
                 missing_ok=True,
@@ -363,7 +371,32 @@ class PeerJournal:
                 os.close(cursor_descriptor)
             if journal_descriptor >= 0:
                 os.close(journal_descriptor)
+
+    def peers(self) -> list[str]:
+        """Return every peer with a journal or cursor file, sorted."""
+        root_descriptor = open_owner_directory_nofollow(
+            self._root,
+            label="Fleet state directory",
+            missing_ok=True,
+        )
+        if root_descriptor is None:
+            return []
+        try:
+            return self.peers_at(root_descriptor)
+        finally:
             os.close(root_descriptor)
+
+    def open_checkpoint_root(self) -> int:
+        """Recover pending prune plans, then hold one checkpoint state root."""
+        for peer_id in self.peers():
+            recover_prune(self._segment_dir(peer_id), peer_id)
+        root_descriptor = open_owner_directory_nofollow(
+            self._root,
+            label="Fleet state directory",
+        )
+        if root_descriptor is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required Fleet state directory was not opened")
+        return root_descriptor
 
     def segment_state(self, peer_id: str, *, recover: bool = True) -> SegmentState:
         """Return the strictly verified segment chain and active suffix.
@@ -392,6 +425,11 @@ class PeerJournal:
         finally:
             os.close(root_descriptor)
 
+    def segment_state_at(self, state_descriptor: int, peer_id: str) -> SegmentState:
+        """Return one strictly verified peer state beneath a held root."""
+        self._segment_dir(peer_id)
+        return read_segment_state_at(state_descriptor, peer_id)
+
     def seal_active(self, peer_id: str, *, force: bool = False) -> SegmentState:
         """Seal one non-empty active suffix when forced or policy-bounded.
 
@@ -410,6 +448,22 @@ class PeerJournal:
         return seal_active_segment(
             self._journal_path(peer_id),
             self._segment_dir(peer_id),
+            peer_id,
+            self._policy,
+            force=force,
+        )
+
+    def seal_active_at(
+        self,
+        state_descriptor: int,
+        peer_id: str,
+        *,
+        force: bool = False,
+    ) -> SegmentState:
+        """Seal one active suffix beneath a held owner state root."""
+        self._segment_dir(peer_id)
+        return seal_active_segment_at(
+            state_descriptor,
             peer_id,
             self._policy,
             force=force,

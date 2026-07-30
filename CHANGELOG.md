@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Hold one owner-validated state root through checkpoint load, peer selection,
+  raw-chain/cursor verification, forced sealing, fold persistence, replay-plan
+  derivation, and postcondition verification. Whole-root replacement can no
+  longer redirect a successful checkpoint transaction into another tree.
+
 - Enumerate journal, cursor, and segment peer identities through bounded held
   directory descriptors beneath one owner-validated state root. Whole-root
   replacement can no longer synthesize a peer set from different state
