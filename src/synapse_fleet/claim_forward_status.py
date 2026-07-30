@@ -47,6 +47,24 @@ class _DuplicateStatusField(ValueError):
     """Signal one repeated claim-forward status field."""
 
 
+def _close_descriptor(
+    descriptor: int,
+    *,
+    label: str,
+    status_may_be_committed: bool = False,
+) -> None:
+    """Close one descriptor with stable post-commit ambiguity semantics."""
+    try:
+        os.close(descriptor)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        if status_may_be_committed:
+            raise ForwardStatusCommitAmbiguousError(
+                f"{label} could not be closed: {reason}; status may already be committed"
+            ) from None
+        raise ForwardStatusError(f"{label} could not be closed: {reason}") from None
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """Build one JSON object while refusing duplicate field names."""
     result: dict[str, Any] = {}
@@ -188,7 +206,7 @@ def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
         reason = exc.strerror or type(exc).__name__
         raise ForwardStatusError(f"claim-forward status is unreadable: {reason}") from None
     finally:
-        os.close(descriptor)
+        _close_descriptor(descriptor, label="claim-forward status")
     return _decode_status(raw)
 
 
@@ -207,7 +225,10 @@ def _read_unlocked(path: Path) -> dict[str, Any] | None:
     try:
         return _read_from_directory(directory_descriptor)
     finally:
-        os.close(directory_descriptor)
+        _close_descriptor(
+            directory_descriptor,
+            label="claim-forward status directory",
+        )
 
 
 def _open_lock(directory_descriptor: int) -> int:
@@ -394,16 +415,23 @@ def record_forward_metrics(
         )
         lock_descriptor = _open_lock(directory_descriptor)
     except ForwardStatusError:
-        os.close(directory_descriptor)
+        _close_descriptor(
+            directory_descriptor,
+            label="claim-forward status directory",
+        )
         raise
     except (JournalIntegrityError, OSError) as exc:
         if directory_descriptor >= 0:
-            os.close(directory_descriptor)
+            _close_descriptor(
+                directory_descriptor,
+                label="claim-forward status directory",
+            )
         reason = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
         raise ForwardStatusError(
             f"claim-forward status directory is unavailable: {reason}"
         ) from None
     lock_acquired = False
+    status_may_be_committed = False
     try:
         try:
             fcntl.flock(lock_descriptor, fcntl.LOCK_EX)
@@ -430,12 +458,20 @@ def record_forward_metrics(
         }
         try:
             _write_unlocked(directory_descriptor, document)
+        except ForwardStatusCommitAmbiguousError:
+            status_may_be_committed = True
+            raise
         except OSError as exc:
             reason = exc.strerror or type(exc).__name__
             raise ForwardStatusError(f"claim-forward status is unwritable: {reason}") from None
+        status_may_be_committed = True
         return document
     finally:
         try:
             _close_lock(lock_descriptor, acquired=lock_acquired)
         finally:
-            os.close(directory_descriptor)
+            _close_descriptor(
+                directory_descriptor,
+                label="claim-forward status directory",
+                status_may_be_committed=status_may_be_committed,
+            )

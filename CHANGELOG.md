@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Map claim-forward status-file and held-directory descriptor close failures to
+  stable errors. A directory close failure after successful replacement now
+  preserves explicit commit ambiguity instead of leaking raw `OSError` and
+  encouraging a double-counting retry.
+
 - Bind claim-forward status locking, reads, temporary creation, replacement,
   cleanup, and directory synchronization to one held no-follow owner-directory
   descriptor. A concurrent state-path replacement can no longer redirect the

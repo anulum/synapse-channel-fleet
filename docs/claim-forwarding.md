@@ -124,6 +124,9 @@ file, performs file `fsync`, atomic replacement, and directory `fsync`.
 One held no-follow owner-directory descriptor binds the lock, status read,
 temporary creation, replacement, cleanup, and directory sync to the same inode;
 replacing the configured path cannot redirect the write away from its lock.
+Status-file and directory-descriptor close failures use stable library errors.
+If the directory close fails after replacement, the error remains explicitly
+commit-ambiguous rather than appearing safely retryable.
 Lock acquisition failures use the stable status-error boundary. If explicit
 unlock fails, successful descriptor close remains the POSIX release operation;
 a close failure reports that the status may already have committed.

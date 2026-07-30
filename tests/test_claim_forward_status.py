@@ -232,6 +232,89 @@ def test_lock_close_failure_is_stable_and_commit_ambiguous(tmp_path, monkeypatch
     assert read_forward_status(tmp_path)["counters"]["forwarded"] == 1
 
 
+def test_status_file_close_failure_is_stable_after_completed_read(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, ZERO)
+    real_close = os.close
+    injected = False
+
+    def fail_status_close(descriptor):
+        nonlocal injected
+        target = os.readlink(f"/proc/self/fd/{descriptor}")
+        real_close(descriptor)
+        if target.endswith(FORWARD_STATUS_NAME) and not injected:
+            injected = True
+            raise OSError("status close refused")
+
+    monkeypatch.setattr(claim_forward_status.os, "close", fail_status_close)
+
+    with pytest.raises(ForwardStatusError, match="status could not be closed"):
+        read_forward_status(tmp_path)
+
+
+def test_directory_close_failure_is_stable_after_completed_read(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, ZERO)
+    real_open = claim_forward_status.open_owner_directory_nofollow
+    real_close = os.close
+    box = {"descriptor": -1, "injected": False}
+
+    def remember_directory(*args, **kwargs):
+        descriptor = real_open(*args, **kwargs)
+        if descriptor is not None:
+            box["descriptor"] = descriptor
+        return descriptor
+
+    def fail_directory_close(descriptor):
+        real_close(descriptor)
+        if descriptor == box["descriptor"] and not box["injected"]:
+            box["injected"] = True
+            raise OSError("directory close refused")
+
+    monkeypatch.setattr(
+        claim_forward_status,
+        "open_owner_directory_nofollow",
+        remember_directory,
+    )
+    monkeypatch.setattr(claim_forward_status.os, "close", fail_directory_close)
+
+    with pytest.raises(ForwardStatusError, match="directory could not be closed"):
+        read_forward_status(tmp_path)
+
+
+def test_directory_close_failure_after_write_is_commit_ambiguous(tmp_path, monkeypatch):
+    record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
+    real_open = claim_forward_status.open_owner_directory_nofollow
+    real_close = os.close
+    box = {"descriptor": -1, "injected": False}
+
+    def remember_directory(*args, **kwargs):
+        descriptor = real_open(*args, **kwargs)
+        if descriptor is not None:
+            box["descriptor"] = descriptor
+        return descriptor
+
+    def fail_directory_close(descriptor):
+        real_close(descriptor)
+        if descriptor == box["descriptor"] and not box["injected"]:
+            box["injected"] = True
+            raise OSError("directory close refused")
+
+    monkeypatch.setattr(
+        claim_forward_status,
+        "open_owner_directory_nofollow",
+        remember_directory,
+    )
+    monkeypatch.setattr(claim_forward_status.os, "close", fail_directory_close)
+
+    with pytest.raises(ForwardStatusCommitAmbiguousError, match="status may already be committed"):
+        record_forward_metrics(
+            tmp_path,
+            {**ZERO, "forwarded": 1},
+            clock=lambda: 2.0,
+        )
+
+    assert read_forward_status(tmp_path)["counters"]["forwarded"] == 2
+
+
 def test_status_metadata_failure_is_bounded(tmp_path, monkeypatch):
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_text("{}", encoding="utf-8")
