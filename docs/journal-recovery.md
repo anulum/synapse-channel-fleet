@@ -63,6 +63,11 @@ from temporary-file creation through replacement, cleanup, and directory fsync.
 A concurrent rename or symlink substitution of the configured state path cannot
 redirect those writes into a different directory.
 
+Their readers retain the same validated parent-directory descriptor through the
+bounded owner-only leaf read and stable metadata recheck. Replacing a configured
+path with a different ordinary owner directory therefore cannot crosswire a
+validated manifest, checkpoint, prune plan, or status snapshot.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

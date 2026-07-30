@@ -30,7 +30,7 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
-    read_owner_only_file_nofollow,
+    read_owner_only_file_at,
 )
 from synapse_fleet.wire_compatibility import WireCompatibility
 
@@ -279,20 +279,23 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
         return None
     try:
         os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise JournalIntegrityError(f"sync status snapshot is unavailable: {exc}") from None
-    finally:
-        os.close(directory_descriptor)
-    try:
-        raw = read_owner_only_file_nofollow(
-            path,
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            path.name,
             label="sync status snapshot",
             max_bytes=MAX_STATUS_BYTES,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise JournalIntegrityError(f"sync status snapshot is unavailable: {exc}") from None
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
+    finally:
+        os.close(directory_descriptor)
+    try:
         document = json.loads(
             raw.decode("utf-8"),
             object_pairs_hook=_unique_object,
@@ -300,6 +303,6 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
         )
     except _DuplicateStatusField as exc:
         raise JournalIntegrityError(f"sync status snapshot repeats field {str(exc)!r}") from None
-    except (UnsafeInputFileError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
     return _validate_status_document(document)

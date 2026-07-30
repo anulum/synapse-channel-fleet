@@ -100,6 +100,16 @@ def _open_nofollow_descriptor(path: Path) -> int:
     return descriptor
 
 
+def _open_nofollow_leaf_descriptor(directory_descriptor: int, name: str) -> int:
+    """Open one leaf relative to an already-validated POSIX directory."""
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        raise OSError(errno.ENOTSUP, "descriptor-relative no-follow open is unavailable")
+    if not name or name in {".", ".."} or Path(name).parts != (name,):
+        raise OSError(errno.EINVAL, "input name must be one relative leaf")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+    return os.open(name, flags, dir_fd=directory_descriptor)
+
+
 def _normalise_windows_path(value: str) -> str:
     """Return one case-preserving DOS/UNC path for held-handle comparison.
 
@@ -264,12 +274,16 @@ def _read_regular_file(
     require_nonempty: bool,
     expected_posix_mode: int | None,
     require_single_link: bool,
+    directory_descriptor: int | None = None,
 ) -> bytes:
     """Perform one bounded descriptor read under the selected input policy."""
     if max_bytes < 1:
         raise UnsafeInputFileError(f"{label} max_bytes must be >= 1")
     try:
-        descriptor = _open_nofollow_descriptor(path)
+        if directory_descriptor is None:
+            descriptor = _open_nofollow_descriptor(path)
+        else:
+            descriptor = _open_nofollow_leaf_descriptor(directory_descriptor, str(path))
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__
         raise UnsafeInputFileError(f"{label} is unavailable: {reason}") from None
@@ -386,4 +400,32 @@ def read_owner_only_file_nofollow(
         require_nonempty=True,
         expected_posix_mode=expected_posix_mode,
         require_single_link=require_single_link,
+    )
+
+
+def read_owner_only_file_at(
+    directory_descriptor: int,
+    name: str,
+    *,
+    label: str,
+    max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
+    expected_posix_mode: int | None = None,
+    require_single_link: bool = False,
+) -> bytes:
+    """Read one owner-only leaf relative to a held validated directory.
+
+    The caller retains ownership of ``directory_descriptor``. The file leaf is
+    opened without following a symbolic link, then the same file descriptor is
+    used for bounded content, owner, mode, link-count, and stable-metadata
+    verification.
+    """
+    return _read_regular_file(
+        Path(name),
+        label=label,
+        max_bytes=max_bytes,
+        owner_only=True,
+        require_nonempty=True,
+        expected_posix_mode=expected_posix_mode,
+        require_single_link=require_single_link,
+        directory_descriptor=directory_descriptor,
     )

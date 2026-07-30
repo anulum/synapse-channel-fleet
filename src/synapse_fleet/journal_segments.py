@@ -29,6 +29,7 @@ from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_storage import MAX_ACTIVE_JOURNAL_BYTES, read_journal
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
+    read_owner_only_file_at,
     read_owner_only_file_nofollow,
 )
 
@@ -135,23 +136,28 @@ def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, byt
     directory_descriptor = _open_segment_directory(segment_dir, peer_id=peer_id)
     if directory_descriptor is None:
         return SegmentManifest(peer_id=peer_id), b""
-    path = segment_dir / MANIFEST_FILE_NAME
     try:
         os.stat(MANIFEST_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            MANIFEST_FILE_NAME,
+            label=f"segment manifest for {peer_id!r}",
+            max_bytes=MAX_SEGMENT_MANIFEST_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
     except FileNotFoundError:
         return SegmentManifest(peer_id=peer_id), b""
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(
+            f"segment manifest for {peer_id!r} is unreadable: {exc}"
+        ) from exc
     except OSError as exc:
         raise JournalIntegrityError(
             f"segment manifest for {peer_id!r} is unreadable: {exc}"
         ) from exc
     finally:
         os.close(directory_descriptor)
-    raw = _read_owned_bytes(
-        path,
-        label=f"segment manifest for {peer_id!r}",
-        expected_mode=0o600,
-        max_bytes=MAX_SEGMENT_MANIFEST_BYTES,
-    )
     return decode_manifest(raw, peer_id), raw
 
 

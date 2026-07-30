@@ -152,6 +152,31 @@ def test_writer_refuses_state_directory_swap_before_shared_replace(tmp_path, mon
     assert list(redirect.iterdir()) == []
 
 
+def test_reader_stays_bound_to_validated_directory_during_ordinary_swap(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    write_status(state, SyncStatus(local_id="validated-original", written_at=1.0))
+    write_status(replacement, SyncStatus(local_id="replacement-other", written_at=2.0))
+    real_read = sync_status_module.read_owner_only_file_at
+
+    def swap_then_read(directory_descriptor, name, **kwargs):
+        state.rename(original)
+        replacement.rename(state)
+        return real_read(directory_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(sync_status_module, "read_owner_only_file_at", swap_then_read)
+
+    snapshot = read_status(state)
+
+    assert snapshot is not None
+    assert snapshot["local_id"] == "validated-original"
+    assert json.loads((state / STATUS_FILE_NAME).read_text())["local_id"] == "replacement-other"
+
+
 @pytest.mark.parametrize(
     "raw, message",
     [
@@ -240,6 +265,7 @@ def test_reader_refuses_redirected_empty_state_directory(tmp_path):
 
 def test_read_without_snapshot_returns_none(tmp_path):
     assert read_status(tmp_path) is None
+    assert read_status(tmp_path / "missing") is None
 
 
 def test_clock_skew_round_trips_through_the_snapshot(tmp_path):

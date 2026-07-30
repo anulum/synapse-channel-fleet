@@ -75,6 +75,30 @@ def test_plan_round_trip_and_owner_only_atomic_persistence(tmp_path):
         write_prune_plan(segment_dir, plan)
 
 
+def test_plan_reader_stays_bound_to_validated_directory_during_swap(
+    tmp_path,
+    monkeypatch,
+):
+    segment_dir = tmp_path / "segments"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    validated = _plan(filenames=(_FIRST,))
+    replaced = _plan(filenames=(_SECOND,))
+    write_prune_plan(segment_dir, validated)
+    write_prune_plan(replacement, replaced)
+    real_read = journal_retention_plan.read_owner_only_file_at
+
+    def swap_then_read(directory_descriptor, name, **kwargs):
+        segment_dir.rename(original)
+        replacement.rename(segment_dir)
+        return real_read(directory_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(journal_retention_plan, "read_owner_only_file_at", swap_then_read)
+
+    assert load_prune_plan(segment_dir) == validated
+    assert decode_prune_plan(prune_plan_path(segment_dir).read_bytes()) == replaced
+
+
 @pytest.mark.parametrize(
     ("changes", "match"),
     [
@@ -140,15 +164,12 @@ def test_plan_decoder_rejects_tampering_schema_and_version(tmp_path):
 
 def test_plan_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
     segment_dir = tmp_path / "segments" / "hub-b"
-    path = write_prune_plan(segment_dir, _plan(filenames=(_FIRST,)))
-    original_read = journal_retention_plan.read_owner_only_file_nofollow
+    write_prune_plan(segment_dir, _plan(filenames=(_FIRST,)))
 
-    def fail_plan_read(candidate, **kwargs):
-        if candidate == path:
-            raise UnsafeInputFileError("injected plan read refusal")
-        return original_read(candidate, **kwargs)
+    def fail_plan_read(*_args, **_kwargs):
+        raise UnsafeInputFileError("injected plan read refusal")
 
-    monkeypatch.setattr(journal_retention_plan, "read_owner_only_file_nofollow", fail_plan_read)
+    monkeypatch.setattr(journal_retention_plan, "read_owner_only_file_at", fail_plan_read)
     with pytest.raises(JournalIntegrityError, match="plan is unreadable"):
         load_prune_plan(segment_dir)
 

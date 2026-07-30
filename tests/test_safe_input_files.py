@@ -16,9 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from synapse_fleet import safe_input_files
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
     UnsafeInputFileError,
+    read_owner_only_file_at,
     read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
@@ -39,6 +41,60 @@ def test_owner_only_reader_accepts_exact_private_modes(tmp_path, mode) -> None:
     path.chmod(mode)
 
     assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
+
+
+def test_owner_only_leaf_reader_stays_bound_to_held_directory(tmp_path) -> None:
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    path = state / "metadata.json"
+    path.write_bytes(b"validated-original")
+    path.chmod(0o600)
+    descriptor = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+    original = tmp_path / "original"
+    replacement = tmp_path / "replacement"
+    replacement.mkdir(mode=0o700)
+    replacement_path = replacement / path.name
+    replacement_path.write_bytes(b"replacement-other")
+    replacement_path.chmod(0o600)
+
+    try:
+        state.rename(original)
+        replacement.rename(state)
+        raw = read_owner_only_file_at(
+            descriptor,
+            path.name,
+            label="metadata",
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    finally:
+        os.close(descriptor)
+
+    assert raw == b"validated-original"
+    assert (state / path.name).read_bytes() == b"replacement-other"
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "nested/metadata.json", "/metadata.json"])
+def test_owner_only_leaf_reader_refuses_non_leaf_names(tmp_path, name) -> None:
+    descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(UnsafeInputFileError, match="unavailable"):
+            read_owner_only_file_at(descriptor, name, label="metadata")
+    finally:
+        os.close(descriptor)
+
+
+def test_owner_only_leaf_reader_fails_closed_without_posix_support(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    monkeypatch.setattr(safe_input_files.os, "name", "nt")
+    try:
+        with pytest.raises(UnsafeInputFileError, match="unavailable"):
+            read_owner_only_file_at(descriptor, "metadata.json", label="metadata")
+    finally:
+        os.close(descriptor)
 
 
 @pytest.mark.parametrize("mode", [0o440, 0o640, 0o644, 0o660, 0o666])

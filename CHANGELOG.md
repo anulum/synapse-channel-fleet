@@ -47,6 +47,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Keep each validated metadata parent descriptor through the bounded owner-only
+  leaf read. Same-owner directory replacement can no longer crosswire status,
+  manifest, checkpoint, or prune-plan snapshots after directory validation.
+
 - Bind shared atomic metadata temporary creation, replacement, cleanup, and
   directory synchronization to one held no-follow owner-directory descriptor.
   Concurrent state-path replacement can no longer redirect status, manifest,

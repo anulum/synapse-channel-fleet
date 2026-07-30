@@ -173,17 +173,59 @@ def test_metadata_io_failures_are_bounded(tmp_path, monkeypatch, surface):
     manifest = manifest_path(state)
     segment = segment_paths(state)[0]
     original_read = journal_segments.read_owner_only_file_nofollow
+    original_read_at = journal_segments.read_owner_only_file_at
 
     def guarded_read(path, **kwargs):
-        if (surface == "manifest-read" and path == manifest) or (
-            surface == "segment-read" and path == segment
-        ):
+        if surface == "segment-read" and path == segment:
             raise UnsafeInputFileError("injected descriptor refusal")
         return original_read(path, **kwargs)
 
+    def guarded_read_at(directory_descriptor, name, **kwargs):
+        if surface == "manifest-read" and name == manifest.name:
+            raise UnsafeInputFileError("injected descriptor refusal")
+        return original_read_at(directory_descriptor, name, **kwargs)
+
     monkeypatch.setattr(journal_segments, "read_owner_only_file_nofollow", guarded_read)
+    monkeypatch.setattr(journal_segments, "read_owner_only_file_at", guarded_read_at)
     with pytest.raises(JournalIntegrityError, match="unreadable"):
         journal.read_events("hub-b")
+
+
+def test_manifest_reader_stays_bound_to_validated_directory_during_swap(
+    tmp_path,
+    monkeypatch,
+):
+    directory = tmp_path / "segments"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    validated = SegmentManifest(peer_id="hub-b")
+    replacement_record = SegmentRecord.create(
+        ordinal=1,
+        first_seq=1,
+        last_seq=1,
+        event_count=1,
+        data=b"replacement",
+        previous_chain_sha256=None,
+    )
+    replaced = SegmentManifest(peer_id="hub-b").append(replacement_record)
+    write_manifest(directory, validated)
+    write_manifest(replacement, replaced)
+    real_read = journal_segments.read_owner_only_file_at
+
+    def swap_then_read(directory_descriptor, name, **kwargs):
+        directory.rename(original)
+        replacement.rename(directory)
+        return real_read(directory_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(journal_segments, "read_owner_only_file_at", swap_then_read)
+
+    loaded, _raw = read_manifest(directory, "hub-b")
+
+    assert loaded == validated
+    assert (
+        decode_manifest((directory / journal_segments.MANIFEST_FILE_NAME).read_bytes(), "hub-b")
+        == replaced
+    )
 
 
 def test_manifest_metadata_failure_is_bounded(tmp_path, monkeypatch):

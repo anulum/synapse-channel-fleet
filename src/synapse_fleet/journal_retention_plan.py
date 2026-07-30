@@ -25,7 +25,7 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
-    read_owner_only_file_nofollow,
+    read_owner_only_file_at,
 )
 
 PRUNE_PLAN_FILE_NAME = "prune-plan-v1.json"
@@ -215,7 +215,6 @@ def prune_quarantine_path(segment_dir: Path) -> Path:
 
 def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
     """Load an owner-only plan or return ``None`` when no prune is active."""
-    path = prune_plan_path(segment_dir)
     directory_descriptor = open_owner_directory_nofollow(
         segment_dir,
         label="journal prune-plan directory",
@@ -225,22 +224,22 @@ def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
         return None
     try:
         os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
-    finally:
-        os.close(directory_descriptor)
-    try:
-        raw = read_owner_only_file_nofollow(
-            path,
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            PRUNE_PLAN_FILE_NAME,
             label="journal prune plan",
             max_bytes=MAX_PRUNE_PLAN_BYTES,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
+    except FileNotFoundError:
+        return None
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
+    except OSError as exc:
+        raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
+    finally:
+        os.close(directory_descriptor)
     return decode_prune_plan(raw)
 
 

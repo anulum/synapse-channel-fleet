@@ -280,6 +280,30 @@ def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
     assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
 
 
+def test_checkpoint_reader_stays_bound_to_validated_directory_during_swap(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original = tmp_path / "original"
+    validated = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    replaced = JournalCheckpoint.create(created_at=2.0, peers={}, events=[])
+    write_checkpoint(state, validated)
+    write_checkpoint(replacement, replaced)
+    real_read = journal_checkpoint.read_owner_only_file_at
+
+    def swap_then_read(directory_descriptor, name, **kwargs):
+        state.rename(original)
+        replacement.rename(state)
+        return real_read(directory_descriptor, name, **kwargs)
+
+    monkeypatch.setattr(journal_checkpoint, "read_owner_only_file_at", swap_then_read)
+
+    assert load_checkpoint(state) == validated
+    assert decode_checkpoint(checkpoint_path(state).read_bytes()) == replaced
+
+
 def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
     assert load_checkpoint(tmp_path) is None
     checkpoint_path(tmp_path).parent.mkdir(mode=0o700)
@@ -551,7 +575,7 @@ def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
         raise UnsafeInputFileError("injected checkpoint read refusal")
 
     monkeypatch.setattr(
-        "synapse_fleet.journal_checkpoint.read_owner_only_file_nofollow",
+        "synapse_fleet.journal_checkpoint.read_owner_only_file_at",
         fail_checkpoint_read,
     )
     with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):

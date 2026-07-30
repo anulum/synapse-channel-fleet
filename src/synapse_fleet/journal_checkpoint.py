@@ -39,7 +39,7 @@ from synapse_fleet.journal_codec import (
 )
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
-    read_owner_only_file_nofollow,
+    read_owner_only_file_at,
 )
 
 CHECKPOINT_VERSION = 2
@@ -492,22 +492,22 @@ def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
         return None
     try:
         os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
-    finally:
-        os.close(directory_descriptor)
-    try:
-        raw = read_owner_only_file_nofollow(
-            path,
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            path.name,
             label="journal checkpoint",
             max_bytes=MAX_CHECKPOINT_BYTES,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
+    except FileNotFoundError:
+        return None
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+    except OSError as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+    finally:
+        os.close(directory_descriptor)
     return decode_checkpoint(raw)
 
 
