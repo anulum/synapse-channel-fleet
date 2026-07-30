@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Enforce the claim-forward status reader's 65,536-byte bound on both incoming
+  counter deltas and exact cumulative writer output. JSON integer encoding and
+  clock-conversion failures now return a stable status error before state
+  construction, and cumulative overflow preserves the prior readable snapshot.
+
 - Cap complete canonical forwarded requests and owner verdicts at the Core
   1 MiB frame bound, including wrapper overhead, and preflight CLI requests
   before credential, trust, transport, forwarder, or status construction.

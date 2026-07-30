@@ -230,10 +230,61 @@ def test_counter_delta_is_exact_and_nonnegative(tmp_path, delta):
         record_forward_metrics(tmp_path, delta)
 
 
+def test_integer_encoding_failure_is_bounded_before_state_creation(tmp_path):
+    state = tmp_path / "state"
+
+    with pytest.raises(ForwardStatusError, match="cannot be encoded as JSON"):
+        record_forward_metrics(state, {**ZERO, "forwarded": 10**5000})
+
+    assert not state.exists()
+
+
+def test_oversized_delta_is_refused_before_state_creation(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    monkeypatch.setattr(claim_forward_status, "MAX_FORWARD_STATUS_BYTES", 128)
+
+    with pytest.raises(ForwardStatusError, match="128-byte safety bound"):
+        record_forward_metrics(state, {**ZERO, "forwarded": 10**100})
+
+    assert not state.exists()
+
+
+def test_accumulated_overflow_preserves_readable_status(tmp_path, monkeypatch):
+    current = {
+        "version": 1,
+        "written_at": 1.0,
+        "counters": {**ZERO, "forwarded": 99},
+    }
+    encoded = (json.dumps(current, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    status = tmp_path / FORWARD_STATUS_NAME
+    status.write_bytes(encoded)
+    status.chmod(0o600)
+    monkeypatch.setattr(claim_forward_status, "MAX_FORWARD_STATUS_BYTES", len(encoded))
+
+    with pytest.raises(ForwardStatusError, match="byte safety bound"):
+        record_forward_metrics(
+            tmp_path,
+            {**ZERO, "forwarded": 1},
+            clock=lambda: 2.0,
+        )
+
+    assert status.read_bytes() == encoded
+    assert read_forward_status(tmp_path) == current
+
+
 @pytest.mark.parametrize("reading", [float("nan"), float("inf"), True, "now"])
 def test_status_clock_must_be_finite_numeric(tmp_path, reading):
     with pytest.raises(ForwardStatusError, match="clock"):
         record_forward_metrics(tmp_path, ZERO, clock=lambda: reading)
+
+
+def test_status_clock_overflow_is_bounded_before_state_creation(tmp_path):
+    state = tmp_path / "state"
+
+    with pytest.raises(ForwardStatusError, match="clock"):
+        record_forward_metrics(state, ZERO, clock=lambda: 10**5000)
+
+    assert not state.exists()
 
 
 def test_unavailable_state_directory_fails_safely(tmp_path):

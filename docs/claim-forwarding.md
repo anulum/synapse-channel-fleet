@@ -121,8 +121,11 @@ synapse-fleet forward status \
 The status writer tightens the state directory to `0700`, opens a verified
 owner-only regular lock without following links, uses an owner-only temporary
 file, performs file `fsync`, atomic replacement, and directory `fsync`.
-Status reads are bounded, stable, no-follow, and reject duplicate or non-finite
-JSON fields. Corrupt status fails closed; it is never silently reset.
+Counter deltas are JSON-encoded and bounded before state construction; the
+exact accumulated document is bounded again before replacement. Status reads
+use the same 65,536-byte bound, are stable and no-follow, and reject duplicate
+or non-finite JSON fields. An overflow preserves the prior readable snapshot.
+Corrupt status fails closed; it is never silently reset.
 
 ## Acceptance boundary
 

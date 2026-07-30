@@ -178,9 +178,22 @@ def _sync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _encode_status(document: Mapping[str, object]) -> bytes:
+    """Encode one status while enforcing the reader's byte contract."""
+    try:
+        encoded = (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    except (TypeError, ValueError, OverflowError):
+        raise ForwardStatusError("claim-forward status cannot be encoded as JSON") from None
+    if len(encoded) > MAX_FORWARD_STATUS_BYTES:
+        raise ForwardStatusError(
+            f"claim-forward status exceeds the {MAX_FORWARD_STATUS_BYTES}-byte safety bound"
+        )
+    return encoded
+
+
 def _write_unlocked(path: Path, document: Mapping[str, object]) -> None:
     """Atomically replace one owner-only status and sync its directory."""
-    encoded = (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    encoded = _encode_status(document)
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temporary = Path(temporary_name)
     try:
@@ -227,6 +240,24 @@ def record_forward_metrics(
     dict[str, Any]
         Newly persisted strict status document.
     """
+    increment = _validate_counters(dict(delta), "counter delta")
+    written_at = clock()
+    if isinstance(written_at, bool) or not isinstance(written_at, (int, float)):
+        raise ForwardStatusError("claim-forward status clock must be finite")
+    try:
+        timestamp = float(written_at)
+    except (ValueError, OverflowError):
+        raise ForwardStatusError("claim-forward status clock must be finite") from None
+    if not math.isfinite(timestamp):
+        raise ForwardStatusError("claim-forward status clock must be finite")
+    _encode_status(
+        {
+            "version": FORWARD_STATUS_VERSION,
+            "written_at": timestamp,
+            "counters": increment,
+        }
+    )
+
     root = Path(state_dir)
     try:
         ensure_owner_directory(root, label="claim-forward status directory")
@@ -245,18 +276,10 @@ def record_forward_metrics(
             if existing is None
             else cast("dict[str, int]", existing["counters"])
         )
-        increment = _validate_counters(dict(delta), "counter delta")
-        written_at = clock()
-        if (
-            isinstance(written_at, bool)
-            or not isinstance(written_at, (int, float))
-            or not math.isfinite(written_at)
-        ):
-            raise ForwardStatusError("claim-forward status clock must be finite")
         counters = {name: current[name] + increment[name] for name in _COUNTERS}
         document: dict[str, Any] = {
             "version": FORWARD_STATUS_VERSION,
-            "written_at": float(written_at),
+            "written_at": timestamp,
             "counters": counters,
         }
         try:
