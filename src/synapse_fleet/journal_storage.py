@@ -128,6 +128,23 @@ def _owner_file_exists(parent_descriptor: int, filename: str) -> bool:
     return True
 
 
+def read_journal_at(parent_descriptor: int, filename: str, peer_id: str) -> bytes:
+    """Read one journal leaf beneath a held validated parent directory."""
+    try:
+        if not _owner_file_exists(parent_descriptor, filename):
+            return b""
+        return read_owner_only_file_at(
+            parent_descriptor,
+            filename,
+            label=f"journal for {peer_id!r}",
+            max_bytes=MAX_ACTIVE_JOURNAL_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except (OSError, UnsafeInputFileError) as exc:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+
+
 def read_journal(path: Path, peer_id: str) -> bytes:
     """Read one journal file, treating absence as an empty mirror.
 
@@ -151,23 +168,36 @@ def read_journal(path: Path, peer_id: str) -> bytes:
     parent_descriptor = -1
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        if not _owner_file_exists(parent_descriptor, path.name):
-            return b""
-        return read_owner_only_file_at(
-            parent_descriptor,
-            path.name,
-            label=f"journal for {peer_id!r}",
-            max_bytes=MAX_ACTIVE_JOURNAL_BYTES,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+        return read_journal_at(parent_descriptor, path.name, peer_id)
     except OSError as exc:
         raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
     finally:
         if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
             os.close(parent_descriptor)
+
+
+def read_cursor_at(parent_descriptor: int, filename: str, peer_id: str) -> int:
+    """Read one cursor leaf beneath a held validated parent directory."""
+    try:
+        if not _owner_file_exists(parent_descriptor, filename):
+            return 0
+        encoded = read_owner_only_file_at(
+            parent_descriptor,
+            filename,
+            label=f"cursor file for {peer_id!r}",
+            max_bytes=MAX_CURSOR_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except (OSError, UnsafeInputFileError) as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    try:
+        raw = encoded.decode("ascii")
+    except UnicodeError as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    if _CURSOR_PATTERN.fullmatch(raw) is None:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}")
+    return int(raw)
 
 
 def read_cursor(path: Path, peer_id: str) -> int:
@@ -193,30 +223,12 @@ def read_cursor(path: Path, peer_id: str) -> int:
     parent_descriptor = -1
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        if not _owner_file_exists(parent_descriptor, path.name):
-            return 0
-        encoded = read_owner_only_file_at(
-            parent_descriptor,
-            path.name,
-            label=f"cursor file for {peer_id!r}",
-            max_bytes=MAX_CURSOR_BYTES,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+        return read_cursor_at(parent_descriptor, path.name, peer_id)
     except OSError as exc:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
     finally:
         if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
             os.close(parent_descriptor)
-    try:
-        raw = encoded.decode("ascii")
-    except UnicodeError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
-    if _CURSOR_PATTERN.fullmatch(raw) is None:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}")
-    return int(raw)
 
 
 def append_journal(path: Path, peer_id: str, data: bytes) -> None:

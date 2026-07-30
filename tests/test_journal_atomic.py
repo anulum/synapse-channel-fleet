@@ -20,6 +20,7 @@ from synapse_fleet.journal_atomic import (
     durable_rmdir,
     durable_unlink,
     ensure_owner_directory,
+    open_owner_subdirectory_nofollow,
     seal_read_only,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -101,6 +102,76 @@ def test_owner_directory_open_distinguishes_anchor_missing_and_non_directory(tmp
             target,
             label="Fleet state directory",
         )
+
+
+def test_owner_subdirectory_open_validates_relative_child(tmp_path, monkeypatch):
+    child = tmp_path / "child"
+    child.mkdir(mode=0o700)
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        child_descriptor = open_owner_subdirectory_nofollow(
+            parent_descriptor,
+            child.name,
+            label="child directory",
+        )
+        assert child_descriptor is not None
+        os.close(child_descriptor)
+
+        assert (
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                "missing",
+                label="child directory",
+                missing_ok=True,
+            )
+            is None
+        )
+        with pytest.raises(JournalIntegrityError, match="path is missing"):
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                "missing",
+                label="child directory",
+            )
+        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                "nested/child",
+                label="child directory",
+            )
+
+        child.chmod(0o755)
+        with pytest.raises(JournalIntegrityError, match="mode 0700"):
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                child.name,
+                label="child directory",
+            )
+
+        child.chmod(0o700)
+        metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o700, st_uid=os.geteuid())
+        monkeypatch.setattr(journal_atomic.os, "fstat", lambda _descriptor: metadata)
+        with pytest.raises(JournalIntegrityError, match="not a directory"):
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                child.name,
+                label="child directory",
+            )
+    finally:
+        os.close(parent_descriptor)
+
+
+def test_owner_subdirectory_open_fails_closed_without_secure_capability(tmp_path, monkeypatch):
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
+    try:
+        with pytest.raises(JournalIntegrityError, match="secure directory traversal"):
+            open_owner_subdirectory_nofollow(
+                parent_descriptor,
+                "child",
+                label="child directory",
+            )
+    finally:
+        os.close(parent_descriptor)
 
 
 @pytest.mark.parametrize(

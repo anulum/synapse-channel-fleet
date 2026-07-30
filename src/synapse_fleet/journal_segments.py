@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,12 +22,17 @@ from synapse_fleet.journal_atomic import (
     durable_rename,
     ensure_owner_directory,
     open_owner_directory_nofollow,
+    open_owner_subdirectory_nofollow,
     seal_read_only,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError, decode_journal
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_policy import JournalPolicy
-from synapse_fleet.journal_storage import MAX_ACTIVE_JOURNAL_BYTES, read_journal
+from synapse_fleet.journal_storage import (
+    MAX_ACTIVE_JOURNAL_BYTES,
+    read_journal,
+    read_journal_at,
+)
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -112,6 +118,30 @@ def _open_segment_directory(segment_dir: Path, *, peer_id: str) -> int | None:
     )
 
 
+def _read_manifest_at(
+    directory_descriptor: int,
+    peer_id: str,
+) -> tuple[SegmentManifest, bytes]:
+    """Read one manifest beneath a held peer-segment directory."""
+    try:
+        os.stat(MANIFEST_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        raw = read_owner_only_file_at(
+            directory_descriptor,
+            MANIFEST_FILE_NAME,
+            label=f"segment manifest for {peer_id!r}",
+            max_bytes=MAX_SEGMENT_MANIFEST_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except FileNotFoundError:
+        return SegmentManifest(peer_id=peer_id), b""
+    except (OSError, UnsafeInputFileError) as exc:
+        raise JournalIntegrityError(
+            f"segment manifest for {peer_id!r} is unreadable: {exc}"
+        ) from exc
+    return decode_manifest(raw, peer_id), raw
+
+
 def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, bytes]:
     """Read one owner-only manifest or return a new empty chain.
 
@@ -137,28 +167,9 @@ def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, byt
     if directory_descriptor is None:
         return SegmentManifest(peer_id=peer_id), b""
     try:
-        os.stat(MANIFEST_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
-        raw = read_owner_only_file_at(
-            directory_descriptor,
-            MANIFEST_FILE_NAME,
-            label=f"segment manifest for {peer_id!r}",
-            max_bytes=MAX_SEGMENT_MANIFEST_BYTES,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except FileNotFoundError:
-        return SegmentManifest(peer_id=peer_id), b""
-    except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(
-            f"segment manifest for {peer_id!r} is unreadable: {exc}"
-        ) from exc
-    except OSError as exc:
-        raise JournalIntegrityError(
-            f"segment manifest for {peer_id!r} is unreadable: {exc}"
-        ) from exc
+        return _read_manifest_at(directory_descriptor, peer_id)
     finally:
         os.close(directory_descriptor)
-    return decode_manifest(raw, peer_id), raw
 
 
 def write_manifest(segment_dir: Path, manifest: SegmentManifest) -> None:
@@ -176,6 +187,82 @@ def write_manifest(segment_dir: Path, manifest: SegmentManifest) -> None:
         segment_dir / MANIFEST_FILE_NAME,
         manifest.to_bytes(),
         label=f"segment manifest for {manifest.peer_id!r}",
+    )
+
+
+def _validate_segment_entries(
+    directory_descriptor: int | None,
+    manifest: SegmentManifest,
+    peer_id: str,
+) -> None:
+    """Require the held peer directory to match its manifest exactly."""
+    expected_names = {record.filename for record in manifest.segments}
+    if directory_descriptor is not None:
+        try:
+            actual_names = {
+                name for name in os.listdir(directory_descriptor) if name != MANIFEST_FILE_NAME
+            }
+        except OSError as exc:
+            raise JournalIntegrityError(
+                f"segment directory for {peer_id!r} is unreadable: {exc}"
+            ) from exc
+    else:
+        actual_names = set()
+    extras = actual_names - expected_names
+    missing = expected_names - actual_names
+    if extras:
+        names = ", ".join(sorted(extras))
+        raise JournalIntegrityError(
+            f"segment directory for {peer_id!r} has unlisted entries: {names}"
+        )
+    if missing:
+        raise JournalIntegrityError(
+            f"segment directory for {peer_id!r} is missing: {', '.join(sorted(missing))}"
+        )
+
+
+def _build_segment_state(
+    manifest: SegmentManifest,
+    manifest_data: bytes,
+    peer_id: str,
+    read_segment: Callable[[SegmentRecord], bytes],
+    active_data: bytes,
+) -> SegmentState:
+    """Validate captured sealed and active bytes into one segment state."""
+    sealed_events: list[StoredEvent] = []
+    previous_last = manifest.base_last_seq
+    retained_bytes = len(manifest_data)
+    for record in manifest.segments:
+        data = read_segment(record)
+        retained_bytes += len(data)
+        if len(data) != record.byte_count:
+            raise JournalIntegrityError(f"sealed segment {record.filename!r} byte count changed")
+        if hashlib.sha256(data).hexdigest() != record.sha256:
+            raise JournalIntegrityError(f"sealed segment {record.filename!r} checksum changed")
+        events = decode_journal(peer_id, data)
+        if (
+            len(events) != record.event_count
+            or not events
+            or events[0].seq != record.first_seq
+            or events[-1].seq != record.last_seq
+        ):
+            raise JournalIntegrityError(f"sealed segment {record.filename!r} metadata disagrees")
+        sealed_events.extend(events)
+        previous_last = events[-1].seq
+
+    retained_bytes += len(active_data)
+    active_events = decode_journal(peer_id, active_data)
+    if active_events and active_events[0].seq <= previous_last:
+        raise JournalIntegrityError(f"active journal for {peer_id!r} overlaps sealed segments")
+    all_events = (*sealed_events, *active_events)
+    oldest_event_at = all_events[0].ts if all_events else None
+    return SegmentState(
+        manifest=manifest,
+        sealed_events=tuple(sealed_events),
+        active_events=tuple(active_events),
+        active_data=active_data,
+        retained_bytes=retained_bytes,
+        oldest_event_at=oldest_event_at,
     )
 
 
@@ -203,73 +290,98 @@ def read_segment_state(active_path: Path, segment_dir: Path, peer_id: str) -> Se
         invalid. Missing files and unlisted files fail closed.
     """
     manifest, manifest_data = read_manifest(segment_dir, peer_id)
-    expected_names = {record.filename for record in manifest.segments}
     directory_descriptor = _open_segment_directory(segment_dir, peer_id=peer_id)
-    if directory_descriptor is not None:
-        try:
-            actual_names = {
-                name for name in os.listdir(directory_descriptor) if name != MANIFEST_FILE_NAME
-            }
-        except OSError as exc:
-            raise JournalIntegrityError(
-                f"segment directory for {peer_id!r} is unreadable: {exc}"
-            ) from exc
-        finally:
-            os.close(directory_descriptor)
-        extras = actual_names - expected_names
-        missing = expected_names - actual_names
-        if extras:
-            names = ", ".join(sorted(extras))
-            raise JournalIntegrityError(
-                f"segment directory for {peer_id!r} has unlisted entries: {names}"
-            )
-        if missing:
-            raise JournalIntegrityError(
-                f"segment directory for {peer_id!r} is missing: {', '.join(sorted(missing))}"
+    try:
+        _validate_segment_entries(directory_descriptor, manifest, peer_id)
+
+        def read_segment(record: SegmentRecord) -> bytes:
+            return _read_owned_bytes(
+                segment_dir / record.filename,
+                label=f"sealed segment {record.filename!r}",
+                expected_mode=0o400,
+                max_bytes=MAX_SEALED_SEGMENT_BYTES,
             )
 
-    sealed_events: list[StoredEvent] = []
-    previous_last = manifest.base_last_seq
-    retained_bytes = len(manifest_data)
-    for record in manifest.segments:
-        path = segment_dir / record.filename
-        data = _read_owned_bytes(
-            path,
-            label=f"sealed segment {record.filename!r}",
-            expected_mode=0o400,
-            max_bytes=MAX_SEALED_SEGMENT_BYTES,
+        active_data = read_journal(active_path, peer_id)
+        return _build_segment_state(
+            manifest,
+            manifest_data,
+            peer_id,
+            read_segment,
+            active_data,
         )
-        retained_bytes += len(data)
-        if len(data) != record.byte_count:
-            raise JournalIntegrityError(f"sealed segment {record.filename!r} byte count changed")
-        if hashlib.sha256(data).hexdigest() != record.sha256:
-            raise JournalIntegrityError(f"sealed segment {record.filename!r} checksum changed")
-        events = decode_journal(peer_id, data)
-        if (
-            len(events) != record.event_count
-            or not events
-            or events[0].seq != record.first_seq
-            or events[-1].seq != record.last_seq
-        ):
-            raise JournalIntegrityError(f"sealed segment {record.filename!r} metadata disagrees")
-        sealed_events.extend(events)
-        previous_last = events[-1].seq
+    finally:
+        if directory_descriptor is not None:
+            os.close(directory_descriptor)
 
-    active_data = read_journal(active_path, peer_id)
-    retained_bytes += len(active_data)
-    active_events = decode_journal(peer_id, active_data)
-    if active_events and active_events[0].seq <= previous_last:
-        raise JournalIntegrityError(f"active journal for {peer_id!r} overlaps sealed segments")
-    all_events = (*sealed_events, *active_events)
-    oldest_event_at = all_events[0].ts if all_events else None
-    return SegmentState(
-        manifest=manifest,
-        sealed_events=tuple(sealed_events),
-        active_events=tuple(active_events),
-        active_data=active_data,
-        retained_bytes=retained_bytes,
-        oldest_event_at=oldest_event_at,
+
+def read_segment_state_at(state_descriptor: int, peer_id: str) -> SegmentState:
+    """Read one complete peer state beneath a held validated state root."""
+    journal_descriptor = open_owner_subdirectory_nofollow(
+        state_descriptor,
+        "journal",
+        label="peer-journal directory",
     )
+    if journal_descriptor is None:  # pragma: no cover - missing_ok is false
+        raise AssertionError("required peer-journal directory was not opened")
+    segment_root_descriptor = -1
+    segment_descriptor = -1
+    try:
+        opened_segment_root = open_owner_subdirectory_nofollow(
+            journal_descriptor,
+            "segments",
+            label="journal segment root",
+            missing_ok=True,
+        )
+        if opened_segment_root is not None:
+            segment_root_descriptor = opened_segment_root
+            opened_segment = open_owner_subdirectory_nofollow(
+                segment_root_descriptor,
+                peer_id,
+                label=f"segment directory for {peer_id!r}",
+                missing_ok=True,
+            )
+            if opened_segment is not None:
+                segment_descriptor = opened_segment
+        if segment_descriptor >= 0:
+            manifest, manifest_data = _read_manifest_at(segment_descriptor, peer_id)
+            held_segment_descriptor: int | None = segment_descriptor
+        else:
+            manifest, manifest_data = SegmentManifest(peer_id=peer_id), b""
+            held_segment_descriptor = None
+        _validate_segment_entries(held_segment_descriptor, manifest, peer_id)
+
+        def read_segment(record: SegmentRecord) -> bytes:
+            if held_segment_descriptor is None:  # pragma: no cover - manifest is empty
+                raise AssertionError("manifest record has no segment directory")
+            try:
+                return read_owner_only_file_at(
+                    held_segment_descriptor,
+                    record.filename,
+                    label=f"sealed segment {record.filename!r}",
+                    max_bytes=MAX_SEALED_SEGMENT_BYTES,
+                    expected_posix_mode=0o400,
+                    require_single_link=True,
+                )
+            except UnsafeInputFileError as exc:
+                raise JournalIntegrityError(
+                    f"sealed segment {record.filename!r} is unreadable: {exc}"
+                ) from exc
+
+        active_data = read_journal_at(journal_descriptor, f"{peer_id}.jsonl", peer_id)
+        return _build_segment_state(
+            manifest,
+            manifest_data,
+            peer_id,
+            read_segment,
+            active_data,
+        )
+    finally:
+        if segment_descriptor >= 0:
+            os.close(segment_descriptor)
+        if segment_root_descriptor >= 0:
+            os.close(segment_root_descriptor)
+        os.close(journal_descriptor)
 
 
 def seal_active_segment(

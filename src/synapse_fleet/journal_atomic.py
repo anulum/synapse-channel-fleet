@@ -108,6 +108,57 @@ def open_owner_directory_nofollow(
             os.close(descriptor)
 
 
+def open_owner_subdirectory_nofollow(
+    parent_descriptor: int,
+    name: str,
+    *,
+    label: str,
+    missing_ok: bool = False,
+) -> int | None:
+    """Open one owner-only child directory relative to a held parent."""
+    descriptor = -1
+    try:
+        nofollow = _DIRECTORY_NOFOLLOW
+        directory = getattr(os, "O_DIRECTORY", 0)
+        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+            raise OSError(errno.ENOTSUP, "secure directory traversal is unavailable")
+        if not name or name in {".", ".."} or Path(name).parts != (name,):
+            raise OSError(errno.EINVAL, "directory name must be one relative leaf")
+        flags = (
+            os.O_RDONLY
+            | directory
+            | nofollow
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(name, flags, dir_fd=parent_descriptor)
+        metadata = os.fstat(descriptor)
+        mode = stat.S_IMODE(metadata.st_mode)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise OSError(errno.ENOTDIR, "owned state path is not a directory")
+        if metadata.st_uid != os.geteuid() or mode != 0o700:
+            raise OSError(
+                errno.EPERM,
+                f"owned state directory must be effective-user-owned mode 0700, got {mode:04o}",
+            )
+        result = descriptor
+        descriptor = -1
+        return result
+    except FileNotFoundError:
+        if missing_ok:
+            return None
+        raise JournalIntegrityError(f"cannot open {label}: path is missing") from None
+    except OSError as exc:
+        if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+            raise JournalIntegrityError(
+                f"cannot open {label}: path component is not a directory"
+            ) from exc
+        raise JournalIntegrityError(f"cannot open {label}: {exc}") from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 def ensure_owner_directory(path: Path, *, label: str) -> None:
     """Create an owner-only directory and fsync it plus its parent.
 
@@ -240,7 +291,7 @@ def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
         if temporary is not None:
             with contextlib.suppress(OSError):
                 os.unlink(temporary, dir_fd=directory_descriptor)
-        if directory_descriptor >= 0:
+        if directory_descriptor >= 0:  # pragma: no branch - open assigns or raises
             with contextlib.suppress(OSError):
                 os.close(directory_descriptor)
 

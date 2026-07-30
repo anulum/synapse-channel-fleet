@@ -73,6 +73,12 @@ bounded content are obtained beneath one held owner-directory descriptor, so a
 same-owner parent replacement cannot redirect evidence or its resume marker
 between validation and content read.
 
+Complete peer reads open one owner-validated state-root descriptor and open the
+journal, cursor, segment root, and peer-segment descendants relative to it.
+Manifest, directory enumeration, sealed files, active suffix, and cursor
+agreement therefore share one state-root generation even if the configured path
+is replaced and later restored during the transaction.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

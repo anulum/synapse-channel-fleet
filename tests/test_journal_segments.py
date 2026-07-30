@@ -21,6 +21,7 @@ from journal_test_support import (
     segment_paths,
 )
 from synapse_fleet import journal_segments
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_manifest_codec import encode_manifest_envelope
@@ -30,6 +31,7 @@ from synapse_fleet.journal_segments import (
     MAX_SEGMENT_MANIFEST_BYTES,
     read_manifest,
     read_segment_state,
+    read_segment_state_at,
     seal_active_segment,
     write_manifest,
 )
@@ -181,7 +183,9 @@ def test_metadata_io_failures_are_bounded(tmp_path, monkeypatch, surface):
         return original_read(path, **kwargs)
 
     def guarded_read_at(directory_descriptor, name, **kwargs):
-        if surface == "manifest-read" and name == manifest.name:
+        if (surface == "manifest-read" and name == manifest.name) or (
+            surface == "segment-read" and name == segment.name
+        ):
             raise UnsafeInputFileError("injected descriptor refusal")
         return original_read_at(directory_descriptor, name, **kwargs)
 
@@ -189,6 +193,45 @@ def test_metadata_io_failures_are_bounded(tmp_path, monkeypatch, surface):
     monkeypatch.setattr(journal_segments, "read_owner_only_file_at", guarded_read_at)
     with pytest.raises(JournalIntegrityError, match="unreadable"):
         journal.read_events("hub-b")
+
+
+def test_path_compatibility_segment_reader_wraps_leaf_failure(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1, segment_max_events=10),
+    )
+    journal.append_events("hub-b", [event(1)])
+    segment = segment_paths(state)[0]
+    real_read = journal_segments.read_owner_only_file_nofollow
+
+    def fail_segment(path, **kwargs):
+        if path == segment:
+            raise UnsafeInputFileError("injected path compatibility refusal")
+        return real_read(path, **kwargs)
+
+    monkeypatch.setattr(journal_segments, "read_owner_only_file_nofollow", fail_segment)
+
+    with pytest.raises(JournalIntegrityError, match="path compatibility refusal"):
+        read_segment_state(journal_path(state), segment_dir(state), "hub-b")
+
+
+def test_root_relative_segment_reader_accepts_missing_segment_tree(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    (state / "journal").mkdir(mode=0o700)
+    state_descriptor = open_owner_directory_nofollow(
+        state,
+        label="Fleet state directory",
+    )
+    assert state_descriptor is not None
+    try:
+        snapshot = read_segment_state_at(state_descriptor, "hub-b")
+    finally:
+        os.close(state_descriptor)
+
+    assert snapshot.events == ()
+    assert snapshot.tail == 0
 
 
 def test_manifest_reader_stays_bound_to_validated_directory_during_swap(

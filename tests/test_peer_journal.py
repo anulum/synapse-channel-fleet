@@ -12,9 +12,11 @@ import stat
 
 import pytest
 
-from journal_test_support import cursor_path, event, journal_path
-from synapse_fleet import journal_storage
+from journal_test_support import cursor_path, event, journal_path, segment_dir
+from synapse_fleet import journal_segments, journal_storage
 from synapse_fleet import peer_journal as peer_journal_module
+from synapse_fleet.journal_manifest import SegmentManifest
+from synapse_fleet.journal_segments import write_manifest
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
 
@@ -31,7 +33,46 @@ def test_fresh_journal_has_zero_cursor_and_no_events(journal):
     assert journal.cursor("hub-b") == 0
     assert journal.read_events("hub-b") == []
     assert journal.peers() == []
+    assert journal.verified_checkpoint() is None
     assert journal.state_dir.name == "state"
+
+
+@pytest.mark.parametrize("aba_restore", [False, True])
+def test_read_events_stays_on_one_state_root_generation(tmp_path, monkeypatch, aba_restore):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    displaced_replacement = tmp_path / "displaced-replacement"
+    original = PeerJournal(state)
+    other = PeerJournal(replacement)
+    original.append_events("hub-b", [event(1, payload={"source": "validated-original"})])
+    other.append_events("hub-b", [event(1, payload={"source": "replacement-other"})])
+    write_manifest(segment_dir(state), SegmentManifest(peer_id="hub-b"))
+    write_manifest(segment_dir(replacement), SegmentManifest(peer_id="hub-b"))
+    real_manifest_read = journal_segments._read_manifest_at
+    real_journal_read = journal_segments.read_journal_at
+
+    def read_then_swap(directory_descriptor, peer_id):
+        result = real_manifest_read(directory_descriptor, peer_id)
+        state.rename(original_tree)
+        replacement.rename(state)
+        return result
+
+    def read_then_restore(parent_descriptor, filename, peer_id):
+        result = real_journal_read(parent_descriptor, filename, peer_id)
+        state.rename(displaced_replacement)
+        original_tree.rename(state)
+        return result
+
+    monkeypatch.setattr(journal_segments, "_read_manifest_at", read_then_swap)
+    if aba_restore:
+        monkeypatch.setattr(journal_segments, "read_journal_at", read_then_restore)
+
+    events = original.read_events("hub-b", recover=False)
+
+    assert events[0].payload["source"] == "validated-original"
+    replacement_root = displaced_replacement if aba_restore else state
+    assert b"replacement-other" in journal_path(replacement_root).read_bytes()
 
 
 def test_read_only_facade_does_not_create_layout(tmp_path):

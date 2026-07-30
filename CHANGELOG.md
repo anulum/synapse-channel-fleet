@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Bind each complete peer read to descendants of one held owner-validated state
+  root. Whole-root replacement, including an ABA restore, can no longer mix a
+  manifest from one state generation with active evidence or a cursor from
+  another.
+
 - Retain validated journal and cursor parent descriptors through their bounded
   owner-only leaf reads. Same-owner directory replacement can no longer
   crosswire active evidence bytes or the corresponding resume marker.
