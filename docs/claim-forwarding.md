@@ -124,6 +124,11 @@ file, performs file `fsync`, atomic replacement, and directory `fsync`.
 Lock acquisition failures use the stable status-error boundary. If explicit
 unlock fails, successful descriptor close remains the POSIX release operation;
 a close failure reports that the status may already have committed.
+Failures before atomic replacement remain hard status-write errors. A directory
+sync failure after replacement raises a commit-ambiguous library error naming
+the visible-state boundary. The CLI prints that condition as a warning and
+keeps the claim verdict's exit status, so it does not invite a blind retry and
+double-count of replaceable operator telemetry.
 Counter deltas are JSON-encoded and bounded before state construction; the
 exact accumulated document is bounded again before replacement. Status reads
 use the same 65,536-byte bound, are stable and no-follow, and reject duplicate

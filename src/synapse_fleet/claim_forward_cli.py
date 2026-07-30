@@ -28,6 +28,7 @@ from synapse_fleet.claim_forward_protocol import (
     fingerprint_request,
 )
 from synapse_fleet.claim_forward_status import (
+    ForwardStatusCommitAmbiguousError,
     ForwardStatusError,
     read_forward_status,
     record_forward_metrics,
@@ -271,6 +272,8 @@ def _run_claim(args: argparse.Namespace) -> int:
         metrics = forwarder.metrics.to_dict()
         try:
             record_forward_metrics(state_dir, metrics)
+        except ForwardStatusCommitAmbiguousError as exc:
+            print(f"warning: {exc}", file=sys.stderr)
         except ForwardStatusError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2

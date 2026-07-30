@@ -413,3 +413,23 @@ def test_status_write_failure_overrides_success(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(claim_forward_cli, "record_forward_metrics", fail_status)
     assert cli.main(_argv(config_path, claim_path)) == 2
     assert "status write failed" in capsys.readouterr().err
+
+
+def test_status_commit_ambiguity_warns_without_inviting_claim_retry(tmp_path, monkeypatch, capsys):
+    config_path, claim_path, _token_path = _setup(tmp_path, with_token=False)
+
+    async def forward(_request, **_kwargs):
+        return _granted()
+
+    def ambiguous_status(_state_dir, _metrics):
+        raise claim_forward_cli.ForwardStatusCommitAmbiguousError(
+            "status replaced; do not retry blindly"
+        )
+
+    monkeypatch.setattr(claim_forward_cli, "forward_claim", forward)
+    monkeypatch.setattr(claim_forward_cli, "record_forward_metrics", ambiguous_status)
+
+    assert cli.main(_argv(config_path, claim_path, "--json")) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["granted"] is True
+    assert captured.err == "warning: status replaced; do not retry blindly\n"

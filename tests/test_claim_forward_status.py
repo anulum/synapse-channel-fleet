@@ -20,6 +20,7 @@ from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
     MAX_FORWARD_COUNTER,
     MAX_FORWARD_STATUS_BYTES,
+    ForwardStatusCommitAmbiguousError,
     ForwardStatusError,
     read_forward_status,
     record_forward_metrics,
@@ -419,12 +420,38 @@ def test_unavailable_state_directory_fails_safely(tmp_path):
         record_forward_metrics(blocker / "child", ZERO)
 
 
-def test_failed_directory_sync_is_wrapped_and_cleans_temporary_file(tmp_path, monkeypatch):
+def test_pre_replace_file_sync_failure_preserves_prior_status(tmp_path, monkeypatch):
+    prior = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
+    status = tmp_path / FORWARD_STATUS_NAME
+    prior_bytes = status.read_bytes()
+
+    real_fsync = claim_forward_status.os.fsync
+
+    def fail_file_sync(descriptor):
+        if stat.S_ISREG(claim_forward_status.os.fstat(descriptor).st_mode):
+            raise OSError("storage refused sync")
+        return real_fsync(descriptor)
+
+    monkeypatch.setattr(claim_forward_status.os, "fsync", fail_file_sync)
+    with pytest.raises(ForwardStatusError, match="unwritable"):
+        record_forward_metrics(
+            tmp_path,
+            {**ZERO, "forwarded": 1},
+            clock=lambda: 2.0,
+        )
+
+    assert status.read_bytes() == prior_bytes
+    assert read_forward_status(tmp_path) == prior
+    assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+
+
+def test_failed_directory_sync_reports_visible_commit_ambiguity(tmp_path, monkeypatch):
     def fail_sync(_path):
         raise OSError("storage refused sync")
 
     monkeypatch.setattr(claim_forward_status, "_sync_directory", fail_sync)
-    with pytest.raises(ForwardStatusError, match="unwritable"):
+    with pytest.raises(ForwardStatusCommitAmbiguousError, match="do not retry blindly"):
         record_forward_metrics(tmp_path, ZERO)
 
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+    assert read_forward_status(tmp_path)["counters"] == ZERO

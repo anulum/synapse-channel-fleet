@@ -43,6 +43,10 @@ class ForwardStatusError(RuntimeError):
     """Claim-forward status is inaccessible, corrupt, or has an invalid schema."""
 
 
+class ForwardStatusCommitAmbiguousError(ForwardStatusError):
+    """Status replacement succeeded but directory durability is unconfirmed."""
+
+
 class _DuplicateStatusField(ValueError):
     """Signal one repeated claim-forward status field."""
 
@@ -231,7 +235,6 @@ def _write_unlocked(path: Path, document: Mapping[str, object]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         temporary.replace(path)
-        _sync_directory(path.parent)
     except BaseException:
         try:
             os.close(descriptor)
@@ -239,6 +242,14 @@ def _write_unlocked(path: Path, document: Mapping[str, object]) -> None:
             pass
         temporary.unlink(missing_ok=True)
         raise
+    try:
+        _sync_directory(path.parent)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise ForwardStatusCommitAmbiguousError(
+            "claim-forward status was replaced but directory durability is unconfirmed: "
+            f"{reason}; do not retry blindly"
+        ) from None
 
 
 def read_forward_status(state_dir: str | Path) -> dict[str, Any] | None:
@@ -267,6 +278,15 @@ def record_forward_metrics(
     -------
     dict[str, Any]
         Newly persisted strict status document.
+
+    Raises
+    ------
+    ForwardStatusCommitAmbiguousError
+        Atomic replacement succeeded but directory synchronization failed. The
+        visible counters may already include the delta and must not be retried
+        without reading the status.
+    ForwardStatusError
+        Input, state, locking, encoding, or pre-replacement persistence failed.
     """
     increment = _validate_counters(dict(delta), "counter delta")
     written_at = clock()

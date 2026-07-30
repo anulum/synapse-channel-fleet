@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Distinguish pre-replacement claim-status write failures from post-replacement
+  directory-durability ambiguity. Library callers receive an explicit
+  commit-ambiguous error, while the CLI warns and preserves the claim verdict's
+  exit status instead of encouraging a retry that double-counts metrics.
+
 - Stabilize claim-forward status lock acquisition and release failures. A
   refused explicit unlock no longer reports a false write failure when closing
   the descriptor successfully releases the lock; close failure explicitly
