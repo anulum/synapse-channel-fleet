@@ -16,6 +16,7 @@ from journal_test_support import cursor_path, event, journal_path, segment_dir
 from synapse_fleet import journal_segments, journal_storage
 from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.journal_manifest import SegmentManifest
+from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_segments import write_manifest
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
@@ -73,6 +74,79 @@ def test_read_events_stays_on_one_state_root_generation(tmp_path, monkeypatch, a
     assert events[0].payload["source"] == "validated-original"
     replacement_root = displaced_replacement if aba_restore else state
     assert b"replacement-other" in journal_path(replacement_root).read_bytes()
+
+
+@pytest.mark.parametrize("aba_restore", [False, True])
+@pytest.mark.parametrize("seal", [False, True])
+def test_append_stays_on_validated_state_root_through_optional_seal(
+    tmp_path,
+    monkeypatch,
+    aba_restore,
+    seal,
+):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    displaced_replacement = tmp_path / "displaced-replacement"
+    PeerJournal(state).append_events(
+        "hub-b",
+        [event(1, payload={"source": "validated-original"})],
+    )
+    PeerJournal(replacement).append_events(
+        "hub-b",
+        [event(1, payload={"source": "replacement-other"})],
+    )
+    policy = JournalPolicy(segment_max_bytes=1) if seal else JournalPolicy()
+    writer = PeerJournal(state, policy=policy)
+    real_read_cursor_at = peer_journal_module.read_cursor_at
+    real_replace_cursor_at = peer_journal_module.replace_cursor_at
+    read_calls = 0
+    swapped = False
+
+    def swap_after_preflight(parent_descriptor, filename, peer_id):
+        nonlocal read_calls, swapped
+        read_calls += 1
+        if read_calls == 2:
+            state.rename(original_tree)
+            replacement.rename(state)
+            swapped = True
+        return real_read_cursor_at(parent_descriptor, filename, peer_id)
+
+    def restore_before_cursor_replace(parent_descriptor, filename, peer_id, cursor):
+        if aba_restore and swapped:
+            state.rename(displaced_replacement)
+            original_tree.rename(state)
+        return real_replace_cursor_at(parent_descriptor, filename, peer_id, cursor)
+
+    monkeypatch.setattr(peer_journal_module, "read_cursor_at", swap_after_preflight)
+    monkeypatch.setattr(
+        peer_journal_module,
+        "replace_cursor_at",
+        restore_before_cursor_replace,
+    )
+
+    assert (
+        writer.append_events(
+            "hub-b",
+            [event(2, payload={"source": "new-event"})],
+        )
+        == 2
+    )
+    assert swapped is True
+
+    original_root = state if aba_restore else original_tree
+    replacement_root = displaced_replacement if aba_restore else state
+    original_events = PeerJournal(original_root).read_events("hub-b", recover=False)
+    replacement_events = PeerJournal(replacement_root).read_events("hub-b", recover=False)
+    assert [stored.payload["source"] for stored in original_events] == [
+        "validated-original",
+        "new-event",
+    ]
+    assert [stored.payload["source"] for stored in replacement_events] == ["replacement-other"]
+    assert cursor_path(original_root).read_bytes() == b"2"
+    assert cursor_path(replacement_root).read_bytes() == b"1"
+    assert bool(list(segment_dir(original_root).glob("*.jsonl"))) is seal
+    assert list(segment_dir(replacement_root).glob("*.jsonl")) == []
 
 
 def test_read_only_facade_does_not_create_layout(tmp_path):

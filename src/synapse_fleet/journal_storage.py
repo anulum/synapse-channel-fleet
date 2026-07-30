@@ -200,6 +200,14 @@ def read_cursor_at(parent_descriptor: int, filename: str, peer_id: str) -> int:
     return int(raw)
 
 
+def cursor_exists_at(parent_descriptor: int, filename: str, peer_id: str) -> bool:
+    """Return whether one cursor leaf exists beneath a held parent."""
+    try:
+        return _owner_file_exists(parent_descriptor, filename)
+    except OSError as exc:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+
+
 def read_cursor(path: Path, peer_id: str) -> int:
     """Read one exact non-negative decimal cursor.
 
@@ -231,13 +239,20 @@ def read_cursor(path: Path, peer_id: str) -> int:
             os.close(parent_descriptor)
 
 
-def append_journal(path: Path, peer_id: str, data: bytes) -> None:
-    """Append and synchronise validated journal bytes before cursor work.
+def append_journal_at(
+    parent_descriptor: int,
+    filename: str,
+    peer_id: str,
+    data: bytes,
+) -> None:
+    """Append one journal beneath an already-held parent directory.
 
     Parameters
     ----------
-    path : Path
-        Journal JSONL path.
+    parent_descriptor : int
+        Held validated journal-directory descriptor.
+    filename : str
+        Journal leaf name.
     peer_id : str
         Peer named in bounded errors.
     data : bytes
@@ -254,13 +269,13 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
             f"journal append for {peer_id!r} exceeds {MAX_JOURNAL_APPEND_BYTES} bytes"
         )
     descriptor = -1
-    parent_descriptor = -1
     try:
         nofollow = getattr(os, "O_NOFOLLOW", 0)
         directory = getattr(os, "O_DIRECTORY", 0)
         if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
             raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
-        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        if not filename or filename in {".", ".."} or Path(filename).parts != (filename,):
+            raise OSError(errno.EINVAL, "journal name must be one relative leaf")
         file_flags = (
             os.O_WRONLY
             | os.O_APPEND
@@ -269,7 +284,7 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
             | getattr(os, "O_CLOEXEC", 0)
             | getattr(os, "O_NONBLOCK", 0)
         )
-        descriptor = os.open(path.name, file_flags, 0o600, dir_fd=parent_descriptor)
+        descriptor = os.open(filename, file_flags, 0o600, dir_fd=parent_descriptor)
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise OSError(errno.EINVAL, "journal must be a regular file")
@@ -296,17 +311,39 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+
+
+def append_journal(path: Path, peer_id: str, data: bytes) -> None:
+    """Append and sync bytes through one safely opened parent directory."""
+    parent_descriptor = -1
+    try:
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory = getattr(os, "O_DIRECTORY", 0)
+        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+            raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        append_journal_at(parent_descriptor, path.name, peer_id, data)
+    except OSError as exc:
+        raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}: {exc}") from exc
+    finally:
         if parent_descriptor >= 0:
             os.close(parent_descriptor)
 
 
-def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
-    """Atomically and durably replace an owner-only cursor file.
+def replace_cursor_at(
+    parent_descriptor: int,
+    filename: str,
+    peer_id: str,
+    cursor: int,
+) -> None:
+    """Replace one cursor beneath an already-held parent directory.
 
     Parameters
     ----------
-    path : Path
-        Final cursor path.
+    parent_descriptor : int
+        Held validated cursor-directory descriptor.
+    filename : str
+        Cursor leaf name.
     peer_id : str
         Peer named in bounded errors.
     cursor : int
@@ -320,10 +357,10 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
     """
     descriptor = -1
     temporary: str | None = None
-    parent_descriptor = -1
     try:
-        parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        temporary = f".{path.name}.{secrets.token_hex(16)}.tmp"
+        if not filename or filename in {".", ".."} or Path(filename).parts != (filename,):
+            raise OSError(errno.EINVAL, "cursor name must be one relative leaf")
+        temporary = f".{filename}.{secrets.token_hex(16)}.tmp"
         descriptor = os.open(
             temporary,
             os.O_WRONLY
@@ -339,7 +376,7 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
         _sync_file(descriptor)
         os.close(descriptor)
         descriptor = -1
-        _replace(temporary, path.name, parent_descriptor, parent_descriptor)
+        _replace(temporary, filename, parent_descriptor, parent_descriptor)
         temporary = None
         _sync_parent_descriptor(parent_descriptor)
     except OSError as exc:
@@ -350,5 +387,16 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
         if temporary is not None:
             with contextlib.suppress(OSError):
                 os.unlink(temporary, dir_fd=parent_descriptor)
+
+
+def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
+    """Replace one cursor through one safely opened parent directory."""
+    parent_descriptor = -1
+    try:
+        parent_descriptor = _open_owner_directory_descriptor(path.parent)
+        replace_cursor_at(parent_descriptor, path.name, peer_id, cursor)
+    except OSError as exc:
+        raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}: {exc}") from exc
+    finally:
         if parent_descriptor >= 0:
             os.close(parent_descriptor)

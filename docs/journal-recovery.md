@@ -79,6 +79,13 @@ Manifest, directory enumeration, sealed files, active suffix, and cursor
 agreement therefore share one state-root generation even if the configured path
 is replaced and later restored during the transaction.
 
+Peer appends retain that same whole-root custody after preflight. The active
+suffix append, cursor temporary and replacement, and any threshold-triggered
+segment rename, mode seal, and manifest replacement all resolve beneath the
+held root. Replacing the configured state path, including replacing it and then
+restoring it before the transaction returns, cannot redirect any of those
+writes into the replacement tree.
+
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.

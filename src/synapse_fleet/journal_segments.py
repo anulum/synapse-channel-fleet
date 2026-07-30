@@ -19,11 +19,15 @@ from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
+    atomic_replace_bytes_at,
     durable_rename,
+    durable_rename_at,
     ensure_owner_directory,
+    ensure_owner_subdirectory,
     open_owner_directory_nofollow,
     open_owner_subdirectory_nofollow,
     seal_read_only,
+    seal_read_only_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError, decode_journal
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
@@ -377,9 +381,9 @@ def read_segment_state_at(state_descriptor: int, peer_id: str) -> SegmentState:
             active_data,
         )
     finally:
-        if segment_descriptor >= 0:
+        if segment_descriptor >= 0:  # pragma: no branch - assigned together after validated opens
             os.close(segment_descriptor)
-        if segment_root_descriptor >= 0:
+        if segment_root_descriptor >= 0:  # pragma: no branch - child of validated journal
             os.close(segment_root_descriptor)
         os.close(journal_descriptor)
 
@@ -440,3 +444,95 @@ def seal_active_segment(
     seal_read_only(destination, label=f"segment {record.filename!r}")
     write_manifest(segment_dir, manifest.append(record))
     return read_segment_state(active_path, segment_dir, peer_id)
+
+
+def seal_active_segment_at(
+    state_descriptor: int,
+    peer_id: str,
+    policy: JournalPolicy,
+    *,
+    force: bool = False,
+) -> SegmentState:
+    """Seal one active suffix beneath a held state-root generation."""
+    state = read_segment_state_at(state_descriptor, peer_id)
+    if not state.active_events:
+        return state
+    if not force and not policy.should_seal(
+        byte_count=len(state.active_data),
+        event_count=len(state.active_events),
+    ):
+        return state
+    manifest = state.manifest
+    record = SegmentRecord.create(
+        ordinal=manifest.next_ordinal,
+        first_seq=state.active_events[0].seq,
+        last_seq=state.active_events[-1].seq,
+        event_count=len(state.active_events),
+        data=state.active_data,
+        previous_chain_sha256=manifest.head_chain_sha256,
+    )
+    journal_descriptor = -1
+    segment_root_descriptor = -1
+    segment_descriptor = -1
+    try:
+        opened_journal = open_owner_subdirectory_nofollow(
+            state_descriptor,
+            "journal",
+            label="peer-journal directory",
+        )
+        if opened_journal is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required peer-journal directory was not opened")
+        journal_descriptor = opened_journal
+        opened_segment_root = open_owner_subdirectory_nofollow(
+            journal_descriptor,
+            "segments",
+            label="journal segment root",
+        )
+        if opened_segment_root is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required journal segment root was not opened")
+        segment_root_descriptor = opened_segment_root
+        segment_descriptor = ensure_owner_subdirectory(
+            segment_root_descriptor,
+            peer_id,
+            label=f"segment directory for {peer_id!r}",
+        )
+        try:
+            os.stat(
+                record.filename,
+                dir_fd=segment_descriptor,
+                follow_symlinks=False,
+            )
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise JournalIntegrityError(
+                f"cannot inspect segment destination {record.filename!r}: {exc}"
+            ) from exc
+        else:
+            raise JournalIntegrityError(f"segment destination already exists: {record.filename!r}")
+        durable_rename_at(
+            journal_descriptor,
+            f"{peer_id}.jsonl",
+            segment_descriptor,
+            record.filename,
+            label=f"active segment for {peer_id!r}",
+        )
+        seal_read_only_at(
+            segment_descriptor,
+            record.filename,
+            label=f"segment {record.filename!r}",
+        )
+        atomic_replace_bytes_at(
+            segment_descriptor,
+            MANIFEST_FILE_NAME,
+            manifest.append(record).to_bytes(),
+            label=f"segment manifest for {peer_id!r}",
+        )
+        return read_segment_state_at(state_descriptor, peer_id)
+    finally:
+        if segment_descriptor >= 0:  # pragma: no branch - assigned after both parent opens
+            os.close(segment_descriptor)
+        if segment_root_descriptor >= 0:  # pragma: no branch - required before peer child
+            os.close(segment_root_descriptor)
+        if journal_descriptor >= 0:
+            os.close(journal_descriptor)

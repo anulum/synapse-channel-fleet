@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Keep peer append, cursor replacement, and optional segment sealing beneath
+  the same owner-validated state-root descriptor used for preflight. Persistent
+  whole-root replacement and ABA restoration can no longer redirect a
+  validated write transaction into another ordinary owner directory.
+
 - Bind each complete peer read to descendants of one held owner-validated state
   root. Whole-root replacement, including an ABA restore, can no longer mix a
   manifest from one state generation with active evidence or a cursor from

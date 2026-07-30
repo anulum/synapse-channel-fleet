@@ -41,12 +41,14 @@ from synapse_fleet.journal_segments import (
     SegmentState,
     read_segment_state_at,
     seal_active_segment,
+    seal_active_segment_at,
 )
 from synapse_fleet.journal_storage import (
-    append_journal,
-    read_cursor,
+    append_journal_at,
+    cursor_exists_at,
     read_cursor_at,
     replace_cursor,
+    replace_cursor_at,
 )
 
 _PEER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -549,18 +551,71 @@ class PeerJournal:
             journal-write, fsync, cursor-write, replace, or directory-fsync
             boundary fails. The cursor is never written before journal fsync.
         """
-        self.read_events(peer_id)
-        cursor_path = self._cursor_path(peer_id)
-        current = read_cursor(cursor_path, peer_id)
-        if not events:
-            if not cursor_path.exists():
-                replace_cursor(cursor_path, peer_id, current)
-            return current
-        encoded, last = encode_event_batch(peer_id, events, after_seq=current)
-        append_journal(self._journal_path(peer_id), peer_id, encoded)
-        replace_cursor(self._cursor_path(peer_id), peer_id, last)
-        self.seal_active(peer_id)
-        return last
+        segment_dir = self._segment_dir(peer_id)
+        recover_prune(segment_dir, peer_id)
+        root_descriptor = open_owner_directory_nofollow(
+            self._root,
+            label="Fleet state directory",
+        )
+        if root_descriptor is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required Fleet state directory was not opened")
+        cursor_descriptor = -1
+        journal_descriptor = -1
+        cursor_filename = f"{peer_id}.cursor"
+        try:
+            opened_cursor = open_owner_subdirectory_nofollow(
+                root_descriptor,
+                "cursor",
+                label="peer-cursor directory",
+            )
+            if opened_cursor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required peer-cursor directory was not opened")
+            cursor_descriptor = opened_cursor
+            report, _stored_events = self._inspect_with_events_at(
+                root_descriptor,
+                cursor_descriptor,
+                peer_id,
+            )
+            if not report.healthy:
+                raise JournalIntegrityError(report.detail)
+            current = read_cursor_at(cursor_descriptor, cursor_filename, peer_id)
+            if not events:
+                if not cursor_exists_at(cursor_descriptor, cursor_filename, peer_id):
+                    replace_cursor_at(
+                        cursor_descriptor,
+                        cursor_filename,
+                        peer_id,
+                        current,
+                    )
+                return current
+            encoded, last = encode_event_batch(peer_id, events, after_seq=current)
+            opened_journal = open_owner_subdirectory_nofollow(
+                root_descriptor,
+                "journal",
+                label="peer-journal directory",
+            )
+            if opened_journal is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required peer-journal directory was not opened")
+            journal_descriptor = opened_journal
+            append_journal_at(
+                journal_descriptor,
+                f"{peer_id}.jsonl",
+                peer_id,
+                encoded,
+            )
+            replace_cursor_at(cursor_descriptor, cursor_filename, peer_id, last)
+            seal_active_segment_at(
+                root_descriptor,
+                peer_id,
+                self._policy,
+            )
+            return last
+        finally:
+            if journal_descriptor >= 0:
+                os.close(journal_descriptor)
+            if cursor_descriptor >= 0:  # pragma: no branch - required before transaction work
+                os.close(cursor_descriptor)
+            os.close(root_descriptor)
 
     def repair_cursor(self, peer_id: str) -> JournalReport:
         """Move an ahead cursor back to the verified journal tail.

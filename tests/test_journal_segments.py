@@ -33,6 +33,7 @@ from synapse_fleet.journal_segments import (
     read_segment_state,
     read_segment_state_at,
     seal_active_segment,
+    seal_active_segment_at,
     write_manifest,
 )
 from synapse_fleet.peer_journal import PeerJournal
@@ -472,7 +473,7 @@ def test_rotation_failure_preserves_or_refuses_the_exact_durable_bytes(tmp_path,
         raise JournalIntegrityError("injected rotation rename refusal")
 
     with monkeypatch.context() as patch:
-        patch.setattr(journal_segments, "durable_rename", fail_rename)
+        patch.setattr(journal_segments, "durable_rename_at", fail_rename)
         with pytest.raises(JournalIntegrityError, match="rename refusal"):
             rename_journal.append_events("hub-b", [event(1)])
     assert [stored.seq for stored in rename_journal.read_events("hub-b")] == [1]
@@ -487,13 +488,128 @@ def test_rotation_failure_preserves_or_refuses_the_exact_durable_bytes(tmp_path,
         raise JournalIntegrityError("injected rotation manifest refusal")
 
     with monkeypatch.context() as patch:
-        patch.setattr(journal_segments, "write_manifest", fail_manifest)
+        patch.setattr(journal_segments, "atomic_replace_bytes_at", fail_manifest)
         with pytest.raises(JournalIntegrityError, match="manifest refusal"):
             manifest_journal.append_events("hub-b", [event(1)])
     assert manifest_journal.cursor("hub-b") == 1
     assert len(segment_paths(manifest_state)) == 1
     with pytest.raises(JournalIntegrityError, match="unlisted entries"):
         manifest_journal.read_events("hub-b")
+
+
+def test_descriptor_relative_seal_returns_empty_and_rejects_destination_races(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    root_descriptor = open_owner_directory_nofollow(
+        state,
+        label="Fleet state directory",
+    )
+    assert root_descriptor is not None
+    try:
+        assert not seal_active_segment_at(
+            root_descriptor,
+            "hub-b",
+            JournalPolicy(),
+            force=True,
+        ).active_events
+    finally:
+        os.close(root_descriptor)
+    journal.append_events("hub-b", [event(1)])
+    root_descriptor = open_owner_directory_nofollow(
+        state,
+        label="Fleet state directory",
+    )
+    assert root_descriptor is not None
+    real_stat = journal_segments.os.stat
+
+    def destination_refusal(candidate, **kwargs):
+        if (
+            isinstance(candidate, str)
+            and candidate.endswith(".jsonl")
+            and candidate != "hub-b.jsonl"
+        ):
+            raise OSError("injected destination refusal")
+        return real_stat(candidate, **kwargs)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(journal_segments.os, "stat", destination_refusal)
+            with pytest.raises(JournalIntegrityError, match="cannot inspect segment destination"):
+                seal_active_segment_at(
+                    root_descriptor,
+                    "hub-b",
+                    JournalPolicy(),
+                    force=True,
+                )
+
+        def destination_exists(candidate, **kwargs):
+            if (
+                isinstance(candidate, str)
+                and candidate.endswith(".jsonl")
+                and candidate != "hub-b.jsonl"
+            ):
+                return os.stat_result((stat.S_IFREG | 0o400, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+            return real_stat(candidate, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(journal_segments.os, "stat", destination_exists)
+            with pytest.raises(JournalIntegrityError, match="destination already exists"):
+                seal_active_segment_at(
+                    root_descriptor,
+                    "hub-b",
+                    JournalPolicy(),
+                    force=True,
+                )
+    finally:
+        os.close(root_descriptor)
+
+
+def test_path_seal_below_threshold_keeps_active_suffix(tmp_path):
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [event(1)])
+
+    result = seal_active_segment(
+        journal_path(state),
+        segment_dir(state),
+        "hub-b",
+        JournalPolicy(),
+    )
+
+    assert [stored.seq for stored in result.active_events] == [1]
+    assert segment_paths(state) == []
+
+
+def test_forced_descriptor_seal_stays_on_held_root_after_replacement(tmp_path):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    original_tree = tmp_path / "validated-original-tree"
+    PeerJournal(state).append_events("hub-b", [event(1)])
+    PeerJournal(replacement).append_events("hub-b", [event(9)])
+    root_descriptor = open_owner_directory_nofollow(
+        state,
+        label="Fleet state directory",
+    )
+    assert root_descriptor is not None
+    state.rename(original_tree)
+    replacement.rename(state)
+    try:
+        sealed = seal_active_segment_at(
+            root_descriptor,
+            "hub-b",
+            JournalPolicy(),
+            force=True,
+        )
+    finally:
+        os.close(root_descriptor)
+
+    assert [stored.seq for stored in sealed.events] == [1]
+    assert len(segment_paths(original_tree)) == 1
+    assert segment_paths(state) == []
+    assert [stored.seq for stored in PeerJournal(state).read_events("hub-b")] == [9]
 
 
 def test_manifest_decoder_and_file_set_agree_after_multiple_segments(tmp_path):

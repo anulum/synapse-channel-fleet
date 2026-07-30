@@ -16,12 +16,16 @@ import pytest
 from synapse_fleet import journal_atomic
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
+    atomic_replace_bytes_at,
     durable_rename,
+    durable_rename_at,
     durable_rmdir,
     durable_unlink,
     ensure_owner_directory,
+    ensure_owner_subdirectory,
     open_owner_subdirectory_nofollow,
     seal_read_only,
+    seal_read_only_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 
@@ -172,6 +176,148 @@ def test_owner_subdirectory_open_fails_closed_without_secure_capability(tmp_path
             )
     finally:
         os.close(parent_descriptor)
+
+
+def test_owner_subdirectory_creation_handles_existing_race_and_maps_failure(
+    tmp_path,
+    monkeypatch,
+):
+    child = tmp_path / "child"
+    child.mkdir(mode=0o700)
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    real_open = journal_atomic.open_owner_subdirectory_nofollow
+    calls = 0
+
+    def miss_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None
+        return real_open(*args, **kwargs)
+
+    try:
+        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+            ensure_owner_subdirectory(
+                parent_descriptor,
+                "nested/child",
+                label="child directory",
+            )
+        monkeypatch.setattr(journal_atomic, "open_owner_subdirectory_nofollow", miss_once)
+        descriptor = ensure_owner_subdirectory(
+            parent_descriptor,
+            child.name,
+            label="child directory",
+        )
+        os.close(descriptor)
+
+        monkeypatch.setattr(
+            journal_atomic,
+            "open_owner_subdirectory_nofollow",
+            lambda *_args, **_kwargs: None,
+        )
+        monkeypatch.setattr(
+            journal_atomic.os,
+            "mkdir",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("injected mkdir refusal")),
+        )
+        with pytest.raises(JournalIntegrityError, match="cannot prepare child directory"):
+            ensure_owner_subdirectory(
+                parent_descriptor,
+                "another",
+                label="child directory",
+            )
+    finally:
+        os.close(parent_descriptor)
+
+
+def test_descriptor_relative_atomic_replace_and_rename_stay_bounded(tmp_path, monkeypatch):
+    tmp_path.chmod(0o700)
+    directory_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        atomic_replace_bytes_at(
+            directory_descriptor,
+            "manifest.json",
+            b"new\n",
+            label="manifest",
+        )
+        durable_rename_at(
+            directory_descriptor,
+            "manifest.json",
+            directory_descriptor,
+            "renamed.json",
+            label="manifest",
+        )
+        assert (tmp_path / "renamed.json").read_bytes() == b"new\n"
+
+        monkeypatch.setattr(
+            journal_atomic,
+            "_replace",
+            lambda *_args: (_ for _ in ()).throw(OSError("injected rename refusal")),
+        )
+        with pytest.raises(JournalIntegrityError, match="cannot rename manifest"):
+            durable_rename_at(
+                directory_descriptor,
+                "renamed.json",
+                directory_descriptor,
+                "other.json",
+                label="manifest",
+            )
+    finally:
+        os.close(directory_descriptor)
+
+
+def test_descriptor_relative_seal_validates_capability_type_link_and_owner(
+    tmp_path,
+    monkeypatch,
+):
+    tmp_path.chmod(0o700)
+    path = tmp_path / "segment.jsonl"
+    path.write_bytes(b"event\n")
+    directory_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
+            with pytest.raises(JournalIntegrityError, match="secure segment sealing"):
+                seal_read_only_at(directory_descriptor, path.name, label="segment")
+
+        path.unlink()
+        os.mkdir(path)
+        with pytest.raises(JournalIntegrityError, match="regular file"):
+            seal_read_only_at(directory_descriptor, path.name, label="segment")
+        path.rmdir()
+
+        path.write_bytes(b"event\n")
+        link = tmp_path / "linked.jsonl"
+        os.link(path, link)
+        with pytest.raises(JournalIntegrityError, match="exactly one link"):
+            seal_read_only_at(directory_descriptor, path.name, label="segment")
+        link.unlink()
+
+        real_fstat = journal_atomic.os.fstat
+
+        def foreign_owner(descriptor):
+            metadata = real_fstat(descriptor)
+            return SimpleNamespace(
+                st_mode=metadata.st_mode,
+                st_nlink=metadata.st_nlink,
+                st_uid=os.geteuid() + 1,
+            )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(journal_atomic.os, "fstat", foreign_owner)
+            with pytest.raises(JournalIntegrityError, match="not owned"):
+                seal_read_only_at(directory_descriptor, path.name, label="segment")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                journal_atomic,
+                "_sync_file",
+                lambda _descriptor: (_ for _ in ()).throw(OSError("injected fsync refusal")),
+            )
+            with pytest.raises(JournalIntegrityError, match="cannot seal segment"):
+                seal_read_only_at(directory_descriptor, path.name, label="segment")
+    finally:
+        os.close(directory_descriptor)
 
 
 @pytest.mark.parametrize(

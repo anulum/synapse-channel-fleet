@@ -22,8 +22,10 @@ from synapse_fleet.journal_storage import (
     MAX_ACTIVE_JOURNAL_BYTES,
     MAX_CURSOR_BYTES,
     MAX_JOURNAL_APPEND_BYTES,
+    cursor_exists_at,
     read_cursor,
     replace_cursor,
+    replace_cursor_at,
 )
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
@@ -243,6 +245,54 @@ def test_active_journal_refuses_without_secure_append_capability(tmp_path, monke
 
     with pytest.raises(JournalIntegrityError, match="secure journal append is unavailable"):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
+
+
+def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failure(
+    tmp_path,
+    monkeypatch,
+):
+    tmp_path.chmod(0o700)
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+            journal_storage.append_journal_at(
+                parent_descriptor,
+                "nested/hub-b.jsonl",
+                "hub-b",
+                b"event\n",
+            )
+        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+            replace_cursor_at(
+                parent_descriptor,
+                "nested/hub-b.cursor",
+                "hub-b",
+                1,
+            )
+        monkeypatch.setattr(
+            journal_storage,
+            "_owner_file_exists",
+            lambda *_args: (_ for _ in ()).throw(OSError("injected stat refusal")),
+        )
+        with pytest.raises(JournalIntegrityError, match="injected stat refusal"):
+            cursor_exists_at(parent_descriptor, "hub-b.cursor", "hub-b")
+    finally:
+        os.close(parent_descriptor)
+
+
+def test_descriptor_relative_append_refuses_without_secure_capability(tmp_path, monkeypatch):
+    tmp_path.chmod(0o700)
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        monkeypatch.setattr(journal_storage.os, "O_NOFOLLOW", 0)
+        with pytest.raises(JournalIntegrityError, match="secure journal append"):
+            journal_storage.append_journal_at(
+                parent_descriptor,
+                "hub-b.jsonl",
+                "hub-b",
+                b"event\n",
+            )
+    finally:
+        os.close(parent_descriptor)
 
 
 def test_active_journal_refuses_filesystem_anchor():
