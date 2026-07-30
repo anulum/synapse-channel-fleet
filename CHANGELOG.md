@@ -47,6 +47,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Bound claim-forward counters to JSON's exact interoperable integer range on
+  delta input, cumulative addition, and status read. Differently configured
+  Python runtimes can no longer write under-byte-limit counters that peers or
+  default interpreters cannot decode exactly.
+
 - Enforce the claim-forward status reader's 65,536-byte bound on both incoming
   counter deltas and exact cumulative writer output. JSON integer encoding and
   clock-conversion failures now return a stable status error before state

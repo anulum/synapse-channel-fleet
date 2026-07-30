@@ -10,6 +10,7 @@
 import json
 import os
 import stat
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,7 @@ import pytest
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
+    MAX_FORWARD_COUNTER,
     MAX_FORWARD_STATUS_BYTES,
     ForwardStatusError,
     read_forward_status,
@@ -230,11 +232,15 @@ def test_counter_delta_is_exact_and_nonnegative(tmp_path, delta):
         record_forward_metrics(tmp_path, delta)
 
 
-def test_integer_encoding_failure_is_bounded_before_state_creation(tmp_path):
+def test_json_encoding_failure_is_bounded_before_state_creation(tmp_path, monkeypatch):
     state = tmp_path / "state"
 
+    def refuse_encoding(*_args, **_kwargs):
+        raise ValueError("integer conversion refused")
+
+    monkeypatch.setattr(claim_forward_status.json, "dumps", refuse_encoding)
     with pytest.raises(ForwardStatusError, match="cannot be encoded as JSON"):
-        record_forward_metrics(state, {**ZERO, "forwarded": 10**5000})
+        record_forward_metrics(state, ZERO)
 
     assert not state.exists()
 
@@ -244,7 +250,10 @@ def test_oversized_delta_is_refused_before_state_creation(tmp_path, monkeypatch)
     monkeypatch.setattr(claim_forward_status, "MAX_FORWARD_STATUS_BYTES", 128)
 
     with pytest.raises(ForwardStatusError, match="128-byte safety bound"):
-        record_forward_metrics(state, {**ZERO, "forwarded": 10**100})
+        record_forward_metrics(
+            state,
+            {name: MAX_FORWARD_COUNTER for name in ZERO},
+        )
 
     assert not state.exists()
 
@@ -262,6 +271,63 @@ def test_accumulated_overflow_preserves_readable_status(tmp_path, monkeypatch):
     monkeypatch.setattr(claim_forward_status, "MAX_FORWARD_STATUS_BYTES", len(encoded))
 
     with pytest.raises(ForwardStatusError, match="byte safety bound"):
+        record_forward_metrics(
+            tmp_path,
+            {**ZERO, "forwarded": 1},
+            clock=lambda: 2.0,
+        )
+
+    assert status.read_bytes() == encoded
+    assert read_forward_status(tmp_path) == current
+
+
+def test_json_safe_counter_maximum_round_trips(tmp_path):
+    maximum = {**ZERO, "forwarded": MAX_FORWARD_COUNTER}
+
+    assert record_forward_metrics(tmp_path, maximum, clock=lambda: 1.0)["counters"] == maximum
+    assert read_forward_status(tmp_path)["counters"] == maximum
+
+
+def test_over_safe_integer_delta_is_refused_across_runtime_digit_policies(tmp_path):
+    state = tmp_path / "state"
+    prior_limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(0)
+
+    try:
+        with pytest.raises(ForwardStatusError, match="no greater than"):
+            record_forward_metrics(state, {**ZERO, "forwarded": 10**5000})
+    finally:
+        sys.set_int_max_str_digits(prior_limit)
+
+    assert not state.exists()
+
+
+def test_reader_refuses_counter_above_json_safe_maximum(tmp_path):
+    document = {
+        "version": 1,
+        "written_at": 1.0,
+        "counters": {**ZERO, "forwarded": MAX_FORWARD_COUNTER + 1},
+    }
+    status = tmp_path / FORWARD_STATUS_NAME
+    status.write_text(json.dumps(document), encoding="utf-8")
+    status.chmod(0o600)
+
+    with pytest.raises(ForwardStatusError, match="no greater than"):
+        read_forward_status(tmp_path)
+
+
+def test_counter_sum_over_safe_maximum_preserves_status(tmp_path):
+    current = {
+        "version": 1,
+        "written_at": 1.0,
+        "counters": {**ZERO, "forwarded": MAX_FORWARD_COUNTER},
+    }
+    encoded = (json.dumps(current, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    status = tmp_path / FORWARD_STATUS_NAME
+    status.write_bytes(encoded)
+    status.chmod(0o600)
+
+    with pytest.raises(ForwardStatusError, match="no greater than"):
         record_forward_metrics(
             tmp_path,
             {**ZERO, "forwarded": 1},

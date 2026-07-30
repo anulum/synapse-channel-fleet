@@ -35,6 +35,9 @@ _COUNTERS = ("forwarded", "granted", "denied", "failed", "retries", "deduplicate
 MAX_FORWARD_STATUS_BYTES = 65_536
 """Maximum encoded bytes accepted for one claim-forward counter status."""
 
+MAX_FORWARD_COUNTER = (1 << 53) - 1
+"""Largest counter represented exactly by interoperable JSON consumers."""
+
 
 class ForwardStatusError(RuntimeError):
     """Claim-forward status is inaccessible, corrupt, or has an invalid schema."""
@@ -69,8 +72,16 @@ def _validate_counters(value: object, label: str) -> dict[str, int]:
     result: dict[str, int] = {}
     for name in _COUNTERS:
         raw = counters[name]
-        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
-            raise ForwardStatusError(f"{label}.{name} must be a non-negative integer")
+        if (
+            isinstance(raw, bool)
+            or not isinstance(raw, int)
+            or raw < 0
+            or raw > MAX_FORWARD_COUNTER
+        ):
+            raise ForwardStatusError(
+                f"{label}.{name} must be a non-negative integer no greater than "
+                f"{MAX_FORWARD_COUNTER}"
+            )
         result[name] = raw
     return result
 
@@ -276,7 +287,10 @@ def record_forward_metrics(
             if existing is None
             else cast("dict[str, int]", existing["counters"])
         )
-        counters = {name: current[name] + increment[name] for name in _COUNTERS}
+        counters = _validate_counters(
+            {name: current[name] + increment[name] for name in _COUNTERS},
+            "counters",
+        )
         document: dict[str, Any] = {
             "version": FORWARD_STATUS_VERSION,
             "written_at": timestamp,

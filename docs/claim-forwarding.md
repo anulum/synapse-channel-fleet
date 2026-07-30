@@ -124,7 +124,9 @@ file, performs file `fsync`, atomic replacement, and directory `fsync`.
 Counter deltas are JSON-encoded and bounded before state construction; the
 exact accumulated document is bounded again before replacement. Status reads
 use the same 65,536-byte bound, are stable and no-follow, and reject duplicate
-or non-finite JSON fields. An overflow preserves the prior readable snapshot.
+or non-finite JSON fields. Every counter is also bounded to JSON's exact
+interoperable integer range, `0` through `2**53 - 1`, on input, accumulation,
+and read. A byte or counter overflow preserves the prior readable snapshot.
 Corrupt status fails closed; it is never silently reset.
 
 ## Acceptance boundary
