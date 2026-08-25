@@ -16,10 +16,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final, cast
 
-if sys.version_info >= (3, 11):
+try:
     import tomllib
-else:  # pragma: no cover - exercised by the Python 3.10 CI job
-    import tomli as tomllib
+except ModuleNotFoundError:  # pragma: no cover - version-specific fallback
+    import tomli as tomllib  # type: ignore[import-not-found,no-redef]
 
 LICENCE_ID: Final = "LicenseRef-SYNAPSE-Enterprise"
 FORBIDDEN_WORKFLOW_PATTERNS: Final = (

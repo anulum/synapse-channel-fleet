@@ -53,6 +53,11 @@ def test_live_repository_retains_the_private_distribution_boundary() -> None:
     validate_licence_boundary(ROOT)
 
 
+def test_runtime_uses_the_native_toml_backend() -> None:
+    expected = "tomllib" if sys.version_info >= (3, 11) else "tomli"
+    assert TOOL.tomllib.__name__ == expected
+
+
 def test_boundary_rejects_public_metadata(tmp_path: Path) -> None:
     root = _boundary_copy(tmp_path)
     metadata = root / "pyproject.toml"
