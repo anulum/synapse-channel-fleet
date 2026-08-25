@@ -53,6 +53,7 @@ def test_directory_preparation_creates_owner_only_layout(tmp_path):
 def test_directory_preparation_refuses_redirected_components(tmp_path):
     target = tmp_path / "redirect-target"
     target.mkdir(mode=0o755)
+    target.chmod(0o755)
     redirected = tmp_path / "state"
     redirected.symlink_to(target, target_is_directory=True)
 

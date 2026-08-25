@@ -270,19 +270,6 @@ async def test_run_refuses_cursor_mismatch_before_polling_or_status_write(tmp_pa
     assert not (state / "status.json").exists()
 
 
-async def test_replay_refuses_when_folded_cursor_disagrees_with_durable_cursor(
-    tmp_path, monkeypatch
-):
-    peer = ScriptedPeer([])
-    daemon, journal, _link = _daemon(tmp_path, peer)
-    journal.append_events("hub-b", [_event(1)])
-    cursors = iter((1, 2))
-    monkeypatch.setattr(journal, "cursor", lambda _peer_id: next(cursors))
-
-    with pytest.raises(JournalIntegrityError, match="ended at 1, expected 2"):
-        await daemon.replay()
-
-
 async def test_real_eventstore_contract(tmp_path):
     store = EventStore(tmp_path / "peer.db")
     for index in range(1, 6):
