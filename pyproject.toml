@@ -28,7 +28,7 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 dependencies = [
-  "cryptography>=49.0.0",
+  "cryptography>=50.0.0",
   "synapse-channel==0.99.18",
 ]
 
@@ -44,7 +44,7 @@ dev = [
   "pytest-cov>=5.0",
   "pytest-asyncio>=0.23",
   "bandit>=1.7",
-  "cryptography>=49.0.0",
+  "cryptography>=50.0.0",
   "opentelemetry-sdk>=1.43.0",
   "opentelemetry-exporter-otlp-proto-http>=1.43.0",
 ]
