@@ -10,16 +10,22 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Final, cast
+from typing import Final, Protocol, cast
+
+
+class _TomlBackend(Protocol):
+    def loads(self, source: str, /) -> dict[str, object]: ...
+
 
 try:
-    import tomllib
+    tomllib = cast(_TomlBackend, importlib.import_module("tomllib"))
 except ModuleNotFoundError:  # pragma: no cover - version-specific fallback
-    import tomli as tomllib  # type: ignore[import-not-found,no-redef]
+    tomllib = cast(_TomlBackend, importlib.import_module("tomli"))
 
 LICENCE_ID: Final = "LicenseRef-SYNAPSE-Enterprise"
 FORBIDDEN_WORKFLOW_PATTERNS: Final = (
@@ -53,7 +59,7 @@ def validate_licence_boundary(root: Path) -> None:
     metadata_path = root / "pyproject.toml"
     try:
         metadata = tomllib.loads(metadata_path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise LicenceBoundaryError(f"cannot parse {metadata_path}: {exc}") from exc
     project = _mapping(metadata.get("project"), "project")
 
