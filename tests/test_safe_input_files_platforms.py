@@ -21,6 +21,7 @@ import pytest
 import synapse_fleet.safe_input_files as safe_input_files
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
+    read_owner_only_file_at,
     read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
@@ -379,6 +380,12 @@ def test_windows_native_reader_refuses_leaf_and_parent_symlinks(tmp_path: Path) 
         read_regular_file_nofollow(leaf, label="input")
     with pytest.raises(UnsafeInputFileError, match="reparse-point"):
         read_regular_file_nofollow(parent / "input.bin", label="input")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires native Windows descriptor behavior")
+def test_windows_native_descriptor_relative_reader_fails_closed() -> None:
+    with pytest.raises(UnsafeInputFileError, match="unavailable"):
+        read_owner_only_file_at(0, "metadata.json", label="metadata")
 
 
 def test_windows_owner_proof_failure_is_refused_before_read(

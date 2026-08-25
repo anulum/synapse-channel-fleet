@@ -348,7 +348,7 @@ def test_configured_readiness_counts_stale_failing_incomplete_wire_warning(
 def test_configured_readiness_rejects_symlinked_status(tmp_path: Path) -> None:
     config = _write_config(tmp_path)
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     target = tmp_path / "secret-status.json"
     target.write_text("{}", encoding="utf-8")
     (state / "status.json").symlink_to(target)
@@ -360,11 +360,13 @@ def test_configured_readiness_rejects_symlinked_status(tmp_path: Path) -> None:
 def test_configured_readiness_rejects_duplicate_status_fields(tmp_path: Path) -> None:
     config = _write_config(tmp_path)
     state = tmp_path / "state"
-    state.mkdir()
-    (state / "status.json").write_text(
+    state.mkdir(mode=0o700)
+    status_path = state / "status.json"
+    status_path.write_text(
         '{"local_id":"a","local_id":"b","written_at":100,"peers":[]}',
         encoding="utf-8",
     )
+    status_path.chmod(0o600)
 
     with pytest.raises(FleetHealthError, match="duplicate field"):
         build_configured_fleet_health(config, clock=lambda: 105.0)
@@ -413,8 +415,10 @@ def test_configured_readiness_refuses_malformed_status_schema(
 ) -> None:
     config = _write_config(tmp_path)
     state = tmp_path / "state"
-    state.mkdir()
-    (state / "status.json").write_text(raw, encoding="utf-8")
+    state.mkdir(mode=0o700)
+    status_path = state / "status.json"
+    status_path.write_text(raw, encoding="utf-8")
+    status_path.chmod(0o600)
 
     with pytest.raises(FleetHealthError, match=message):
         build_configured_fleet_health(config, clock=lambda: 105.0)

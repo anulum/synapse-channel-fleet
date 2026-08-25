@@ -16,7 +16,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from synapse_fleet import safe_input_files
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
     UnsafeInputFileError,
@@ -80,19 +79,6 @@ def test_owner_only_leaf_reader_refuses_non_leaf_names(tmp_path, name) -> None:
     try:
         with pytest.raises(UnsafeInputFileError, match="unavailable"):
             read_owner_only_file_at(descriptor, name, label="metadata")
-    finally:
-        os.close(descriptor)
-
-
-def test_owner_only_leaf_reader_fails_closed_without_posix_support(
-    tmp_path,
-    monkeypatch,
-) -> None:
-    descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    monkeypatch.setattr(safe_input_files.os, "name", "nt")
-    try:
-        with pytest.raises(UnsafeInputFileError, match="unavailable"):
-            read_owner_only_file_at(descriptor, "metadata.json", label="metadata")
     finally:
         os.close(descriptor)
 
