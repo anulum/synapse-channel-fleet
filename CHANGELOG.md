@@ -13,6 +13,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Publish a complete package-root Python API register and enforce exact parity
+  with the real lazy facade and runtime docstrings. This documents the supported
+  import boundary without promoting deeper implementation modules.
+
 - Promote the exact product Core pin to the latest published release,
   `synapse-channel==0.99.18`, and bind active compatibility, locks, provenance,
   and physical-D3 operator instructions to that artifact. The four immutable
@@ -46,6 +50,10 @@ Contact: www.anulum.li | protoscience@anulum.li
   the separate RC03 gate.
 
 ### Fixed
+
+- Load TOML through the standard-library `tomllib` on Python 3.11+ and the
+  pinned `tomli` compatibility backend on Python 3.10. Real cross-version tests
+  exercise the packaged compatibility loader on every supported interpreter.
 
 - Hold one owner-validated state root through checkpoint load, peer selection,
   raw-chain/cursor verification, forced sealing, fold persistence, replay-plan

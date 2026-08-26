@@ -1,0 +1,42 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Public Python API
+
+Fleet keeps its supported package-root API deliberately small. Import these names
+from `synapse_fleet`; deeper modules remain implementation surfaces unless another
+contract documents them explicitly.
+
+| Name | Contract |
+| --- | --- |
+| `BackoffPolicy` | Exponential backoff policy for one peer's failed polls. |
+| `ClaimForwardExhausted` | Transport exhaustion result that never implies a granted claim. |
+| `ClaimForwardMetrics` | Cumulative, bounded forwarding counters for operator status. |
+| `ClaimForwardProtocolError` | Fail-closed request or verdict validation error. |
+| `CoreCompatibility` | Parsed packaged Fleet/Core compatibility contract. |
+| `CoreCompatibilityError` | Inconsistent manifest or installed-Core error. |
+| `DoctorReport` | Counts and diagnoses for one bounded deployment check. |
+| `ObservedFleetView` | Offline advisory projection of retained peer journals. |
+| `PeerDiagnosis` | Health result for one configured peer link. |
+| `PeerJournal` | Filesystem-backed, integrity-checked peer event mirror. |
+| `PeerLink` | Configuration and runtime state for one followed hub. |
+| `LeaseGrantCache` | Bounded cache of exact requests with verified live leases. |
+| `ResilientClaimForwarder` | Retry and exact in-flight/lease deduplication over Core forwarding. |
+| `RetryPolicy` | Bounded transport retry policy with exponential backoff. |
+| `SyncDaemon` | Durable multi-peer synchronization service. |
+| `__version__` | Installed Fleet package version string. |
+| `build_observed_view` | Fold retained journals into an offline observed view. |
+| `diagnose` | Run one bounded, read-only deployment diagnosis pass. |
+| `load_core_compatibility` | Load the packaged compatibility manifest. |
+| `validate_diagnostic_core_compatibility` | Validate the declared diagnostic N-1 Core. |
+| `validate_installed_core_compatibility` | Validate the exact product Core dependency. |
+
+Every callable, class, and exception above carries a NumPy-style runtime
+docstring. The package-root facade loads the real owning module lazily so metadata
+and diagnostic compatibility checks remain importable under the declared N-1 Core.

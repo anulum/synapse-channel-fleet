@@ -92,6 +92,9 @@ separates that product pin and its 0.99.5 diagnostic matrix from the immutable
 Core 0.99.2 D3 evidence profiles. Wire types and federation logic are consumed,
 never redefined — interoperability stays in the open-source core.
 
+The [public Python API](docs/public-api.md) lists every supported package-root
+export and its stability boundary. Deeper modules are implementation surfaces.
+
 ## Getting Started
 
 ```bash
