@@ -13,6 +13,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.19 wheel and bind
+  Fleet metadata, compatibility declarations, hash locks, provenance input,
+  tests, and operator documentation to its verified SHA-256 digest.
+
 - Publish a complete package-root Python API register and enforce exact parity
   with the real lazy facade and runtime docstrings. This documents the supported
   import boundary without promoting deeper implementation modules.
