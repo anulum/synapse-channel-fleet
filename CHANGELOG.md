@@ -13,6 +13,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.20 wheel and bind
+  Fleet metadata, compatibility declarations, hash locks, provenance input,
+  tests, and operator documentation to its verified SHA-256 digest. This Core
+  release prevents repeated pane-wake pastes after a prompt was already staged.
+
 - Advance the exact product Core pin to the published 0.99.19 wheel and bind
   Fleet metadata, compatibility declarations, hash locks, provenance input,
   tests, and operator documentation to its verified SHA-256 digest.

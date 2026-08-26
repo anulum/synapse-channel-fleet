@@ -18,7 +18,7 @@ pytest-cov==7.1.0
 PyYAML==6.0.3
 ruff==0.15.22
 setuptools==83.0.0
-synapse-channel==0.99.19
+synapse-channel==0.99.20
 tomli==2.4.1 ; python_version < "3.11"
 types-PyYAML==6.0.12.20260518
 wheel==0.47.0
