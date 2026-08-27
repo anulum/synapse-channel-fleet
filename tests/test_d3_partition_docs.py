@@ -28,7 +28,7 @@ def test_runbook_pins_all_phases_link_control_and_clock_contract() -> None:
     assert "--clock-skew hub-a=+0.012" in runbook
     assert "--clock-skew hub-b=-0.004" in runbook
     assert "Record SHA-256 hashes before and after transfer" in prose
-    assert "current product Core `0.99.20`" in runbook
+    assert "current product Core `0.99.21`" in runbook
     assert "historical implementation evidence only" in prose
 
 
