@@ -33,9 +33,12 @@ from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_scheduler import BoundedScheduler
-from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, read_status, write_status
 from synapse_fleet.token_source import TokenSource
-from synapse_fleet.wire_compatibility import capture_or_retain_wire_compatibility
+from synapse_fleet.wire_compatibility import (
+    capture_or_retain_wire_compatibility,
+    parse_wire_compatibility,
+)
 
 FetcherFactory = Callable[["PeerLink"], EventFetcher]
 AsyncSleeper = Callable[[float], Awaitable[None]]
@@ -252,6 +255,65 @@ class SyncDaemon:
             for link in links
         }
 
+    def _restore_last_observations(self, state_dir: str) -> None:
+        """Restore non-authoritative observations from the last status snapshot.
+
+        Journal cursors remain authoritative.  A status row is eligible only
+        for the same local identity and peer, and never when it claims progress
+        beyond the durable journal.
+        """
+        snapshot = read_status(state_dir)
+        if snapshot is None or snapshot.get("local_id") != self._local_id:
+            return
+        peers = snapshot.get("peers")
+        if not isinstance(peers, list):
+            return
+        for row in peers:
+            if not isinstance(row, dict):
+                continue
+            peer_id = row["peer_id"]
+            if not isinstance(peer_id, str) or peer_id not in self._states:
+                continue
+            durable_cursor = self._journal.cursor(peer_id)
+            saved_cursor = row["cursor"]
+            if not isinstance(saved_cursor, int) or saved_cursor > durable_cursor:
+                continue
+
+            current = self._states[peer_id]
+            last_success_at = row.get("last_success_at")
+            if (
+                isinstance(last_success_at, bool)
+                or not isinstance(last_success_at, (int, float))
+                or not math.isfinite(last_success_at)
+            ):
+                last_success_at = None
+            clock_skew_seconds = row.get("clock_skew_seconds")
+            if (
+                isinstance(clock_skew_seconds, bool)
+                or not isinstance(clock_skew_seconds, (int, float))
+                or not math.isfinite(clock_skew_seconds)
+            ):
+                clock_skew_seconds = None
+            self._states[peer_id] = PeerSyncStatus(
+                peer_id=peer_id,
+                cursor=durable_cursor,
+                last_success_at=(
+                    current.last_success_at
+                    if current.last_success_at is not None
+                    else last_success_at
+                ),
+                clock_skew_seconds=(
+                    current.clock_skew_seconds
+                    if current.clock_skew_seconds is not None
+                    else clock_skew_seconds
+                ),
+                wire_compatibility=(
+                    current.wire_compatibility
+                    if current.wire_compatibility is not None
+                    else parse_wire_compatibility(row.get("wire_compatibility"))
+                ),
+            )
+
     async def replay(self) -> None:
         """Seed the in-memory follower from the persisted mirror.
 
@@ -444,6 +506,7 @@ class SyncDaemon:
         """
         with self._journal.writer_lock(self._local_id):
             await self.replay()
+            self._restore_last_observations(state_dir)
             while True:
                 snapshot = await self.run_cycle()
                 write_status(state_dir, snapshot)

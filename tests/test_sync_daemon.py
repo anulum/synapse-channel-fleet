@@ -440,6 +440,45 @@ async def test_a_failed_poll_keeps_the_last_wire_observation(tmp_path):
     assert second.peers[0].wire_compatibility.age_seconds(clock.now) == 6.0
 
 
+async def test_restart_failure_keeps_last_success_observations(tmp_path):
+    from synapse_channel.core.clock_skew import ClockSkew
+
+    clock = FakeClock()
+    peer = NegotiatedPeer(1)
+    peer.last_clock_skew = ClockSkew(
+        peer_timestamp=clock.now - 1.5,
+        observed_at=clock.now,
+        seconds=1.5,
+    )
+    daemon, _journal, _link = _daemon(tmp_path, peer, clock=clock)
+    await daemon.run(
+        state_dir=str(tmp_path / "state"),
+        stop=lambda: True,
+        sleeper=asyncio.sleep,
+    )
+    first = read_status(tmp_path / "state")
+    assert first is not None
+    first_peer = first["peers"][0]
+
+    peer.fail = True
+    clock.now += 6.0
+    restarted, _journal, _link = _daemon(tmp_path, peer, clock=clock)
+    await restarted.run(
+        state_dir=str(tmp_path / "state"),
+        stop=lambda: True,
+        sleeper=asyncio.sleep,
+    )
+    second = read_status(tmp_path / "state")
+    assert second is not None
+    second_peer = second["peers"][0]
+
+    assert second_peer["cursor"] == first_peer["cursor"]
+    assert second_peer["consecutive_failures"] == 1
+    assert second_peer["last_success_at"] == first_peer["last_success_at"]
+    assert second_peer["clock_skew_seconds"] == first_peer["clock_skew_seconds"]
+    assert second_peer["wire_compatibility"] == first_peer["wire_compatibility"]
+
+
 async def test_run_cycle_records_the_transport_clock_skew(tmp_path):
     from synapse_channel.core.clock_skew import ClockSkew
 
