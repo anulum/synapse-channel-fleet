@@ -13,6 +13,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Raise the Fleet package line-and-branch coverage gate from the temporary 95%
+  floor to the fully exercised 100% product target.
+
+- Advance the exact product Core pin to the published 0.99.22 wheel and bind
+  Fleet metadata, compatibility declarations, hash locks, provenance input,
+  tests, and operator documentation to its verified SHA-256 digest. This Core
+  release fixes reconnect wait bounds, truthful post-restart status, and
+  one-shot receipt correlation used by the physical federation path.
+
 - Advance the exact product Core pin to the published 0.99.21 wheel and bind
   Fleet metadata, compatibility declarations, hash locks, provenance input,
   tests, and operator documentation to its verified SHA-256 digest. This Core

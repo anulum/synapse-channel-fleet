@@ -15,6 +15,7 @@ from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.core.protocol import negotiate_protocol_version
 
 from journal_test_support import cursor_path
+from synapse_fleet import sync_daemon
 from synapse_fleet.peer_journal import JournalIntegrityError, JournalLockError, PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
@@ -477,6 +478,73 @@ async def test_restart_failure_keeps_last_success_observations(tmp_path):
     assert second_peer["last_success_at"] == first_peer["last_success_at"]
     assert second_peer["clock_skew_seconds"] == first_peer["clock_skew_seconds"]
     assert second_peer["wire_compatibility"] == first_peer["wire_compatibility"]
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        {"local_id": "fleet-a", "peers": {}},
+        {"local_id": "fleet-a", "peers": [None]},
+        {"local_id": "fleet-a", "peers": [{"peer_id": 7, "cursor": 0}]},
+        {"local_id": "fleet-a", "peers": [{"peer_id": "other", "cursor": 0}]},
+        {"local_id": "fleet-a", "peers": [{"peer_id": "hub-b", "cursor": "zero"}]},
+        {"local_id": "fleet-a", "peers": [{"peer_id": "hub-b", "cursor": 1}]},
+    ],
+)
+def test_restart_ignores_ineligible_observation_rows(tmp_path, monkeypatch, snapshot):
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    monkeypatch.setattr(sync_daemon, "read_status", lambda _state_dir: snapshot)
+
+    daemon._restore_last_observations(str(tmp_path / "state"))
+
+    assert daemon._states["hub-b"].last_success_at is None
+
+
+def test_restart_discards_non_numeric_last_success(tmp_path, monkeypatch):
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    monkeypatch.setattr(
+        sync_daemon,
+        "read_status",
+        lambda _state_dir: {
+            "local_id": "fleet-a",
+            "peers": [
+                {
+                    "peer_id": "hub-b",
+                    "cursor": 0,
+                    "last_success_at": "never",
+                    "clock_skew_seconds": None,
+                    "wire_compatibility": None,
+                }
+            ],
+        },
+    )
+
+    daemon._restore_last_observations(str(tmp_path / "state"))
+
+    assert daemon._states["hub-b"].last_success_at is None
+
+
+async def test_replay_refuses_a_follower_cursor_that_did_not_reach_the_mirror(
+    tmp_path, monkeypatch
+):
+    daemon, journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    journal.append_events("hub-b", [_event(1)])
+
+    class StalledFollower:
+        async def poll(self, _peer_id, _fetcher):
+            return None
+
+        def cursor(self, _peer_id):
+            return 0
+
+    monkeypatch.setattr(
+        sync_daemon.JournalReplayFollower,
+        "from_checkpoint",
+        staticmethod(lambda _checkpoint: StalledFollower()),
+    )
+
+    with pytest.raises(JournalIntegrityError, match="ended at 0, expected 1"):
+        await daemon.replay()
 
 
 async def test_run_cycle_records_the_transport_clock_skew(tmp_path):

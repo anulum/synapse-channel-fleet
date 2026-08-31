@@ -70,7 +70,7 @@ jobs:
             tests/test_repack_sdist.py \
             --cov=tools --cov-branch --cov-fail-under=100
       - name: Package tests with coverage gate
-        run: pytest --cov --cov-fail-under=95
+        run: pytest --cov --cov-fail-under=100
 
   native-windows-custody:
     runs-on: windows-latest

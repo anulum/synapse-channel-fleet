@@ -32,7 +32,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "tests/test_{build_provenance_input,check_action_pins,"
             "check_ci_contract,check_licence_boundary,repack_sdist}.py"
         ),
-        "pytest --cov --cov-fail-under=95",
+        "pytest --cov --cov-fail-under=100",
         "--cov=tools --cov-branch --cov-fail-under=100",
         "tools/check_ci_contract.py",
     ),

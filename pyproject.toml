@@ -29,13 +29,13 @@ classifiers = [
 ]
 dependencies = [
   "cryptography>=50.0.0",
-  "synapse-channel==0.99.21",
+  "synapse-channel==0.99.22",
 ]
 
 [project.optional-dependencies]
 mtls = []
 otel = [
-  "synapse-channel[otel]==0.99.21",
+  "synapse-channel[otel]==0.99.22",
 ]
 dev = [
   "ruff>=0.15.9",
@@ -99,5 +99,5 @@ branch = true
 source = ["synapse_fleet"]
 
 [tool.coverage.report]
-fail_under = 95
+fail_under = 100
 show_missing = true

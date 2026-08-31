@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from synapse_fleet import safe_input_files
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
     UnsafeInputFileError,
@@ -23,6 +24,15 @@ from synapse_fleet.safe_input_files import (
     read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
+
+
+def test_leaf_descriptor_open_refuses_unsupported_platform(monkeypatch) -> None:
+    monkeypatch.setattr(safe_input_files, "os", SimpleNamespace(name="unsupported"))
+
+    with pytest.raises(OSError) as failure:
+        safe_input_files._open_nofollow_leaf_descriptor(0, "metadata.json")
+
+    assert failure.value.errno == errno.ENOTSUP
 
 
 def test_ordinary_regular_file_loads(tmp_path) -> None:

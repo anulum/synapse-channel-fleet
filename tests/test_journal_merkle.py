@@ -22,9 +22,10 @@ from synapse_channel.core.receipt_signing import (
 from journal_test_support import cursor_path, event
 from synapse_fleet import cli
 from synapse_fleet.journal_audit_files import MIRROR_RECEIPT_KIND
+from synapse_fleet.journal_merkle import _verified_complete_events
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
-from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
 
 def _command(state: Path, *extra: str) -> int:
@@ -166,6 +167,11 @@ def test_missing_unhealthy_and_live_mirrors_never_emit_a_root(
     with journal.writer_lock("live-daemon"):
         assert _command(state, "--json") == 1
     assert "live writer" in capsys.readouterr().err
+
+
+def test_verified_event_loader_refuses_an_absent_mirror(tmp_path: Path) -> None:
+    with pytest.raises(JournalIntegrityError, match="has no durable mirror"):
+        _verified_complete_events(PeerJournal(tmp_path / "state"), "hub-b")
 
 
 def test_pruned_mirror_refuses_to_masquerade_as_a_full_log_root(

@@ -123,6 +123,18 @@ async def test_no_status_snapshot_age_is_none(tmp_path):
     assert report.status_age_s is None
 
 
+async def test_status_snapshot_without_numeric_written_at_has_no_age(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        doctor,
+        "read_status",
+        lambda _state_dir: {"local_id": "fleet-a", "written_at": "unknown", "peers": []},
+    )
+
+    report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
+
+    assert report.status_age_s is None
+
+
 async def test_malformed_status_written_at_is_refused(tmp_path):
     state = tmp_path / "state"
     state.mkdir()

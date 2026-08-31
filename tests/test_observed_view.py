@@ -12,6 +12,7 @@ import json
 import pytest
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet import observed_view
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.observed_view import (
@@ -203,6 +204,25 @@ async def test_peer_rows_join_the_status_snapshot(state):
     assert peer.events == 1
     assert peer.last_success_at == NOW - 5.0
     assert peer.consecutive_failures == 2
+
+
+async def test_snapshot_rows_without_string_peer_ids_are_ignored(state, monkeypatch):
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    monkeypatch.setattr(
+        observed_view,
+        "read_status",
+        lambda _state_dir: {
+            "local_id": "fleet-a",
+            "written_at": NOW,
+            "peers": [None, {"peer_id": 7}],
+        },
+    )
+
+    view = await build_observed_view(state, clock=lambda: NOW)
+
+    assert view.peers[0].peer_id == "hub-b"
+    assert view.peers[0].last_success_at is None
 
 
 async def test_malformed_status_entries_fail_closed(state):
