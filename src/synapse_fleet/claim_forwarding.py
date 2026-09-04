@@ -145,7 +145,8 @@ class ClaimForwardMetrics:
         Forwards the owner authoritatively denied.
     failed : int
         Forwards that failed on transport exhaustion, invalid protocol data,
-        or an unexpected internal exception.
+        invalidation before delivery, or an unexpected internal exception.
+        Counted once per invalidated operation, not per waiting caller.
     retries : int
         Individual retry attempts made across all forwards.
     deduplicated : int
@@ -169,6 +170,15 @@ class ClaimForwardMetrics:
             "retries": self.retries,
             "deduplicated": self.deduplicated,
         }
+
+
+@dataclass
+class _ForwardFlight:
+    fingerprint: FingerprintedRequest
+    registered: asyncio.Event = field(default_factory=asyncio.Event)
+    invalidated: bool = False
+    failure_recorded: bool = False
+    waiters: int = 0
 
 
 @dataclass
@@ -201,6 +211,9 @@ class ResilientClaimForwarder:
         init=False,
         repr=False,
     )
+    _pending: dict[asyncio.Task[ClaimForwardResult], _ForwardFlight] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         """Reject an empty configured owner identity."""
@@ -210,27 +223,44 @@ class ResilientClaimForwarder:
     def _discard_inflight(
         self,
         digest: bytes,
+        flight: _ForwardFlight,
         completed: asyncio.Task[ClaimForwardResult],
     ) -> None:
         """Remove only the completed task still registered for this digest."""
         if self._inflight.get(digest) is completed:
             del self._inflight[digest]
+        if flight.waiters == 0:
+            self._pending.pop(completed, None)
         try:
             completed.exception()
         except asyncio.CancelledError:
             pass
 
+    def _require_current(self, flight: _ForwardFlight) -> None:
+        if flight.invalidated:
+            if not flight.failure_recorded:
+                self.metrics.failed += 1
+                flight.failure_recorded = True
+            raise ClaimForwardProtocolError(
+                "claim forward invalidated by observed release; request a fresh owner verdict"
+            )
+
     async def _forward_uncached(
         self,
-        fingerprint: FingerprintedRequest,
+        flight: _ForwardFlight,
     ) -> ClaimForwardResult:
         """Run one authoritative forward with bounded transport retries."""
+        # Eager task factories must not run the transport before invalidation can see it.
+        await flight.registered.wait()
         self.metrics.forwarded += 1
+        fingerprint = flight.fingerprint
         last_error = ""
         for attempt in range(1, self.policy.attempts + 1):
+            self._require_current(flight)
             try:
                 result = await self.forward(fingerprint.request)
             except ClaimForwardError as exc:
+                self._require_current(flight)
                 last_error = str(exc)
                 if attempt < self.policy.attempts:
                     self.metrics.retries += 1
@@ -239,6 +269,7 @@ class ResilientClaimForwarder:
             except Exception:
                 self.metrics.failed += 1
                 raise
+            self._require_current(flight)
             try:
                 result, lease_expires_at = validate_owner_result(
                     fingerprint.request,
@@ -280,7 +311,8 @@ class ResilientClaimForwarder:
             was not granted).
         ClaimForwardProtocolError
             If the request is not finite JSON or the owner verdict is malformed,
-            mismatched, expired, or from an unexpected hub.
+            mismatched, expired, from an unexpected hub, or invalidated before
+            delivery. An invalidated operation is not automatically retried.
         """
         try:
             fingerprint = fingerprint_request(request)
@@ -293,21 +325,59 @@ class ResilientClaimForwarder:
             return cached
         task = self._inflight.get(fingerprint.digest)
         if task is None:
-            task = asyncio.create_task(self._forward_uncached(fingerprint))
+            flight = _ForwardFlight(fingerprint)
+            task = asyncio.create_task(self._forward_uncached(flight))
             self._inflight[fingerprint.digest] = task
-            task.add_done_callback(partial(self._discard_inflight, fingerprint.digest))
+            self._pending[task] = flight
+            task.add_done_callback(partial(self._discard_inflight, fingerprint.digest, flight))
+            flight.registered.set()
         else:
+            flight = self._pending[task]
             self.metrics.deduplicated += 1
-        return await asyncio.shield(task)
+        flight.waiters += 1
+        try:
+            result = await asyncio.shield(task)
+            self._require_current(flight)
+            return result
+        finally:
+            flight.waiters -= 1
+            if flight.waiters == 0 and task.done():
+                self._discard_inflight(fingerprint.digest, flight, task)
 
     def invalidate(self, namespace: str, task_id: str, claimant: str | None = None) -> int:
-        """Invalidate cached grants after an observed release.
+        """Fence matching cached and not-yet-delivered results after release.
+
+        Parameters
+        ----------
+        namespace, task_id : str
+            Exact namespace and released task.
+        claimant : str or None
+            Exact claimant, or all claimants when omitted.
 
         Returns
         -------
         int
-            Number of matching live cache entries removed.
+            Number of matching cache entries removed, excluding in-flight work.
+
+        Notes
+        -----
+        Call on the forwarder's event loop. Matching old waiters receive
+        ClaimForwardProtocolError, even if the transport has already completed.
+        New callers cannot join the old operation. Invalidation does not cancel
+        an owner request or revoke a result already delivered to the consumer.
+        Tracking lasts only while a transport or its waiters remain pending.
         """
+        for task, flight in self._pending.items():
+            identity = flight.fingerprint.identity
+            if (
+                identity[0] == namespace
+                and identity[1] == task_id
+                and (claimant is None or identity[2] == claimant)
+            ):
+                flight.invalidated = True
+                digest = flight.fingerprint.digest
+                if self._inflight.get(digest) is task:
+                    del self._inflight[digest]
         return self.cache.invalidate(namespace, task_id, claimant)
 
     @property
@@ -317,5 +387,5 @@ class ResilientClaimForwarder:
 
     @property
     def inflight_size(self) -> int:
-        """Return the exact requests currently being forwarded."""
+        """Return joinable exact requests, excluding invalidated old transports."""
         return len(self._inflight)

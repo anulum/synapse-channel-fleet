@@ -91,10 +91,30 @@ forwarder.invalidate("PROJ", "RELEASE-2026-07-10", "PROJ/operator-1")
 ```
 
 immediately after it observes an authoritative early release. Omitting the
-claimant invalidates every cached body/claimant for that namespace and task.
+claimant invalidates every cached body/claimant and pending operation for that
+namespace and task. Call this hook on the same event loop as the forwarder.
 This explicit hook is required because an early release ends a lease before
 the expiry carried by the earlier grant; the cache cannot infer an event it has
 not observed.
+
+Invalidation fences old operations through delivery to their waiters, including
+responses already completed by the transport but not yet returned to a caller.
+Those waiters receive `ClaimForwardProtocolError` with an invalidated-result
+reason; the old operation cannot populate the cache or start another retry.
+A new call after invalidation starts a fresh owner request, never joins the old
+operation, and may itself be denied by the owner. There is no automatic reclaim
+on invalidation. The hook still returns only the number of removed cache entries,
+not the number of affected pending requests.
+
+An invalidation affects matching requests pending when the hook runs. A later
+release notification also fences any matching newer request pending at that
+time; consumers must preserve their release-event ordering. The hook neither
+cancels a request already sent to the owner nor revokes a result already returned
+to application code. Consumers remain responsible for stopping use of previously
+delivered leases. Tracking is retained until each old transport and its waiters
+settle, including when every waiter is cancelled, and is then removed; historical
+identity tombstones do not accumulate. The supplied transport must bound its
+own lifetime, as `PeerClaimTransport` does.
 
 ## Retry and status semantics
 
@@ -111,6 +131,11 @@ Each CLI invocation atomically adds six counters to
 - `failed`: transport exhaustion, protocol refusal, or internal failure;
 - `retries`: additional transport attempts;
 - `deduplicated`: live-cache hits and shared in-flight waiters.
+
+Invalidated-result refusal counts once per shared operation in `failed`, not
+once per waiter. If a verified response completed before invalidation but
+delivery was subsequently refused, both the owner-verdict counter and `failed`
+can advance: counters record observations, not mutually exclusive final states.
 
 ```bash
 synapse-fleet forward status \
@@ -151,3 +176,10 @@ versioned config, token file, owner serving policy, transport retry, exact
 retry, competing denial, changed request body, public release, explicit cache
 invalidation, deterministic lease expiry, successful reclaim, and bounded LRU
 churn.
+
+Delayed-result acceptance also runs the real owner and `PeerClaimTransport`,
+holding a decoded response at the transport-return boundary. It releases the
+claim through the owner's WebSocket API, lets another claimant acquire it,
+verifies that a fresh request is denied while the old grant is refused, then
+releases the competing claim and obtains a newer owner epoch. This is a local
+transport-boundary test, not a physical multi-host delay experiment.

@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from synapse_channel.core.auth import TokenAuthenticator
 from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.multihub_claim_transport import (
@@ -70,6 +71,7 @@ from claim_forward_test_support import (
 )
 from licence_test_support import write_licence_material
 from synapse_fleet.claim_forward_cache import LeaseGrantCache
+from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
 from synapse_fleet.claim_forward_transport import PeerClaimTransport
 from synapse_fleet.claim_forwarding import ResilientClaimForwarder, RetryPolicy
 from synapse_fleet.token_source import TokenFileSource
@@ -298,3 +300,76 @@ async def test_live_two_hub_forwarding_is_lease_correct_and_bounded(tmp_path: Pa
         "deduplicated": 1,
     }
     assert network_attempts == 14
+
+
+@pytest.mark.parametrize("claimant", [_ALICE, None])
+async def test_live_owner_release_fences_delayed_transport_result(
+    tmp_path: Path, claimant: str | None
+) -> None:
+    pin, certificate = _write_peer_certificate(tmp_path)
+    token_path = tmp_path / "owner.token"
+    token_path.write_text(_TOKEN, encoding="utf-8")
+    token_path.chmod(0o600)
+    owner = SynapseHub(
+        hub_id=_OWNER,
+        authenticator=TokenAuthenticator([_TOKEN]),
+        namespace_ownership=NamespaceOwnership(owners={_NAMESPACE: _OWNER}, local_hub_id=_OWNER),
+        multihub_serving_policy=_owner_policy(pin, certificate),
+    )
+    received = asyncio.Event()
+    deliver = asyncio.Event()
+    results: list[ClaimForwardResult] = []
+    async with _running_hub(owner) as owner_uri:
+        transport = PeerClaimTransport(
+            peer_id=_OWNER,
+            uri=owner_uri,
+            local_id=_EDGE,
+            token_source=TokenFileSource(token_path, _OWNER),
+            timeout=3.0,
+        )
+
+        async def delayed_transport(request: ClaimForwardRequest) -> ClaimForwardResult:
+            result = await transport(request)
+            results.append(result)
+            if len(results) == 1:
+                received.set()
+                await deliver.wait()
+            return result
+
+        forwarder = ResilientClaimForwarder(forward=delayed_transport, expected_owner_hub_id=_OWNER)
+        request = ClaimForwardRequest(
+            namespace=_NAMESPACE,
+            claimant=_ALICE,
+            task_id="delayed",
+            claim={"task_id": "delayed", "ttl": 60.0, "note": "delayed result"},
+        )
+        old = asyncio.create_task(forwarder.forward_claim(request))
+        try:
+            await asyncio.wait_for(received.wait(), 3)
+            assert results[0].granted
+            async with await _connect(owner_uri, _ALICE, token=_TOKEN) as alice:
+                await _send(alice, sender=_ALICE, type=MessageType.RELEASE, task_id="delayed")
+                await _read_until(alice, MessageType.RELEASE_GRANTED)
+            assert forwarder.invalidate(_NAMESPACE, "delayed", claimant) == 0
+            async with await _connect(owner_uri, _BOB, token=_TOKEN) as bob:
+                await _claim(bob, _BOB, "delayed", "new owner", MessageType.CLAIM_GRANTED)
+                fresh = await asyncio.wait_for(forwarder.forward_claim(request), 3)
+                assert not fresh.granted
+                deliver.set()
+                with pytest.raises(ClaimForwardProtocolError, match="invalidated"):
+                    await asyncio.wait_for(old, 3)
+                assert forwarder.cache_size == 0
+                assert len(results) == 2
+                await _send(bob, sender=_BOB, type=MessageType.RELEASE, task_id="delayed")
+                await _read_until(bob, MessageType.RELEASE_GRANTED)
+            forwarder.invalidate(_NAMESPACE, "delayed")
+            reclaimed = await asyncio.wait_for(forwarder.forward_claim(request), 3)
+            assert reclaimed.granted
+            assert reclaimed.grant is not None and results[0].grant is not None
+            assert int(reclaimed.grant["epoch"]) > int(results[0].grant["epoch"])
+            assert len(results) == 3
+            assert (await forwarder.forward_claim(request)) == reclaimed
+            assert len(results) == 3
+        finally:
+            deliver.set()
+            await asyncio.gather(old, return_exceptions=True)
