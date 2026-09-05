@@ -55,6 +55,15 @@ recorded zero. Consumers must not coerce null to zero. A null
 `unknown`, not `never`. A recorded success alone does not prove the peer is
 currently reachable or fully caught up.
 
+Peer rows also retain nullable `caught_up` and `budget_exhausted_reason`.
+`caught_up=true` means the recorded drain reached a short page, not that the
+peer is currently up to date. False includes partial success and failed polls;
+null means no usable observation. A successful poll with zero failures can
+still have `caught_up=false` when a page, event or wall-time limit stopped it.
+The reason is retained as `pages`, `events` or `wall_time`; a null reason
+alone does not prove completion. Terminal output shows these alongside the
+snapshot timestamp, without turning them into local coordination authority.
+
 ## Observed board evidence
 
 Each task returned by `ObservedFleetView.to_dict()` includes

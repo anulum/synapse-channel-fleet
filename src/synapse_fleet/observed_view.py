@@ -89,6 +89,13 @@ class PeerMirrorRow:
     status_written_at : float | None
         Snapshot wall-clock time in UNIX seconds, or None without peer status.
         Rendering and checkpoint replay never refresh this observation time.
+    caught_up : bool | None
+        Whether the recorded drain reached a short page. False includes
+        partial success and failure; None means no usable observation.
+        True describes that drain, not the peer's current state.
+    budget_exhausted_reason : str | None
+        Recorded drain limit (pages, events, or wall_time), if any.
+        None does not imply completion; consult caught_up separately.
     """
 
     peer_id: str
@@ -97,6 +104,8 @@ class PeerMirrorRow:
     last_success_at: float | None = None
     consecutive_failures: int | None = None
     status_written_at: float | None = None
+    caught_up: bool | None = None
+    budget_exhausted_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +148,8 @@ class ObservedFleetView:
                     "last_success_at": p.last_success_at,
                     "consecutive_failures": p.consecutive_failures,
                     "status_written_at": p.status_written_at,
+                    "caught_up": p.caught_up,
+                    "budget_exhausted_reason": p.budget_exhausted_reason,
                 }
                 for p in self.peers
             ],
@@ -219,6 +230,8 @@ async def build_observed_view(
         state = snapshot_peers.get(peer_id, {})
         last_success = state.get("last_success_at")
         failures = state.get("consecutive_failures")
+        caught_up = state.get("caught_up")
+        exhausted_reason = state.get("budget_exhausted_reason")
         written_at = snapshot.get("written_at") if snapshot is not None and state else None
         peer_rows.append(
             PeerMirrorRow(
@@ -231,6 +244,10 @@ async def build_observed_view(
                 consecutive_failures=int(failures) if isinstance(failures, int) else None,
                 status_written_at=float(written_at)
                 if isinstance(written_at, int | float)
+                else None,
+                caught_up=caught_up if isinstance(caught_up, bool) else None,
+                budget_exhausted_reason=exhausted_reason
+                if isinstance(exhausted_reason, str)
                 else None,
             )
         )
@@ -301,9 +318,16 @@ def render_observed_view(view: ObservedFleetView) -> str:
         snapshot = (
             "unknown" if peer.status_written_at is None else f"at {peer.status_written_at:.0f}"
         )
+        caught_up = "unknown" if peer.caught_up is None else str(peer.caught_up).lower()
+        budget = (
+            ""
+            if peer.budget_exhausted_reason is None
+            else f" drain_budget={peer.budget_exhausted_reason}"
+        )
         lines.append(
             f"  {peer.peer_id}: cursor={peer.cursor} events={peer.events}"
             f" last_sync={seen} failures={failures} status_snapshot={snapshot}"
+            f" caught_up={caught_up}{budget}"
         )
     lines.append(f"tasks ({len(view.tasks)} observed, {view.progress_notes} progress notes):")
     for task in view.tasks:

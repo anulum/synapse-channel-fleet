@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 from synapse_channel.core.multihub_fold import fold_observed_state
+from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.core.persistence import EventStore, StoredEvent
 
 from synapse_fleet import observed_view
 from synapse_fleet.journal_policy import JournalPolicy
@@ -27,10 +28,78 @@ from synapse_fleet.observed_view import (
     build_observed_view,
     render_observed_view,
 )
+from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 
 NOW = 1_000_000.0
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize("limit", ["pages", "events"])
+async def test_observed_drain_completion_from_real_store(
+    tmp_path: Path, checkpointed: bool, limit: str
+) -> None:
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    store = EventStore(tmp_path / "peer.db")
+    budget = DrainBudget(max_pages=1) if limit == "pages" else DrainBudget(max_events=1)
+    try:
+        store.append("ledger_task", {"task_id": "task", "status": "open"})
+        daemon = SyncDaemon(
+            local_id="fleet-a",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused", batch_limit=1)],
+            journal=journal,
+            fetcher_factory=lambda _link: store_fetcher(store),
+            drain_budget=budget,
+        )
+        await daemon.run(state_dir=str(state), stop=lambda: True, sleeper=asyncio.sleep)
+        if checkpointed:
+            journal.create_checkpoint(clock=lambda: NOW)
+        partial = await build_observed_view(state)
+        partial_peer = partial.to_dict()["peers"][0]
+        assert partial_peer["consecutive_failures"] == 0
+        assert partial_peer["last_success_at"] is not None
+        assert partial_peer["caught_up"] is False
+        assert partial_peer["budget_exhausted_reason"] == limit
+
+        restarted = SyncDaemon(
+            local_id="fleet-a",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused", batch_limit=1)],
+            journal=journal,
+            fetcher_factory=lambda _link: store_fetcher(store),
+            drain_budget=budget,
+        )
+        executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
+        assert executable is not None
+        for caught_up, reason in ((False, limit), (True, None)):
+            if caught_up:
+                await restarted.run(state_dir=str(state), stop=lambda: True, sleeper=asyncio.sleep)
+            view = await build_observed_view(state)
+            row = view.to_dict()["peers"][0]
+            assert row["caught_up"] is caught_up
+            assert row["budget_exhausted_reason"] == reason
+            assert row["cursor"] == 1
+            assert row["consecutive_failures"] == 0
+            rendered = render_observed_view(view)
+            assert f"caught_up={str(caught_up).lower()}" in rendered
+            assert (f"drain_budget={limit}" in rendered) is (reason == limit)
+            for flags in ([], ["--json"]):
+                result = await asyncio.to_thread(
+                    subprocess.run,
+                    [executable, "observed", "--state-dir", str(state), *flags],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                assert result.returncode == 0, result.stderr
+                if flags:
+                    assert json.loads(result.stdout)["peers"] == [row]
+                else:
+                    assert result.stdout == rendered
+    finally:
+        store.close()
 
 
 @pytest.mark.parametrize("checkpointed", [False, True])
@@ -72,6 +141,8 @@ async def test_peer_status_unknown_and_observation_time(
         "last_success_at": success_at,
         "consecutive_failures": failures if known else None,
         "status_written_at": recorded_at if known else None,
+        "caught_up": None,
+        "budget_exhausted_reason": None,
     }
     view = await build_observed_view(state, clock=lambda: NOW)
     assert view.to_dict()["peers"] == [expected]
@@ -82,6 +153,7 @@ async def test_peer_status_unknown_and_observation_time(
     assert f"failures={failures if known else 'unknown'}" in text
     assert f"status_snapshot={'at 996400' if known else 'unknown'}" in text
     assert f"last_sync={'at 996370' if success_at else 'unknown'}" in text
+    assert "caught_up=unknown" in text
     executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
     assert executable is not None
     for flags in ([], ["--json"]):

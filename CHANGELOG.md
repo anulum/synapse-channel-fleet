@@ -13,6 +13,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Retain observed peer drain completion and budget-exhaustion evidence in
+  JSON and terminal output instead of showing only poll success.
+
 - Preserve unknown peer failure counts as null instead of zero in observed
   views. Show unavailable sync times as unknown and retain the source status
   snapshot timestamp independently of rendering and checkpoint replay.
