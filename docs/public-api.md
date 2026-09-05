@@ -41,6 +41,20 @@ Every callable, class, and exception above carries a NumPy-style runtime
 docstring. The package-root facade loads the real owning module lazily so metadata
 and diagnostic compatibility checks remain importable under the declared N-1 Core.
 
+## Observed peer status
+
+Peer summaries retain `status_written_at` from the daemon snapshot as UNIX
+seconds. It is null when the mirrored peer has no status row, even when another
+peer has a status snapshot. Neither rendering nor checkpoint replay refreshes
+that timestamp. Consumers can compare it with `generated_at` using their own
+freshness policy; Fleet does not infer present health from a historical count.
+
+`consecutive_failures` is now nullable: null means unknown, whereas zero is a
+recorded zero. Consumers must not coerce null to zero. A null
+`last_success_at` means no success time is available; terminal output says
+`unknown`, not `never`. A recorded success alone does not prove the peer is
+currently reachable or fully caught up.
+
 ## Observed board evidence
 
 Each task returned by `ObservedFleetView.to_dict()` includes

@@ -13,6 +13,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Preserve unknown peer failure counts as null instead of zero in observed
+  views. Show unavailable sync times as unknown and retain the source status
+  snapshot timestamp independently of rendering and checkpoint replay.
+
 - Preserve observed board conflict and display-winner provenance in Fleet JSON
   and show their source hubs in terminal output, including checkpoint replay.
 

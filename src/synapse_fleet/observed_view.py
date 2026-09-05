@@ -81,16 +81,22 @@ class PeerMirrorRow:
     events : int
         Events held in the local mirror.
     last_success_at : float | None
-        Last successful poll per the daemon's status snapshot.
-    consecutive_failures : int
-        Failure streak per the snapshot (0 when unknown).
+        Last successful poll recorded in the daemon's status snapshot.
+        None means no success time is available, not proof of no past sync.
+    consecutive_failures : int | None
+        Failure streak per the snapshot; None when the peer has no status.
+        Zero is a recorded count, not a current health assertion.
+    status_written_at : float | None
+        Snapshot wall-clock time in UNIX seconds, or None without peer status.
+        Rendering and checkpoint replay never refresh this observation time.
     """
 
     peer_id: str
     cursor: int
     events: int
     last_success_at: float | None = None
-    consecutive_failures: int = 0
+    consecutive_failures: int | None = None
+    status_written_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +138,7 @@ class ObservedFleetView:
                     "events": p.events,
                     "last_success_at": p.last_success_at,
                     "consecutive_failures": p.consecutive_failures,
+                    "status_written_at": p.status_written_at,
                 }
                 for p in self.peers
             ],
@@ -211,7 +218,8 @@ async def build_observed_view(
         )
         state = snapshot_peers.get(peer_id, {})
         last_success = state.get("last_success_at")
-        failures = state.get("consecutive_failures", 0)
+        failures = state.get("consecutive_failures")
+        written_at = snapshot.get("written_at") if snapshot is not None and state else None
         peer_rows.append(
             PeerMirrorRow(
                 peer_id=peer_id,
@@ -220,7 +228,10 @@ async def build_observed_view(
                 last_success_at=float(last_success)
                 if isinstance(last_success, int | float)
                 else None,
-                consecutive_failures=int(failures) if isinstance(failures, int) else 0,
+                consecutive_failures=int(failures) if isinstance(failures, int) else None,
+                status_written_at=float(written_at)
+                if isinstance(written_at, int | float)
+                else None,
             )
         )
 
@@ -283,10 +294,16 @@ def render_observed_view(view: ObservedFleetView) -> str:
         return "\n".join(lines) + "\n"
     lines.append("peers:")
     for peer in view.peers:
-        seen = "never" if peer.last_success_at is None else f"at {peer.last_success_at:.0f}"
+        seen = "unknown" if peer.last_success_at is None else f"at {peer.last_success_at:.0f}"
+        failures = (
+            "unknown" if peer.consecutive_failures is None else str(peer.consecutive_failures)
+        )
+        snapshot = (
+            "unknown" if peer.status_written_at is None else f"at {peer.status_written_at:.0f}"
+        )
         lines.append(
             f"  {peer.peer_id}: cursor={peer.cursor} events={peer.events}"
-            f" last_sync={seen} failures={peer.consecutive_failures}"
+            f" last_sync={seen} failures={failures} status_snapshot={snapshot}"
         )
     lines.append(f"tasks ({len(view.tasks)} observed, {view.progress_notes} progress notes):")
     for task in view.tasks:

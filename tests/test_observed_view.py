@@ -34,6 +34,72 @@ NOW = 1_000_000.0
 
 
 @pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize(
+    "status_kind", ["absent", "other-peer", "unattempted", "success", "failed"]
+)
+async def test_peer_status_unknown_and_observation_time(
+    tmp_path: Path, checkpointed: bool, status_kind: str
+) -> None:
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    journal.append_events("hub-b", [_ledger_task(1, "task", "open")])
+    recorded_at = NOW - 3600
+    success_at = recorded_at - 30 if status_kind in {"success", "failed"} else None
+    failures = 3 if status_kind == "failed" else 0
+    if status_kind != "absent":
+        write_status(
+            state,
+            SyncStatus(
+                local_id="fleet-a",
+                written_at=recorded_at,
+                peers=[
+                    PeerSyncStatus(
+                        peer_id="hub-c" if status_kind == "other-peer" else "hub-b",
+                        cursor=1,
+                        last_success_at=success_at,
+                        consecutive_failures=failures,
+                    )
+                ],
+            ),
+        )
+    if checkpointed:
+        journal.create_checkpoint(clock=lambda: NOW)
+    known = status_kind not in {"absent", "other-peer"}
+    expected = {
+        "peer_id": "hub-b",
+        "cursor": 1,
+        "events": 1,
+        "last_success_at": success_at,
+        "consecutive_failures": failures if known else None,
+        "status_written_at": recorded_at if known else None,
+    }
+    view = await build_observed_view(state, clock=lambda: NOW)
+    assert view.to_dict()["peers"] == [expected]
+    later = await build_observed_view(state, clock=lambda: NOW + 86400)
+    assert later.generated_at != view.generated_at
+    assert later.to_dict()["peers"] == [expected]
+    text = render_observed_view(view)
+    assert f"failures={failures if known else 'unknown'}" in text
+    assert f"status_snapshot={'at 996400' if known else 'unknown'}" in text
+    assert f"last_sync={'at 996370' if success_at else 'unknown'}" in text
+    executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
+    assert executable is not None
+    for flags in ([], ["--json"]):
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [executable, "observed", "--state-dir", str(state), *flags],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        if flags:
+            assert json.loads(result.stdout)["peers"] == [expected]
+        else:
+            assert result.stdout == text
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
 async def test_board_conflict_and_provenance_survive_projection(
     tmp_path: Path, checkpointed: bool
 ) -> None:
@@ -313,7 +379,7 @@ async def test_rendering_tags_every_claim_with_its_hub(state):
     rendered = render_observed_view(view)
     assert rendered.startswith(f"# {ADVISORY_NOTICE}")
     assert "claimed_by=alice [observed@hub-b]" in rendered
-    assert "last_sync=never" in rendered
+    assert "last_sync=unknown" in rendered
 
 
 async def test_to_dict_carries_the_advisory_notice(state):
