@@ -11,6 +11,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Added
+
+- Add optional atomic Studio mirror exports through `observed --export-file`
+  and post-cycle `sync run --observed-export-file`, with explicit source labels.
+
 ### Fixed
 
 - Retain observed peer drain completion and budget-exhaustion evidence in

@@ -531,6 +531,8 @@ class SyncDaemon:
         state_dir: str,
         stop: Callable[[], bool],
         sleeper: AsyncSleeper,
+        observed_export_file: str | None = None,
+        observed_source_id: str | None = None,
     ) -> None:
         """Run cycles until ``stop()`` is true, persisting status each time.
 
@@ -543,19 +545,32 @@ class SyncDaemon:
         sleeper : AsyncSleeper
             Awaited until the earliest per-peer due time between cycles
             (injected so tests drive time).
+        observed_export_file : str or None
+            Optional atomic Studio export outside the state tree, after each cycle.
+        observed_source_id : str or None
+            Stable export label. Both export options are required together.
 
         Raises
         ------
+        ValueError
+            If export options are unpaired or violate the export contract.
         JournalIntegrityError
             If another live writer owns the state directory or replay finds
-            corrupt or cursor-mismatched journal state.
+            corrupt or cursor-mismatched journal state, or export publication
+            fails. Export errors stop the loop without changing peer status.
         """
+        if bool(observed_export_file) != bool(observed_source_id):
+            raise ValueError("export file and source id must be supplied together")
         with self._journal.writer_lock(self._local_id):
             await self.replay()
             self._restore_last_observations(state_dir)
             while True:
                 snapshot = await self.run_cycle()
                 write_status(state_dir, snapshot)
+                if observed_export_file is not None and observed_source_id is not None:
+                    from synapse_fleet.observed_export import export_observed
+
+                    await export_observed(state_dir, observed_export_file, observed_source_id)
                 if stop():
                     return
                 await sleeper(self.next_cycle_delay())

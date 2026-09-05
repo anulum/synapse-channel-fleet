@@ -62,6 +62,7 @@ from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
+from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -138,7 +139,13 @@ def _default_fetcher_factory(
     return factory
 
 
-async def _run_daemon(daemon: SyncDaemon, state_dir: str, once: bool) -> None:
+async def _run_daemon(
+    daemon: SyncDaemon,
+    state_dir: str,
+    once: bool,
+    export_file: str | None = None,
+    source_id: str | None = None,
+) -> None:
     """Drive the daemon until stopped.
 
     Parameters
@@ -149,6 +156,8 @@ async def _run_daemon(daemon: SyncDaemon, state_dir: str, once: bool) -> None:
         Status snapshot location.
     once : bool
         Run a single replay+cycle instead of looping.
+    export_file, source_id : str or None
+        Optional paired Studio export destination and stable source label.
     """
     stopping = {"flag": once}
 
@@ -161,7 +170,13 @@ async def _run_daemon(daemon: SyncDaemon, state_dir: str, once: bool) -> None:
             loop.add_signal_handler(signum, _request_stop)
         except NotImplementedError:  # non-POSIX event loop
             break
-    await daemon.run(state_dir=state_dir, stop=lambda: stopping["flag"], sleeper=asyncio.sleep)
+    await daemon.run(
+        state_dir=state_dir,
+        stop=lambda: stopping["flag"],
+        sleeper=asyncio.sleep,
+        observed_export_file=export_file,
+        observed_source_id=source_id,
+    )
 
 
 def _trust_dispatching_prober(
@@ -484,8 +499,13 @@ def _run_observed(args: argparse.Namespace) -> int:
         trustworthy view.
     """
     try:
+        if bool(args.export_file) != bool(args.source_id):
+            raise ValueError("--export-file and --source-id must be supplied together")
+        if args.export_file:
+            asyncio.run(export_observed(args.state_dir, args.export_file, args.source_id))
+            return 0
         view = asyncio.run(build_observed_view(args.state_dir))
-    except JournalIntegrityError as exc:
+    except (JournalIntegrityError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     if args.json:
@@ -587,7 +607,15 @@ def main(argv: list[str] | None = None) -> int:
             drain_budget=runtime.drain_budget,
             max_concurrency=runtime.max_concurrency,
         )
-        asyncio.run(_run_daemon(daemon, runtime.state_dir, runtime.once))
+        asyncio.run(
+            _run_daemon(
+                daemon,
+                runtime.state_dir,
+                runtime.once,
+                args.observed_export_file,
+                args.observed_source_id,
+            )
+        )
     except (
         ValueError,
         JournalIntegrityError,

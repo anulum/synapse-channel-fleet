@@ -43,6 +43,30 @@ and diagnostic compatibility checks remain importable under the declared N-1 Cor
 
 ## Observed peer status
 
+### Optional Studio export
+
+`synapse-fleet observed --state-dir STATE --export-file EXPORT --source-id lab`
+writes an owner-only, atomic version-one envelope for a separate Core process.
+EXPORT must be outside STATE; its parent is an owner-only directory. No stdout
+view is emitted when exporting. The existing text/JSON modes are unchanged
+without the two export options. Exported data includes remote task titles and
+claim identities: grant access only to intended observers.
+
+`synapse-fleet sync run` additionally accepts `--observed-export-file EXPORT`
+and `--observed-source-id lab` to export after each persisted cycle. These
+options are disabled by default and required together. Export failure stops the
+run with an error after persisting actual sync status; it never rewrites peer
+success/failure evidence. Generation failures retain the previous complete
+export with its original timestamps. An error after atomic replacement may
+leave the new complete export; no partial JSON is published. The operator
+decides whether to resume the daemon.
+
+The envelope contains `version: 1`, `source_id`, `exported_at`,
+`advisory: true` and the complete existing `snapshot`. Limits are 4 MiB,
+4096 peers and 10000 tasks; oversized exports fail rather than truncate.
+Export time and snapshot generation time do not refresh peer observation times.
+This is a same-host file bridge, not a remote service or an authority receipt.
+
 Peer summaries retain `status_written_at` from the daemon snapshot as UNIX
 seconds. It is null when the mirrored peer has no status row, even when another
 peer has a status snapshot. Neither rendering nor checkpoint replay refreshes
