@@ -16,6 +16,7 @@ from synapse_channel.core.protocol import negotiate_protocol_version
 
 from journal_test_support import cursor_path
 from synapse_fleet import sync_daemon
+from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import JournalIntegrityError, JournalLockError, PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
@@ -647,3 +648,193 @@ async def test_real_hub_poll_measures_the_injected_clock_offset(tmp_path):
     assert peer.wire_compatibility.effective_version == 2
     assert peer.wire_compatibility.warning is None
     assert peer.wire_compatibility.observed_at == peer.last_success_at
+
+
+class SilentThenScriptedPeer:
+    """Fake peer that first never answers, then serves a fixed log."""
+
+    def __init__(self, events, silent_calls):
+        self.events = list(events)
+        self.silent_calls = silent_calls
+        self.calls = []
+        self.entered = asyncio.Event()
+
+    def fetcher(self, link):
+        async def fetch(after_seq):
+            self.calls.append(after_seq)
+            if self.silent_calls > 0:
+                self.silent_calls -= 1
+                self.entered.set()
+                await asyncio.Event().wait()
+            return [e for e in self.events if e.seq > after_seq][: link.batch_limit]
+
+        return fetch
+
+
+def _daemon_with_budget(tmp_path, peer, *, clock, backoff, max_seconds):
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", poll_interval=5.0)
+    journal = PeerJournal(tmp_path / "state")
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=journal,
+        fetcher_factory=peer.fetcher,
+        backoff=backoff,
+        drain_budget=DrainBudget(max_seconds=max_seconds),
+        clock=clock,
+        elapsed_clock=clock,
+    )
+    return daemon, journal
+
+
+async def test_no_response_before_the_deadline_is_a_failure_that_backs_off(tmp_path):
+    clock = FakeClock()
+    peer = SilentThenScriptedPeer([_event(1)], silent_calls=2)
+    daemon, journal = _daemon_with_budget(
+        tmp_path,
+        peer,
+        clock=clock,
+        backoff=BackoffPolicy(initial=3.0, factor=2.0, maximum=60.0),
+        max_seconds=0.02,
+    )
+
+    first = (await daemon.run_cycle()).peers[0]
+    assert peer.entered.is_set()
+    assert journal.cursor("hub-b") == 0
+    assert first.last_success_at is None
+    assert first.consecutive_failures == 1
+    assert first.last_error == "no peer response within 0.02s (wall_time)"
+    assert first.next_attempt_at == clock.now + 3.0
+    assert first.caught_up is False
+    assert first.budget_exhausted_reason == "wall_time"
+    assert first.last_cycle_pages == first.last_cycle_events == 0
+    assert first.last_cycle_elapsed_seconds == 0.0, "fake elapsed clock never advanced"
+
+    skipped = (await daemon.run_cycle()).peers[0]
+    assert len(peer.calls) == 1, "peer must be skipped while backing off"
+    assert skipped == first
+
+    clock.now += 4.0
+    second = (await daemon.run_cycle()).peers[0]
+    assert len(peer.calls) == 2
+    assert second.last_success_at is None
+    assert second.consecutive_failures == 2
+    assert second.next_attempt_at == clock.now + 6.0
+
+    clock.now += 7.0
+    recovered = (await daemon.run_cycle()).peers[0]
+    assert journal.cursor("hub-b") == 1
+    assert recovered.consecutive_failures == 0
+    assert recovered.last_error is None
+    assert recovered.last_success_at == clock.now
+    assert recovered.caught_up is True
+    assert recovered.budget_exhausted_reason is None
+    assert recovered.last_cycle_pages == 1 and recovered.last_cycle_events == 1
+
+
+async def test_no_response_after_an_earlier_success_keeps_that_success_time(tmp_path):
+    clock = FakeClock()
+    peer = SilentThenScriptedPeer([_event(1)], silent_calls=0)
+    daemon, journal = _daemon_with_budget(
+        tmp_path,
+        peer,
+        clock=clock,
+        backoff=BackoffPolicy(initial=1.0, factor=2.0, maximum=60.0),
+        max_seconds=0.02,
+    )
+    first = (await daemon.run_cycle()).peers[0]
+    assert first.last_success_at == clock.now and first.caught_up is True
+
+    peer.silent_calls = 1
+    clock.now += 6.0
+    silent = (await daemon.run_cycle()).peers[0]
+    assert silent.last_success_at == first.last_success_at
+    assert silent.consecutive_failures == 1
+    assert silent.last_error.startswith("no peer response within 0.02s")
+    assert silent.cursor == journal.cursor("hub-b") == 1
+    assert silent.wire_compatibility == first.wire_compatibility
+    assert silent.clock_skew_seconds == first.clock_skew_seconds
+
+
+async def test_an_empty_page_is_a_successful_poll(tmp_path):
+    clock = FakeClock()
+    daemon, _journal = _daemon_with_budget(
+        tmp_path,
+        ScriptedPeer([]),
+        clock=clock,
+        backoff=BackoffPolicy(),
+        max_seconds=0.02,
+    )
+    state = (await daemon.run_cycle()).peers[0]
+    assert state.last_success_at == clock.now
+    assert state.consecutive_failures == 0 and state.last_error is None
+    assert state.caught_up is True and state.budget_exhausted_reason is None
+    assert state.last_cycle_pages == 1 and state.last_cycle_events == 0
+
+
+async def test_wall_time_expiry_after_a_completed_page_is_a_partial_success(tmp_path):
+    clock = FakeClock()
+    peer = SilentThenScriptedPeer([_event(1), _event(2)], silent_calls=0)
+    link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=1)
+    journal = PeerJournal(tmp_path / "state")
+    scripted = peer.fetcher(link)
+
+    async def first_page_then_silence(after_seq):
+        if after_seq >= 1:
+            await asyncio.Event().wait()
+        return await scripted(after_seq)
+
+    daemon = SyncDaemon(
+        local_id="fleet-a",
+        links=[link],
+        journal=journal,
+        fetcher_factory=lambda _link: first_page_then_silence,
+        drain_budget=DrainBudget(max_seconds=0.05),
+        clock=clock,
+        elapsed_clock=clock,
+    )
+    state = (await daemon.run_cycle()).peers[0]
+    assert journal.cursor("hub-b") == 1
+    assert state.last_success_at == clock.now
+    assert state.consecutive_failures == 0 and state.last_error is None
+    assert state.caught_up is False
+    assert state.budget_exhausted_reason == "wall_time"
+    assert state.last_cycle_pages == 1 and state.last_cycle_events == 1
+
+
+async def test_real_silent_websocket_peer_never_counts_as_a_successful_poll(tmp_path):
+    """A live endpoint that accepts the socket but never answers is a failure, not success."""
+    import time
+
+    from synapse_channel.core.multihub_transport import network_fetcher
+    from websockets.asyncio.server import serve
+
+    async def silent_peer(socket):
+        await socket.wait_closed()
+
+    async with serve(silent_peer, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        link = PeerLink(peer_id="silent-peer", uri=f"ws://127.0.0.1:{port}", poll_interval=0.01)
+        daemon = SyncDaemon(
+            local_id="fleet-a",
+            links=[link],
+            journal=PeerJournal(tmp_path / "state"),
+            fetcher_factory=lambda lnk: network_fetcher(lnk.uri, local_id="fleet-a"),
+            backoff=BackoffPolicy(initial=0.01, factor=2.0, maximum=1.0),
+            drain_budget=DrainBudget(max_seconds=0.05),
+        )
+        started = time.time()
+        first = (await daemon.run_cycle()).peers[0]
+        await asyncio.sleep(0.02)
+        second = (await daemon.run_cycle()).peers[0]
+
+    for state in (first, second):
+        assert state.cursor == 0
+        assert state.last_success_at is None
+        assert state.caught_up is False
+        assert state.budget_exhausted_reason == "wall_time"
+        assert state.last_cycle_pages == state.last_cycle_events == 0
+        assert state.last_error == "no peer response within 0.05s (wall_time)"
+        assert state.last_cycle_elapsed_seconds >= 0.05
+    assert first.consecutive_failures == 1 and second.consecutive_failures == 2
+    assert second.next_attempt_at >= started + 0.02

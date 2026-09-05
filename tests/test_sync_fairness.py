@@ -118,4 +118,8 @@ async def test_live_healthy_peer_advances_while_another_peer_times_out(tmp_path)
     assert hung.cursor == 0
     assert hung.caught_up is False
     assert hung.budget_exhausted_reason == "wall_time"
-    assert hung.consecutive_failures == 0
+    assert hung.last_cycle_pages == hung.last_cycle_events == 0
+    assert hung.last_success_at is None, "a peer that never answered was not polled successfully"
+    assert hung.consecutive_failures == 1
+    assert hung.last_error == "no peer response within 1s (wall_time)"
+    assert hung.next_attempt_at is not None and hung.next_attempt_at > healthy.last_success_at

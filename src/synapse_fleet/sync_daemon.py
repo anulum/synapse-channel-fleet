@@ -15,6 +15,13 @@ exponential backoff on failure, and a status snapshot after every cycle.
 Everything security-relevant stays in the core seams — the optional per-poll
 authoriser is passed through untouched, and a failed poll never advances the
 cursor (fail-closed).
+
+A drain counts as a successful poll only when at least one page completed. A
+short or empty page is success; a page-, event- or time-bounded drain that
+completed pages is a resumable partial success. A drain whose wall-time budget
+expired before the first page completed is a failure: the peer never answered,
+so ``last_success_at`` is preserved, ``consecutive_failures`` grows and the
+peer enters backoff exactly like a transport error.
 """
 
 from __future__ import annotations
@@ -382,6 +389,47 @@ class SyncDaemon:
             warned_unknown_kinds=self._warned_unknown_kinds[link.peer_id],
         )
 
+    def _record_failure(
+        self,
+        link: PeerLink,
+        state: PeerSyncStatus,
+        reason: str,
+        *,
+        result: PeerDrainResult | None = None,
+    ) -> None:
+        """Record a failed attempt: keep the last success, back off, keep the cursor.
+
+        Parameters
+        ----------
+        link : PeerLink
+            Peer whose attempt failed.
+        state : PeerSyncStatus
+            State before the attempt; its success observations are preserved.
+        reason : str
+            Bounded failure reason for ``last_error``.
+        result : PeerDrainResult or None, optional
+            Drain result of a no-response attempt, so the cycle counters and
+            the exhausted budget stay visible; ``None`` for a transport error.
+        """
+        failures = state.consecutive_failures + 1
+        delay = self._backoff.delay(failures)
+        self._due_at[link.peer_id] = self._elapsed_clock() + delay
+        self._states[link.peer_id] = PeerSyncStatus(
+            peer_id=link.peer_id,
+            cursor=self._journal.cursor(link.peer_id),
+            last_success_at=state.last_success_at,
+            consecutive_failures=failures,
+            last_error=reason[:200],
+            next_attempt_at=self._clock() + delay,
+            clock_skew_seconds=state.clock_skew_seconds,
+            wire_compatibility=state.wire_compatibility,
+            caught_up=False,
+            budget_exhausted_reason=None if result is None else result.exhausted_reason,
+            last_cycle_pages=0 if result is None else result.pages,
+            last_cycle_events=0 if result is None else result.new_events,
+            last_cycle_elapsed_seconds=None if result is None else result.elapsed_seconds,
+        )
+
     async def _sync_due_peer(self, link: PeerLink) -> None:
         """Synchronise one still-due peer under its single-flight lock."""
         async with self._peer_locks[link.peer_id]:
@@ -392,19 +440,17 @@ class SyncDaemon:
             try:
                 result = await self.sync_peer(link)
             except Exception as exc:
-                failures = state.consecutive_failures + 1
-                delay = self._backoff.delay(failures)
-                self._due_at[link.peer_id] = self._elapsed_clock() + delay
-                self._states[link.peer_id] = PeerSyncStatus(
-                    peer_id=link.peer_id,
-                    cursor=self._journal.cursor(link.peer_id),
-                    last_success_at=state.last_success_at,
-                    consecutive_failures=failures,
-                    last_error=f"{type(exc).__name__}: {exc}"[:200],
-                    next_attempt_at=self._clock() + delay,
-                    clock_skew_seconds=state.clock_skew_seconds,
-                    wire_compatibility=state.wire_compatibility,
-                    caught_up=False,
+                self._record_failure(link, state, f"{type(exc).__name__}: {exc}")
+                return
+            if result.pages == 0:
+                # No page completed before the wall-time budget expired: the peer
+                # never answered, which is not a successful poll of any kind.
+                self._record_failure(
+                    link,
+                    state,
+                    f"no peer response within {self._drain_budget.max_seconds:g}s "
+                    f"({result.exhausted_reason})",
+                    result=result,
                 )
                 return
 

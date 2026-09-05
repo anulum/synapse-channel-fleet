@@ -50,8 +50,8 @@ limit also fails the attempt.
 
 ## Partial success in status
 
-Budget exhaustion is not a transport failure. It resets the failure streak,
-uses the normal peer interval, and writes:
+Budget exhaustion after at least one completed page is not a transport failure.
+It resets the failure streak, uses the normal peer interval, and writes:
 
 ```json
 {
@@ -66,9 +66,35 @@ uses the normal peer interval, and writes:
 The reason is one of `pages`, `events`, or `wall_time`.
 
 When a short page proves the mirror current, `caught_up` is true and
-`budget_exhausted_reason` is null. Transport and protocol failures set
-`caught_up` false, record `last_error`, and apply backoff. The new keys are
-additive; `sync status` continues to render legacy snapshots that lack them.
+`budget_exhausted_reason` is null. An empty page is a short page, so a peer
+with nothing new still counts as a successful poll. Transport and protocol
+failures set `caught_up` false, record `last_error`, and apply backoff. The new
+keys are additive; `sync status` continues to render legacy snapshots that lack
+them.
+
+## No response before the deadline
+
+A drain whose `max_peer_seconds` budget expires before the first page completes
+is a failure, not a partial success: the peer accepted the connection but never
+answered. The daemon keeps `last_success_at` and the durable cursor unchanged,
+increments `consecutive_failures`, applies the exponential backoff delay, and
+writes:
+
+```json
+{
+  "last_success_at": 1788549000.0,
+  "consecutive_failures": 1,
+  "last_error": "no peer response within 10s (wall_time)",
+  "caught_up": false,
+  "budget_exhausted_reason": "wall_time",
+  "last_cycle_pages": 0,
+  "last_cycle_events": 0,
+  "last_cycle_elapsed_seconds": 10.0
+}
+```
+
+`last_success_at` therefore always names a poll in which the peer actually
+answered; monitors must not read a fresh value into a silent peer.
 
 ## CLI configuration
 

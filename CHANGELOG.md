@@ -11,6 +11,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop the sync daemon from recording a successful poll when a peer accepted
+  the connection but sent no page before the per-peer wall-time budget
+  expired. Such a zero-page expiry now preserves `last_success_at` and the
+  durable cursor, increments `consecutive_failures`, records
+  `no peer response within <budget>s (wall_time)` as `last_error`, and enters
+  exponential backoff like a transport error. Completed-page partial success
+  and empty short pages remain successful polls.
+
 ### Changed
 
 - Raise the Fleet package line-and-branch coverage gate from the temporary 95%

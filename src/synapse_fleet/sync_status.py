@@ -120,12 +120,17 @@ class PeerSyncStatus:
     cursor : int
         Highest mirrored ``seq``.
     last_success_at : float | None
-        Wall-clock time of the last successful poll; ``None`` before the
-        first success.
+        Wall-clock time of the last successful poll, meaning a drain that
+        completed at least one page (an empty page included); ``None`` before
+        the first success. A drain whose wall-time budget expired before any
+        page completed is a failure and leaves this value untouched.
     consecutive_failures : int
-        Failed polls since the last success.
+        Failed polls since the last success, counting transport errors and
+        no-response drains alike.
     last_error : str | None
-        Bounded reason of the most recent failure, cleared on success.
+        Bounded reason of the most recent failure, cleared on success. A
+        no-response drain reads ``no peer response within <budget>s
+        (wall_time)``.
     next_attempt_at : float | None
         Earliest wall-clock time of the next poll after either success or
         failure. ``None`` only before the first attempt.
@@ -145,13 +150,17 @@ class PeerSyncStatus:
         attempt has completed.
     budget_exhausted_reason : str | None
         ``pages``, ``events``, or ``wall_time`` when the last attempt stopped
-        as a resumable partial success.
+        as a resumable partial success, or ``wall_time`` when it failed
+        without completing a page; ``None`` after a caught-up drain or a
+        transport error.
     last_cycle_pages : int
-        Completed pages in the last successful or partial drain.
+        Completed pages in the last drain; zero after a no-response failure.
     last_cycle_events : int
-        Newly journalled events in the last successful or partial drain.
+        Newly journalled events in the last drain; zero after a no-response
+        failure.
     last_cycle_elapsed_seconds : float | None
-        Elapsed duration of the last successful or partial drain.
+        Elapsed duration of the last drain, including a no-response drain;
+        ``None`` after a transport error or before the first attempt.
     """
 
     peer_id: str
