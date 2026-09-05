@@ -7,9 +7,16 @@
 # SYNAPSE Fleet — tests for the observed fleet view
 """Fold of REAL core event kinds from the mirror; advisory rendering."""
 
+import asyncio
 import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
+from synapse_channel.core.multihub_fold import fold_observed_state
+from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet import observed_view
@@ -24,6 +31,48 @@ from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 
 NOW = 1_000_000.0
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
+async def test_board_conflict_and_provenance_survive_projection(
+    tmp_path: Path, checkpointed: bool
+) -> None:
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    left = _ledger_task(1, "shared", "open", "left title")
+    right = _ledger_task(1, "shared", "done", "right title")
+    journal.append_events("hub-a", [left])
+    journal.append_events("hub-b", [right])
+    expected = fold_observed_state(
+        merge_event_logs(
+            [HubEvent.from_stored("hub-a", left)], [HubEvent.from_stored("hub-b", right)]
+        )
+    )
+    if checkpointed:
+        journal.create_checkpoint(clock=lambda: NOW)
+    view = await build_observed_view(state, clock=lambda: NOW)
+    row = view.to_dict()["tasks"][0]
+    assert row["board_provenance"] == expected.board_provenance["shared"].to_dict()
+    assert row["board_conflict"] == expected.board_conflicts["shared"].to_dict()
+    assert row["status"] == "done"
+    assert row["board_provenance"]["authoritative"] is False
+    rendered = render_observed_view(view)
+    assert "[display@hub-b]" in rendered
+    assert "[conflict: unresolved; hubs=hub-a,hub-b]" in rendered
+    assert ADVISORY_NOTICE in rendered
+    executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
+    assert executable is not None
+    argv = [executable, "observed", "--state-dir", str(state)]
+    for flags in ([], ["--json"]):
+        result = await asyncio.to_thread(
+            subprocess.run, argv + flags, capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, result.stderr
+        if flags:
+            assert json.loads(result.stdout)["tasks"][0] == row
+        else:
+            assert "[display@hub-b]" in result.stdout
+            assert "[conflict: unresolved; hubs=hub-a,hub-b]" in result.stdout
 
 
 def _ledger_task(seq, task_id, status, title=""):

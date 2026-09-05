@@ -13,6 +13,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Preserve observed board conflict and display-winner provenance in Fleet JSON
+  and show their source hubs in terminal output, including checkpoint replay.
+
 - Stop the sync daemon from recording a successful poll when a peer accepted
   the connection but sent no page before the per-peer wall-time budget
   expired. Such a zero-page expiry now preserves `last_success_at` and the

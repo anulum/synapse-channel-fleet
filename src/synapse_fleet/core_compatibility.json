@@ -29,7 +29,7 @@
     "synapse_channel.core.multihub_claim_transport": ["ClaimForwardError", "DEFAULT_FORWARD_TIMEOUT", "forward_claim"],
     "synapse_channel.core.multihub_claim_wire": ["ClaimForwardRequest", "ClaimForwardResult", "ClaimWireError", "encode_claim_forward_request"],
     "synapse_channel.core.multihub_federation": ["MultiHubAuthorisation", "MultiHubAuthoriser", "authorise_multihub_peer"],
-    "synapse_channel.core.multihub_fold": ["ObservedState", "fold_observed_state"],
+    "synapse_channel.core.multihub_fold": ["ObservedBoardConflict", "ObservedBoardProvenance", "ObservedState", "fold_observed_state"],
     "synapse_channel.core.multihub_follower": ["EventFetcher"],
     "synapse_channel.core.multihub_merge": ["HubEvent", "merge_event_logs", "tag_events"],
     "synapse_channel.core.multihub_transport": ["PING_INTERVAL", "network_fetcher"],

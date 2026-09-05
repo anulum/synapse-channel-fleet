@@ -40,3 +40,18 @@ contract documents them explicitly.
 Every callable, class, and exception above carries a NumPy-style runtime
 docstring. The package-root facade loads the real owning module lazily so metadata
 and diagnostic compatibility checks remain importable under the declared N-1 Core.
+
+## Observed board evidence
+
+Each task returned by `ObservedFleetView.to_dict()` includes
+`board_provenance` and `board_conflict`. These retain Core's evidence unchanged:
+the display winner's hub, sequence, timestamp and fingerprint, and any unresolved
+divergence with its contender fingerprints and resolution metadata.
+The terminal labels the winner `[display@hub]` and lists conflicting hubs.
+A displayed status is not an authoritative conflict resolution.
+
+Claim-only rows have null board provenance. A null conflict means the retained
+mirror contains no unresolved divergence, not that unreachable or absent peers
+agree. Peer `last_success_at` remains the separate freshness evidence; replaying
+a checkpoint does not make observations fresh. These fields work with the
+existing Core 0.99.22 product pin and survive checkpoint replay and pruning.

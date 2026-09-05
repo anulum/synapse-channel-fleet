@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from synapse_channel.core.multihub_fold import ObservedBoardConflict, ObservedBoardProvenance
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.journal_replay import JournalReplayFollower
@@ -41,13 +42,21 @@ class ObservedTaskRow:
     task_id : str
         Task identifier.
     status : str
-        Latest declared status (last-writer-wins over the merged order).
+        Core-selected display status; unresolved divergence is carried
+        separately and is not resolved by displaying this value.
     title : str
         Latest declared title, empty when never set.
     claimed_by : str | None
         Claimant of the latest observed claim, when one is live.
     claim_hub : str | None
         Hub the live claim was observed at (the ``observed@<hub>`` tag).
+    board_provenance : ObservedBoardProvenance | None
+        Core's display-winner evidence, not an authority grant. None for a
+        claim-only row with no observed board declaration.
+    board_conflict : ObservedBoardConflict | None
+        Unresolved divergent board heads retained by Core, including their
+        payload-free fingerprints. None means no conflict in this mirror,
+        not proof that absent peers agree.
     """
 
     task_id: str
@@ -55,6 +64,8 @@ class ObservedTaskRow:
     title: str
     claimed_by: str | None = None
     claim_hub: str | None = None
+    board_provenance: ObservedBoardProvenance | None = None
+    board_conflict: ObservedBoardConflict | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +142,12 @@ class ObservedFleetView:
                     "title": t.title,
                     "claimed_by": t.claimed_by,
                     "claim_hub": t.claim_hub,
+                    "board_provenance": (
+                        None if t.board_provenance is None else t.board_provenance.to_dict()
+                    ),
+                    "board_conflict": (
+                        None if t.board_conflict is None else t.board_conflict.to_dict()
+                    ),
                 }
                 for t in self.tasks
             ],
@@ -233,6 +250,8 @@ async def build_observed_view(
                 title=str(record.get("title", "")),
                 claimed_by=claimed_by,
                 claim_hub=claim_hub,
+                board_provenance=observed.board_provenance.get(task_id),
+                board_conflict=observed.board_conflicts.get(task_id),
             )
         )
 
@@ -277,5 +296,14 @@ def render_observed_view(view: ObservedFleetView) -> str:
             else ""
         )
         title = f" {task.title!r}" if task.title else ""
-        lines.append(f"  {task.task_id}: {task.status}{title}{claim}")
+        origin = (
+            f" [display@{task.board_provenance.hub_id}]"
+            if task.board_provenance is not None
+            else ""
+        )
+        conflict = ""
+        if task.board_conflict is not None:
+            hubs = ",".join(contender.hub_id for contender in task.board_conflict.contenders)
+            conflict = f" [conflict: unresolved; hubs={hubs}]"
+        lines.append(f"  {task.task_id}: {task.status}{title}{claim}{origin}{conflict}")
     return "\n".join(lines) + "\n"
