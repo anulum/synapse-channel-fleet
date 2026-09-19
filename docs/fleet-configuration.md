@@ -179,6 +179,10 @@ after rotating its credential sources because systemd snapshots them at start.
 
 ## Content-minimized fleet health
 
+For a proposed change, use the live [maintenance preview and recovery
+checks](maintenance.md) as well as configured health. Health alone does not
+prove that a replacement licence, certificate or rollback copy is usable.
+
 Run `synapse-fleet health --state-dir STATE --json` against retained peer
 journals. The command is offline and read-only. It aggregates Core's local
 health counters plus Fleet's durable partition/heal transitions, and reports a

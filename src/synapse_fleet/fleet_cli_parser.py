@@ -14,6 +14,7 @@ import argparse
 from synapse_fleet.claim_forward_cli import configure_forward_parser
 from synapse_fleet.doctor import DEFAULT_CLOCK_SKEW_WARN_SECONDS
 from synapse_fleet.journal_cli import configure_journal_parser
+from synapse_fleet.maintenance_cli import configure_maintenance_parser
 from synapse_fleet.otel_cli import configure_otel_parser
 from synapse_fleet.sync_cli_config import configure_config_parser, configure_sync_config_parser
 from synapse_fleet.sync_cli_scheduling import configure_sync_scheduling_parser
@@ -59,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     configure_config_parser(commands)
     configure_forward_parser(commands)
     configure_otel_parser(commands)
+    configure_maintenance_parser(commands)
 
     sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")
     actions = sync.add_subparsers(dest="action", required=True)

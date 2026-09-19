@@ -61,6 +61,7 @@ def _certificate(
     issuer: x509.Certificate,
     issuer_key: rsa.RSAPrivateKey,
     usage: ObjectIdentifier,
+    validity_days: int = 1,
 ) -> x509.Certificate:
     now = datetime.now(timezone.utc)
     builder = (
@@ -70,7 +71,7 @@ def _certificate(
         .public_key(subject_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=1))
-        .not_valid_after(now + timedelta(days=1))
+        .not_valid_after(now + timedelta(days=validity_days))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(x509.ExtendedKeyUsage([usage]), critical=False)
     )
@@ -89,6 +90,8 @@ def _certificate(
 
 def _self_signed_server_certificate(
     key: rsa.RSAPrivateKey,
+    *,
+    validity_days: int = 1,
 ) -> x509.Certificate:
     """Return the exact self-signed leaf used by Fleet's pin-as-anchor transport."""
     now = datetime.now(timezone.utc)
@@ -100,7 +103,7 @@ def _self_signed_server_certificate(
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=1))
-        .not_valid_after(now + timedelta(days=1))
+        .not_valid_after(now + timedelta(days=validity_days))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
         .add_extension(
             x509.KeyUsage(
@@ -156,8 +159,11 @@ def write_multihub_test_material(
     *,
     hub_id: str,
     senders: tuple[str, ...],
+    validity_days: int = 1,
 ) -> MultiHubTestMaterial:
     """Create one private loopback CA, server/client identity, and strict policy."""
+    if validity_days <= 0:
+        raise ValueError("test certificate validity must be positive")
     root = tmp_path / f"multihub-{hub_id}"
     root.mkdir(mode=0o700)
 
@@ -171,19 +177,20 @@ def write_multihub_test_material(
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=1))
-        .not_valid_after(now + timedelta(days=1))
+        .not_valid_after(now + timedelta(days=validity_days))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
         .sign(private_key=ca_key, algorithm=hashes.SHA256())
     )
     server_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     client_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    server_certificate = _self_signed_server_certificate(server_key)
+    server_certificate = _self_signed_server_certificate(server_key, validity_days=validity_days)
     client_certificate = _certificate(
         common_name=CLIENT_DOMAIN,
         subject_key=client_key,
         issuer=ca_certificate,
         issuer_key=ca_key,
         usage=ExtendedKeyUsageOID.CLIENT_AUTH,
+        validity_days=validity_days,
     )
 
     ca_path = root / "ca.pem"

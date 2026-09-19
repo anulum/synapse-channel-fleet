@@ -199,6 +199,11 @@ observation; use its age before treating the version as current. See
 
 ## Journal integrity and recovery
 
+Before an operator change, run the read-only [maintenance preview](../docs/maintenance.md)
+against the active service and a separately retained rollback copy. After the
+change, use its saved baseline for authenticated recovery verification. The
+CLI neither stops the service nor authorises a remote operation.
+
 Stop the daemon before maintenance; the verifier deliberately refuses its live
 writer lock:
 

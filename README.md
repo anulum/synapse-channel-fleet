@@ -72,6 +72,11 @@ production grade.
   signed Core-compatible commitments after authenticating the transferred
   source boundary; `journal audit-equality` verifies both deployment signatures
   and equal log state offline.
+- **Maintenance evidence** — `maintenance preview` validates a proposed
+  configuration, signed licence, pinned TLS material, retained rollback copy,
+  service dependencies and live authenticated peer state before an operator
+  change. `maintenance verify` checks post-change health and cursor progress.
+  Both commands are read-only; see the [maintenance runbook](docs/maintenance.md).
 - **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
   one configured owner and reads its current token/trust generation. Exact
   request bodies share an in-flight call or a verified live grant through a

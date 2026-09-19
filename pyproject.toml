@@ -42,6 +42,7 @@ dev = [
   "mypy>=1.20.0",
   "pytest>=8.0",
   "pytest-cov>=5.0",
+  "coverage>=7.15",
   "pytest-asyncio>=0.23",
   "bandit>=1.7",
   "cryptography>=50.0.0",
@@ -97,6 +98,7 @@ markers = ["integration: exercises a live network endpoint"]
 [tool.coverage.run]
 branch = true
 source = ["synapse_fleet"]
+patch = ["subprocess"]
 
 [tool.coverage.report]
 fail_under = 100

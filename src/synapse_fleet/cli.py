@@ -44,6 +44,7 @@ from synapse_fleet.cert_lifecycle import (
 )
 from synapse_fleet.claim_forward_cli import run_forward_command
 from synapse_fleet.doctor import (
+    DoctorReport,
     TlsProber,
     default_tls_prober,
     diagnose,
@@ -62,6 +63,7 @@ from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
+from synapse_fleet.maintenance_cli import run_maintenance_command
 from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.otel_cli import run_otel_command
@@ -559,6 +561,49 @@ def _run_health(args: argparse.Namespace) -> int:
     return 0 if report.level == "green" else 1
 
 
+async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
+    """Probe each configured peer through its own pinned transport and identity."""
+    diagnoses = []
+    generated_at = time.time()
+    for peer in config.peers:
+        trust = None
+        if peer.trust_config is not None and peer.federation_store is not None:
+            trust = FederationTrust.load(
+                federation_store=peer.federation_store,
+                trust_config=peer.trust_config,
+                client_certificate_file=peer.client_certificate_file,
+                client_key_file=peer.client_key_file,
+            )
+        link = PeerLink(
+            peer_id=peer.peer_id,
+            uri=peer.uri,
+            token_source=(
+                None
+                if peer.token_file is None
+                else TokenFileSource(path=peer.token_file, peer_id=peer.peer_id)
+            ),
+        )
+        diagnosis = await diagnose(
+            local_id=config.local_id,
+            links=[link],
+            state_dir=config.state_dir,
+            fetcher_factory=_default_fetcher_factory(
+                config.local_id,
+                None,
+                trust_by_peer={} if trust is None else {peer.peer_id: trust},
+            ),
+            federation_store=peer.federation_store,
+            peer_domain_ids=(
+                None
+                if trust is None
+                else {peer.peer_id: trust.snapshot_for(peer.peer_id).peer.domain_id}
+            ),
+            tls_prober=_trust_dispatching_prober([link], trust),
+        )
+        diagnoses.extend(diagnosis.peers)
+    return DoctorReport(config.local_id, generated_at, None, diagnoses)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one fleet CLI action.
 
@@ -586,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_journal_command(args)
     if args.command == "health":
         return _run_health(args)
+    if args.command == "maintenance":
+        return run_maintenance_command(args, live_probe=_maintenance_probe)
     if args.command == "observed":
         return _run_observed(args)
     if args.command == "otel":
