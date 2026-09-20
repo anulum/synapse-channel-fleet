@@ -13,6 +13,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- Add a pre-commit configuration. Every pinned hook revision equals the version
+  this repository's CI already runs: ruff `v0.16.8`, typos `v1.50.2`, gitleaks
+  `v8.30.1`. Hooks declared `language: system` invoke the project interpreter
+  explicitly so a verdict does not depend on which interpreter the ambient
+  `PATH` resolves. The pre-commit stage runs formatting, linting, spelling,
+  secret detection, strict typing and the fast repository contracts; the
+  pre-push stage runs Bandit, REUSE lint and the Action pin check. `pre-commit`
+  is declared in the `dev` extra.
+
 - Add optional atomic Studio mirror exports through `observed --export-file`
   and post-cycle `sync run --observed-export-file`, with explicit source labels.
 
@@ -37,6 +46,14 @@ Contact: www.anulum.li | protoscience@anulum.li
   and empty short pages remain successful polls.
 
 ### Changed
+
+- Advance Gitleaks from 8.24.3 to 8.30.1 and the typos action from v1.48.0 to
+  v1.50.2 across every surface that declares them: the workflow version and both
+  content-addressed digests, the CI contract checker, its test fixture and the
+  supply-chain documentation. Both scanners were executed at the new versions
+  before adoption; Gitleaks scanned 140 commits with no finding and typos
+  reported none over the CI file selection. The typos pin is the dereferenced
+  tag commit, not the annotated tag object.
 
 - Advance the exact product Core pin to the published 0.99.26 wheel and bind
   Fleet metadata, compatibility declarations, hash locks, provenance input,

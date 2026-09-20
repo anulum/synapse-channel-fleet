@@ -73,7 +73,7 @@ builds, validators, and publication-boundary checks are never retried.
 
 The Gitleaks action wrapper is not used. That wrapper downloads a separate
 release asset at runtime, while its action commit does not content-address the
-executed scanner. Fleet instead downloads the upstream Gitleaks 8.24.3 Linux
+executed scanner. Fleet instead downloads the upstream Gitleaks 8.30.1 Linux
 x64 archive and the release checksum list over HTTPS. The workflow pins and
 checks the SHA-256 of both files, requires the archive digest to be the exact
 entry in the pinned checksum list, and verifies the archive again before

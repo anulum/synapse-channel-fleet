@@ -48,8 +48,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "pip-audit",
         "tools/check_action_pins.py",
         "GITLEAKS_CHECKSUMS_SHA256: "
-        "eefa9ab1ee69571248a6fa070a2a7de0837dd9eb72745d131f8766206aac8ac2",
-        "GITLEAKS_ARCHIVE_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c",
+        "061476c21adaf5441516f96f185c1a4706a83cd6329b9b38762271b3d4a52fae",
+        "GITLEAKS_ARCHIVE_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
         "sha256sum --check --strict",
         "gitleaks git --config=.gitleaks.toml --redact --no-banner",
         "crate-ci/typos@",

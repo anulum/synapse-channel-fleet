@@ -55,9 +55,9 @@ jobs:
       - name: Install content-addressed Gitleaks
         shell: bash
         env:
-          GITLEAKS_VERSION: "8.24.3"
-          GITLEAKS_CHECKSUMS_SHA256: eefa9ab1ee69571248a6fa070a2a7de0837dd9eb72745d131f8766206aac8ac2
-          GITLEAKS_ARCHIVE_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_CHECKSUMS_SHA256: 061476c21adaf5441516f96f185c1a4706a83cd6329b9b38762271b3d4a52fae
+          GITLEAKS_ARCHIVE_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
         run: |
           set -euo pipefail
           archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
@@ -86,7 +86,7 @@ jobs:
           gitleaks git --config=.gitleaks.toml --redact --no-banner
           --exit-code 1 --log-opts="--all" .
       - name: Spelling
-        uses: crate-ci/typos@bee27e3a4fd1ea2111cf90ab89cd076c870fce14 # v1.48.0
+        uses: crate-ci/typos@512fc24f32f44ab01972217aaaf3dc86ec234d53 # v1.50.2
         with:
           files: ./src ./tests ./tools ./docs ./README.md ./CHANGELOG.md
       - name: Shell security

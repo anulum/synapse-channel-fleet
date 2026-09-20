@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — pre-commit configuration
+#
+# Every pinned rev below equals the version this repository's own CI runs, so a
+# local verdict predicts the hosted one. When a dependency refresh advances a
+# tool, advance its rev here in the same batch:
+#   ruff     -> .github/requirements/requirements-dev.txt  (ruff==0.16.8)
+#   typos    -> .github/workflows/security.yml             (crate-ci/typos v1.50.2)
+#   gitleaks -> .github/workflows/security.yml             (GITLEAKS_VERSION 8.30.1)
+# Hooks declared `language: system` inherit the project environment and cannot
+# drift from the lock, so they carry no rev. They invoke `.venv/bin/python`
+# explicitly rather than whatever `python` PATH resolves to: an ambient
+# interpreter without this project installed reports spurious import errors,
+# and one with a different Core build would type-check against the wrong
+# version. The single complete per-project `.venv` is guaranteed by
+# BROADCAST_2026-06-24_dependency_build_trees_on_working_disk.md.
+# See agentic-shared/BROADCAST_2026-09-20_complete_environment_alignment_not_selective.md
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.8
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.50.2
+    hooks:
+      - id: typos
+        # Mirrors the CI file selection: ./src ./tests ./tools ./docs ./README.md ./CHANGELOG.md
+        files: ^(?:src|tests|tools|docs)/|^(?:README|CHANGELOG)\.md$
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: mypy-package
+        name: strict mypy over the package
+        entry: .venv/bin/python -m mypy
+        language: system
+        pass_filenames: false
+        files: ^(?:pyproject\.toml|src/.*\.py)$
+      - id: mypy-tooling
+        name: strict mypy over the repository tooling and its tests
+        entry: >-
+          .venv/bin/python -m mypy --strict
+          tools/build_provenance_input.py tools/check_action_pins.py
+          tools/check_ci_contract.py tools/check_licence_boundary.py
+          tools/repack_sdist.py
+          tests/test_build_provenance_input.py tests/test_check_action_pins.py
+          tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
+          tests/test_repack_sdist.py
+        language: system
+        pass_filenames: false
+        files: ^(?:tools|tests)/.*\.py$
+      - id: ci-contract
+        name: workflow contract matches the declared CI surface
+        entry: .venv/bin/python tools/check_ci_contract.py .
+        language: system
+        pass_filenames: false
+        files: ^(?:\.github/workflows/.*\.yml|tools/check_ci_contract\.py)$
+      - id: licence-boundary
+        name: licence boundary is intact
+        entry: .venv/bin/python tools/check_licence_boundary.py .
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: pre-push-bandit
+        name: bandit over source and tooling before push
+        entry: .venv/bin/python -m bandit -q -r src tools
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+      - id: pre-push-reuse
+        name: REUSE licensing lint before push
+        entry: .venv/bin/python -m reuse lint
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+      - id: pre-push-action-pins
+        name: every GitHub Action is pinned to an immutable commit before push
+        entry: .venv/bin/python tools/check_action_pins.py .
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
