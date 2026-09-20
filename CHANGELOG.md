@@ -13,6 +13,14 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- Add `tools/check_commit_trailers.py` and wire it as a `commit-msg` hook. This
+  repository had no commit-message gate, so the mandatory single authorship
+  line and vendor-neutral `Seat:` trailer were unenforced locally. The gate also
+  refuses the attribution trailers a vendor tool injects by default, which once
+  reached dozens of commits in this ecosystem and can only be removed by
+  rewriting history. Prose naming a third-party product stays allowed under the
+  provider-name exception; only the injected trailer forms are blocked.
+
 - Add `tools/hook_python.py`, which resolves the interpreter owning this
   repository's dependencies — an explicit `SYNAPSE_FLEET_HOOK_PYTHON` override,
   then `.venv/bin/python`, then `.venv/Scripts/python.exe`, then the running

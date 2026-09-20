@@ -57,7 +57,7 @@ jobs:
       - name: Strict types
         run: |
           mypy
-          mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_licence_boundary,hook_python,repack_sdist}.py
+          mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: CI tool tests with complete line and branch coverage
@@ -66,6 +66,7 @@ jobs:
             tests/test_build_provenance_input.py \
             tests/test_check_action_pins.py \
             tests/test_check_ci_contract.py \
+            tests/test_check_commit_trailers.py \
             tests/test_check_licence_boundary.py \
             tests/test_hook_python.py \
             tests/test_repack_sdist.py \
