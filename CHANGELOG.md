@@ -38,6 +38,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.26 wheel and bind
+  Fleet metadata, compatibility declarations, hash locks, provenance input,
+  tests, and operator documentation to its verified SHA-256 digest. The
+  admitted range adds dashboard, setup-verification and host-session surfaces
+  Fleet does not consume, and canonicalises direct receiver aliases before
+  liveness, durable delivery and receipt handling. Fleet's consumed Core symbol
+  inventory, hub wire version and federation-store version are unchanged, and
+  the diagnostic N−1 member remains 0.99.5.
+
 - Raise the Fleet package line-and-branch coverage gate from the temporary 95%
   floor to the fully exercised 100% product target.
 
