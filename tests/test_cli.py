@@ -9,6 +9,8 @@
 
 import json
 import time
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from synapse_channel.core.persistence import StoredEvent
@@ -17,6 +19,7 @@ from licence_test_support import write_licence_material
 from synapse_fleet import cli
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_daemon import AsyncSleeper
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
 
@@ -165,16 +168,38 @@ def test_invalid_link_configuration_exits_two(tmp_path, capsys):
 
 
 class _CapturingDaemon:
-    """Minimal daemon double capturing the stop callable given to run."""
+    """Daemon double recording every argument ``_run_daemon`` forwards.
 
-    def __init__(self):
-        self.stop = None
+    The signature mirrors :meth:`synapse_fleet.sync_daemon.SyncDaemon.run`
+    exactly. Accepting the real keywords rather than a subset is what makes a
+    future production signature change fail these tests instead of silently
+    passing an unexercised call.
+    """
 
-    async def replay(self):
+    def __init__(self) -> None:
+        self.stop: Callable[[], bool] | None = None
+        self.state_dir: str | None = None
+        self.sleeper: AsyncSleeper | None = None
+        self.observed_export_file: str | None = None
+        self.observed_source_id: str | None = None
+
+    async def replay(self) -> None:
         return None
 
-    async def run(self, *, state_dir, stop, sleeper):
+    async def run(
+        self,
+        *,
+        state_dir: str,
+        stop: Callable[[], bool],
+        sleeper: AsyncSleeper,
+        observed_export_file: str | None = None,
+        observed_source_id: str | None = None,
+    ) -> None:
         self.stop = stop
+        self.state_dir = state_dir
+        self.sleeper = sleeper
+        self.observed_export_file = observed_export_file
+        self.observed_source_id = observed_source_id
 
 
 async def test_run_daemon_registers_signal_handler_that_stops(tmp_path, monkeypatch):
@@ -187,6 +212,10 @@ async def test_run_daemon_registers_signal_handler_that_stops(tmp_path, monkeypa
     monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
     await cli._run_daemon(daemon, str(tmp_path), once=False)
+    assert daemon.state_dir == str(tmp_path)
+    assert daemon.sleeper is cli.asyncio.sleep
+    assert daemon.observed_export_file is None
+    assert daemon.observed_source_id is None
     assert daemon.stop() is False
     next(iter(handlers.values()))()
     assert daemon.stop() is True
@@ -200,6 +229,32 @@ async def test_run_daemon_tolerates_loop_without_signal_support(tmp_path, monkey
     monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
     await cli._run_daemon(daemon, str(tmp_path), once=True)
+    assert daemon.observed_export_file is None
+    assert daemon.observed_source_id is None
+    assert daemon.stop() is True
+
+
+async def test_run_daemon_forwards_the_studio_export_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FakeLoop:
+        def add_signal_handler(self, signum: int, handler: Callable[[], None]) -> None:
+            raise NotImplementedError
+
+    monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
+    daemon = _CapturingDaemon()
+    export_file = tmp_path / "mirror.json"
+
+    await cli._run_daemon(
+        daemon,
+        str(tmp_path),
+        once=True,
+        export_file=str(export_file),
+        source_id="lab",
+    )
+
+    assert daemon.observed_export_file == str(export_file)
+    assert daemon.observed_source_id == "lab"
     assert daemon.stop() is True
 
 
