@@ -13,12 +13,15 @@
 #   typos    -> .github/workflows/security.yml             (crate-ci/typos v1.50.2)
 #   gitleaks -> .github/workflows/security.yml             (GITLEAKS_VERSION 8.30.1)
 # Hooks declared `language: system` inherit the project environment and cannot
-# drift from the lock, so they carry no rev. They invoke `.venv/bin/python`
-# explicitly rather than whatever `python` PATH resolves to: an ambient
-# interpreter without this project installed reports spurious import errors,
-# and one with a different Core build would type-check against the wrong
-# version. The single complete per-project `.venv` is guaranteed by
-# BROADCAST_2026-06-24_dependency_build_trees_on_working_disk.md.
+# drift from the lock, so they carry no rev. Those that need third-party
+# packages route through `tools/hook_python.py`, which resolves the interpreter
+# owning this repository's dependencies: an explicit SYNAPSE_FLEET_HOOK_PYTHON
+# override, then `.venv/bin/python`, then `.venv/Scripts/python.exe`, then the
+# running interpreter. direnv activates the project environment on an
+# interactive shell prompt only, so a one-shot non-interactive invocation — an
+# editor's Git client, a script, a scheduled job — otherwise gets the system
+# interpreter with none of this project installed. Hooks whose entry is
+# stdlib-only keep the bare `python` bootstrap, as does `hook_python.py` itself.
 # See agentic-shared/BROADCAST_2026-09-20_complete_environment_alignment_not_selective.md
 default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit]
@@ -53,14 +56,14 @@ repos:
     hooks:
       - id: mypy-package
         name: strict mypy over the package
-        entry: .venv/bin/python -m mypy
+        entry: python tools/hook_python.py -m mypy
         language: system
         pass_filenames: false
         files: ^(?:pyproject\.toml|src/.*\.py)$
       - id: mypy-tooling
         name: strict mypy over the repository tooling and its tests
         entry: >-
-          .venv/bin/python -m mypy --strict
+          python tools/hook_python.py -m mypy --strict
           tools/build_provenance_input.py tools/check_action_pins.py
           tools/check_ci_contract.py tools/check_licence_boundary.py
           tools/repack_sdist.py
@@ -72,33 +75,33 @@ repos:
         files: ^(?:tools|tests)/.*\.py$
       - id: ci-contract
         name: workflow contract matches the declared CI surface
-        entry: .venv/bin/python tools/check_ci_contract.py .
+        entry: python tools/hook_python.py tools/check_ci_contract.py .
         language: system
         pass_filenames: false
         files: ^(?:\.github/workflows/.*\.yml|tools/check_ci_contract\.py)$
       - id: licence-boundary
         name: licence boundary is intact
-        entry: .venv/bin/python tools/check_licence_boundary.py .
+        entry: python tools/check_licence_boundary.py .
         language: system
         always_run: true
         pass_filenames: false
       - id: pre-push-bandit
         name: bandit over source and tooling before push
-        entry: .venv/bin/python -m bandit -q -r src tools
+        entry: python tools/hook_python.py -m bandit -q -r src tools
         language: system
         stages: [pre-push]
         always_run: true
         pass_filenames: false
       - id: pre-push-reuse
         name: REUSE licensing lint before push
-        entry: .venv/bin/python -m reuse lint
+        entry: python tools/hook_python.py -m reuse lint
         language: system
         stages: [pre-push]
         always_run: true
         pass_filenames: false
       - id: pre-push-action-pins
         name: every GitHub Action is pinned to an immutable commit before push
-        entry: .venv/bin/python tools/check_action_pins.py .
+        entry: python tools/check_action_pins.py .
         language: system
         stages: [pre-push]
         always_run: true

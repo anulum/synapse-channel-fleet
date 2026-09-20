@@ -13,6 +13,14 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- Add `tools/hook_python.py`, which resolves the interpreter owning this
+  repository's dependencies — an explicit `SYNAPSE_FLEET_HOOK_PYTHON` override,
+  then `.venv/bin/python`, then `.venv/Scripts/python.exe`, then the running
+  interpreter — and runs a command under it. Hooks needing third-party packages
+  route through it instead of a hardcoded path, so they behave correctly on
+  Windows, when the environment lives elsewhere, and when an operator needs to
+  point them at a specific interpreter.
+
 - Add a pre-commit configuration. Every pinned hook revision equals the version
   this repository's CI already runs: ruff `v0.16.8`, typos `v1.50.2`, gitleaks
   `v8.30.1`. Hooks declared `language: system` invoke the project interpreter
