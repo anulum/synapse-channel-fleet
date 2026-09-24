@@ -114,6 +114,7 @@ async def test_leased_export_refuses_swapped_root_and_preserves_prior_file(
         real_fold = observed_export_module.build_observed_view_from_journal
 
         async def swap_then_fold(active_journal, snapshot):
+            # A call-through swap makes the path race repeatable before the real fold.
             state.rename(tmp_path / "retired")
             replacement.rename(state)
             return await real_fold(active_journal, snapshot)

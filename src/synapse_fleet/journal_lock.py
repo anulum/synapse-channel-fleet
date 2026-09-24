@@ -219,6 +219,7 @@ class StateDirectoryLock:
                 | getattr(os, "O_CLOEXEC", 0)
                 | getattr(os, "O_NONBLOCK", 0)
             )
+            # POSIX Fleet requires AF_UNIX; this branch is for unsupported platforms.
             if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
                 raise OSError(errno.ENOTSUP, "kernel identity mutex is unavailable")
             identity_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -230,6 +231,7 @@ class StateDirectoryLock:
             except OSError as exc:
                 if exc.errno == errno.EADDRINUSE:
                     raise JournalLockError("state directory already has a live writer") from exc
+                # Other bind errors require a kernel resource or socket-policy failure.
                 raise
             parent = self._open_parent(self._root.parent)
             opened = open_owner_subdirectory_nofollow(
@@ -286,6 +288,7 @@ class StateDirectoryLock:
                         self._identity(check_parent) != parent_identity
                         or self._identity(check_root) != root_identity
                     ):
+                        # A different process must replace the root within this admission window.
                         raise StateRootDetached("state root changed during writer admission")
                 finally:
                     os.close(check_root)
@@ -325,6 +328,7 @@ class StateDirectoryLock:
             os.lseek(descriptor, 0, os.SEEK_SET)
             return os.read(descriptor, 201)[:200].decode("utf-8", errors="replace")
         except OSError:
+            # This validated live lock FD needs an external I/O fault to fail a read.
             return ""
 
     def __exit__(

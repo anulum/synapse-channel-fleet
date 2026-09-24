@@ -460,6 +460,7 @@ def _prune_peer_at(
                 raise AssertionError("required peer segment directory was not opened")
             segment_descriptor = opened_segment
             source_manifest, source_data = _read_manifest_at(segment_descriptor, peer_id)
+            # A mismatch here requires an external mutation despite the active writer lease.
             if source_manifest != state.manifest or not source_data:
                 raise JournalIntegrityError(f"journal prune source changed for {peer_id!r}")
             target_data = target.to_bytes()
@@ -499,6 +500,7 @@ def _prune_peer_at(
             os.close(journal_descriptor)
         recover_prune_at(state_descriptor, peer_id)
         verified = read_segment_state_at(state_descriptor, peer_id)
+        # A mismatch requires storage corruption or external mutation after the commit.
         if verified.manifest != target:
             raise JournalIntegrityError(f"journal prune postcondition failed for {peer_id!r}")
         removed_count += len(removed)

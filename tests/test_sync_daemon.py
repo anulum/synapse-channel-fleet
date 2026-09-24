@@ -213,6 +213,7 @@ async def test_status_write_during_root_swap_stays_in_retained_tree(tmp_path, mo
     original_write = sync_daemon.write_status_at
 
     def swap_before_write(descriptor, snapshot):
+        # A call-through swap fixes timing while the real writer uses its held descriptor.
         state.rename(retired)
         replacement.rename(state)
         original_write(descriptor, snapshot)

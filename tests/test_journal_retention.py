@@ -29,7 +29,7 @@ from synapse_fleet.journal_retention_plan import (
     prune_quarantine_path,
     write_prune_plan,
 )
-from synapse_fleet.journal_segments import read_manifest, write_manifest
+from synapse_fleet.journal_segments import MANIFEST_FILE_NAME, read_manifest, write_manifest
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -129,12 +129,116 @@ def test_leased_prune_and_crash_recovery_use_the_journal_root(tmp_path, monkeypa
         assert report.segments_removed == 2
         assert journal.verified_checkpoint() == checkpoint
 
-    state, journal, checkpoint = _leave_source_transaction(tmp_path / "recovery", monkeypatch)
+    state, journal, checkpoint = _segmented_journal(tmp_path / "recovery")
+    peer_segments = segment_dir(state)
+    real_replace = journal_retention.atomic_replace_bytes_at
+
+    def deny_manifest_creation(directory_descriptor, filename, data, *, label):
+        assert filename == MANIFEST_FILE_NAME
+        # Change the real directory at the exact manifest boundary; the real open gets EACCES.
+        os.fchmod(directory_descriptor, 0o500)
+        return real_replace(directory_descriptor, filename, data, label=label)
+
+    with journal.writer_lock("maintenance"):
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(journal_retention, "atomic_replace_bytes_at", deny_manifest_creation)
+                with pytest.raises(JournalIntegrityError, match="cannot persist"):
+                    prune_before_checkpoint(journal)
+        finally:
+            peer_segments.chmod(0o700)
     assert prune_plan_path(segment_dir(state)).exists()
     with journal.writer_lock("recovery"):
         assert [entry.seq for entry in journal.read_events("hub-b")] == [1, 2]
         assert journal.verified_checkpoint() == checkpoint
     assert not prune_plan_path(segment_dir(state)).exists()
+
+
+def test_leased_recovery_reports_real_quarantine_descriptor_exhaustion(tmp_path, monkeypatch):
+    if os.name != "posix" or not os.path.isdir("/proc/self/fd"):
+        pytest.skip("real descriptor-limit proof requires Linux /proc/self/fd")
+    import resource
+
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+    real_read = journal_retention._read_manifest_at
+    soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+
+    def exhaust_descriptors_after_manifest(directory_descriptor, peer_id):
+        result = real_read(directory_descriptor, peer_id)
+        # The real scandir must duplicate the held directory FD; a real RLIMIT refuses it.
+        open_descriptors = len(os.listdir("/proc/self/fd")) - 1
+        resource.setrlimit(resource.RLIMIT_NOFILE, (open_descriptors, hard_limit))
+        return result
+
+    with journal.writer_lock("recovery"):
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    journal_retention, "_read_manifest_at", exhaust_descriptors_after_manifest
+                )
+                with pytest.raises(JournalIntegrityError, match="quarantine is unreadable"):
+                    journal.read_events("hub-b")
+        finally:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft_limit, hard_limit))
+    assert prune_plan_path(peer_segments).exists()
+
+
+def test_leased_recovery_reports_real_quarantine_entry_stat_refusal(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    peer_segments, plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+    (peer_segments / plan.filenames[0]).rename(quarantine / plan.filenames[0])
+    real_exists = journal_retention._regular_file_exists_at
+
+    def deny_entry_search(directory_descriptor, filename, *, label):
+        # The validated held directory loses search permission before the real stat.
+        os.fchmod(directory_descriptor, 0o400)
+        try:
+            return real_exists(directory_descriptor, filename, label=label)
+        finally:
+            os.fchmod(directory_descriptor, 0o700)
+
+    with journal.writer_lock("recovery"):
+        with monkeypatch.context() as patch:
+            patch.setattr(journal_retention, "_regular_file_exists_at", deny_entry_search)
+            with pytest.raises(JournalIntegrityError, match="metadata is unreadable"):
+                journal.read_events("hub-b")
+    assert prune_plan_path(peer_segments).exists()
+    assert (quarantine / plan.filenames[0]).is_file()
+
+
+def test_leased_prune_closes_only_opened_descriptors_after_segment_root_moves(
+    tmp_path, monkeypatch
+):
+    state, journal, _checkpoint = _segmented_journal(tmp_path)
+    segment_root = state / "journal" / "segments"
+    moved = state / "journal" / "segments-held"
+    real_read = journal_retention.read_segment_state_at
+    changed = False
+
+    def move_after_validated_read(directory_descriptor, peer_id):
+        nonlocal changed
+        result = real_read(directory_descriptor, peer_id)
+        if not changed:
+            # Move the real directory after validation so the next real open fails.
+            segment_root.rename(moved)
+            changed = True
+        return result
+
+    with journal.writer_lock("maintenance"):
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(journal_retention, "read_segment_state_at", move_after_validated_read)
+                with pytest.raises(JournalIntegrityError, match="path is missing"):
+                    prune_before_checkpoint(journal)
+        finally:
+            if changed:
+                moved.rename(segment_root)
+    assert journal.verified_checkpoint() is not None
 
 
 def test_leased_recovery_finishes_real_committed_prune_transaction(tmp_path):
@@ -272,6 +376,7 @@ def test_leased_prune_root_swap_never_mutates_replacement(tmp_path, monkeypatch)
     real_replace = journal_retention.atomic_replace_bytes_at
 
     def swap_before_manifest(directory_descriptor, filename, data, *, label):
+        # A call-through swap fixes the race boundary while retaining the real manifest write.
         if filename == journal_retention.MANIFEST_FILE_NAME:
             state.rename(retired)
             replacement.rename(state)
