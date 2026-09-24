@@ -413,6 +413,48 @@ def test_same_directory_rename_and_missing_directory_refusal(tmp_path):
         durable_rmdir(tmp_path / "missing", label="segment directory")
 
 
+def test_descriptor_relative_removals_report_real_filesystem_outcomes(tmp_path):
+    tmp_path.chmod(0o700)
+    file_path = tmp_path / "segment.jsonl"
+    file_path.write_bytes(b"event\n")
+    empty = tmp_path / "empty"
+    empty.mkdir(mode=0o700)
+    occupied = tmp_path / "occupied"
+    occupied.mkdir(mode=0o700)
+    (occupied / "child").write_bytes(b"event\n")
+    descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        journal_atomic.durable_unlink_at(descriptor, file_path.name, label="segment")
+        assert not file_path.exists()
+        journal_atomic.durable_unlink_at(
+            descriptor, file_path.name, label="segment", missing_ok=True
+        )
+        with pytest.raises(JournalIntegrityError, match="path is missing"):
+            journal_atomic.durable_unlink_at(descriptor, file_path.name, label="segment")
+        with pytest.raises(JournalIntegrityError, match="cannot remove segment"):
+            journal_atomic.durable_unlink_at(descriptor, occupied.name, label="segment")
+
+        journal_atomic.durable_rmdir_at(descriptor, empty.name, label="directory")
+        assert not empty.exists()
+        journal_atomic.durable_rmdir_at(descriptor, empty.name, label="directory", missing_ok=True)
+        with pytest.raises(JournalIntegrityError, match="path is missing"):
+            journal_atomic.durable_rmdir_at(descriptor, empty.name, label="directory")
+        with pytest.raises(JournalIntegrityError, match="cannot remove directory"):
+            journal_atomic.durable_rmdir_at(descriptor, occupied.name, label="directory")
+        assert (occupied / "child").read_bytes() == b"event\n"
+    finally:
+        os.close(descriptor)
+
+
+def test_owner_directory_open_rejects_real_non_owner_mode(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o755)
+    state.chmod(0o755)
+
+    with pytest.raises(JournalIntegrityError, match="mode 0700"):
+        journal_atomic.open_owner_directory_nofollow(state, label="Fleet state directory")
+
+
 def test_directory_removal_reports_parent_fsync_failure(tmp_path, monkeypatch):
     directory = tmp_path / "empty"
     directory.mkdir()

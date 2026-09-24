@@ -19,6 +19,7 @@ from typing import NoReturn, cast
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
+    atomic_replace_bytes_at,
     ensure_owner_directory,
     open_owner_directory_nofollow,
 )
@@ -223,6 +224,14 @@ def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
     if directory_descriptor is None:
         return None
     try:
+        return load_prune_plan_at(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+
+
+def load_prune_plan_at(directory_descriptor: int) -> PrunePlan | None:
+    """Read one prune plan beneath an already validated segment directory."""
+    try:
         os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
         raw = read_owner_only_file_at(
             directory_descriptor,
@@ -238,8 +247,6 @@ def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
         raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
     except OSError as exc:
         raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
-    finally:
-        os.close(directory_descriptor)
     return decode_prune_plan(raw)
 
 
@@ -251,3 +258,19 @@ def write_prune_plan(segment_dir: Path, plan: PrunePlan) -> Path:
         raise JournalIntegrityError(f"unfinished journal prune plan exists for {plan.peer_id!r}")
     atomic_replace_bytes(path, plan.to_bytes(), label=f"journal prune plan for {plan.peer_id!r}")
     return path
+
+
+def write_prune_plan_at(directory_descriptor: int, plan: PrunePlan) -> None:
+    """Persist one new prune plan beneath a held owner segment directory."""
+    try:
+        os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise JournalIntegrityError(f"unfinished journal prune plan exists for {plan.peer_id!r}")
+    atomic_replace_bytes_at(
+        directory_descriptor,
+        PRUNE_PLAN_FILE_NAME,
+        plan.to_bytes(),
+        label=f"journal prune plan for {plan.peer_id!r}",
+    )

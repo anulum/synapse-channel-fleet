@@ -10,31 +10,46 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import stat
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes_at,
     durable_rename,
+    durable_rename_at,
     durable_rmdir,
+    durable_rmdir_at,
     durable_unlink,
+    durable_unlink_at,
     ensure_owner_directory,
+    ensure_owner_subdirectory,
+    open_owner_subdirectory_nofollow,
 )
 from synapse_fleet.journal_checkpoint import CheckpointPeer, JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_retention_plan import (
     MAX_PRUNE_PLAN_FILENAMES,
+    PRUNE_PLAN_FILE_NAME,
+    PRUNE_QUARANTINE_DIRECTORY,
     PrunePlan,
     load_prune_plan,
+    load_prune_plan_at,
     prune_plan_path,
     prune_quarantine_path,
     write_prune_plan,
+    write_prune_plan_at,
 )
 from synapse_fleet.journal_segments import (
+    MANIFEST_FILE_NAME,
+    _read_manifest_at,
     read_manifest,
     read_segment_state,
+    read_segment_state_at,
     write_manifest,
 )
 
@@ -53,6 +68,15 @@ class RetentionJournal(Protocol):
 
     def verified_checkpoint(self) -> JournalCheckpoint | None:
         """Return the checkpoint only after full durable proof validation."""
+        ...
+
+    @property
+    def has_writer_lease(self) -> bool:
+        """Return whether all mutations must use the leased state root."""
+        ...
+
+    def checkpoint_root(self) -> AbstractContextManager[int]:
+        """Hold one validated state root through the maintenance operation."""
         ...
 
 
@@ -109,6 +133,143 @@ def _regular_file_exists(path: Path, *, label: str) -> bool:
     if not stat.S_ISREG(mode):
         raise JournalIntegrityError(f"{label} is not a regular file")
     return True
+
+
+def _regular_file_exists_at(directory_descriptor: int, name: str, *, label: str) -> bool:
+    """Check one regular leaf beneath a held directory without following links."""
+    try:
+        mode = os.stat(name, dir_fd=directory_descriptor, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise JournalIntegrityError(f"{label} metadata is unreadable: {exc}") from exc
+    if not stat.S_ISREG(mode):
+        raise JournalIntegrityError(f"{label} is not a regular file")
+    return True
+
+
+def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
+    """Recover one interrupted prune entirely beneath a held state-root descriptor."""
+    journal_descriptor = open_owner_subdirectory_nofollow(
+        state_descriptor, "journal", label="peer-journal directory"
+    )
+    if journal_descriptor is None:  # pragma: no cover - missing_ok is false
+        raise AssertionError("required peer-journal directory was not opened")
+    segment_root_descriptor = -1
+    segment_descriptor = -1
+    quarantine_descriptor = -1
+    try:
+        opened_root = open_owner_subdirectory_nofollow(
+            journal_descriptor, "segments", label="journal segment root", missing_ok=True
+        )
+        if opened_root is None:
+            return False
+        segment_root_descriptor = opened_root
+        opened_segment = open_owner_subdirectory_nofollow(
+            segment_root_descriptor,
+            peer_id,
+            label=f"segment directory for {peer_id!r}",
+            missing_ok=True,
+        )
+        if opened_segment is None:
+            return False
+        segment_descriptor = opened_segment
+        plan = load_prune_plan_at(segment_descriptor)
+        opened_quarantine = open_owner_subdirectory_nofollow(
+            segment_descriptor,
+            PRUNE_QUARANTINE_DIRECTORY,
+            label=f"prune quarantine for {peer_id!r}",
+            missing_ok=True,
+        )
+        if opened_quarantine is not None:
+            quarantine_descriptor = opened_quarantine
+        if plan is None:
+            if quarantine_descriptor >= 0:
+                raise JournalIntegrityError(f"orphaned journal prune quarantine for {peer_id!r}")
+            return False
+        if plan.peer_id != peer_id:
+            raise JournalIntegrityError("journal prune plan peer does not match its directory")
+        _manifest, manifest_data = _read_manifest_at(segment_descriptor, peer_id)
+        current_digest = _sha256(manifest_data)
+        quarantined: set[str] = set()
+        if quarantine_descriptor >= 0:
+            try:
+                with os.scandir(quarantine_descriptor) as entries:
+                    for entry in entries:
+                        quarantined.add(entry.name)
+                        if len(quarantined) > MAX_PRUNE_PLAN_FILENAMES:
+                            raise JournalIntegrityError(
+                                "journal prune quarantine exceeds plan bound"
+                            )
+            except OSError as exc:
+                raise JournalIntegrityError(
+                    f"journal prune quarantine is unreadable: {exc}"
+                ) from exc
+            extras = quarantined - set(plan.filenames)
+            if extras:
+                raise JournalIntegrityError(
+                    "journal prune quarantine has unplanned entries: " + ", ".join(sorted(extras))
+                )
+            for filename in quarantined:
+                _regular_file_exists_at(
+                    quarantine_descriptor, filename, label=f"quarantined segment {filename!r}"
+                )
+        if current_digest == plan.source_manifest_sha256:
+            for filename in plan.filenames:
+                retained = _regular_file_exists_at(
+                    segment_descriptor, filename, label=f"segment {filename!r}"
+                )
+                held = filename in quarantined
+                if retained == held:
+                    state = "both locations" if retained else "neither location"
+                    raise JournalIntegrityError(
+                        f"journal prune rollback found {filename!r} in {state}"
+                    )
+                if held:
+                    durable_rename_at(
+                        quarantine_descriptor,
+                        filename,
+                        segment_descriptor,
+                        filename,
+                        label=f"rollback segment {filename!r}",
+                    )
+        elif current_digest == plan.target_manifest_sha256:
+            for filename in plan.filenames:
+                if _regular_file_exists_at(
+                    segment_descriptor, filename, label=f"segment {filename!r}"
+                ):
+                    raise JournalIntegrityError(
+                        f"committed journal prune still retains {filename!r} outside quarantine"
+                    )
+                if filename in quarantined:
+                    durable_unlink_at(
+                        quarantine_descriptor, filename, label=f"pruned segment {filename!r}"
+                    )
+        else:
+            raise JournalIntegrityError(
+                f"journal prune manifest for {peer_id!r} matches neither transaction state"
+            )
+        if quarantine_descriptor >= 0:
+            os.close(quarantine_descriptor)
+            quarantine_descriptor = -1
+        durable_rmdir_at(
+            segment_descriptor,
+            PRUNE_QUARANTINE_DIRECTORY,
+            label=f"prune quarantine for {peer_id!r}",
+            missing_ok=True,
+        )
+        durable_unlink_at(
+            segment_descriptor, PRUNE_PLAN_FILE_NAME, label=f"prune plan for {peer_id!r}"
+        )
+        return True
+    finally:
+        if quarantine_descriptor >= 0:
+            os.close(quarantine_descriptor)
+        if segment_descriptor >= 0:
+            os.close(segment_descriptor)
+        if segment_root_descriptor >= 0:
+            os.close(segment_root_descriptor)
+        os.close(journal_descriptor)
 
 
 def _quarantine_entries(path: Path, plan: PrunePlan) -> set[str]:
@@ -254,6 +415,96 @@ def _prune_peer(
         removed_bytes += sum(record.byte_count for record in removed)
 
 
+def _prune_peer_at(
+    state_descriptor: int,
+    peer_id: str,
+    proof: CheckpointPeer,
+) -> PruneReport:
+    """Prune one checkpointed peer beneath a single leased state root."""
+    removed_count = 0
+    removed_bytes = 0
+    while True:
+        recover_prune_at(state_descriptor, peer_id)
+        state = read_segment_state_at(state_descriptor, peer_id)
+        _complete_target, eligible = state.manifest.prune_through(proof.sealed_chain_sha256)
+        if not eligible:
+            return PruneReport(
+                peer_id=peer_id,
+                checkpoint_cursor=proof.cursor,
+                segments_removed=removed_count,
+                segment_bytes_removed=removed_bytes,
+                base_last_seq=state.manifest.base_last_seq,
+                remaining_segments=len(state.manifest.segments),
+            )
+        batch = eligible[:MAX_PRUNE_PLAN_FILENAMES]
+        target, removed = state.manifest.prune_through(batch[-1].chain_sha256)
+        journal_descriptor = open_owner_subdirectory_nofollow(
+            state_descriptor, "journal", label="peer-journal directory"
+        )
+        if journal_descriptor is None:  # pragma: no cover - missing_ok is false
+            raise AssertionError("required peer-journal directory was not opened")
+        segment_root_descriptor = -1
+        segment_descriptor = -1
+        quarantine_descriptor = -1
+        try:
+            opened_root = open_owner_subdirectory_nofollow(
+                journal_descriptor, "segments", label="journal segment root"
+            )
+            if opened_root is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required journal segment root was not opened")
+            segment_root_descriptor = opened_root
+            opened_segment = open_owner_subdirectory_nofollow(
+                segment_root_descriptor, peer_id, label=f"segment directory for {peer_id!r}"
+            )
+            if opened_segment is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required peer segment directory was not opened")
+            segment_descriptor = opened_segment
+            source_manifest, source_data = _read_manifest_at(segment_descriptor, peer_id)
+            if source_manifest != state.manifest or not source_data:
+                raise JournalIntegrityError(f"journal prune source changed for {peer_id!r}")
+            target_data = target.to_bytes()
+            plan = PrunePlan.create(
+                peer_id=peer_id,
+                source_manifest=source_data,
+                target_manifest=target_data,
+                filenames=tuple(record.filename for record in removed),
+            )
+            write_prune_plan_at(segment_descriptor, plan)
+            quarantine_descriptor = ensure_owner_subdirectory(
+                segment_descriptor,
+                PRUNE_QUARANTINE_DIRECTORY,
+                label=f"prune quarantine for {peer_id!r}",
+            )
+            for record in removed:
+                durable_rename_at(
+                    segment_descriptor,
+                    record.filename,
+                    quarantine_descriptor,
+                    record.filename,
+                    label=f"prune segment {record.filename!r}",
+                )
+            atomic_replace_bytes_at(
+                segment_descriptor,
+                MANIFEST_FILE_NAME,
+                target_data,
+                label=f"segment manifest for {peer_id!r}",
+            )
+        finally:
+            if quarantine_descriptor >= 0:
+                os.close(quarantine_descriptor)
+            if segment_descriptor >= 0:
+                os.close(segment_descriptor)
+            if segment_root_descriptor >= 0:
+                os.close(segment_root_descriptor)
+            os.close(journal_descriptor)
+        recover_prune_at(state_descriptor, peer_id)
+        verified = read_segment_state_at(state_descriptor, peer_id)
+        if verified.manifest != target:
+            raise JournalIntegrityError(f"journal prune postcondition failed for {peer_id!r}")
+        removed_count += len(removed)
+        removed_bytes += sum(record.byte_count for record in removed)
+
+
 def prune_before_checkpoint(
     journal: RetentionJournal,
     peer_ids: Sequence[str] | None = None,
@@ -290,16 +541,22 @@ def prune_before_checkpoint(
             "journal prune peers are not covered by the checkpoint: " + ", ".join(uncovered)
         )
 
-    root = Path(journal.state_dir)
-    reports = []
-    for peer_id in selected:
-        reports.append(
+    if journal.has_writer_lease:
+        with journal.checkpoint_root() as state_descriptor:
+            reports = [
+                _prune_peer_at(state_descriptor, peer_id, checkpoint.peers[peer_id])
+                for peer_id in selected
+            ]
+    else:
+        root = Path(journal.state_dir)
+        reports = [
             _prune_peer(
                 active_path=root / "journal" / f"{peer_id}.jsonl",
                 segment_dir=root / "journal" / "segments" / peer_id,
                 peer_id=peer_id,
                 proof=checkpoint.peers[peer_id],
             )
-        )
+            for peer_id in selected
+        ]
     journal.verified_checkpoint()
     return reports

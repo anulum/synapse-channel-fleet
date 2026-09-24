@@ -30,17 +30,24 @@ import asyncio
 import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_lock import JournalLockError
 from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_scheduler import BoundedScheduler
-from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, read_status, write_status
+from synapse_fleet.sync_status import (
+    PeerSyncStatus,
+    SyncStatus,
+    read_status,
+    read_status_at,
+    write_status_at,
+)
 from synapse_fleet.token_source import TokenSource
 from synapse_fleet.wire_compatibility import (
     capture_or_retain_wire_compatibility,
@@ -262,14 +269,18 @@ class SyncDaemon:
             for link in links
         }
 
-    def _restore_last_observations(self, state_dir: str) -> None:
+    def _restore_last_observations(
+        self, state_dir: str, *, state_descriptor: int | None = None
+    ) -> None:
         """Restore non-authoritative observations from the last status snapshot.
 
         Journal cursors remain authoritative.  A status row is eligible only
         for the same local identity and peer, and never when it claims progress
         beyond the durable journal.
         """
-        snapshot = read_status(state_dir)
+        snapshot = (
+            read_status(state_dir) if state_descriptor is None else read_status_at(state_descriptor)
+        )
         if snapshot is None or snapshot.get("local_id") != self._local_id:
             return
         peers = snapshot.get("peers")
@@ -561,16 +572,56 @@ class SyncDaemon:
         """
         if bool(observed_export_file) != bool(observed_source_id):
             raise ValueError("export file and source id must be supplied together")
-        with self._journal.writer_lock(self._local_id):
-            await self.replay()
-            self._restore_last_observations(state_dir)
-            while True:
-                snapshot = await self.run_cycle()
-                write_status(state_dir, snapshot)
-                if observed_export_file is not None and observed_source_id is not None:
-                    from synapse_fleet.observed_export import export_observed
+        with self._journal.writer_lock(self._local_id) as lease:
+            owner_task = asyncio.current_task()
+            if owner_task is None:  # pragma: no cover - run executes in a task
+                raise AssertionError("sync daemon has no owning task")
+            detached: JournalLockError | None = None
 
-                    await export_observed(state_dir, observed_export_file, observed_source_id)
-                if stop():
-                    return
-                await sleeper(self.next_cycle_delay())
+            async def watch_root() -> None:
+                """Interrupt an idle or in-flight cycle after root detachment."""
+                nonlocal detached
+                while True:
+                    await asyncio.sleep(0.5)
+                    try:
+                        lease.check_attached()
+                    except JournalLockError as exc:
+                        detached = exc
+                        owner_task.cancel()
+                        return
+
+            watcher = asyncio.create_task(watch_root())
+            try:
+                await self.replay()
+                with lease.borrow_root() as root_descriptor:
+                    self._restore_last_observations(state_dir, state_descriptor=root_descriptor)
+                identity = lease.root_identity
+                generation = lease.generation
+                if identity is None or generation is None:  # pragma: no cover - acquired lease
+                    raise AssertionError("writer lease has no root identity")
+                while True:
+                    snapshot = replace(
+                        await self.run_cycle(),
+                        writer_generation=(identity[0], identity[1], generation),
+                    )
+                    with lease.borrow_root() as root_descriptor:
+                        write_status_at(root_descriptor, snapshot)
+                    if observed_export_file is not None and observed_source_id is not None:
+                        from synapse_fleet.observed_export import export_observed
+
+                        await export_observed(
+                            state_dir,
+                            observed_export_file,
+                            observed_source_id,
+                            journal=self._journal,
+                        )
+                    if stop():
+                        return
+                    await sleeper(self.next_cycle_delay())
+            except asyncio.CancelledError:
+                if detached is not None:
+                    raise detached from None
+                raise
+            finally:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)

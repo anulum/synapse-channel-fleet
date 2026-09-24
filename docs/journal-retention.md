@@ -71,6 +71,11 @@ evidence.
 
 Stop the daemon before maintenance so the command can acquire its writer lock:
 
+The maintenance lock retains one validated state-root descriptor through
+checkpoint verification and prune recovery. If the configured root or an
+ancestor is replaced, maintenance refuses further work; a replacement tree is
+never treated as the continuation of the held transaction.
+
 ```bash
 systemctl stop synapse-fleet-sync@hubA
 synapse-fleet journal checkpoint \

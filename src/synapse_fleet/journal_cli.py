@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from synapse_fleet.journal_audit_receipt import verify_audit_equality
-from synapse_fleet.journal_checkpoint import JournalCheckpoint, load_checkpoint
+from synapse_fleet.journal_checkpoint import JournalCheckpoint, load_checkpoint_at
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_merkle import (
     configure_merkle_parser,
@@ -165,6 +166,21 @@ def _explicit_peer_ids(args: argparse.Namespace) -> list[str] | None:
     return peer_ids
 
 
+def _require_retained_peers(
+    journal: PeerJournal, selected: list[str] | None, *, merkle: bool = False
+) -> None:
+    """Check explicit peer selections against the active writer generation."""
+    if selected is None:
+        return
+    retained = set(journal.peers())
+    missing = [peer_id for peer_id in selected if peer_id not in retained]
+    if missing:
+        if merkle:
+            raise ValueError(f"peer {missing[0]!r} has no durable mirror")
+        rendered = ", ".join(repr(peer_id) for peer_id in missing)
+        raise ValueError(f"Fleet state has no retained peer: {rendered}")
+
+
 def run_journal_command(args: argparse.Namespace) -> int:
     """Run one journal verification or repair action.
 
@@ -197,21 +213,19 @@ def run_journal_command(args: argparse.Namespace) -> int:
             return run_source_merkle_command(args)
 
         selected_peer_ids = _explicit_peer_ids(args)
-        if selected_peer_ids is not None:
-            retained_peer_ids = set(PeerJournal(args.state_dir, create=False).peers())
-            missing_peer_ids = [
-                peer_id for peer_id in selected_peer_ids if peer_id not in retained_peer_ids
-            ]
-            if missing_peer_ids:
-                if args.journal_action == "merkle":
-                    raise ValueError(f"peer {missing_peer_ids[0]!r} has no durable mirror")
-                rendered = ", ".join(repr(peer_id) for peer_id in missing_peer_ids)
-                raise ValueError(f"Fleet state has no retained peer: {rendered}")
+        if selected_peer_ids is not None and not os.path.lexists(args.state_dir):
+            _require_retained_peers(
+                PeerJournal(args.state_dir, create=False),
+                selected_peer_ids,
+                merkle=args.journal_action == "merkle",
+            )
         journal = PeerJournal(args.state_dir)
         if args.journal_action == "verify":
-            peer_ids = journal.peers() if args.peer is None else args.peer
             with journal.writer_lock("journal-verify"):
-                checkpoint = load_checkpoint(args.state_dir)
+                _require_retained_peers(journal, selected_peer_ids)
+                peer_ids = journal.peers() if selected_peer_ids is None else selected_peer_ids
+                with journal.writer_root() as state_descriptor:
+                    checkpoint = load_checkpoint_at(state_descriptor)
                 reports = [journal.inspect(peer_id, checkpoint=checkpoint) for peer_id in peer_ids]
                 if all(report.healthy for report in reports):
                     journal.verified_checkpoint()
@@ -226,6 +240,7 @@ def run_journal_command(args: argparse.Namespace) -> int:
 
         if args.journal_action == "prune":
             with journal.writer_lock("journal-prune"):
+                _require_retained_peers(journal, selected_peer_ids)
                 prune_reports = prune_before_checkpoint(journal, args.peer)
             _render_prune_reports(prune_reports, as_json=args.json)
             return 0
@@ -234,6 +249,7 @@ def run_journal_command(args: argparse.Namespace) -> int:
             return run_merkle_command(args, journal)
 
         with journal.writer_lock("journal-repair"):
+            _require_retained_peers(journal, selected_peer_ids)
             report = journal.repair_cursor(args.peer)
         _render_reports([report], as_json=args.json)
         return 0

@@ -24,6 +24,7 @@ from typing import Any, cast
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
+    atomic_replace_bytes_at,
     ensure_owner_directory,
     open_owner_directory_nofollow,
 )
@@ -84,6 +85,30 @@ def _validate_status_document(document: object) -> dict[str, object]:
         raise JournalIntegrityError(
             f"sync status snapshot exceeds the {MAX_STATUS_PEERS}-peer safety bound"
         )
+    if "writer_generation" in root:
+        generation = root["writer_generation"]
+        if not isinstance(generation, dict) or set(generation) != {
+            "version",
+            "device",
+            "inode",
+            "marker",
+        }:
+            raise JournalIntegrityError("sync status writer generation is invalid")
+        if generation["version"] != 1 or isinstance(generation["version"], bool):
+            raise JournalIntegrityError("sync status writer generation version is invalid")
+        for field_name in ("device", "inode"):
+            value = generation[field_name]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise JournalIntegrityError(
+                    f"sync status writer generation {field_name} is invalid"
+                )
+        marker = generation["marker"]
+        if (
+            not isinstance(marker, str)
+            or len(marker) != 32
+            or any(character not in "0123456789abcdef" for character in marker)
+        ):
+            raise JournalIntegrityError("sync status writer generation marker is invalid")
     peer_ids: set[str] = set()
     for index, value in enumerate(peers):
         if not isinstance(value, dict):
@@ -195,6 +220,7 @@ class SyncStatus:
     local_id: str
     written_at: float
     peers: list[PeerSyncStatus] = field(default_factory=list)
+    writer_generation: tuple[int, int, str] | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Return the JSON-shaped snapshot.
@@ -204,7 +230,7 @@ class SyncStatus:
         dict[str, object]
             Stable mapping for serialisation.
         """
-        return {
+        document: dict[str, object] = {
             "local_id": self.local_id,
             "written_at": self.written_at,
             "peers": [
@@ -230,6 +256,37 @@ class SyncStatus:
                 for peer in self.peers
             ],
         }
+        if self.writer_generation is not None:
+            device, inode, marker = self.writer_generation
+            document["writer_generation"] = {
+                "version": 1,
+                "device": device,
+                "inode": inode,
+                "marker": marker,
+            }
+        return document
+
+
+def _encode_status(status: SyncStatus) -> bytes:
+    """Encode one bounded strict status document before publication."""
+    try:
+        payload = (
+            json.dumps(status.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
+        ).encode()
+    except (TypeError, ValueError) as exc:
+        raise JournalIntegrityError(f"cannot encode sync status snapshot: {exc}") from exc
+    if len(payload) > MAX_STATUS_BYTES:
+        raise JournalIntegrityError(
+            f"sync status snapshot exceeds the {MAX_STATUS_BYTES}-byte safety bound"
+        )
+    return payload
+
+
+def write_status_at(state_descriptor: int, status: SyncStatus) -> None:
+    """Write daemon status inside one already retained state-root generation."""
+    atomic_replace_bytes_at(
+        state_descriptor, STATUS_FILE_NAME, _encode_status(status), label="sync status snapshot"
+    )
 
 
 def write_status(state_dir: str | Path, status: SyncStatus) -> Path:
@@ -249,16 +306,7 @@ def write_status(state_dir: str | Path, status: SyncStatus) -> Path:
     """
     root = Path(state_dir)
     path = root / STATUS_FILE_NAME
-    try:
-        payload = (
-            json.dumps(status.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
-        ).encode("utf-8")
-    except (TypeError, ValueError) as exc:
-        raise JournalIntegrityError(f"cannot encode sync status snapshot: {exc}") from exc
-    if len(payload) > MAX_STATUS_BYTES:
-        raise JournalIntegrityError(
-            f"sync status snapshot exceeds the {MAX_STATUS_BYTES}-byte safety bound"
-        )
+    payload = _encode_status(status)
     ensure_owner_directory(root, label="Fleet status directory")
     atomic_replace_bytes(path, payload, label="sync status snapshot")
     return path
@@ -278,7 +326,6 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
         Parsed snapshot, or ``None`` when the daemon has not written one.
     """
     root = Path(state_dir)
-    path = root / STATUS_FILE_NAME
     directory_descriptor = open_owner_directory_nofollow(
         root,
         label="Fleet status directory",
@@ -287,10 +334,18 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
     if directory_descriptor is None:
         return None
     try:
-        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
+        return read_status_at(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+
+
+def read_status_at(state_descriptor: int) -> dict[str, object] | None:
+    """Read daemon status from a held, validated state-root descriptor."""
+    try:
+        os.stat(STATUS_FILE_NAME, dir_fd=state_descriptor, follow_symlinks=False)
         raw = read_owner_only_file_at(
-            directory_descriptor,
-            path.name,
+            state_descriptor,
+            STATUS_FILE_NAME,
             label="sync status snapshot",
             max_bytes=MAX_STATUS_BYTES,
             expected_posix_mode=0o600,
@@ -302,8 +357,6 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
         raise JournalIntegrityError(f"sync status snapshot is unavailable: {exc}") from None
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
-    finally:
-        os.close(directory_descriptor)
     try:
         document = json.loads(
             raw.decode("utf-8"),

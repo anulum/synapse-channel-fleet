@@ -9,9 +9,9 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Protocol
 
 from synapse_channel.core.multihub_merge import HubEvent
@@ -31,8 +31,8 @@ from synapse_fleet.journal_segments import SegmentState
 class CheckpointJournal(Protocol):
     """Filesystem operations required by checkpoint maintenance."""
 
-    def open_checkpoint_root(self) -> int:
-        """Prepare recovery and return one held owner state root."""
+    def checkpoint_root(self) -> AbstractContextManager[int]:
+        """Prepare recovery and retain one owner root for the transaction."""
         ...
 
     def peers_at(self, state_descriptor: int) -> list[str]:
@@ -158,17 +158,13 @@ def verify_checkpoint(journal: CheckpointJournal) -> JournalCheckpoint | None:
         If an entire checkpointed peer vanished, any segment proof fails, or
         a cursor differs from its strictly decoded journal tail.
     """
-    state_descriptor = journal.open_checkpoint_root()
-    try:
+    with journal.checkpoint_root() as state_descriptor:
         return _verify_checkpoint_at(journal, state_descriptor)
-    finally:
-        os.close(state_descriptor)
 
 
 def make_replay_plan(journal: CheckpointJournal) -> JournalReplayPlan:
     """Return a verified checkpoint and only the raw suffix after it."""
-    state_descriptor = journal.open_checkpoint_root()
-    try:
+    with journal.checkpoint_root() as state_descriptor:
         checkpoint = _verify_checkpoint_at(journal, state_descriptor)
         suffixes: dict[str, tuple[StoredEvent, ...]] = {}
         for peer_id in journal.peers_at(state_descriptor):
@@ -183,8 +179,6 @@ def make_replay_plan(journal: CheckpointJournal) -> JournalReplayPlan:
                 if event.seq > start
             )
         return JournalReplayPlan(checkpoint=checkpoint, suffixes=suffixes)
-    finally:
-        os.close(state_descriptor)
 
 
 def persist_checkpoint(
@@ -206,8 +200,7 @@ def persist_checkpoint(
     JournalCheckpoint
         Persisted checkpoint after an exact read-back verification.
     """
-    state_descriptor = journal.open_checkpoint_root()
-    try:
+    with journal.checkpoint_root() as state_descriptor:
         previous = _verify_checkpoint_at(journal, state_descriptor)
         peer_ids = journal.peers_at(state_descriptor)
         for peer_id in peer_ids:
@@ -244,5 +237,3 @@ def persist_checkpoint(
         if verified != checkpoint:
             raise JournalIntegrityError("journal checkpoint postcondition verification failed")
         return checkpoint
-    finally:
-        os.close(state_descriptor)

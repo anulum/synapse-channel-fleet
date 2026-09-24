@@ -15,6 +15,7 @@ import pytest
 from journal_test_support import cursor_path, event, journal_path, segment_dir
 from synapse_fleet import journal_segments, journal_storage
 from synapse_fleet import peer_journal as peer_journal_module
+from synapse_fleet.journal_lock import JournalLockError, StateRootDetached
 from synapse_fleet.journal_manifest import SegmentManifest
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_segments import write_manifest
@@ -36,6 +37,57 @@ def test_fresh_journal_has_zero_cursor_and_no_events(journal):
     assert journal.peers() == []
     assert journal.verified_checkpoint() is None
     assert journal.state_dir.name == "state"
+
+
+def test_writer_owned_operations_require_the_active_lease(journal):
+    with pytest.raises(JournalLockError, match="no active writer lease"):
+        journal.check_writer_attached()
+    with pytest.raises(JournalLockError, match="no active writer lease"):
+        with journal.writer_root():
+            pytest.fail("unleased journal exposed its writer root")
+
+
+@pytest.mark.parametrize("leased", [False, True])
+def test_seal_active_works_through_both_public_writer_modes(tmp_path, leased):
+    journal = PeerJournal(tmp_path / "state")
+    if leased:
+        with journal.writer_lock("sealer"):
+            journal.append_events("hub-b", [_event(1)])
+            state = journal.seal_active("hub-b", force=True)
+    else:
+        journal.append_events("hub-b", [_event(1)])
+        state = journal.seal_active("hub-b", force=True)
+    assert len(state.manifest.segments) == 1
+    assert journal.cursor("hub-b") == 1
+
+
+def test_leased_append_refuses_a_corrupt_real_journal(journal):
+    journal.append_events("hub-b", [_event(1)])
+    with journal.writer_lock("writer"):
+        with journal_path(journal.state_dir).open("ab") as stream:
+            stream.write(b"not-json\n")
+        with pytest.raises(JournalIntegrityError, match="corrupt"):
+            journal.append_events("hub-b", [_event(2)])
+    assert journal.cursor("hub-b") == 1
+
+
+def test_leased_journal_refuses_replacement_root_reads(tmp_path):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    journal = PeerJournal(state)
+    PeerJournal(replacement).append_events("replacement-other", [_event(1)])
+
+    with journal.writer_lock("original"):
+        state.rename(tmp_path / "retired")
+        replacement.rename(state)
+        with pytest.raises(StateRootDetached, match="detached"):
+            journal.cursor("replacement-other")
+        with pytest.raises(StateRootDetached, match="detached"):
+            journal.peers()
+        with pytest.raises(StateRootDetached, match="detached"):
+            journal.seal_active("replacement-other")
+
+    assert PeerJournal(state).peers() == ["replacement-other"]
 
 
 @pytest.mark.parametrize("aba_restore", [False, True])

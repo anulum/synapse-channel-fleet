@@ -27,7 +27,12 @@ production grade.
   isolation, and an atomic status snapshot after every cycle. Page, new-event,
   and elapsed-time budgets make large backlogs resumable partial successes;
   one slow peer cannot serially block every healthy peer. The daemon holds one
-  kernel-backed writer lock for the state directory. It validates a complete
+  kernel-backed writer lease for the configured state-root identity. The lease
+  binds an abstract Unix socket in the host network namespace and retains the
+  validated root descriptor plus the root-local flock; replacing the root path
+  cannot admit another writer or redirect its journal writes. A detached root
+  stops the daemon, and status/export snapshots identify their writer
+  generation. It validates a complete
   page before I/O, fsyncs the active journal before replacing its owner-only
   cursor, rotates bounded immutable checksum-chained segments, and refuses
   startup unless the strict segmented tail equals that cursor. Versioned

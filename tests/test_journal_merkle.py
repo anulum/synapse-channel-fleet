@@ -169,6 +169,19 @@ def test_missing_unhealthy_and_live_mirrors_never_emit_a_root(
     assert "live writer" in capsys.readouterr().err
 
 
+def test_existing_state_refuses_an_absent_selected_mirror(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state = tmp_path / "state"
+    PeerJournal(state).append_events("other-peer", [event(1)])
+
+    assert _command(state, "--json") == 1
+    output = capsys.readouterr()
+    assert "has no durable mirror" in output.err
+    assert output.out == ""
+
+
 def test_verified_event_loader_refuses_an_absent_mirror(tmp_path: Path) -> None:
     with pytest.raises(JournalIntegrityError, match="has no durable mirror"):
         _verified_complete_events(PeerJournal(tmp_path / "state"), "hub-b")

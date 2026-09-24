@@ -25,6 +25,7 @@ from synapse_fleet.journal_retention_plan import (
     prune_plan_path,
     prune_quarantine_path,
     write_prune_plan,
+    write_prune_plan_at,
 )
 from synapse_fleet.safe_input_files import UnsafeInputFileError
 
@@ -73,6 +74,19 @@ def test_plan_round_trip_and_owner_only_atomic_persistence(tmp_path):
     assert prune_quarantine_path(segment_dir).name == ".prune-quarantine-v1"
     with pytest.raises(JournalIntegrityError, match="unfinished"):
         write_prune_plan(segment_dir, plan)
+
+
+def test_descriptor_plan_writer_refuses_an_existing_real_plan(tmp_path):
+    segment_dir = tmp_path / "segments" / "hub-b"
+    plan = _plan(filenames=(_FIRST,))
+    write_prune_plan(segment_dir, plan)
+    descriptor = os.open(segment_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(JournalIntegrityError, match="unfinished"):
+            write_prune_plan_at(descriptor, plan)
+    finally:
+        os.close(descriptor)
+    assert load_prune_plan(segment_dir) == plan
 
 
 def test_plan_reader_stays_bound_to_validated_directory_during_swap(

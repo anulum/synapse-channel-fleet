@@ -26,6 +26,7 @@ from pathlib import Path
 from synapse_channel.core.multihub_fold import ObservedBoardConflict, ObservedBoardProvenance
 from synapse_channel.core.persistence import StoredEvent
 
+from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import read_status
@@ -128,6 +129,7 @@ class ObservedFleetView:
     peers: list[PeerMirrorRow] = field(default_factory=list)
     tasks: list[ObservedTaskRow] = field(default_factory=list)
     progress_notes: int = 0
+    writer_generation: tuple[int, int, str] | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Return the JSON-shaped view (advisory notice included).
@@ -137,7 +139,7 @@ class ObservedFleetView:
         dict[str, object]
             Stable mapping for serialisation.
         """
-        return {
+        document: dict[str, object] = {
             "advisory": ADVISORY_NOTICE,
             "generated_at": self.generated_at,
             "peers": [
@@ -171,6 +173,15 @@ class ObservedFleetView:
             ],
             "progress_notes": self.progress_notes,
         }
+        if self.writer_generation is not None:
+            device, inode, marker = self.writer_generation
+            document["writer_generation"] = {
+                "version": 1,
+                "device": device,
+                "inode": inode,
+                "marker": marker,
+            }
+        return document
 
 
 async def build_observed_view(
@@ -200,9 +211,28 @@ async def build_observed_view(
         mirror rather than render half a view).
     """
     journal = PeerJournal(state_dir)
+    return await build_observed_view_from_journal(journal, read_status(state_dir), clock=clock)
+
+
+async def build_observed_view_from_journal(
+    journal: PeerJournal,
+    snapshot: dict[str, object] | None,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> ObservedFleetView:
+    """Fold a caller-owned journal and its matching captured status snapshot."""
+    generation = journal.writer_generation
+    if generation is not None:
+        expected = {
+            "version": 1,
+            "device": generation[0],
+            "inode": generation[1],
+            "marker": generation[2],
+        }
+        if snapshot is None or snapshot.get("writer_generation") != expected:
+            raise JournalIntegrityError("observed view status does not match writer generation")
     plan = journal.replay_plan()
     follower = JournalReplayFollower.from_checkpoint(plan.checkpoint)
-    snapshot = read_status(state_dir)
     snapshot_peers: dict[str, dict[str, object]] = {}
     if snapshot is not None:
         raw_peers = snapshot.get("peers", [])
@@ -288,6 +318,7 @@ async def build_observed_view(
         peers=peer_rows,
         tasks=task_rows,
         progress_notes=len(observed.progress),
+        writer_generation=generation,
     )
 
 

@@ -17,10 +17,14 @@ import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
+from synapse_fleet import observed_export as observed_export_module
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_lock import StateRootDetached
 from synapse_fleet.observed_export import export_observed
 from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
+from synapse_fleet.sync_status import SyncStatus, write_status_at
 
 
 async def test_daemon_export_and_cli_preserve_partial_checkpoint(tmp_path: Path) -> None:
@@ -58,6 +62,7 @@ async def test_daemon_export_and_cli_preserve_partial_checkpoint(tmp_path: Path)
         doc = json.loads(output.read_text())
         assert doc["version"] == 1 and doc["advisory"] is True
         assert doc["source_id"] == "lab"
+        assert doc["writer_generation"] == doc["snapshot"]["writer_generation"]
         assert doc["snapshot"]["peers"][0]["caught_up"] is False
         assert doc["snapshot"]["tasks"][0]["board_conflict"] is not None
         assert output.stat().st_mode & 0o777 == 0o600
@@ -80,10 +85,46 @@ async def test_daemon_export_and_cli_preserve_partial_checkpoint(tmp_path: Path)
         )
         assert result.returncode == 0, result.stderr
         after = json.loads(output.read_text())
+        assert "writer_generation" not in after
         assert after["snapshot"]["peers"] == doc["snapshot"]["peers"]
         assert after["snapshot"]["tasks"] == doc["snapshot"]["tasks"]
     finally:
         store.close()
+
+
+async def test_leased_export_refuses_swapped_root_and_preserves_prior_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    output = tmp_path / "mirror.json"
+    journal = PeerJournal(state)
+    replacement = tmp_path / "replacement"
+    PeerJournal(replacement)
+
+    with journal.writer_lock("export"):
+        generation = journal.writer_generation
+        assert generation is not None
+        with journal.writer_root() as descriptor:
+            write_status_at(
+                descriptor,
+                SyncStatus(local_id="lab", written_at=1.0, writer_generation=generation),
+            )
+        await export_observed(state, output, "lab", journal=journal)
+        before = output.read_bytes()
+        real_fold = observed_export_module.build_observed_view_from_journal
+
+        async def swap_then_fold(active_journal, snapshot):
+            state.rename(tmp_path / "retired")
+            replacement.rename(state)
+            return await real_fold(active_journal, snapshot)
+
+        monkeypatch.setattr(
+            observed_export_module, "build_observed_view_from_journal", swap_then_fold
+        )
+        with pytest.raises(StateRootDetached, match="detached"):
+            await export_observed(state, output, "lab", journal=journal)
+        assert output.read_bytes() == before
+        assert not (state / "status.json").exists()
 
 
 @pytest.mark.parametrize("source", ["", "../escape", "space label"])
@@ -97,6 +138,36 @@ async def test_invalid_source_does_not_write(tmp_path: Path, source: str) -> Non
 async def test_state_cannot_be_export_destination(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="outside"):
         await export_observed(tmp_path, tmp_path / "status.json", "lab")
+
+
+async def test_export_refuses_a_journal_for_a_different_state_root(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    other = tmp_path / "other"
+    output = tmp_path / "mirror.json"
+    journal = PeerJournal(other)
+
+    with journal.writer_lock("other"):
+        with pytest.raises(ValueError, match="does not match"):
+            await export_observed(state, output, "lab", journal=journal)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("status_kind", ["missing", "stale"])
+async def test_leased_export_refuses_status_from_another_generation(
+    tmp_path: Path, status_kind: str
+) -> None:
+    state = tmp_path / "state"
+    output = tmp_path / "mirror.json"
+    output.write_text("prior complete export", encoding="utf-8")
+    journal = PeerJournal(state)
+
+    with journal.writer_lock("export"):
+        if status_kind == "stale":
+            with journal.writer_root() as descriptor:
+                write_status_at(descriptor, SyncStatus(local_id="old", written_at=1.0))
+        with pytest.raises(JournalIntegrityError, match="writer generation"):
+            await export_observed(state, output, "lab", journal=journal)
+    assert output.read_text(encoding="utf-8") == "prior complete export"
 
 
 async def test_daemon_rejects_unpaired_export_before_state_write(tmp_path: Path) -> None:

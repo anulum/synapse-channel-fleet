@@ -11,19 +11,30 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
+import secrets
+import socket
 import stat
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 from typing import Literal
 
+from synapse_fleet.journal_atomic import open_owner_subdirectory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
 
 
 class JournalLockError(JournalIntegrityError):
     """Another live process owns the state directory or the lock is unusable."""
+
+
+class StateRootDetached(JournalLockError):
+    """The configured state path no longer names the leased directory."""
 
 
 class StateDirectoryLock:
@@ -58,9 +69,114 @@ class StateDirectoryLock:
         """
         if not owner.strip():
             raise ValueError("journal lock owner must not be empty")
-        self._path = Path(state_dir) / ".synapse-fleet.writer.lock"
+        self._root = Path(os.path.abspath(state_dir))
+        self._path = self._root / ".synapse-fleet.writer.lock"
         self._owner = owner.strip()
         self._descriptor: int | None = None
+        self._root_descriptor: int | None = None
+        self._parent_descriptor: int | None = None
+        self._identity_socket: socket.socket | None = None
+        self._parent_identity: tuple[int, int] | None = None
+        self._root_identity: tuple[int, int] | None = None
+        self._generation: str | None = None
+        self._detached = False
+        self._closing = False
+        self._borrowed = 0
+        self._condition = threading.Condition()
+
+    @property
+    def generation(self) -> str | None:
+        """Return the active lease's correlation marker, when acquired."""
+        return self._generation
+
+    @property
+    def root_identity(self) -> tuple[int, int] | None:
+        """Return the retained device and inode pair, when acquired."""
+        return self._root_identity
+
+    @staticmethod
+    def _identity(descriptor: int) -> tuple[int, int]:
+        """Return a directory descriptor's stable filesystem identity."""
+        metadata = os.fstat(descriptor)
+        return metadata.st_dev, metadata.st_ino
+
+    @staticmethod
+    def _open_parent(path: Path) -> int:
+        """Traverse every configured parent component without following links."""
+        flags = (
+            os.O_RDONLY
+            | os.O_DIRECTORY
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(path.anchor, flags)
+        try:
+            for component in path.parts[1:]:
+                child = os.open(component, flags, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            return descriptor
+        except BaseException:
+            os.close(descriptor)
+            raise
+
+    def _check_attached(self) -> None:
+        """Latch any configured-path detachment before another protected step."""
+        if self._detached:
+            raise StateRootDetached("state root is detached")
+        if self._root_descriptor is None or self._parent_identity is None:
+            raise JournalLockError("state-directory writer lease is not active")
+        parent = -1
+        root = -1
+        try:
+            parent = self._open_parent(self._root.parent)
+            if self._identity(parent) != self._parent_identity:
+                raise StateRootDetached("state root parent is detached")
+            opened = open_owner_subdirectory_nofollow(
+                parent, self._root.name, label="Fleet state directory"
+            )
+            if opened is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            root = opened
+            if self._identity(root) != self._root_identity:
+                raise StateRootDetached("state root is detached")
+        except (OSError, JournalIntegrityError) as exc:
+            self._detached = True
+            if isinstance(exc, StateRootDetached):
+                raise
+            raise StateRootDetached(f"state root is detached: {exc}") from exc
+        finally:
+            if root >= 0:
+                os.close(root)
+            if parent >= 0:
+                os.close(parent)
+
+    def check_attached(self) -> None:
+        """Require that the configured root still names this live lease."""
+        with self._condition:
+            if self._closing:
+                raise JournalLockError("state-directory writer lease is closing")
+            self._check_attached()
+
+    @contextmanager
+    def borrow_root(self) -> Iterator[int]:
+        """Yield a duplicate of the pinned root for one protected operation."""
+        with self._condition:
+            if self._closing:
+                raise JournalLockError("state-directory writer lease is closing")
+            self._check_attached()
+            if self._root_descriptor is None:  # pragma: no cover - checked above
+                raise AssertionError("required leased root descriptor is absent")
+            descriptor = os.dup(self._root_descriptor)
+            self._borrowed += 1
+        try:
+            yield descriptor
+        finally:
+            os.close(descriptor)
+            with self._condition:
+                self._borrowed -= 1
+                self._condition.notify_all()
 
     @property
     def path(self) -> Path:
@@ -89,6 +205,9 @@ class StateDirectoryLock:
         if self._descriptor is not None:
             raise JournalLockError(f"state-directory lock is already held by {self._owner!r}")
         descriptor = -1
+        parent = -1
+        root = -1
+        identity_socket: socket.socket | None = None
         try:
             nofollow = getattr(os, "O_NOFOLLOW", 0)
             if not nofollow:
@@ -100,7 +219,28 @@ class StateDirectoryLock:
                 | getattr(os, "O_CLOEXEC", 0)
                 | getattr(os, "O_NONBLOCK", 0)
             )
-            descriptor = os.open(self._path, flags, 0o600)
+            if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
+                raise OSError(errno.ENOTSUP, "kernel identity mutex is unavailable")
+            identity_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            identity_socket.set_inheritable(False)
+            identity = f"{os.geteuid()}\0{self._root}".encode()
+            name = "\0synapse-fleet-writer:" + hashlib.sha256(identity).hexdigest()
+            try:
+                identity_socket.bind(name)
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    raise JournalLockError("state directory already has a live writer") from exc
+                raise
+            parent = self._open_parent(self._root.parent)
+            opened = open_owner_subdirectory_nofollow(
+                parent, self._root.name, label="Fleet state directory"
+            )
+            if opened is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            root = opened
+            parent_identity = self._identity(parent)
+            root_identity = self._identity(root)
+            descriptor = os.open(self._path.name, flags, 0o600, dir_fd=root)
             metadata = os.fstat(descriptor)
             if not stat.S_ISREG(metadata.st_mode):
                 raise OSError(errno.EINVAL, "writer lock must be a regular file")
@@ -134,13 +274,47 @@ class StateDirectoryLock:
             if written != len(payload):
                 raise OSError(f"short lock metadata write: {written}/{len(payload)}")
             os.fsync(descriptor)
+            check_parent = self._open_parent(self._root.parent)
+            try:
+                check_root = open_owner_subdirectory_nofollow(
+                    check_parent, self._root.name, label="Fleet state directory"
+                )
+                if check_root is None:  # pragma: no cover - missing_ok is false
+                    raise AssertionError("required Fleet state directory was not opened")
+                try:
+                    if (
+                        self._identity(check_parent) != parent_identity
+                        or self._identity(check_root) != root_identity
+                    ):
+                        raise StateRootDetached("state root changed during writer admission")
+                finally:
+                    os.close(check_root)
+            finally:
+                os.close(check_parent)
+            self._parent_descriptor = parent
+            self._root_descriptor = root
+            self._identity_socket = identity_socket
+            self._parent_identity = parent_identity
+            self._root_identity = root_identity
+            self._generation = secrets.token_hex(16)
+            parent = -1
+            root = -1
+            identity_socket = None
         except JournalLockError:
-            os.close(descriptor)
+            if descriptor >= 0:
+                os.close(descriptor)
             raise
-        except OSError as exc:
+        except (OSError, JournalIntegrityError) as exc:
             if descriptor >= 0:
                 os.close(descriptor)
             raise JournalLockError(f"cannot acquire state-directory writer lock: {exc}") from exc
+        finally:
+            if root >= 0:
+                os.close(root)
+            if parent >= 0:
+                os.close(parent)
+            if identity_socket is not None:
+                identity_socket.close()
         self._descriptor = descriptor
         return self
 
@@ -175,11 +349,31 @@ class StateDirectoryLock:
         bool
             Always false so exceptions propagate.
         """
+        with self._condition:
+            self._closing = True
+            while self._borrowed:
+                self._condition.wait()
         descriptor = self._descriptor
         self._descriptor = None
-        if descriptor is not None:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
-            finally:
-                os.close(descriptor)
+        try:
+            if descriptor is not None:
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                finally:
+                    os.close(descriptor)
+        finally:
+            if self._root_descriptor is not None:
+                os.close(self._root_descriptor)
+            if self._parent_descriptor is not None:
+                os.close(self._parent_descriptor)
+            if self._identity_socket is not None:
+                self._identity_socket.close()
+            self._root_descriptor = None
+            self._parent_descriptor = None
+            self._identity_socket = None
+            self._parent_identity = None
+            self._root_identity = None
+            self._generation = None
+            self._closing = False
+            self._detached = False
         return False

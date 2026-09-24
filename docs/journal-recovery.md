@@ -103,10 +103,19 @@ Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
 leave the cursor behind; startup detects and refuses that state.
 
-The daemon also holds `.synapse-fleet.writer.lock` for its full lifetime.
-The operating-system lock is authoritative and clears automatically when the
-process exits or is killed. The file contents provide bounded owner and process
-diagnostics only, so stale metadata cannot strand the state directory.
+The daemon holds an abstract Unix socket bound to its effective-user and
+configured absolute state-root identity for its full lifetime. All writers of
+one Fleet identity must share a network namespace; running them in separate
+network namespaces needs an independently provisioned, non-replaceable host
+lock before activation. The daemon also retains the validated state-root
+descriptor and its `.synapse-fleet.writer.lock` flock. The latter refuses an
+older writer during an upgrade, so stop and verify every old writer first.
+Neither kernel lock leaves a stale ownership claim after process death; file
+contents remain bounded diagnostic metadata only. A moved or replaced root or
+ancestor stops protected work. The daemon checks the configured path before
+each protected operation and on a half-second idle heartbeat. Status and
+observed export include a versioned writer-generation field when produced by
+an active daemon; an absent field is not proof of a current generation.
 
 ## Verify state
 

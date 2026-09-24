@@ -183,6 +183,8 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
         through = args.through
         expected = args.expect.strip().lower()
     with journal.writer_lock("journal-merkle"):
+        if args.peer not in journal.peers():
+            raise ValueError(f"peer {args.peer!r} has no durable mirror")
         events = _verified_complete_events(journal, args.peer)
     root = build_root(events, through_seq=through)
     matches = verify_root(root.root, expected) if expected else None

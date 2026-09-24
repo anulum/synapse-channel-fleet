@@ -13,8 +13,11 @@ import os
 import re
 import stat
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import TracebackType
+from typing import Literal
 
 from synapse_channel.core.persistence import StoredEvent
 
@@ -37,7 +40,7 @@ from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_recovery import JournalReport, enrich_journal_report
 from synapse_fleet.journal_replay import JournalReplayPlan
-from synapse_fleet.journal_retention import recover_prune
+from synapse_fleet.journal_retention import recover_prune, recover_prune_at
 from synapse_fleet.journal_segments import (
     SegmentState,
     read_segment_state_at,
@@ -169,6 +172,7 @@ class PeerJournal:
         self._segment_root = self._journal_dir / "segments"
         self._cursor_dir = self._root / "cursor"
         self._policy = policy or JournalPolicy()
+        self._active_lease: StateDirectoryLock | None = None
         if not create:
             return
         try:
@@ -189,6 +193,36 @@ class PeerJournal:
             Root containing journals, cursors, and the writer lock.
         """
         return self._root
+
+    @property
+    def has_writer_lease(self) -> bool:
+        """Return whether this journal owns an active writer generation."""
+        return self._active_lease is not None
+
+    @property
+    def writer_generation(self) -> tuple[int, int, str] | None:
+        """Return the active writer's root identity and correlation marker."""
+        lease = self._active_lease
+        if lease is None or lease.root_identity is None or lease.generation is None:
+            return None
+        device, inode = lease.root_identity
+        return device, inode, lease.generation
+
+    def check_writer_attached(self) -> None:
+        """Require the active writer to remain attached before external output."""
+        lease = self._active_lease
+        if lease is None:
+            raise JournalLockError("journal has no active writer lease")
+        lease.check_attached()
+
+    @contextmanager
+    def writer_root(self) -> Iterator[int]:
+        """Borrow the pinned root for one complete writer-owned operation."""
+        lease = self._active_lease
+        if lease is None:
+            raise JournalLockError("journal has no active writer lease")
+        with lease.borrow_root() as descriptor:
+            yield descriptor
 
     def _journal_path(self, peer_id: str) -> Path:
         _validate_peer_id(peer_id)
@@ -220,7 +254,37 @@ class PeerJournal:
         ValueError
             If owner is empty.
         """
-        return StateDirectoryLock(self._root, owner)
+        return _JournalWriterLock(self, owner)
+
+    @contextmanager
+    def _state_root(self, *, missing_ok: bool = False) -> Iterator[int | None]:
+        """Use the active writer generation or safely open one read-only root."""
+        lease = self._active_lease
+        if lease is not None:
+            with lease.borrow_root() as descriptor:
+                yield descriptor
+            return
+        opened_descriptor = open_owner_directory_nofollow(
+            self._root,
+            label="Fleet state directory",
+            missing_ok=missing_ok,
+        )
+        try:
+            yield opened_descriptor
+        finally:
+            if opened_descriptor is not None:
+                os.close(opened_descriptor)
+
+    def _recover_prune(self, peer_id: str) -> None:
+        """Recover one peer within the active writer generation when leased."""
+        self._segment_dir(peer_id)
+        if self._active_lease is None:
+            recover_prune(self._segment_dir(peer_id), peer_id)
+            return
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            recover_prune_at(root_descriptor, peer_id)
 
     def cursor(self, peer_id: str) -> int:
         """Return the exact persisted cursor, or zero when absent.
@@ -241,28 +305,10 @@ class PeerJournal:
             If the cursor is unreadable or malformed. Use read_events or
             inspect to also verify agreement with the journal tail.
         """
-        path = self._cursor_path(peer_id)
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-        )
-        if root_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required Fleet state directory was not opened")
-        cursor_descriptor = -1
-        try:
-            opened_cursor = open_owner_subdirectory_nofollow(
-                root_descriptor,
-                "cursor",
-                label="peer-cursor directory",
-            )
-            if opened_cursor is None:  # pragma: no cover - missing_ok is false
-                raise AssertionError("required peer-cursor directory was not opened")
-            cursor_descriptor = opened_cursor
-            return read_cursor_at(cursor_descriptor, path.name, peer_id)
-        finally:
-            if cursor_descriptor >= 0:  # pragma: no branch - open assigns or raises
-                os.close(cursor_descriptor)
-            os.close(root_descriptor)
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            return self.cursor_at(root_descriptor, peer_id)
 
     def cursor_at(self, state_descriptor: int, peer_id: str) -> int:
         """Return one cursor beneath a held owner state root."""
@@ -374,29 +420,20 @@ class PeerJournal:
 
     def peers(self) -> list[str]:
         """Return every peer with a journal or cursor file, sorted."""
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-            missing_ok=True,
-        )
-        if root_descriptor is None:
-            return []
-        try:
+        with self._state_root(missing_ok=True) as root_descriptor:
+            if root_descriptor is None:
+                return []
             return self.peers_at(root_descriptor)
-        finally:
-            os.close(root_descriptor)
 
-    def open_checkpoint_root(self) -> int:
-        """Recover pending prune plans, then hold one checkpoint state root."""
-        for peer_id in self.peers():
-            recover_prune(self._segment_dir(peer_id), peer_id)
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-        )
-        if root_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required Fleet state directory was not opened")
-        return root_descriptor
+    @contextmanager
+    def checkpoint_root(self) -> Iterator[int]:
+        """Recover pending prunes and retain one root through a checkpoint fold."""
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            for peer_id in self.peers_at(root_descriptor):
+                recover_prune_at(root_descriptor, peer_id)
+            yield root_descriptor
 
     def segment_state(self, peer_id: str, *, recover: bool = True) -> SegmentState:
         """Return the strictly verified segment chain and active suffix.
@@ -411,19 +448,12 @@ class PeerJournal:
         SegmentState
             Retained immutable segments, active suffix, and telemetry.
         """
-        segment_dir = self._segment_dir(peer_id)
         if recover:
-            recover_prune(segment_dir, peer_id)
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-        )
-        if root_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required Fleet state directory was not opened")
-        try:
+            self._recover_prune(peer_id)
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
             return read_segment_state_at(root_descriptor, peer_id)
-        finally:
-            os.close(root_descriptor)
 
     def segment_state_at(self, state_descriptor: int, peer_id: str) -> SegmentState:
         """Return one strictly verified peer state beneath a held root."""
@@ -445,6 +475,11 @@ class PeerJournal:
         SegmentState
             Verified postcondition state.
         """
+        if self._active_lease is not None:
+            with self._state_root() as root_descriptor:
+                if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                    raise AssertionError("required Fleet state directory was not opened")
+                return self.seal_active_at(root_descriptor, peer_id, force=force)
         return seal_active_segment(
             self._journal_path(peer_id),
             self._segment_dir(peer_id),
@@ -627,15 +662,20 @@ class PeerJournal:
         recover: bool = True,
     ) -> tuple[JournalReport, list[StoredEvent]]:
         """Return a report plus decoded events beneath one held state root."""
-        segment_dir = self._segment_dir(peer_id)
         if recover:
-            recover_prune(segment_dir, peer_id)
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-        )
-        if root_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required Fleet state directory was not opened")
+            self._recover_prune(peer_id)
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            return self._inspect_with_events_open(root_descriptor, peer_id, checkpoint)
+
+    def _inspect_with_events_open(
+        self,
+        root_descriptor: int,
+        peer_id: str,
+        checkpoint: JournalCheckpoint | None,
+    ) -> tuple[JournalReport, list[StoredEvent]]:
+        """Inspect one peer under a root descriptor owned by the caller."""
         cursor_descriptor = -1
         try:
             opened_cursor = open_owner_subdirectory_nofollow(
@@ -655,7 +695,6 @@ class PeerJournal:
         finally:
             if cursor_descriptor >= 0:  # pragma: no branch - open assigns or raises
                 os.close(cursor_descriptor)
-            os.close(root_descriptor)
 
     def inspect(
         self,
@@ -728,14 +767,19 @@ class PeerJournal:
             journal-write, fsync, cursor-write, replace, or directory-fsync
             boundary fails. The cursor is never written before journal fsync.
         """
-        segment_dir = self._segment_dir(peer_id)
-        recover_prune(segment_dir, peer_id)
-        root_descriptor = open_owner_directory_nofollow(
-            self._root,
-            label="Fleet state directory",
-        )
-        if root_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required Fleet state directory was not opened")
+        self._recover_prune(peer_id)
+        with self._state_root() as root_descriptor:
+            if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                raise AssertionError("required Fleet state directory was not opened")
+            return self._append_events_open(root_descriptor, peer_id, events)
+
+    def _append_events_open(
+        self,
+        root_descriptor: int,
+        peer_id: str,
+        events: list[StoredEvent],
+    ) -> int:
+        """Append a verified batch beneath one caller-owned root descriptor."""
         cursor_descriptor = -1
         journal_descriptor = -1
         cursor_filename = f"{peer_id}.cursor"
@@ -792,7 +836,6 @@ class PeerJournal:
                 os.close(journal_descriptor)
             if cursor_descriptor >= 0:  # pragma: no branch - required before transaction work
                 os.close(cursor_descriptor)
-            os.close(root_descriptor)
 
     def repair_cursor(self, peer_id: str) -> JournalReport:
         """Move an ahead cursor back to the verified journal tail.
@@ -818,10 +861,54 @@ class PeerJournal:
             return report
         if not report.repairable or report.tail is None:
             raise JournalIntegrityError(f"cursor repair refused for {peer_id!r}: {report.detail}")
-        replace_cursor(self._cursor_path(peer_id), peer_id, report.tail)
+        if self._active_lease is None:
+            replace_cursor(self._cursor_path(peer_id), peer_id, report.tail)
+        else:
+            with self._state_root() as root_descriptor:
+                if root_descriptor is None:  # pragma: no cover - missing_ok is false
+                    raise AssertionError("required Fleet state directory was not opened")
+                cursor_descriptor = open_owner_subdirectory_nofollow(
+                    root_descriptor, "cursor", label="peer-cursor directory"
+                )
+                if cursor_descriptor is None:  # pragma: no cover - missing_ok is false
+                    raise AssertionError("required peer-cursor directory was not opened")
+                try:
+                    replace_cursor_at(cursor_descriptor, f"{peer_id}.cursor", peer_id, report.tail)
+                finally:
+                    os.close(cursor_descriptor)
         repaired = self.inspect(peer_id)
         if not repaired.healthy:
             raise JournalIntegrityError(
                 f"cursor repair did not restore consistency for {peer_id!r}: {repaired.detail}"
             )
         return repaired
+
+
+class _JournalWriterLock(StateDirectoryLock):
+    """Bind one acquired writer lease to its journal facade."""
+
+    def __init__(self, journal: PeerJournal, owner: str) -> None:
+        """Keep the journal reference until context entry."""
+        super().__init__(journal.state_dir, owner)
+        self._journal = journal
+
+    def __enter__(self) -> _JournalWriterLock:
+        """Acquire the configured identity and publish the pinned root."""
+        if self._journal._active_lease is not None:
+            raise JournalLockError("journal already has an active writer lease")
+        super().__enter__()
+        self._journal._active_lease = self
+        return self
+
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> Literal[False]:
+        """Drain operations before unbinding and releasing the lease."""
+        try:
+            return super().__exit__(exception_type, exception, traceback)
+        finally:
+            if self._journal._active_lease is self:
+                self._journal._active_lease = None

@@ -7,18 +7,23 @@
 # SYNAPSE Fleet — state-directory writer-lock tests
 """Prove live contention, process-death recovery, and owner-only metadata."""
 
+import errno
+import fcntl
+import hashlib
 import json
 import os
+import socket
 import stat
 import subprocess  # nosec B404
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
 from synapse_fleet import journal_lock as journal_lock_module
-from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
+from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock, StateRootDetached
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -52,7 +57,7 @@ def test_second_live_writer_is_refused_with_bounded_owner_metadata(tmp_path):
         assert isinstance(metadata["pid"], int)
         assert isinstance(metadata["acquired_at"], float)
         assert stat.S_IMODE(held.path.stat().st_mode) == 0o600
-        with pytest.raises(JournalLockError, match="live writer.*first-daemon"):
+        with pytest.raises(JournalLockError, match="active writer lease|live writer"):
             with journal.writer_lock("second-daemon"):
                 pytest.fail("second writer acquired the same state directory")
 
@@ -111,6 +116,261 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path):
         assert json.loads(replacement.path.read_text())["owner"] == "replacement"
 
 
+def test_whole_root_swap_cannot_admit_second_writer(tmp_path):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    retired = tmp_path / "retired"
+    PeerJournal(state)
+    PeerJournal(replacement)
+
+    with StateDirectoryLock(state, "original") as held:
+        with held.borrow_root() as descriptor:
+            assert os.fstat(descriptor).st_ino == state.stat().st_ino
+        state.rename(retired)
+        replacement.rename(state)
+        with pytest.raises(JournalLockError, match="live writer"):
+            with StateDirectoryLock(state, "second"):
+                pytest.fail("replacement root admitted a second live writer")
+        with pytest.raises(StateRootDetached, match="detached"):
+            held.check_attached()
+        with pytest.raises(StateRootDetached, match="detached"):
+            with held.borrow_root():
+                pytest.fail("detached root admitted a new operation")
+        assert not (state / ".synapse-fleet.writer.lock").exists()
+
+    with StateDirectoryLock(state, "after-exit"):
+        pass
+
+
+def test_aba_swap_never_admits_two_writer_contexts(tmp_path):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    retired = tmp_path / "retired"
+    PeerJournal(state)
+    PeerJournal(replacement)
+
+    with StateDirectoryLock(state, "original") as held:
+        state.rename(retired)
+        replacement.rename(state)
+        state.rename(replacement)
+        retired.rename(state)
+        held.check_attached()
+        with pytest.raises(JournalLockError, match="live writer"):
+            with StateDirectoryLock(state, "second"):
+                pytest.fail("ABA swap admitted a second live writer")
+
+
+def test_distinct_state_roots_under_one_parent_can_write_together(tmp_path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    PeerJournal(first)
+    PeerJournal(second)
+    with StateDirectoryLock(first, "first") as first_lease:
+        with StateDirectoryLock(second, "second") as second_lease:
+            first_lease.check_attached()
+            second_lease.check_attached()
+            assert first_lease.generation != second_lease.generation
+
+
+def test_identity_socket_binds_without_accepting_connections(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    identity = f"{os.geteuid()}\0{state.absolute()}".encode()
+    name = "\0synapse-fleet-writer:" + hashlib.sha256(identity).hexdigest()
+    with StateDirectoryLock(state, "daemon"):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            assert client.connect_ex(name) == errno.ECONNREFUSED
+
+
+def test_exec_child_does_not_keep_identity_mutex_after_parent_release(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    with StateDirectoryLock(state, "parent"):
+        child = subprocess.Popen(  # nosec B603
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            close_fds=False,
+        )
+        assert child.poll() is None
+    try:
+        assert child.poll() is None
+        with StateDirectoryLock(state, "replacement"):
+            pass
+    finally:
+        child.terminate()
+        child.wait(timeout=5.0)
+
+
+def test_sigkill_parent_frees_identity_mutex_while_exec_child_lives(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    marker = tmp_path / "child-pid"
+    parent_script = """
+import subprocess
+import sys
+import time
+from pathlib import Path
+from synapse_fleet.journal_lock import StateDirectoryLock
+
+with StateDirectoryLock(sys.argv[1], "parent"):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False)
+    Path(sys.argv[2]).write_text(str(child.pid), encoding="ascii")
+    time.sleep(30)
+"""
+    parent = subprocess.Popen(  # nosec B603
+        [sys.executable, "-c", parent_script, str(state), str(marker)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    child_pid = None
+    try:
+        deadline = time.monotonic() + 10.0
+        while not marker.exists() and parent.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not marker.exists():
+            _stdout, stderr = parent.communicate(timeout=5.0)
+            pytest.fail(f"parent did not acquire lock and spawn child: {stderr}")
+        child_pid = int(marker.read_text(encoding="ascii"))
+        os.kill(child_pid, 0)
+        parent.kill()
+        parent.wait(timeout=5.0)
+        os.kill(child_pid, 0)
+        with StateDirectoryLock(state, "replacement"):
+            os.kill(child_pid, 0)
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=5.0)
+        if child_pid is not None:
+            try:
+                os.kill(child_pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+def test_old_root_local_flock_refuses_new_binary_admission(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    descriptor = os.open(state / ".synapse-fleet.writer.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(JournalLockError, match="live writer"):
+            with StateDirectoryLock(state, "new"):
+                pytest.fail("new writer bypassed an old root-local flock")
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+    with StateDirectoryLock(state, "new"):
+        pass
+
+
+# A bind-mount alias shares the root inode but has a distinct path mutex key.
+# Its real privileged proof remains open; these unprivileged aliases do not satisfy it.
+def test_proc_fd_alias_cannot_bypass_identity_or_root_lock(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        alias = f"/proc/self/fd/{parent_descriptor}/state"
+        with StateDirectoryLock(state, "canonical"):
+            with pytest.raises(JournalLockError, match="cannot acquire"):
+                with StateDirectoryLock(alias, "alias"):
+                    pytest.fail("proc-fd alias admitted another live writer")
+    finally:
+        os.close(parent_descriptor)
+
+
+def test_symlinked_parent_alias_is_refused_without_following_it(tmp_path):
+    parent = tmp_path / "real-parent"
+    state = parent / "state"
+    PeerJournal(state)
+    alias_parent = tmp_path / "alias-parent"
+    alias_parent.symlink_to(parent, target_is_directory=True)
+
+    with StateDirectoryLock(state, "canonical"):
+        with pytest.raises(JournalLockError, match="cannot acquire"):
+            with StateDirectoryLock(alias_parent / "state", "alias"):
+                pytest.fail("symlinked parent admitted another writer")
+    assert alias_parent.is_symlink()
+
+
+def test_dotdot_alias_has_the_same_identity_mutex(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    (tmp_path / "through").mkdir(mode=0o700)
+    alias = tmp_path / "through" / ".." / "state"
+
+    with StateDirectoryLock(state, "canonical"):
+        with pytest.raises(JournalLockError, match="live writer"):
+            with StateDirectoryLock(alias, "alias"):
+                pytest.fail("dotdot alias admitted another writer")
+
+
+def test_parent_replacement_latches_detachment(tmp_path):
+    parent = tmp_path / "parent"
+    state = parent / "state"
+    PeerJournal(state)
+    with StateDirectoryLock(state, "writer") as held:
+        parent.rename(tmp_path / "retired-parent")
+        with pytest.raises(StateRootDetached, match="detached"):
+            held.check_attached()
+        with pytest.raises(StateRootDetached, match="detached"):
+            held.check_attached()
+
+
+def test_recreated_parent_is_detected_even_when_root_name_exists(tmp_path):
+    parent = tmp_path / "parent"
+    state = parent / "state"
+    PeerJournal(state)
+    with StateDirectoryLock(state, "writer") as held:
+        parent.rename(tmp_path / "retired-parent")
+        PeerJournal(state)
+        with pytest.raises(StateRootDetached, match="parent is detached"):
+            held.check_attached()
+        with pytest.raises(JournalLockError, match="live writer"):
+            with StateDirectoryLock(state, "replacement"):
+                pytest.fail("replacement parent admitted another writer")
+
+
+def test_lease_exit_waits_for_borrower_and_refuses_new_work(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    lock = StateDirectoryLock(state, "writer")
+    lock.__enter__()
+    closed = threading.Event()
+
+    def close_lease():
+        lock.__exit__(None, None, None)
+        closed.set()
+
+    try:
+        with lock.borrow_root() as descriptor:
+            closer = threading.Thread(target=close_lease)
+            closer.start()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                try:
+                    lock.check_attached()
+                except JournalLockError as exc:
+                    assert "closing" in str(exc)
+                    break
+                time.sleep(0.01)
+            else:
+                pytest.fail("lease exit did not begin closing")
+            assert not closed.is_set()
+            assert os.fstat(descriptor).st_ino == state.stat().st_ino
+            with pytest.raises(JournalLockError, match="closing"):
+                with lock.borrow_root():
+                    pytest.fail("closing lease admitted a borrower")
+        closer.join(timeout=5.0)
+        assert closed.is_set()
+        with StateDirectoryLock(state, "replacement"):
+            pass
+    finally:
+        if not closed.is_set():
+            lock.__exit__(None, None, None)
+
+
 def test_lock_rejects_blank_owner_reentry_and_propagates_body_errors(tmp_path):
     state = tmp_path / "state"
     PeerJournal(state)
@@ -118,6 +378,8 @@ def test_lock_rejects_blank_owner_reentry_and_propagates_body_errors(tmp_path):
         StateDirectoryLock(state, " ")
 
     lock = StateDirectoryLock(state, "daemon")
+    with pytest.raises(JournalLockError, match="not active"):
+        lock.check_attached()
     with lock:
         with pytest.raises(JournalLockError, match="already held"):
             lock.__enter__()
@@ -234,13 +496,15 @@ def test_writer_lock_refuses_descriptor_owned_by_another_user(tmp_path, monkeypa
     def different_owner(descriptor):
         metadata = original_fstat(descriptor)
         return SimpleNamespace(
+            st_dev=metadata.st_dev,
+            st_ino=metadata.st_ino,
             st_mode=metadata.st_mode,
             st_nlink=metadata.st_nlink,
             st_uid=metadata.st_uid + 1,
         )
 
     monkeypatch.setattr(journal_lock_module.os, "fstat", different_owner)
-    with pytest.raises(JournalLockError, match="effective user"):
+    with pytest.raises(JournalLockError, match="effective.user"):
         with StateDirectoryLock(state, "daemon"):
             pytest.fail("writer lock accepted a foreign-owned descriptor")
 

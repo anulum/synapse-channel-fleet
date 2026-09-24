@@ -8,6 +8,7 @@
 """Real prune transactions, fail-closed refusal, and crash recovery."""
 
 import json
+import os
 from dataclasses import replace
 
 import pytest
@@ -18,6 +19,7 @@ from journal_test_support import manifest_path, segment_dir, segment_paths
 from synapse_fleet import journal_retention
 from synapse_fleet.journal_checkpoint import checkpoint_path
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_lock import StateRootDetached
 from synapse_fleet.journal_manifest import SegmentManifest
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint, recover_prune
@@ -118,6 +120,170 @@ def test_prune_removes_only_checkpoint_prefix_and_append_uses_compact_base(tmp_p
     unchanged = prune_before_checkpoint(journal, ["hub-b"])[0]
     assert unchanged.changed is False
     assert unchanged.segments_removed == 0
+
+
+def test_leased_prune_and_crash_recovery_use_the_journal_root(tmp_path, monkeypatch):
+    state, journal, checkpoint = _segmented_journal(tmp_path / "prune")
+    with journal.writer_lock("maintenance"):
+        report = prune_before_checkpoint(journal)[0]
+        assert report.segments_removed == 2
+        assert journal.verified_checkpoint() == checkpoint
+
+    state, journal, checkpoint = _leave_source_transaction(tmp_path / "recovery", monkeypatch)
+    assert prune_plan_path(segment_dir(state)).exists()
+    with journal.writer_lock("recovery"):
+        assert [entry.seq for entry in journal.read_events("hub-b")] == [1, 2]
+        assert journal.verified_checkpoint() == checkpoint
+    assert not prune_plan_path(segment_dir(state)).exists()
+
+
+def test_leased_recovery_finishes_real_committed_prune_transaction(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    target, removed = journal.segment_state("hub-b").manifest.prune_through(
+        checkpoint.peers["hub-b"].sealed_chain_sha256
+    )
+    peer_segments, plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+    for record in removed:
+        (peer_segments / record.filename).rename(quarantine / record.filename)
+    write_manifest(peer_segments, target)
+    assert manifest_path(state).read_bytes() == target.to_bytes()
+    assert plan.target_manifest_sha256 != plan.source_manifest_sha256
+
+    with journal.writer_lock("recovery"):
+        assert journal.read_events("hub-b") == []
+        assert journal.verified_checkpoint() == checkpoint
+    assert not prune_plan_path(peer_segments).exists()
+    assert not quarantine.exists()
+
+
+def test_descriptor_recovery_accepts_absent_peer_or_segment_root(tmp_path):
+    state = tmp_path / "state"
+    PeerJournal(state)
+    root_descriptor = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        assert journal_retention.recover_prune_at(root_descriptor, "hub-b") is False
+        (state / "journal" / "segments").rmdir()
+        assert journal_retention.recover_prune_at(root_descriptor, "hub-b") is False
+    finally:
+        os.close(root_descriptor)
+
+
+def test_leased_recovery_finishes_partly_cleaned_committed_prune(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    target, removed = journal.segment_state("hub-b").manifest.prune_through(
+        checkpoint.peers["hub-b"].sealed_chain_sha256
+    )
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+    for record in removed:
+        (peer_segments / record.filename).rename(quarantine / record.filename)
+    write_manifest(peer_segments, target)
+    (quarantine / removed[0].filename).unlink()
+
+    with journal.writer_lock("recovery"):
+        assert journal.read_events("hub-b") == []
+    assert not prune_plan_path(peer_segments).exists()
+    assert not quarantine.exists()
+
+
+def test_leased_recovery_rolls_back_plan_before_quarantine(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+    with journal.writer_lock("recovery"):
+        assert [entry.seq for entry in journal.read_events("hub-b")] == [1, 2]
+    assert not prune_plan_path(peer_segments).exists()
+
+
+def test_leased_recovery_refuses_quarantine_above_real_entry_bound(tmp_path):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o700)
+    for index in range(journal_retention.MAX_PRUNE_PLAN_FILENAMES + 1):
+        (quarantine / f"extra-{index:05d}").touch()
+
+    with journal.writer_lock("recovery"):
+        with pytest.raises(JournalIntegrityError, match="exceeds plan bound"):
+            journal.read_events("hub-b")
+    assert prune_plan_path(peer_segments).exists()
+
+
+@pytest.mark.parametrize(
+    "corruption, message",
+    [
+        ("orphan", "orphaned"),
+        ("wrong-peer", "peer does not match"),
+        ("extra", "unplanned entries"),
+        ("both", "both locations"),
+        ("neither", "neither location"),
+        ("non-regular", "not a regular file"),
+        ("target-retains", "outside quarantine"),
+        ("third-manifest", "neither transaction state"),
+    ],
+)
+def test_leased_recovery_refuses_real_corrupt_transaction(tmp_path, corruption, message):
+    state, journal, checkpoint = _segmented_journal(tmp_path)
+    target, _removed = journal.segment_state("hub-b").manifest.prune_through(
+        checkpoint.peers["hub-b"].sealed_chain_sha256
+    )
+    peer_segments, plan = _write_source_only_plan(state, journal, checkpoint)
+    quarantine = prune_quarantine_path(peer_segments)
+    if corruption == "orphan":
+        prune_plan_path(peer_segments).unlink()
+        quarantine.mkdir(mode=0o700)
+    elif corruption == "wrong-peer":
+        prune_plan_path(peer_segments).unlink()
+        write_prune_plan(peer_segments, replace(plan, peer_id="hub-c"))
+    elif corruption == "extra":
+        quarantine.mkdir(mode=0o700)
+        (quarantine / "unexpected").write_text("x", encoding="utf-8")
+    elif corruption == "both":
+        quarantine.mkdir(mode=0o700)
+        held = peer_segments / plan.filenames[0]
+        (quarantine / held.name).write_bytes(held.read_bytes())
+    elif corruption == "neither":
+        (peer_segments / plan.filenames[0]).unlink()
+    elif corruption == "non-regular":
+        quarantine.mkdir(mode=0o700)
+        (quarantine / plan.filenames[0]).mkdir()
+    elif corruption == "target-retains":
+        write_manifest(peer_segments, target)
+    else:
+        source, _raw = read_manifest(peer_segments, "hub-b")
+        write_manifest(peer_segments, replace(source, next_ordinal=source.next_ordinal + 1))
+
+    with journal.writer_lock("recovery"):
+        with pytest.raises(JournalIntegrityError, match=message):
+            journal.read_events("hub-b")
+    assert prune_plan_path(peer_segments).exists() is (corruption != "orphan")
+
+
+def test_leased_prune_root_swap_never_mutates_replacement(tmp_path, monkeypatch):
+    state, journal, _checkpoint = _segmented_journal(tmp_path / "original")
+    replacement = tmp_path / "replacement"
+    other = PeerJournal(replacement)
+    other.append_events("replacement-other", [_event(1)])
+    replacement_file = replacement / "journal" / "replacement-other.jsonl"
+    before = replacement_file.read_bytes()
+    retired = tmp_path / "retired"
+    real_replace = journal_retention.atomic_replace_bytes_at
+
+    def swap_before_manifest(directory_descriptor, filename, data, *, label):
+        if filename == journal_retention.MANIFEST_FILE_NAME:
+            state.rename(retired)
+            replacement.rename(state)
+        return real_replace(directory_descriptor, filename, data, label=label)
+
+    monkeypatch.setattr(journal_retention, "atomic_replace_bytes_at", swap_before_manifest)
+    with journal.writer_lock("prune"):
+        with pytest.raises(StateRootDetached, match="detached"):
+            prune_before_checkpoint(journal)
+
+    assert (state / "journal" / "replacement-other.jsonl").read_bytes() == before
+    assert not prune_plan_path(segment_dir(state)).exists()
 
 
 def test_prune_batches_a_large_checkpoint_prefix(tmp_path, monkeypatch):

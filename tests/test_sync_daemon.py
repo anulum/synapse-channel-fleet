@@ -8,6 +8,7 @@
 """Drain, restart-resume, writer locking, and the real-EventStore contract."""
 
 import asyncio
+import time
 
 import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
@@ -16,10 +17,12 @@ from synapse_channel.core.protocol import negotiate_protocol_version
 
 from journal_test_support import cursor_path
 from synapse_fleet import sync_daemon
+from synapse_fleet.journal_lock import StateRootDetached
 from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import JournalIntegrityError, JournalLockError, PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
-from synapse_fleet.sync_status import read_status
+from synapse_fleet.sync_status import SyncStatus, read_status, write_status
+from synapse_fleet.token_source import StaticTokenSource
 
 
 def _event(seq, **payload):
@@ -82,6 +85,37 @@ async def test_single_cycle_mirrors_peer_log(tmp_path):
     assert snapshot.peers[0].next_attempt_at == 10_005.0
     assert snapshot.peers[0].caught_up is True
     assert snapshot.peers[0].last_cycle_events == 3
+
+
+async def test_concurrent_real_store_cycles_keep_one_peer_poll_due(tmp_path):
+    store = EventStore(tmp_path / "peer.db")
+    try:
+        store.append("ledger_task", {"task_id": "one", "status": "open"})
+        journal = PeerJournal(tmp_path / "state")
+        daemon = SyncDaemon(
+            local_id="fleet-a",
+            links=[PeerLink(peer_id="hub-b", uri="ws://local", poll_interval=60.0)],
+            journal=journal,
+            fetcher_factory=lambda _link: store_fetcher(store),
+        )
+        first, second = await asyncio.gather(daemon.run_cycle(), daemon.run_cycle())
+        assert first.peers[0].cursor == second.peers[0].cursor == 1
+        assert [entry.seq for entry in journal.read_events("hub-b")] == [1]
+        assert daemon.next_cycle_delay() > 50.0
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    "token, token_source, message",
+    [
+        ("", None, "non-empty"),
+        ("placeholder", StaticTokenSource("placeholder"), "mutually exclusive"),
+    ],
+)
+def test_peer_link_rejects_invalid_auth_configuration(token, token_source, message):
+    with pytest.raises(ValueError, match=message):
+        PeerLink(peer_id="hub-b", uri="ws://local", token=token, token_source=token_source)
 
 
 async def test_bounded_batches_drain_page_by_page(tmp_path):
@@ -169,6 +203,62 @@ async def test_run_writes_status_and_stops(tmp_path):
     assert sleeps == [], "stop() true after first cycle must not sleep"
 
 
+async def test_status_write_during_root_swap_stays_in_retained_tree(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    retired = tmp_path / "retired"
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([_event(1)]))
+    PeerJournal(replacement)
+    write_status(replacement, SyncStatus(local_id="replacement", written_at=1.0))
+    original_write = sync_daemon.write_status_at
+
+    def swap_before_write(descriptor, snapshot):
+        state.rename(retired)
+        replacement.rename(state)
+        original_write(descriptor, snapshot)
+
+    monkeypatch.setattr(sync_daemon, "write_status_at", swap_before_write)
+
+    async def unused_sleep(_delay):
+        pytest.fail("daemon should stop after its first cycle")
+
+    await daemon.run(state_dir=str(state), stop=lambda: True, sleeper=unused_sleep)
+    original = read_status(retired)
+    replacement_status = read_status(state)
+    assert original is not None and original["peers"][0]["cursor"] == 1
+    assert original["writer_generation"]["version"] == 1
+    assert replacement_status is not None and replacement_status["local_id"] == "replacement"
+
+
+async def test_daemon_watchdog_interrupts_idle_cycle_after_root_swap(tmp_path):
+    state = tmp_path / "state"
+    replacement = tmp_path / "replacement"
+    daemon, _journal, _link = _daemon(tmp_path, ScriptedPeer([]))
+    PeerJournal(replacement)
+    sleeping = asyncio.Event()
+
+    async def wait_forever(_delay):
+        sleeping.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(
+        daemon.run(state_dir=str(state), stop=lambda: False, sleeper=wait_forever)
+    )
+    try:
+        await asyncio.wait_for(sleeping.wait(), timeout=5.0)
+        state.rename(tmp_path / "retired")
+        replacement.rename(state)
+        started = time.monotonic()
+        with pytest.raises(StateRootDetached, match="detached"):
+            await asyncio.wait_for(task, timeout=1.0)
+        assert time.monotonic() - started < 1.0
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert read_status(state) is None
+
+
 async def test_run_loops_and_sleeps_between_cycles(tmp_path):
     peer = ScriptedPeer([_event(1)])
     link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", poll_interval=4.0)
@@ -225,7 +315,7 @@ async def test_run_holds_writer_lock_until_cancellation_then_releases_it(tmp_pat
     )
     try:
         await asyncio.wait_for(sleeping.wait(), timeout=5.0)
-        with pytest.raises(JournalLockError, match="live writer.*fleet-first"):
+        with pytest.raises(JournalLockError, match="live writer"):
             await build_daemon("fleet-second").run(
                 state_dir=str(state),
                 stop=lambda: True,

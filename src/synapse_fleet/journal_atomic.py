@@ -404,6 +404,44 @@ def durable_rename(source: Path, destination: Path, *, label: str) -> None:
         raise JournalIntegrityError(f"cannot rename {label}: {exc}") from exc
 
 
+def durable_unlink_at(
+    directory_descriptor: int,
+    filename: str,
+    *,
+    label: str,
+    missing_ok: bool = False,
+) -> None:
+    """Remove one leaf beneath a held directory and sync its directory entry."""
+    try:
+        _validate_relative_leaf(filename)
+        os.unlink(filename, dir_fd=directory_descriptor)
+        _sync_parent_descriptor(directory_descriptor)
+    except FileNotFoundError:
+        if not missing_ok:
+            raise JournalIntegrityError(f"cannot remove {label}: path is missing") from None
+    except OSError as exc:
+        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
+
+
+def durable_rmdir_at(
+    parent_descriptor: int,
+    name: str,
+    *,
+    label: str,
+    missing_ok: bool = False,
+) -> None:
+    """Remove one empty child beneath a held directory and sync its entry."""
+    try:
+        _validate_relative_leaf(name)
+        os.rmdir(name, dir_fd=parent_descriptor)
+        _sync_parent_descriptor(parent_descriptor)
+    except FileNotFoundError:
+        if not missing_ok:
+            raise JournalIntegrityError(f"cannot remove {label}: path is missing") from None
+    except OSError as exc:
+        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
+
+
 def durable_unlink(path: Path, *, label: str, missing_ok: bool = False) -> None:
     """Remove one file and fsync its directory.
 

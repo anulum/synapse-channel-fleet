@@ -307,6 +307,8 @@ def test_status_reader_refuses_same_size_metadata_change(
     def changing_fstat(descriptor: int) -> os.stat_result | SimpleNamespace:
         nonlocal calls
         metadata = real_fstat(descriptor)
+        if os.readlink(f"/proc/self/fd/{descriptor}") != str(_status_path(state)):
+            return metadata
         calls += 1
         if calls != 2:
             return metadata
@@ -342,8 +344,10 @@ def test_status_reader_rechecks_descriptor_metadata_after_open(
     write_federated_state(state)
     real_fstat = os.fstat
 
-    def changed_descriptor(descriptor: int) -> SimpleNamespace:
+    def changed_descriptor(descriptor: int) -> os.stat_result | SimpleNamespace:
         metadata = real_fstat(descriptor)
+        if os.readlink(f"/proc/self/fd/{descriptor}") != str(_status_path(state)):
+            return metadata
         mode = metadata.st_mode
         size = metadata.st_size
         if failure == "nonregular":
@@ -374,10 +378,12 @@ def test_status_reader_translates_open_and_descriptor_setup_failures(
     status = _status_path(state)
     real_open = os.open
 
-    def fail_status_open(path: str | os.PathLike[str], flags: int, *args: int) -> int:
-        if Path(path) == status:
+    def fail_status_open(
+        path: str | os.PathLike[str], flags: int, *args: int, **kwargs: int
+    ) -> int:
+        if Path(path) == status or (Path(path).name == status.name and "dir_fd" in kwargs):
             raise FileNotFoundError("injected replacement race")
-        return real_open(path, flags, *args)
+        return real_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", fail_status_open)
     with pytest.raises(JournalIntegrityError, match="snapshot is unavailable"):

@@ -169,12 +169,12 @@ def load_federated_journal(
     if root.is_symlink() or not root.is_dir():
         raise JournalIntegrityError("OTel export state directory must be a real directory")
 
-    status_document = _load_status(root / STATUS_FILE_NAME)
-    local_id, written_at, status_peers = _status_index(status_document)
-    _fresh_age(captured_at, written_at, age_limit, "status snapshot")
-
     journal = PeerJournal(root)
     with journal.writer_lock("otel-export-snapshot"):
+        with journal.writer_root() as state_descriptor:
+            status_document = _load_status_at(state_descriptor)
+        local_id, written_at, status_peers = _status_index(status_document)
+        _fresh_age(captured_at, written_at, age_limit, "status snapshot")
         checkpoint = journal.verified_checkpoint()
         peer_ids = journal.peers()
         if len(peer_ids) < 2:
@@ -223,6 +223,7 @@ def load_federated_journal(
                     last_success_at=last_success,
                 )
             )
+        journal.check_writer_attached()
 
     return FederatedJournalSnapshot(
         local_id=local_id,
@@ -232,10 +233,10 @@ def load_federated_journal(
     )
 
 
-def _load_status(path: Path) -> Mapping[str, object]:
-    """Read one bounded regular status file as strict JSON."""
+def _load_status_at(state_descriptor: int) -> Mapping[str, object]:
+    """Read strict status beneath the writer's pinned state root."""
     try:
-        metadata = path.lstat()
+        metadata = os.stat(STATUS_FILE_NAME, dir_fd=state_descriptor, follow_symlinks=False)
     except OSError as exc:
         raise JournalIntegrityError(f"OTel export status snapshot is unavailable: {exc}") from None
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
@@ -244,8 +245,14 @@ def _load_status(path: Path) -> Mapping[str, object]:
         )
     if metadata.st_size > MAX_STATUS_BYTES:
         raise JournalIntegrityError("OTel export status snapshot exceeds the size bound")
+    return _decode_status(
+        _read_stable_status(Path(STATUS_FILE_NAME), state_descriptor=state_descriptor)
+    )
+
+
+def _decode_status(raw: bytes) -> Mapping[str, object]:
+    """Decode the OTel status contract after a bounded stable read."""
     try:
-        raw = _read_stable_status(path)
         document: object = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except _DuplicateStatusField as exc:
         raise JournalIntegrityError(f"OTel export status repeats field {str(exc)!r}") from None
@@ -258,10 +265,15 @@ def _load_status(path: Path) -> Mapping[str, object]:
     return cast("Mapping[str, object]", document)
 
 
-def _read_stable_status(path: Path) -> bytes:
+def _read_stable_status(path: Path, *, state_descriptor: int | None = None) -> bytes:
     """Read one bounded status snapshot through a non-following descriptor."""
     try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = (
+            os.open(path, flags)
+            if state_descriptor is None
+            else os.open(path.name, flags, dir_fd=state_descriptor)
+        )
     except OSError as exc:
         raise JournalIntegrityError(f"OTel export status snapshot is unavailable: {exc}") from None
     try:

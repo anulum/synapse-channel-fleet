@@ -10,6 +10,7 @@
 import json
 import os
 import stat
+from typing import Any
 
 import pytest
 
@@ -17,6 +18,7 @@ from synapse_fleet import sync_status as sync_status_module
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.sync_status import (
     MAX_STATUS_BYTES,
+    MAX_STATUS_PEERS,
     STATUS_FILE_NAME,
     PeerSyncStatus,
     SyncStatus,
@@ -283,3 +285,116 @@ def test_clock_skew_round_trips_through_the_snapshot(tmp_path):
     peers = snapshot["peers"]
     assert peers[0]["clock_skew_seconds"] == -1.25
     assert peers[1]["clock_skew_seconds"] is None
+
+
+def test_versioned_writer_generation_round_trip_and_invalid_field_refusal(tmp_path):
+    status = SyncStatus(
+        local_id="fleet-a",
+        written_at=1000.0,
+        writer_generation=(12, 34, "a" * 32),
+    )
+    write_status(tmp_path, status)
+    document = read_status(tmp_path)
+    assert document is not None
+    assert document["writer_generation"] == {
+        "version": 1,
+        "device": 12,
+        "inode": 34,
+        "marker": "a" * 32,
+    }
+
+    path = tmp_path / STATUS_FILE_NAME
+    for invalid in (None, {"version": 2, "device": 12, "inode": 34, "marker": "a" * 32}):
+        malformed = dict(document)
+        malformed["writer_generation"] = invalid
+        path.write_text(json.dumps(malformed), encoding="utf-8")
+        with pytest.raises(JournalIntegrityError, match="writer generation"):
+            read_status(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "generation",
+    [
+        {"version": True, "device": 12, "inode": 34, "marker": "a" * 32},
+        {"version": 1, "device": True, "inode": 34, "marker": "a" * 32},
+        {"version": 1, "device": -1, "inode": 34, "marker": "a" * 32},
+        {"version": 1, "device": 12, "inode": "34", "marker": "a" * 32},
+        {"version": 1, "device": 12, "inode": 34, "marker": "A" * 32},
+        {"version": 1, "device": 12, "inode": 34, "marker": "a" * 31},
+        {"version": 1, "device": 12, "inode": 34, "marker": 123},
+    ],
+)
+def test_reader_refuses_forged_writer_generation_on_disk(tmp_path, generation):
+    document = _snapshot().to_dict()
+    document["writer_generation"] = generation
+    path = tmp_path / STATUS_FILE_NAME
+    path.write_text(json.dumps(document), encoding="utf-8")
+    path.chmod(0o600)
+
+    with pytest.raises(JournalIntegrityError, match="writer generation"):
+        read_status(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "mutation, message",
+    [
+        ({"local_id": ""}, "local_id"),
+        ({"written_at": True}, "written_at"),
+        ({"peers": {}}, "peer array"),
+        ({"peers": [None]}, "must be an object"),
+        ({"peers": [{"peer_id": "", "cursor": 0, "consecutive_failures": 0}]}, "peer_id"),
+        ({"peers": [{"peer_id": "a", "cursor": True, "consecutive_failures": 0}]}, "cursor"),
+        ({"peers": [{"peer_id": "a", "cursor": 0, "consecutive_failures": -1}]}, "failure count"),
+        (
+            {"peers": [{"peer_id": "a", "cursor": 0, "consecutive_failures": 0, "last_error": 7}]},
+            "last_error",
+        ),
+        (
+            {
+                "peers": [
+                    {"peer_id": "a", "cursor": 0, "consecutive_failures": 0},
+                    {"peer_id": "a", "cursor": 1, "consecutive_failures": 0},
+                ]
+            },
+            "repeats peer",
+        ),
+    ],
+)
+def test_reader_refuses_invalid_status_fields_on_disk(tmp_path, mutation, message):
+    document = {"local_id": "fleet-a", "written_at": 1.0, "peers": []}
+    document.update(mutation)
+    path = tmp_path / STATUS_FILE_NAME
+    path.write_text(json.dumps(document), encoding="utf-8")
+    path.chmod(0o600)
+
+    with pytest.raises(JournalIntegrityError, match=message):
+        read_status(tmp_path)
+
+
+def test_reader_refuses_status_with_too_many_real_peer_rows(tmp_path):
+    document = {
+        "local_id": "fleet-a",
+        "written_at": 1.0,
+        "peers": [
+            {"peer_id": f"peer-{index}", "cursor": 0, "consecutive_failures": 0}
+            for index in range(MAX_STATUS_PEERS + 1)
+        ],
+    }
+    path = tmp_path / STATUS_FILE_NAME
+    path.write_text(json.dumps(document), encoding="utf-8")
+    path.chmod(0o600)
+
+    with pytest.raises(JournalIntegrityError, match="peer safety bound"):
+        read_status(tmp_path)
+
+
+def test_writer_refuses_invalid_python_caller_value_before_publication(tmp_path):
+    invalid_error: Any = tmp_path / "error.txt"
+    status = SyncStatus(
+        local_id="fleet-a",
+        written_at=1.0,
+        peers=[PeerSyncStatus(peer_id="peer-a", cursor=0, last_error=invalid_error)],
+    )
+    with pytest.raises(JournalIntegrityError, match="cannot encode"):
+        write_status(tmp_path, status)
+    assert not (tmp_path / STATUS_FILE_NAME).exists()
