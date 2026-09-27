@@ -9,7 +9,11 @@
 
 import json
 import os
+import signal
+import subprocess  # nosec B404
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from synapse_channel.core.journal import EventKind
@@ -17,10 +21,10 @@ from synapse_channel.core.persistence import StoredEvent
 
 from journal_test_support import manifest_path, segment_dir, segment_paths
 from synapse_fleet import journal_retention
-from synapse_fleet.journal_checkpoint import checkpoint_path
-from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_checkpoint import JournalCheckpoint, checkpoint_path
+from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
 from synapse_fleet.journal_lock import StateRootDetached
-from synapse_fleet.journal_manifest import SegmentManifest
+from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint, recover_prune
 from synapse_fleet.journal_retention_plan import (
@@ -30,10 +34,11 @@ from synapse_fleet.journal_retention_plan import (
     write_prune_plan,
 )
 from synapse_fleet.journal_segments import MANIFEST_FILE_NAME, read_manifest, write_manifest
+from synapse_fleet.journal_storage import replace_cursor
 from synapse_fleet.peer_journal import PeerJournal
 
 
-def _event(seq):
+def _event(seq: int) -> StoredEvent:
     return StoredEvent(
         seq,
         1000.0 + seq,
@@ -42,7 +47,7 @@ def _event(seq):
     )
 
 
-def _segmented_journal(tmp_path):
+def _segmented_journal(tmp_path: Path) -> tuple[Path, PeerJournal, JournalCheckpoint]:
     state = tmp_path / "state"
     journal = PeerJournal(
         state,
@@ -54,16 +59,41 @@ def _segmented_journal(tmp_path):
     return state, journal, checkpoint
 
 
-def _leave_source_transaction(tmp_path, monkeypatch):
+def _leave_source_transaction(tmp_path: Path) -> tuple[Path, PeerJournal, JournalCheckpoint]:
     state, journal, checkpoint = _segmented_journal(tmp_path)
-
-    def fail_manifest(_segment_dir, _manifest):
-        raise JournalIntegrityError("injected manifest refusal")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(journal_retention, "write_manifest", fail_manifest)
-        with pytest.raises(JournalIntegrityError, match="injected manifest refusal"):
-            prune_before_checkpoint(journal)
+    source = manifest_path(state).read_bytes()
+    child = """
+import sys
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.journal_retention import prune_before_checkpoint
+prune_before_checkpoint(PeerJournal(sys.argv[1]))
+"""
+    # strace delivers a real fatal signal before the second quarantine rename;
+    # it does not replace a syscall result or any production function.
+    crashed = subprocess.run(  # nosec B603
+        [
+            "strace",
+            "-qq",
+            "-e",
+            "trace=rename",
+            "-e",
+            "inject=rename:signal=SIGKILL:when=2",
+            sys.executable,
+            "-c",
+            child,
+            str(state),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15.0,
+        check=False,
+    )
+    assert crashed.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), crashed.stderr
+    assert "SIGKILL" in crashed.stderr
+    assert manifest_path(state).read_bytes() == source
+    peer_segments = segment_dir(state)
+    assert prune_plan_path(peer_segments).is_file()
+    assert list(prune_quarantine_path(peer_segments).iterdir())
     return state, journal, checkpoint
 
 
@@ -391,16 +421,54 @@ def test_leased_prune_root_swap_never_mutates_replacement(tmp_path, monkeypatch)
     assert not prune_plan_path(segment_dir(state)).exists()
 
 
-def test_prune_batches_a_large_checkpoint_prefix(tmp_path, monkeypatch):
-    state, journal, checkpoint = _segmented_journal(tmp_path)
-    monkeypatch.setattr(journal_retention, "MAX_PRUNE_PLAN_FILENAMES", 1)
-
-    report = prune_before_checkpoint(journal)[0]
-
-    assert report.segments_removed == 2
-    assert report.base_last_seq == checkpoint.peers["hub-b"].sealed_last_seq
+@pytest.mark.parametrize("leased", [False, True])
+def test_prune_batches_a_large_checkpoint_prefix(tmp_path: Path, leased: bool) -> None:
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    peer_segments = segment_dir(state)
+    peer_segments.mkdir(parents=True, mode=0o700)
+    peer_segments.parent.chmod(0o700)
+    records: list[SegmentRecord] = []
+    previous: str | None = None
+    count = journal_retention.MAX_PRUNE_PLAN_FILENAMES + 1
+    for seq in range(1, count + 1):
+        data, _last = encode_event_batch("hub-b", [_event(seq)], after_seq=seq - 1)
+        record = SegmentRecord.create(
+            ordinal=seq,
+            first_seq=seq,
+            last_seq=seq,
+            event_count=1,
+            data=data,
+            previous_chain_sha256=previous,
+        )
+        destination = peer_segments / record.filename
+        destination.write_bytes(data)
+        destination.chmod(0o400)
+        records.append(record)
+        previous = record.chain_sha256
+    write_manifest(
+        peer_segments,
+        SegmentManifest(peer_id="hub-b", next_ordinal=count + 1, segments=tuple(records)),
+    )
+    replace_cursor(state / "cursor" / "hub-b.cursor", "hub-b", count)
+    assert [event.seq for event in journal.read_events("hub-b")] == list(range(1, count + 1))
+    checkpoint = journal.create_checkpoint(clock=lambda: 10000.0)
+    assert len(segment_paths(state)) == count
+    if leased:
+        with journal.writer_lock("maintenance"):
+            report = prune_before_checkpoint(journal)[0]
+    else:
+        report = prune_before_checkpoint(journal)[0]
+    assert report.segments_removed == count
+    assert report.base_last_seq == checkpoint.peers["hub-b"].sealed_last_seq == count
     assert segment_paths(state) == []
     assert journal.verified_checkpoint() == checkpoint
+    assert not prune_plan_path(peer_segments).exists()
+    assert not prune_quarantine_path(peer_segments).exists()
+    restarted = PeerJournal(state)
+    assert restarted.verified_checkpoint() == checkpoint
+    assert restarted.append_events("hub-b", [_event(count + 1)]) == count + 1
+    assert [event.seq for event in restarted.read_events("hub-b")] == [count + 1]
 
 
 def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path):
@@ -439,23 +507,15 @@ def test_prune_refuses_corrupt_checkpoint_and_uncovered_peer(tmp_path):
         prune_before_checkpoint(journal)
 
 
-def test_source_manifest_failure_rolls_quarantined_segments_back(tmp_path, monkeypatch):
-    state, journal, checkpoint = _segmented_journal(tmp_path)
-    retained = segment_paths(state)
-
-    def fail_manifest(_segment_dir, _manifest):
-        raise JournalIntegrityError("injected manifest refusal")
-
-    monkeypatch.setattr(journal_retention, "write_manifest", fail_manifest)
-    with pytest.raises(JournalIntegrityError, match="injected manifest refusal"):
-        prune_before_checkpoint(journal)
-
+def test_sigkill_during_prune_rolls_quarantined_segments_back(tmp_path: Path) -> None:
+    state, journal, checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
-    assert prune_plan_path(peer_segments).exists()
-    assert len(list(prune_quarantine_path(peer_segments).iterdir())) == 2
     assert recover_prune(peer_segments, "hub-b") is True
-    assert segment_paths(state) == retained
+    assert len(segment_paths(state)) == 2
+    assert [event.seq for event in journal.read_events("hub-b")] == [1, 2]
     assert journal.verified_checkpoint() == checkpoint
+    assert not prune_plan_path(peer_segments).exists()
+    assert not prune_quarantine_path(peer_segments).exists()
 
 
 def test_target_manifest_failure_finishes_quarantine_cleanup(tmp_path, monkeypatch):
@@ -600,8 +660,8 @@ def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path)
         ("non-regular", "not a regular file"),
     ],
 )
-def test_source_transaction_corruption_fails_closed(tmp_path, monkeypatch, fault, match):
-    state, _journal, _checkpoint = _leave_source_transaction(tmp_path, monkeypatch)
+def test_source_transaction_corruption_fails_closed(tmp_path: Path, fault: str, match: str) -> None:
+    state, _journal, _checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
     quarantine = prune_quarantine_path(peer_segments)
     held = next(quarantine.iterdir())
@@ -652,8 +712,8 @@ def test_target_transaction_refuses_a_removed_file_outside_quarantine(tmp_path, 
         recover_prune(peer_segments, "hub-b")
 
 
-def test_recovery_refuses_manifest_outside_source_and_target_states(tmp_path, monkeypatch):
-    state, _journal, _checkpoint = _leave_source_transaction(tmp_path, monkeypatch)
+def test_recovery_refuses_manifest_outside_source_and_target_states(tmp_path: Path) -> None:
+    state, _journal, _checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
     source, _raw = read_manifest(peer_segments, "hub-b")
     third = SegmentManifest(

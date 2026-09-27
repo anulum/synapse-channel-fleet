@@ -32,6 +32,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "tests/test_{build_provenance_input,check_action_pins,"
             "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py"
         ),
+        "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         "pytest --cov --cov-fail-under=100",
         "--cov=tools --cov-branch --cov-fail-under=100",
         "tools/check_ci_contract.py",

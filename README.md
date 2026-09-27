@@ -114,6 +114,13 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest --cov
 ```
 
+Linux fault tests require `strace` and `libseccomp2` in addition to the Python
+development dependencies. On Debian or Ubuntu, install them with
+`sudo apt-get install --no-install-recommends strace libseccomp2`.
+The tests use actual process termination, file-size limits and kernel syscall
+restrictions; missing prerequisites fail the tests. Privileged ownership and
+bind-mount checks are separate owner-run proofs.
+
 ## CI and private build evidence
 
 Six least-privilege workflows independently own Python quality, the exact

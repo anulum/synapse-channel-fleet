@@ -71,6 +71,10 @@ jobs:
             tests/test_hook_python.py \
             tests/test_repack_sdist.py \
             --cov=tools --cov-branch --cov-fail-under=100
+      - name: Install native fault-test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes strace libseccomp2
       - name: Package tests with coverage gate
         run: pytest --cov --cov-fail-under=100
 

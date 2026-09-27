@@ -18,11 +18,10 @@ import subprocess  # nosec B404
 import sys
 import threading
 import time
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
-from synapse_fleet import journal_lock as journal_lock_module
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock, StateRootDetached
 from synapse_fleet.peer_journal import PeerJournal
 
@@ -126,6 +125,7 @@ def test_whole_root_swap_cannot_admit_second_writer(tmp_path):
     with StateDirectoryLock(state, "original") as held:
         with held.borrow_root() as descriptor:
             assert os.fstat(descriptor).st_ino == state.stat().st_ino
+            assert held.root_identity == (os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino)
         state.rename(retired)
         replacement.rename(state)
         with pytest.raises(JournalLockError, match="live writer"):
@@ -401,45 +401,127 @@ def test_lock_refuses_unwritable_state_directory(tmp_path):
         state.chmod(0o700)
 
 
-def test_short_metadata_write_releases_the_failed_lock(tmp_path, monkeypatch):
+def test_short_metadata_write_releases_the_failed_lock(tmp_path: Path) -> None:
     state = tmp_path / "state"
     PeerJournal(state)
-    original_write = journal_lock_module.os.write
-    calls = 0
+    child = """
+import resource
+import sys
+from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 
-    def short_first_write(file_descriptor, data):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            payload = bytes(data)
-            return original_write(file_descriptor, payload[: max(1, len(payload) // 2)])
-        return original_write(file_descriptor, data)
-
-    monkeypatch.setattr(journal_lock_module.os, "write", short_first_write)
-
-    with pytest.raises(JournalLockError, match="short lock metadata write"):
-        with StateDirectoryLock(state, "first"):
-            pytest.fail("short metadata write acquired the lock")
-
-    with StateDirectoryLock(state, "replacement"):
+original_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (1, original_limit[1]))
+try:
+    with StateDirectoryLock(sys.argv[1], "first"):
+        raise AssertionError("short metadata write acquired the lock")
+except JournalLockError as exc:
+    assert "short lock metadata write: 1/" in str(exc), str(exc)
+    print(exc)
+resource.setrlimit(resource.RLIMIT_FSIZE, original_limit)
+with StateDirectoryLock(sys.argv[1], "replacement"):
+    pass
+"""
+    failed = subprocess.run(  # nosec B603
+        [sys.executable, "-c", child, str(state)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10.0,
+    )
+    assert failed.returncode == 0, failed.stderr
+    assert "short lock metadata write: 1/" in failed.stdout
+    with StateDirectoryLock(state, "parent-replacement"):
         pass
 
 
-def test_contention_error_tolerates_unreadable_metadata(tmp_path, monkeypatch):
+@pytest.mark.parametrize("denied_syscall", ["read", "bind"])
+def test_writer_lock_refuses_kernel_denied_syscalls(tmp_path: Path, denied_syscall: str) -> None:
     state = tmp_path / "state"
     PeerJournal(state)
-    first = StateDirectoryLock(state, "first")
+    child = """
+import ctypes
+import errno
+import fcntl
+import os
+import sys
+from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 
-    def refuse_metadata(_descriptor, _limit):
-        raise OSError("metadata unavailable")
+class Comparison(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
 
-    with first:
-        monkeypatch.setattr(journal_lock_module.os, "read", refuse_metadata)
-        with pytest.raises(JournalLockError, match=r"live writer$"):
-            with StateDirectoryLock(state, "second"):
-                pytest.fail("second writer acquired the lock")
+native = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+native.seccomp_init.argtypes = [ctypes.c_uint32]
+native.seccomp_init.restype = ctypes.c_void_p
+native.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+native.seccomp_syscall_resolve_name.restype = ctypes.c_int
+native.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32,
+                                        ctypes.c_int, ctypes.c_uint, ctypes.POINTER(Comparison)]
+native.seccomp_rule_add_array.restype = ctypes.c_int
+native.seccomp_load.argtypes = [ctypes.c_void_p]
+native.seccomp_load.restype = ctypes.c_int
+native.seccomp_release.argtypes = [ctypes.c_void_p]
+context = native.seccomp_init(0x7fff0000)
+assert context
+try:
+    denied_syscall = sys.argv[2]
+    # The actual kernel filter denies metadata reads or identity-socket binding.
+    condition = Comparison(2, 4, 201, 0)
+    syscall = native.seccomp_syscall_resolve_name(denied_syscall.encode("ascii"))
+    assert syscall >= 0
+    count = 1 if denied_syscall == "read" else 0
+    error = errno.EIO if denied_syscall == "read" else errno.EACCES
+    assert native.seccomp_rule_add_array(context, 0x00050000 | error,
+                                         syscall, count, ctypes.byref(condition)) == 0
+    descriptor = os.open(sys.argv[1] + "/.synapse-fleet.writer.lock", os.O_RDWR)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert native.seccomp_load(context) == 0
+        if denied_syscall == "read":
+            try:
+                os.read(descriptor, 201)
+            except OSError as exc:
+                assert exc.errno == errno.EIO
+            else:
+                raise AssertionError("kernel did not enforce read denial")
+        try:
+            with StateDirectoryLock(sys.argv[1], "contender"):
+                raise AssertionError("second writer acquired the lock")
+        except JournalLockError as exc:
+            if denied_syscall == "read":
+                assert str(exc) == "state directory already has a live writer", str(exc)
+            else:
+                assert "cannot acquire" in str(exc) and "Permission denied" in str(exc), str(exc)
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
+    if denied_syscall == "read":
+        with StateDirectoryLock(sys.argv[1], "replacement"):
+            pass
+finally:
+    native.seccomp_release(context)
+"""
+    lock_path = state / ".synapse-fleet.writer.lock"
+    lock_path.write_text("original owner metadata", encoding="ascii")
+    lock_path.chmod(0o600)
+    denied = subprocess.run(  # nosec B603
+        [sys.executable, "-c", child, str(state), denied_syscall],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10.0,
+    )
+    assert denied.returncode == 0, denied.stderr
+    with StateDirectoryLock(state, "parent-replacement"):
+        pass
 
 
+# O_NOFOLLOW is an immutable capability of the supported POSIX runtime;
+# deleting the Python constant cannot reproduce an unsupported kernel.
+# The following real symlink refusal is the nearest supported-host behaviour.
+# Foreign ownership needs privileged provisioning, unavailable to this suite.
+# A retained owner-run proof exercises a real foreign-owned lock after open
+# on the unchanged production source; its byte-bound receipt is kept private.
 def test_writer_lock_refuses_symlink_without_altering_target(tmp_path):
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
@@ -476,37 +558,6 @@ def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path)
     with pytest.raises(JournalLockError, match="regular file"):
         with StateDirectoryLock(state, "daemon"):
             pytest.fail("writer lock accepted a FIFO")
-
-
-def test_writer_lock_fails_closed_without_nofollow_support(tmp_path, monkeypatch):
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    monkeypatch.delattr(journal_lock_module.os, "O_NOFOLLOW")
-
-    with pytest.raises(JournalLockError, match="no-follow"):
-        with StateDirectoryLock(state, "daemon"):
-            pytest.fail("writer lock opened without no-follow support")
-
-
-def test_writer_lock_refuses_descriptor_owned_by_another_user(tmp_path, monkeypatch):
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    original_fstat = journal_lock_module.os.fstat
-
-    def different_owner(descriptor):
-        metadata = original_fstat(descriptor)
-        return SimpleNamespace(
-            st_dev=metadata.st_dev,
-            st_ino=metadata.st_ino,
-            st_mode=metadata.st_mode,
-            st_nlink=metadata.st_nlink,
-            st_uid=metadata.st_uid + 1,
-        )
-
-    monkeypatch.setattr(journal_lock_module.os, "fstat", different_owner)
-    with pytest.raises(JournalLockError, match="effective.user"):
-        with StateDirectoryLock(state, "daemon"):
-            pytest.fail("writer lock accepted a foreign-owned descriptor")
 
 
 def test_unentered_lock_exit_is_a_no_op(tmp_path):
