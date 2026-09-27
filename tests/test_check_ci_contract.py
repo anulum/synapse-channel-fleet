@@ -102,6 +102,12 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
+            "mypy --strict tests/test_journal_lock.py",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
             "true",
             "missing required command",

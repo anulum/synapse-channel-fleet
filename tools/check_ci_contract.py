@@ -27,6 +27,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ruff check src tests tools",
         "ruff format --check src tests tools",
         "mypy",
+        "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
         (
             "mypy --strict tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"

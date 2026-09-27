@@ -73,6 +73,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:tools|tests)/.*\.py$
+      - id: mypy-journal-tests
+        name: strict mypy over the journal lock and retention tests
+        entry: >-
+          python tools/hook_python.py -m mypy --strict
+          tests/test_journal_lock.py tests/test_journal_retention.py
+        language: system
+        pass_filenames: false
+        files: ^tests/test_journal_(lock|retention)\.py$
       - id: ci-contract
         name: workflow contract matches the declared CI surface
         entry: python tools/hook_python.py tools/check_ci_contract.py .
