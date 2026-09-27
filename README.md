@@ -119,8 +119,19 @@ Linux fault tests require `strace` and `libseccomp2` in addition to the Python
 development dependencies. On Debian or Ubuntu, install them with
 `sudo apt-get install --no-install-recommends strace libseccomp2`.
 The tests use actual process termination, file-size limits and kernel syscall
-restrictions; missing prerequisites fail the tests. Privileged ownership and
-bind-mount checks are separate owner-run proofs.
+restrictions; missing prerequisites fail the tests. The foreign-owner regression
+also requires an accessible Docker daemon and this cached immutable image:
+
+```bash
+docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+```
+
+It creates the foreign-owned lock only in a disposable private container tmpfs,
+drops to the test runner's UID before exercising `PeerJournal.writer_lock`, and
+mounts source and installed dependencies read-only. It needs no writable host
+mount, host account change or privileged container. Run it as a non-root user;
+missing prerequisites fail rather than skip. Bind-mount checks remain separate
+owner-run proofs.
 
 ## CI and private build evidence
 

@@ -34,6 +34,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
+        (
+            "docker pull python@sha256:"
+            "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+        ),
         "pytest --cov --cov-fail-under=100",
         "--cov=tools --cov-branch --cov-fail-under=100",
         "tools/check_ci_contract.py",

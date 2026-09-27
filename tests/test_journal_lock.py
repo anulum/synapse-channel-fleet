@@ -7,20 +7,25 @@
 # SYNAPSE Fleet — state-directory writer-lock tests
 """Prove live contention, process-death recovery, and owner-only metadata."""
 
+import base64
 import errno
 import fcntl
 import hashlib
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess  # nosec B404
 import sys
+import sysconfig
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
+from coverage import Coverage, CoverageData
 
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock, StateRootDetached
 from synapse_fleet.peer_journal import PeerJournal
@@ -160,6 +165,90 @@ def test_aba_swap_never_admits_two_writer_contexts(tmp_path: Path) -> None:
                 pytest.fail("ABA swap admitted a second live writer")
 
 
+@pytest.mark.parametrize("replace_parent", [False, True])
+def test_writer_admission_refuses_an_independent_process_root_replacement(
+    tmp_path: Path, replace_parent: bool
+) -> None:
+    """A real path replacement during metadata sync refuses admission and frees the lease."""
+    parent = tmp_path / "parent"
+    state = parent / "state"
+    replacement_parent = tmp_path / "replacement-parent"
+    replacement = replacement_parent / "state"
+    retired = tmp_path / "retired"
+    PeerJournal(state)
+    PeerJournal(replacement)
+    sentinel = replacement / "sentinel"
+    sentinel.write_bytes(b"replacement untouched")
+    trace = tmp_path / "admission.trace"
+    child = """
+import sys
+from synapse_fleet.journal_lock import StateDirectoryLock, StateRootDetached
+
+try:
+    with StateDirectoryLock(sys.argv[1], "admission-child"):
+        raise AssertionError("changed root was admitted")
+except StateRootDetached as exc:
+    assert str(exc) == "state root changed during writer admission", str(exc)
+    print(exc)
+"""
+    # Only delay the real fsync; the parent changes actual filesystem identities.
+    process = subprocess.Popen(
+        [
+            "strace",
+            "-qq",
+            "-o",
+            str(trace),
+            "-e",
+            "trace=fsync",
+            "-e",
+            "inject=fsync:delay_enter=3s:when=1",
+            sys.executable,
+            "-c",
+            child,
+            str(state),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        lock_path = state / ".synapse-fleet.writer.lock"
+        deadline = time.monotonic() + 10
+        while True:
+            assert process.poll() is None, "admission child exited before metadata was written"
+            try:
+                metadata = json.loads(lock_path.read_bytes())
+            except (FileNotFoundError, json.JSONDecodeError):
+                assert time.monotonic() < deadline, "lock metadata was not written"
+                time.sleep(0.01)
+                continue
+            assert metadata["owner"] == "admission-child"
+            break
+        if replace_parent:
+            parent.rename(retired)
+            replacement_parent.rename(parent)
+            original_state = retired / "state"
+        else:
+            state.rename(retired)
+            replacement.rename(state)
+            original_state = retired
+        stdout, stderr = process.communicate(timeout=15)
+        assert process.returncode == 0, stderr
+        assert "state root changed during writer admission" in stdout
+        assert "DELAYED" in trace.read_text()
+        assert not (state / ".synapse-fleet.writer.lock").exists()
+        assert (state / "sentinel").read_bytes() == b"replacement untouched"
+        with StateDirectoryLock(state, "replacement-writer") as held:
+            held.check_attached()
+        with StateDirectoryLock(original_state, "retired-writer") as held:
+            held.check_attached()
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate(timeout=5)
+
+
 def test_distinct_state_roots_under_one_parent_can_write_together(tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -200,52 +289,138 @@ def test_exec_child_does_not_keep_identity_mutex_after_parent_release(tmp_path: 
         child.wait(timeout=5.0)
 
 
-def test_sigkill_parent_frees_identity_mutex_while_exec_child_lives(tmp_path: Path) -> None:
+@pytest.mark.parametrize("interrupt_during_spawn", [False, True])
+def test_sigkill_parent_frees_identity_mutex_while_exec_child_lives(
+    tmp_path: Path, interrupt_during_spawn: bool
+) -> None:
+    """An owned subreaper proves parent death frees the lock and reaps its exec child."""
     state = tmp_path / "state"
     PeerJournal(state)
     marker = tmp_path / "child-pid"
-    parent_script = """
+    supervisor_script = r'''
+import ctypes
+import json
+import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 from synapse_fleet.journal_lock import StateDirectoryLock
 
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.prctl(36, 1, 0, 0, 0) == 0, ctypes.get_errno()  # PR_SET_CHILD_SUBREAPER
+
+def interrupted(signum, frame):
+    """Turn supervisor timeout or termination into bounded descendant cleanup."""
+    raise TimeoutError("owned supervisor interrupted")
+
+signal.signal(signal.SIGTERM, interrupted)
+signal.signal(signal.SIGALRM, interrupted)
+signal.alarm(20)
+parent_script = """
+import subprocess
+import sys
+import time
+from pathlib import Path
+from synapse_fleet.journal_lock import StateDirectoryLock
 with StateDirectoryLock(sys.argv[1], "parent"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False)
     Path(sys.argv[2]).write_text(str(child.pid), encoding="ascii")
     time.sleep(30)
 """
-    parent = subprocess.Popen(  # nosec B603
-        [sys.executable, "-c", parent_script, str(state), str(marker)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
+marker = Path(sys.argv[2])
+parent = None
+child_pid = None
+try:
+    parent = subprocess.Popen(
+        [sys.executable, "-c", parent_script, sys.argv[1], sys.argv[2]],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    child_pid = None
-    try:
-        deadline = time.monotonic() + 10.0
-        while not marker.exists() and parent.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-        if not marker.exists():
-            _stdout, stderr = parent.communicate(timeout=5.0)
-            pytest.fail(f"parent did not acquire lock and spawn child: {stderr}")
-        child_pid = int(marker.read_text(encoding="ascii"))
-        os.kill(child_pid, 0)
-        parent.kill()
-        parent.wait(timeout=5.0)
-        os.kill(child_pid, 0)
-        with StateDirectoryLock(state, "replacement"):
-            os.kill(child_pid, 0)
-    finally:
+    deadline = time.monotonic() + 10
+    while not marker.exists():
+        assert parent.poll() is None, "parent exited before spawning its child"
+        assert time.monotonic() < deadline, "parent did not spawn its child"
+        time.sleep(0.005)
+    child_pid = int(marker.read_text(encoding="ascii"))
+    os.kill(child_pid, 0)
+    parent.kill()
+    assert parent.wait(timeout=5) == -signal.SIGKILL
+    assert os.waitpid(child_pid, os.WNOHANG) == (0, 0), "exec child was not live/adopted"
+    with StateDirectoryLock(sys.argv[1], "replacement"):
+        assert os.waitpid(child_pid, os.WNOHANG) == (0, 0)
+    os.kill(child_pid, signal.SIGKILL)
+    deadline = time.monotonic() + 5
+    while True:
+        waited, status = os.waitpid(child_pid, os.WNOHANG)
+        if waited:
+            assert waited == child_pid and os.waitstatus_to_exitcode(status) == -signal.SIGKILL
+            break
+        assert time.monotonic() < deadline, "exec child did not terminate"
+        time.sleep(0.005)
+    print(json.dumps({"parent": parent.pid, "child": child_pid, "reaped": True}))
+finally:
+    signal.alarm(0)
+    if parent is not None:
         if parent.poll() is None:
             parent.kill()
-            parent.wait(timeout=5.0)
-        if child_pid is not None:
+        parent.wait(timeout=5)
+    # Also covers interrupted Popen before assignment and a failed marker write.
+    # Only this supervisor's actual children are eligible for termination/reaping.
+    children = Path(f"/proc/self/task/{os.getpid()}/children")
+    deadline = time.monotonic() + 5
+    while True:
+        owned = [int(pid) for pid in children.read_text().split()]
+        if not owned:
+            break
+        for pid in owned:
             try:
-                os.kill(child_pid, 9)
+                os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+        assert time.monotonic() < deadline, "owned descendant cleanup did not finish"
+        time.sleep(0.005)
+    print(json.dumps({"cleanup_complete": True}), flush=True)
+'''
+    supervisor = subprocess.Popen(  # nosec B603
+        [sys.executable, "-c", supervisor_script, str(state), str(marker)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        if interrupt_during_spawn:
+            children = Path(f"/proc/{supervisor.pid}/task/{supervisor.pid}/children")
+            deadline = time.monotonic() + 10
+            while not children.exists() or not children.read_text().strip():
+                assert supervisor.poll() is None, "supervisor exited before parent creation"
+                assert time.monotonic() < deadline, "supervisor did not create its parent"
+                time.sleep(0.0001)
+            supervisor.terminate()
+        stdout, stderr = supervisor.communicate(timeout=25)
+        results = [json.loads(line) for line in stdout.splitlines()]
+        assert results[-1] == {"cleanup_complete": True}
+        if interrupt_during_spawn:
+            assert supervisor.returncode == 1, stderr
+            assert "owned supervisor interrupted" in stderr
+        else:
+            assert supervisor.returncode == 0, stderr
+            assert not stderr, stderr
+            assert results[0]["child"] == int(marker.read_text(encoding="ascii"))
+            assert results[0]["reaped"] is True
+    finally:
+        if supervisor.poll() is None:
+            supervisor.terminate()
+            try:
+                supervisor.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(supervisor.pid, signal.SIGKILL)
+                supervisor.communicate(timeout=5)
 
 
 def test_old_root_local_flock_refuses_new_binary_admission(tmp_path: Path) -> None:
@@ -566,3 +741,145 @@ def test_unentered_lock_exit_is_a_no_op(tmp_path: Path) -> None:
     lock = StateDirectoryLock(state, "daemon")
 
     assert lock.__exit__(None, None, None) is False
+
+
+def test_public_writer_lock_refuses_real_foreign_owner_in_private_container() -> None:
+    """Reject a real foreign UID and persist genuine container coverage without host writes."""
+    image = "python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+    source = Path(__file__).resolve().parents[1] / "src"
+    packages = Path(sysconfig.get_paths()["purelib"]).resolve()
+    owner_uid, owner_gid = os.geteuid(), os.getegid()
+    assert owner_uid > 0, "the fixture requires an ordinary non-root test runner"
+    name = "fleet-journal-foreign-" + uuid.uuid4().hex
+    script = r"""
+import base64
+import hashlib
+import importlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+uid, gid = int(sys.argv[1]), int(sys.argv[2])
+state = Path("/proof/state")
+state.mkdir(mode=0o700)
+lock = state / ".synapse-fleet.writer.lock"
+lock.write_bytes(b"foreign owner sentinel")
+lock.chmod(0o666)
+before = lock.stat()
+assert before.st_uid == 0 and before.st_nlink == 1 and stat.S_ISREG(before.st_mode)
+os.chown(state, uid, gid)
+os.setgroups([])
+os.setgid(gid)
+os.setuid(uid)
+assert os.geteuid() == uid and uid != 0
+importlib.invalidate_caches()
+from coverage import Coverage
+coverage = Coverage(data_file="/proof/coverage", branch=True, source=["synapse_fleet.journal_lock"])
+coverage.start()
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.journal_lock import JournalLockError
+journal = PeerJournal(state)
+try:
+    with journal.writer_lock("real-foreign-owner"):
+        raise AssertionError("foreign owner admitted")
+except JournalLockError as exc:
+    assert "not owned by the effective user" in str(exc), str(exc)
+assert lock.read_bytes() == b"foreign owner sentinel"
+assert lock.stat().st_uid == 0
+assert stat.S_IMODE(lock.stat().st_mode) == 0o666
+# Same public writer succeeds after the ordinary user removes its own directory entry.
+lock.unlink()
+with journal.writer_lock("after-foreign-refusal") as held:
+    held.check_attached()
+assert lock.stat().st_uid == uid
+coverage.stop()
+source = Path(sys.argv[3]) / "synapse_fleet/journal_lock.py"
+print(json.dumps({"result": "FOREIGN_OWNER_PUBLIC_PASS", "euid": uid,
+                  "foreign_uid": before.st_uid,
+                  "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                  "coverage": base64.b64encode(coverage.get_data().dumps()).decode("ascii")}))
+"""
+    process = subprocess.Popen(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull",
+            "never",
+            "--name",
+            name,
+            "--network",
+            "none",
+            "--read-only",
+            "--pids-limit",
+            "32",
+            "--memory",
+            "256m",
+            "--tmpfs",
+            "/proof:rw,noexec,nosuid,size=32m",
+            "--cap-drop",
+            "ALL",
+            "--cap-add",
+            "CHOWN",
+            "--cap-add",
+            "SETUID",
+            "--cap-add",
+            "SETGID",
+            "--security-opt",
+            "no-new-privileges",
+            "--env",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "--env",
+            "COVERAGE_CORE=pytrace",
+            "--env",
+            f"PYTHONPATH={source}:{packages}",
+            "--mount",
+            f"type=bind,src={source},dst={source},readonly",
+            "--mount",
+            f"type=bind,src={packages},dst={packages},readonly",
+            "-i",
+            image,
+            "python",
+            "-",
+            str(owner_uid),
+            str(owner_gid),
+            str(source),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = process.communicate(script, timeout=60)
+        assert process.returncode == 0, stderr
+        assert not stderr, stderr
+        result = json.loads(stdout)
+        assert result["result"] == "FOREIGN_OWNER_PUBLIC_PASS"
+        assert result["euid"] == owner_uid and result["foreign_uid"] == 0
+        assert (
+            result["source_sha256"]
+            == hashlib.sha256((source / "synapse_fleet/journal_lock.py").read_bytes()).hexdigest()
+        )
+        active = Coverage.current()
+        if active is not None:
+            data = CoverageData(basename=active.config.data_file + ".foreign-" + name)
+            data.loads(base64.b64decode(result["coverage"], validate=True))
+            assert set(data.measured_files()) == {str(source / "synapse_fleet/journal_lock.py")}
+            data.write()
+    finally:
+        try:
+            cleanup = subprocess.run(
+                ["docker", "rm", "--force", name],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.communicate(timeout=5)
+        assert cleanup.returncode == 0 or "No such container" in cleanup.stderr, cleanup.stderr
