@@ -866,10 +866,16 @@ print(json.dumps({"result": "FOREIGN_OWNER_PUBLIC_PASS", "euid": uid,
         )
         active = Coverage.current()
         if active is not None:
-            data = CoverageData(basename=active.config.data_file + ".foreign-" + name)
-            data.loads(base64.b64decode(result["coverage"], validate=True))
-            assert set(data.measured_files()) == {str(source / "synapse_fleet/journal_lock.py")}
-            data.write()
+            child_source = str(source / "synapse_fleet/journal_lock.py")
+            child_data = CoverageData(no_disk=True)
+            child_data.loads(base64.b64decode(result["coverage"], validate=True))
+            assert set(child_data.measured_files()) == {child_source}
+            installed_module = sys.modules[StateDirectoryLock.__module__].__file__
+            assert installed_module is not None
+            measured_source = str(Path(installed_module).resolve())
+            arcs = child_data.arcs(child_source)
+            assert arcs is not None
+            active.get_data().add_arcs({measured_source: arcs})
     finally:
         try:
             cleanup = subprocess.run(

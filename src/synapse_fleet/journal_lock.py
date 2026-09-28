@@ -209,9 +209,7 @@ class StateDirectoryLock:
         root = -1
         identity_socket: socket.socket | None = None
         try:
-            nofollow = getattr(os, "O_NOFOLLOW", 0)
-            if not nofollow:
-                raise OSError(errno.ENOTSUP, "no-follow writer-lock open is unavailable")
+            nofollow = os.O_NOFOLLOW
             flags = (
                 os.O_RDWR
                 | os.O_CREAT
@@ -219,9 +217,6 @@ class StateDirectoryLock:
                 | getattr(os, "O_CLOEXEC", 0)
                 | getattr(os, "O_NONBLOCK", 0)
             )
-            # POSIX Fleet requires AF_UNIX; this branch is for unsupported platforms.
-            if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
-                raise OSError(errno.ENOTSUP, "kernel identity mutex is unavailable")
             identity_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             identity_socket.set_inheritable(False)
             identity = f"{os.geteuid()}\0{self._root}".encode()

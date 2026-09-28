@@ -7,7 +7,10 @@
 # SYNAPSE Fleet — tests for the doctor health checks
 """Diagnosis over injected probes, real journal/store files."""
 
+import asyncio
 import json
+import ssl
+import subprocess  # nosec B404
 
 import pytest
 from synapse_channel.core.federation import FederationPeer
@@ -394,6 +397,54 @@ async def test_default_tls_prober_reads_live_certificate():
         expiry = await default_tls_prober("portal.remanentia.com", 443)
     except (OSError, socket.gaierror):
         pytest.skip("no network to the live portal endpoint")
+    assert expiry is not None and expiry > 0
+
+
+async def test_default_tls_prober_reads_a_local_trusted_certificate(tmp_path, monkeypatch):
+    """Exercise the default prober through a real loopback TLS handshake."""
+    certificate = tmp_path / "doctor.pem"
+    key = tmp_path / "doctor.key"
+    subprocess.run(  # nosec B603 B607 -- fixed test-only command
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certificate),
+            "-days",
+            "2",
+            "-nodes",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(certificate, key)
+    client_context = ssl.create_default_context(cafile=str(certificate))
+    monkeypatch.setattr(doctor.ssl, "create_default_context", lambda: client_context)
+
+    async def close_connection(_reader, writer):
+        writer.close()
+        await writer.wait_closed()
+
+    server = await asyncio.start_server(close_connection, "127.0.0.1", 0, ssl=server_context)
+    try:
+        port = server.sockets[0].getsockname()[1]
+        expiry = await default_tls_prober("127.0.0.1", port)
+    finally:
+        server.close()
+        await server.wait_closed()
+
     assert expiry is not None and expiry > 0
 
 
