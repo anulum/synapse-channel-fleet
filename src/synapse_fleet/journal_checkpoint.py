@@ -176,6 +176,13 @@ def _task_id(event: HubEvent) -> str:
     return str(event.payload.get("task_id", "")).strip()
 
 
+def _pool_alias(event: HubEvent) -> str:
+    """Return an advertisement's alias, or ``""`` for a malformed row (kept per hub)."""
+    advert = event.payload.get("advert")
+    alias = advert.get("pool_alias") if isinstance(advert, Mapping) else None
+    return alias if isinstance(alias, str) else ""
+
+
 def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     """Reduce a full event union to the exact anchors needed for future folds.
 
@@ -189,14 +196,16 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     tuple[HubEvent, ...]
         The latest board snapshot per hub/task plus its available causal-parent
         closure, every grow-only progress event, the latest claim-or-release
-        event per task, and every event kind unknown to this pinned Core, in
-        deterministic order. Unknown events stay opaque until an upgraded Core
+        event per task, the latest pool advertisement per hub/alias (each is a
+        full snapshot of that pool), and every event kind unknown to this pinned
+        Core, in deterministic order. Unknown events stay opaque until an upgraded Core
         can interpret or safely compact them.
     """
     merged = merge_event_logs(events)
     board_events: dict[tuple[str, int], HubEvent] = {}
     board_heads: dict[tuple[str, str], HubEvent] = {}
     claims: dict[str, HubEvent] = {}
+    adverts: dict[tuple[str, str], HubEvent] = {}
     progress: list[HubEvent] = []
     opaque: list[HubEvent] = []
     for event in merged:
@@ -214,6 +223,8 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
             progress.append(event)
         elif event.kind in _CLAIM_KINDS and task_id:
             claims[task_id] = event
+        elif event.kind == EventKind.ENTITLEMENT_ADVERT:
+            adverts[(event.hub_id, _pool_alias(event))] = event
 
     retained_board = {event.identity: event for event in board_heads.values()}
     pending = list(retained_board.values())
@@ -235,7 +246,9 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
             f"opaque-anchor limit {MAX_OPAQUE_ANCHORS}; upgrade Fleet's pinned Core "
             "before checkpointing or pruning this peer journal"
         )
-    return merge_event_logs(retained_board.values(), progress, claims.values(), opaque)
+    return merge_event_logs(
+        retained_board.values(), progress, claims.values(), adverts.values(), opaque
+    )
 
 
 def _verify_minimal(anchors: tuple[HubEvent, ...]) -> None:

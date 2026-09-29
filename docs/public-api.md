@@ -41,6 +41,40 @@ Every callable, class, and exception above carries a NumPy-style runtime
 docstring. The package-root facade loads the real owning module lazily so metadata
 and diagnostic compatibility checks remain importable under the declared N-1 Core.
 
+## Advertised pools (advisory)
+
+`synapse-fleet pools --state-dir STATE [--project P] [--capability C]
+[--resource-kind K] [--unit U] [--max-age SECONDS] [--json]` ranks the compute
+pools that peer hub owners advertise. It reads the local mirror only.
+
+A hub owner opts in per pool with Core's `synapse entitlements advertise` (Core
+0.99.33 or later). The hub journals a redacted, audit-only `entitlement_advert`
+row, which carries an alias, the unit, capabilities and eligibility, and per
+window an opaque reference, the end time and a remaining-balance bucket. It
+never carries ids, labels, credentials or amounts. Fleet mirrors that row like
+any other event.
+
+The command:
+- validates each row with Core's `validate_advert` and lists a malformed row
+  under `rejected`;
+- keeps the latest advertisement per (peer hub, alias), because each is a full
+  snapshot of that pool;
+- excludes an alias advertised by two hubs as `conflicting_authority` and lists
+  it under `conflicts`;
+- marks an advertisement whose `as_of` is older than `--max-age` (default one
+  day) as `stale` and excludes it, but still shows it;
+- lists the current, non-depleted windows that pass every filter as
+  `candidates`, soonest `ends_at` first, then by bucket (`>50%`, `10-50%`,
+  `<10%`, `unknown`);
+- lists every other window with its reasons: `conflicting_authority`,
+  `account_unusable`, `stale`, `project_not_eligible`, `capability_missing`,
+  `resource_kind_mismatch`, `unit_mismatch`, `not_current`, `depleted`.
+
+The result is advisory: it never grants, reserves or spends anything. A
+checkpoint keeps the latest advertisement per hub and alias, so pruning the
+mirror does not lose it. The command exits `1` when the mirror fails
+verification and `2` for a non-positive `--max-age`.
+
 ## Observed peer status
 
 ### Optional Studio export

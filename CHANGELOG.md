@@ -28,6 +28,22 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- **`synapse-fleet pools` ranks peer hubs' advertised compute pools (F03
+  option A).** It reads the redacted `entitlement_advert` rows owners publish
+  with Core's `synapse entitlements advertise` from the local mirror only.
+  - Each row is validated with Core's `validate_advert`; a malformed one is
+    reported, never used.
+  - The latest advertisement per (peer, alias) wins, and an alias two hubs
+    claim is excluded as conflicting authority.
+  - Stale advertisements are shown with a `stale` reason, never dropped.
+  - Candidates are ordered by expiry, then remaining-balance bucket. Every
+    other window carries explicit exclusion reasons, and project, capability,
+    resource-kind and unit filters apply.
+  - The output is advisory only. Checkpoints retain the latest advertisement
+    per hub and alias, so a prune does not lose it.
+  - Capability `fleet-pool-advice`; Core symbols
+    `entitlement_advert.validate_advert` and `EntitlementAdvertError`.
+
 - **A follower can prove its id with an identity key
   (F06-PROXY-FOLLOWER-IDENTITY).** The versioned config gains an optional root
   `identity` object: `key_file` (an owner-only Ed25519 PEM, a path or

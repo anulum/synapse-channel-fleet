@@ -78,6 +78,12 @@ from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_tls_prober_from_pem
+from synapse_fleet.pool_adverts import (
+    advise_pools,
+    fold_pool_adverts,
+    mirrored_events,
+    render_pool_advice,
+)
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
@@ -568,6 +574,45 @@ def _run_observed(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_pools(args: argparse.Namespace) -> int:
+    """Rank advertised pools from the local mirror (F03 option A).
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed ``pools`` command arguments.
+
+    Returns
+    -------
+    int
+        ``0`` after rendering, ``1`` when journal integrity prevents a trustworthy
+        view, or ``2`` for an invalid ``--max-age``.
+    """
+    try:
+        fold = fold_pool_adverts(mirrored_events(args.state_dir))
+    except (JournalIntegrityError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    try:
+        advice = advise_pools(
+            fold,
+            now=time.time(),
+            project=args.project,
+            capability=args.capability,
+            resource_kind=args.resource_kind,
+            unit=args.unit,
+            max_age_seconds=args.max_age,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(advice.to_dict(), sort_keys=True))
+    else:
+        sys.stdout.write(render_pool_advice(advice))
+    return 0
+
+
 def _run_health(args: argparse.Namespace) -> int:
     """Render content-minimized health from the local retained mirrors."""
     if not args.config:
@@ -679,6 +724,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_health(args)
     if args.command == "maintenance":
         return run_maintenance_command(args, live_probe=_maintenance_probe)
+    if args.command == "pools":
+        return _run_pools(args)
     if args.command == "observed":
         return _run_observed(args)
     if args.command == "otel":

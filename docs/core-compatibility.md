@@ -122,6 +122,9 @@ Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:
   `peer_identity.load_peer_registration_signer` and
   `identity_keys.IdentityKeyError`). The proxy and packaged tests prove the
   follower is served only under the granted key.
+- **Pool advice.** Fleet's `pools` command validates mirrored
+  `entitlement_advert` rows with `entitlement_advert.validate_advert`
+  (capability `fleet-pool-advice`), the same schema check the hub applies.
 - **Unchanged:** every other consumed symbol, the wire version (5), the
   federation-store version (1) and Core's base dependencies.
 

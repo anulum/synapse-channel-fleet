@@ -656,18 +656,31 @@ def _raw_checkpoint(anchors):
 
 def test_opaque_anchors_a_newer_core_knows_survive_the_pin_upgrade():
     """A checkpoint from a Core that did not know these kinds still verifies and compacts."""
-    upgraded = [
-        _hub_event("hub-a", 5, 50.0, EventKind.IDENTITY_ENROLLMENT, outcome="applied"),
-        _hub_event("hub-a", 6, 60.0, EventKind.ENTITLEMENT_ADVERT, advertiser="OPS/owner"),
-    ]
-    old = _raw_checkpoint((*checkpoint_anchors(_prefix_events()), *upgraded))
+    enrolment = _hub_event("hub-a", 5, 50.0, EventKind.IDENTITY_ENROLLMENT, outcome="applied")
+    older = _hub_event("hub-a", 6, 60.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"})
+    newer = _hub_event("hub-a", 7, 70.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"})
+    old = _raw_checkpoint((*checkpoint_anchors(_prefix_events()), enrolment, older, newer))
     assert checkpoint_anchors(old.anchors) != old.anchors  # the strict equality refused this
 
     assert decode_checkpoint(old.to_bytes()) == old
     compacted = JournalCheckpoint.create(
         created_at=200.0, peers=dict(old.peers), events=old.anchors
     )
-    assert not {e.identity for e in upgraded} & {e.identity for e in compacted.anchors}
+    kept = {event.identity for event in compacted.anchors}
+    assert newer.identity in kept
+    assert not {enrolment.identity, older.identity} & kept
+
+
+def test_the_latest_advertisement_per_hub_and_alias_is_retained():
+    adverts = [
+        _hub_event("hub-a", 1, 1.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"}),
+        _hub_event("hub-a", 2, 2.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "b"}),
+        _hub_event("hub-a", 3, 3.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"}),
+        _hub_event("hub-b", 1, 1.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"}),
+        _hub_event("hub-b", 2, 2.0, EventKind.ENTITLEMENT_ADVERT, advert="malformed"),
+    ]
+    kept = [(event.hub_id, event.seq) for event in checkpoint_anchors(adverts)]
+    assert sorted(kept) == [("hub-a", 2), ("hub-a", 3), ("hub-b", 1), ("hub-b", 2)]
 
 
 def test_a_surplus_folded_or_unbounded_anchor_is_still_refused():

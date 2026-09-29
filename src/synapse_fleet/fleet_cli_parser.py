@@ -200,6 +200,23 @@ def build_parser() -> argparse.ArgumentParser:
     observed.add_argument("--export-file", help="atomic Studio export outside the state directory")
     observed.add_argument("--source-id", help="stable label required with --export-file")
 
+    pools = commands.add_parser(
+        "pools",
+        help="rank peer hubs' advertised compute pools from the local mirror (advisory)",
+    )
+    pools.add_argument("--state-dir", required=True, help="daemon state directory")
+    pools.add_argument("--project", help="only pools whose owner lists this project")
+    pools.add_argument("--capability", help="only pools offering this capability")
+    pools.add_argument("--resource-kind", help="only pools of this resource kind")
+    pools.add_argument("--unit", help="only pools accounted in this unit")
+    pools.add_argument(
+        "--max-age",
+        type=float,
+        default=86_400.0,
+        help="seconds after which an advertisement is stale (default: 86400)",
+    )
+    pools.add_argument("--json", action="store_true", help="raw JSON output")
+
     federation = commands.add_parser(
         "federation", help="key/certificate lifecycle for the federation store"
     )
