@@ -114,6 +114,14 @@ defaults and tune from status evidence. Increasing concurrency raises open
 connections and file-system pressure. Increasing budgets improves backlog
 throughput but lengthens one cycle's worst-case completion time.
 
+`sync run --once` replays the journal, runs one cycle, writes the status
+snapshot and exits `0`. A peer that could not be reached still counts as a
+completed cycle: the failure is recorded in that peer's status
+(`consecutive_failures`, `last_error`), where a partition drill expects it. The
+exit code is `2` only for configuration, licence, trust, credential or journal
+errors. Read peer health from `sync status --json` or `health`, not from the
+exit code.
+
 Version-1 Fleet JSON supplies `interval` and `limit` per peer; see
 [Versioned Fleet configuration](fleet-configuration.md). The legacy CLI still
 applies one `--interval` and page `--limit` to every listed peer, but it now
