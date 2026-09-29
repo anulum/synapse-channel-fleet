@@ -13,6 +13,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- `synapse-fleet doctor --config` shows each configured peer hub's cross-hub
+  forward backlog, read from Core `/health` (Core 0.99.30 or later with
+  `--metrics`). The new per-peer `health` block names the owner-only metrics
+  token file.
+  - The probe reuses the peer's pinned certificate and client identity.
+  - The doctor warns when the oldest waiting forward is older than
+    `--max-forward-backlog-age` (default 300 s), when the probe fails, and when
+    the peer's Core predates the field.
+  - JSON adds `forward_backlog` and `forward_backlog_state`; capability
+    `forward-backlog-view` (F06-BACKLOG-VIEW).
+
 - Add `tools/check_commit_trailers.py` and wire it as a `commit-msg` hook. This
   repository had no commit-message gate, so the mandatory single authorship
   line and vendor-neutral `Seat:` trailer were unenforced locally. The gate also

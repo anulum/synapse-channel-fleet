@@ -60,8 +60,10 @@ existing kind was removed. The Core public symbols Fleet consumes are otherwise
 unchanged in signature from 0.99.26.
 
 Core 0.99.30 added the cross-hub forward backlog to the hub's `/health` and
-`/metrics` HTTP surfaces. Fleet does not read it yet, and it touches no Core
-symbol Fleet consumes.
+`/metrics` HTTP surfaces. `synapse-fleet doctor` reads the `/health` field for
+peers configured with a `health` probe (capability `forward-backlog-view`,
+Fleet-owned). The probe is an HTTP request, not a Core import, so it adds no
+consumed symbol. A peer on an older Core is reported as `not-reported`.
 
 Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:
 - **Provisioned identity.** A hub bound off loopback (for example on a tailnet

@@ -63,7 +63,8 @@ production grade.
   drift and Core-negotiated local/peer/effective wire versions with observation
   age), `doctor` runs a read-only federation
   health pass (reachability + RTT, cursor lag, mirror integrity, TLS
-  certificate expiry, per-peering revocation/expiry), `observed`
+  certificate expiry, per-peering revocation/expiry, and each configured
+  peer hub's cross-hub forward backlog from Core `/health`), `observed`
   renders peers' coordination state OFFLINE from the mirror with every
   claim tagged `observed@<hub>` (advisory, never local authority), and
   `federation` manages the key/certificate lifecycle (zero-downtime

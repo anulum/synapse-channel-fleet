@@ -11,9 +11,10 @@ One bounded pass over the configured peers reporting what an operator
 needs before trusting a federation: peer reachability with round-trip
 time, cursor lag (mirrored position vs what the peer still holds), local
 mirror integrity, staleness of the daemon's status snapshot, TLS
-certificate expiry for ``wss://`` peers, and — when a federation store is
-supplied — each peering's revocation/expiry state. Checks measure and
-report; they never mutate state and never widen trust.
+certificate expiry for ``wss://`` peers, when a federation store is
+supplied each peering's revocation/expiry state, and — for peers configured
+with a health probe — the peer hub's cross-hub forward backlog. Checks
+measure and report; they never mutate state and never widen trust.
 """
 
 from __future__ import annotations
@@ -30,6 +31,12 @@ from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.federation_store import FederationRecord, load_store
 from synapse_channel.core.multihub_follower import EventFetcher
 
+from synapse_fleet.forward_backlog import (
+    DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
+    ForwardBacklog,
+    ForwardBacklogProber,
+    forward_backlog_warnings,
+)
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import read_status
@@ -85,6 +92,12 @@ class PeerDiagnosis:
     peering_state : str | None
         ``active`` / ``revoked`` / ``expired`` / ``unknown-peer`` when a
         federation store was supplied.
+    forward_backlog : tuple[ForwardBacklog, ...] | None
+        The peer hub's unanswered cross-hub forwards per destination hub,
+        when its health probe reported them.
+    forward_backlog_state : str | None
+        ``reported``, ``not-reported`` (a Core older than 0.99.30) or
+        ``failed`` for a peer with a health probe; ``None`` without one.
     warnings : tuple[str, ...]
         Human-readable findings that need operator attention.
     error : str | None
@@ -101,6 +114,8 @@ class PeerDiagnosis:
     clock_skew_seconds: float | None = None
     wire_compatibility: WireCompatibility | None = None
     peering_state: str | None = None
+    forward_backlog: tuple[ForwardBacklog, ...] | None = None
+    forward_backlog_state: str | None = None
     warnings: tuple[str, ...] = ()
     error: str | None = None
 
@@ -163,6 +178,18 @@ class DoctorReport:
                         else None
                     ),
                     "peering_state": p.peering_state,
+                    "forward_backlog": (
+                        None
+                        if p.forward_backlog is None
+                        else {
+                            item.peer_hub: {
+                                "pending": item.pending,
+                                "oldest_pending_seconds": item.oldest_pending_seconds,
+                            }
+                            for item in p.forward_backlog
+                        }
+                    ),
+                    "forward_backlog_state": p.forward_backlog_state,
                     "warnings": list(p.warnings),
                     "error": p.error,
                 }
@@ -265,6 +292,8 @@ async def diagnose(
     clock: Callable[[], float] = time.time,
     monotonic: Callable[[], float] = time.monotonic,
     max_clock_skew_seconds: float = DEFAULT_CLOCK_SKEW_WARN_SECONDS,
+    backlog_probers: Mapping[str, ForwardBacklogProber] | None = None,
+    max_forward_backlog_age: float = DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
 ) -> DoctorReport:
     """Run one bounded diagnosis pass.
 
@@ -295,6 +324,12 @@ async def diagnose(
         Monotonic source for RTT measurement.
     max_clock_skew_seconds : float
         Absolute skew past which a measured peer clock draws a warning.
+    backlog_probers : Mapping[str, ForwardBacklogProber] | None
+        Health probes keyed by peer id. A peer with a probe reports its
+        cross-hub forward backlog; a failed or unsupported probe is a warning.
+    max_forward_backlog_age : float
+        Age, in seconds, of the oldest unanswered forward past which the
+        doctor warns.
 
     Returns
     -------
@@ -308,6 +343,13 @@ async def diagnose(
         or max_clock_skew_seconds < 0
     ):
         raise ValueError("maximum clock skew must be finite and nonnegative")
+    if (
+        isinstance(max_forward_backlog_age, bool)
+        or not isinstance(max_forward_backlog_age, (int, float))
+        or not math.isfinite(max_forward_backlog_age)
+        or max_forward_backlog_age < 0
+    ):
+        raise ValueError("maximum forward backlog age must be finite and nonnegative")
     journal = PeerJournal(state_dir)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""
@@ -389,6 +431,27 @@ async def diagnose(
                             f"{probe_label}tls certificate expires in {days_left:.1f} days"
                         )
 
+        forward_backlog: tuple[ForwardBacklog, ...] | None = None
+        forward_backlog_state: str | None = None
+        backlog_prober = None if backlog_probers is None else backlog_probers.get(link.peer_id)
+        if backlog_prober is not None:
+            try:
+                forward_backlog = await backlog_prober()
+            except Exception as exc:
+                forward_backlog_state = "failed"
+                warnings.append(f"forward backlog unavailable: {exc}"[:200])
+            else:
+                if forward_backlog is None:
+                    forward_backlog_state = "not-reported"
+                    warnings.append("forward backlog not reported: peer Core predates 0.99.30")
+                else:
+                    forward_backlog_state = "reported"
+                    warnings.extend(
+                        forward_backlog_warnings(
+                            forward_backlog, max_age_seconds=max_forward_backlog_age
+                        )
+                    )
+
         peering_state: str | None = None
         if records is not None:
             domain_id = (
@@ -411,6 +474,8 @@ async def diagnose(
                 clock_skew_seconds=clock_skew_seconds,
                 wire_compatibility=wire_compatibility,
                 peering_state=peering_state,
+                forward_backlog=forward_backlog,
+                forward_backlog_state=forward_backlog_state,
                 warnings=tuple(warnings),
                 error=error,
             )

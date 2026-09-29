@@ -13,6 +13,7 @@ import argparse
 
 from synapse_fleet.claim_forward_cli import configure_forward_parser
 from synapse_fleet.doctor import DEFAULT_CLOCK_SKEW_WARN_SECONDS
+from synapse_fleet.forward_backlog import DEFAULT_FORWARD_BACKLOG_WARN_SECONDS
 from synapse_fleet.journal_cli import configure_journal_parser
 from synapse_fleet.maintenance_cli import configure_maintenance_parser
 from synapse_fleet.otel_cli import configure_otel_parser
@@ -148,6 +149,16 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help=(
             "finite, nonnegative absolute peer clock skew, in seconds, past which the doctor warns"
+        ),
+    )
+    doctor.add_argument(
+        "--max-forward-backlog-age",
+        type=float,
+        default=DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
+        metavar="SECONDS",
+        help=(
+            "finite, nonnegative age of a peer hub's oldest unanswered cross-hub forward, "
+            "in seconds, past which the doctor warns (peers with a --config health probe)"
         ),
     )
     doctor.add_argument(

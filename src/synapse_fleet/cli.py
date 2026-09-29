@@ -59,6 +59,8 @@ from synapse_fleet.fleet_health import (
     build_fleet_health,
     render_fleet_health,
 )
+from synapse_fleet.forward_backlog import render_forward_backlog
+from synapse_fleet.forward_backlog_probes import configured_backlog_probers
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
@@ -68,7 +70,7 @@ from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
-from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
+from synapse_fleet.pinned_transport import PinnedTransportError, pinned_tls_prober_from_pem
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
@@ -355,7 +357,18 @@ def _run_doctor(args: argparse.Namespace) -> int:
             if trust is None
             else {link.peer_id: trust.snapshot_for(link.peer_id).peer.domain_id for link in links}
         )
-    except (ValueError, FleetTrustError, FleetConfigError, TokenSourceError) as exc:
+        backlog_probers = (
+            None
+            if config is None
+            else configured_backlog_probers(config, {link.peer_id for link in links})
+        )
+    except (
+        ValueError,
+        FleetTrustError,
+        FleetConfigError,
+        TokenSourceError,
+        PinnedTransportError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     try:
@@ -369,6 +382,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 peer_domain_ids=peer_domain_ids,
                 tls_prober=tls_prober,
                 max_clock_skew_seconds=args.max_clock_skew,
+                backlog_probers=backlog_probers,
+                max_forward_backlog_age=args.max_forward_backlog_age,
             )
         )
     except ValueError as exc:
@@ -391,6 +406,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
             )
             wire = render_wire_compatibility(peer.wire_compatibility, now=report.generated_at)
             print(f"  {peer.peer_id}: {reach} cursor={peer.cursor}{skew}{wire}")
+            if peer.forward_backlog is not None:
+                print(f"    forward backlog: {render_forward_backlog(peer.forward_backlog)}")
             for warning in peer.warnings:
                 print(f"    ! {warning}")
     return 0 if report.healthy else 1

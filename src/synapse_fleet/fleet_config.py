@@ -48,10 +48,12 @@ _PEER_FIELDS = frozenset(
         "interval",
         "limit",
         "trust",
+        "health",
     }
 )
 _REQUIRED_PEER_FIELDS = frozenset({"id", "uri", "interval", "limit"})
 _TRUST_FIELDS = frozenset({"config", "federation_store"})
+_HEALTH_FIELDS = frozenset({"token_file"})
 _INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
 _PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
@@ -87,6 +89,20 @@ class SchedulerConfig:
 
 
 @dataclass(frozen=True)
+class HealthProbeConfig:
+    """Optional probe of a peer hub's Core ``/health`` endpoint.
+
+    Parameters
+    ----------
+    token_file : Path | None
+        Owner-only file holding the hub's metrics bearer token (Core
+        ``--metrics-token-file``), or ``None`` for an endpoint without a token.
+    """
+
+    token_file: Path | None
+
+
+@dataclass(frozen=True)
 class PeerConfig:
     """Strict configuration for one followed peer.
 
@@ -110,6 +126,9 @@ class PeerConfig:
         Optional strict trust configuration reference.
     federation_store : Path | None
         Optional federation-store reference paired with ``trust_config``.
+    health : HealthProbeConfig | None
+        Optional ``/health`` probe the doctor uses to read the peer hub's
+        cross-hub forward backlog.
     """
 
     peer_id: str
@@ -121,6 +140,7 @@ class PeerConfig:
     limit: int
     trust_config: Path | None
     federation_store: Path | None
+    health: HealthProbeConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -332,6 +352,34 @@ def _parse_trust(
     )
 
 
+def _parse_health(
+    value: object,
+    *,
+    peer_id: str,
+    base: Path,
+    credentials_directory: Path | None,
+) -> HealthProbeConfig:
+    """Parse one optional per-peer health probe."""
+    if not isinstance(value, dict):
+        raise FleetConfigError(f"peer {peer_id!r} health must be an object")
+    health = cast("dict[str, object]", value)
+    _require_fields(
+        health,
+        allowed=_HEALTH_FIELDS,
+        required=frozenset(),
+        label=f"peer {peer_id!r} health",
+    )
+    token_file = None
+    if "token_file" in health:
+        token_file = _resolve_credential_file(
+            health["token_file"],
+            f"peer {peer_id!r} health token_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        )
+    return HealthProbeConfig(token_file=token_file)
+
+
 def _parse_peer(
     value: object,
     *,
@@ -421,6 +469,16 @@ def _parse_peer(
         limit=_positive_int(peer["limit"], f"peer {peer_id!r} limit", maximum=10_000),
         trust_config=trust_config,
         federation_store=federation_store,
+        health=(
+            None
+            if "health" not in peer
+            else _parse_health(
+                peer["health"],
+                peer_id=peer_id,
+                base=base,
+                credentials_directory=credentials_directory,
+            )
+        ),
     )
 
 

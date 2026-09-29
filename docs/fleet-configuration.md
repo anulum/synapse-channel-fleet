@@ -62,7 +62,9 @@ Optional peer fields are:
 - `token_file`: owner-only bearer source described below;
 - `client_certificate_file` and `client_key_file`: a paired owner-only mTLS
   identity presented to the peer, described below;
-- `trust`: an exact object containing `config` and `federation_store` paths.
+- `trust`: an exact object containing `config` and `federation_store` paths;
+- `health`: an exact object enabling the doctor's forward-backlog probe,
+  described below. Its only field, `token_file`, is optional.
 
 Trust references are per peer. Multiple peers may point to the same trust pair;
 the runtime shares one live loader only when their optional client-identity
@@ -145,6 +147,34 @@ systemd snapshots `LoadCredential=` data when the unit starts. Replace the
 owner-only source and restart the service to activate a systemd-managed token.
 Use a direct owner-only path when live, no-restart credential rotation is the
 deployment requirement.
+
+## Forward-backlog health probe
+
+A SYNAPSE CHANNEL hub (Core 0.99.30 or later) started with `--metrics` reports,
+on `GET /health`, the chats it forwarded to other hubs that are still waiting
+for an answer: per destination hub, the `pending` count and
+`oldest_pending_seconds`. A peer hub that stopped answering shows up here first.
+Configure the probe on the peer whose backlog you want to see:
+
+```json
+"health": {"token_file": "credential:peer_hubB.metrics"}
+```
+
+`token_file` holds the hub's `--metrics-token`. It follows the token-file
+contract below and is read again on every probe. Omit it (`"health": {}`) only
+for a hub serving `/health` without a token. The probe runs only in
+`synapse-fleet doctor --config`. It uses the peer's own URI host and port and
+the same TLS material as the peer's WebSocket transport: the pinned certificate
+from its `trust` pair and, when configured, its client identity. A `wss://` peer
+without `trust` is verified against the system trust store. The probe ignores
+proxy environment variables, follows no redirects, and reads at most 1 MiB.
+
+The doctor prints `forward backlog: HUB=N (oldest Ss)` per destination hub, or
+`none`, and adds `forward_backlog` and `forward_backlog_state` to `--json`. It
+warns when the oldest waiting forward is older than `--max-forward-backlog-age`
+(default 300 seconds), or when the probe fails (`failed`: for example a wrong
+token, or a hub without `--metrics`). It also warns when the peer's Core
+predates the field (`not-reported`).
 
 ## Client mTLS identity contract
 

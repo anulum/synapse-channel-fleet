@@ -98,6 +98,13 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
         ),
     )
     assert capabilities["content-minimized-health"].owner == "fleet"
+    backlog_view = capabilities["forward-backlog-view"]
+    assert (backlog_view.owner, backlog_view.mode, backlog_view.promotion_gate) == (
+        "fleet",
+        "operate",
+        "fleet-source",
+    )
+    assert backlog_view.surfaces == ("fleet-doctor",)
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"

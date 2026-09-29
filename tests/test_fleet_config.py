@@ -11,7 +11,12 @@ import json
 
 import pytest
 
-from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config, parse_fleet_config
+from synapse_fleet.fleet_config import (
+    FleetConfigError,
+    HealthProbeConfig,
+    load_fleet_config,
+    parse_fleet_config,
+)
 from synapse_fleet.journal_policy import (
     DEFAULT_SEGMENT_MAX_BYTES,
     DEFAULT_SEGMENT_MAX_EVENTS,
@@ -339,3 +344,37 @@ def test_load_refuses_symlink_and_directory_config_paths(tmp_path):
     directory.mkdir(mode=0o700)
     with pytest.raises(FleetConfigError, match="regular file"):
         load_fleet_config(directory)
+
+
+def test_a_health_probe_is_optional_and_resolves_its_token_file(tmp_path):
+    document = _document()
+    document["peers"][0]["health"] = {"token_file": "tokens/hub-b.metrics"}
+    document["peers"][1]["health"] = {}
+    first, second = _parse(tmp_path, document).peers
+    assert first.health == HealthProbeConfig(token_file=tmp_path / "tokens/hub-b.metrics")
+    assert second.health == HealthProbeConfig(token_file=None)
+    assert _parse(tmp_path).peers[0].health is None
+
+    runtime = tmp_path / "credentials"
+    document["peers"][0]["health"] = {"token_file": "credential:peer_hub-b.metrics"}
+    configured = _parse(tmp_path, document, credentials_directory=runtime)
+    assert configured.peers[0].health == HealthProbeConfig(
+        token_file=runtime / "peer_hub-b.metrics"
+    )
+
+
+@pytest.mark.parametrize(
+    ("health", "match"),
+    [
+        ([], "peer 'hub-b' health must be an object"),
+        ({"token_file": ""}, "peer 'hub-b' health token_file must be a non-empty string"),
+        ({"url": "https://hub-b"}, "peer 'hub-b' health has unknown fields: url"),
+        ({"token": "s3cret"}, "peer 'hub-b' health contains forbidden inline secret fields"),
+    ],
+)
+def test_a_health_probe_schema_is_exact_and_secret_free(tmp_path, health, match):
+    document = _document()
+    document["peers"][0]["health"] = health
+    with pytest.raises(FleetConfigError, match=match) as refused:
+        _parse(tmp_path, document)
+    assert "s3cret" not in str(refused.value)
