@@ -285,7 +285,6 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
         )
         fetcher = _default_fetcher_factory(
             "fleet-a",
-            None,
             trust=trust,
             clock=lambda: clock[0],
         )(link)

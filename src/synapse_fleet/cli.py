@@ -90,7 +90,6 @@ from synapse_fleet.wire_compatibility import render_wire_compatibility
 
 def _default_fetcher_factory(
     local_id: str,
-    token: str | None,
     *,
     trust: FederationTrust | None = None,
     trust_by_peer: Mapping[str, FederationTrust] | None = None,
@@ -102,9 +101,6 @@ def _default_fetcher_factory(
     ----------
     local_id : str
         Identity presented to peers.
-    token : str | None
-        Deprecated global compatibility token. A link's token or token source
-        takes precedence.
     trust : FederationTrust | None
         When set, each link's fetcher carries the deny-by-default per-poll
         authoriser built for that peer, and a peer with a pinned
@@ -125,10 +121,9 @@ def _default_fetcher_factory(
     """
 
     def factory(link: PeerLink) -> EventFetcher:
-        inline_token = link.token if link.token is not None else token
         token_source = link.token_source
-        if token_source is None and inline_token is not None:
-            token_source = StaticTokenSource(inline_token)
+        if token_source is None and link.token is not None:
+            token_source = StaticTokenSource(link.token)
         peer_trust = trust_by_peer.get(link.peer_id) if trust_by_peer is not None else trust
         if peer_trust is not None:
             return LiveTrustFetcher(
@@ -318,8 +313,7 @@ def _doctor_token_sources(config: FleetConfig | None) -> dict[str, TokenSource]:
     -------
     dict[str, TokenSource]
         File-backed token source per configured peer id; empty without
-        a config. A configured source always wins over the deprecated
-        global ``--token`` for its peer.
+        a config.
 
     Raises
     ------
@@ -372,26 +366,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
         config = _doctor_config(args)
         _validate_doctor_config_binding(args, config)
         token_sources = _doctor_token_sources(config)
-        if args.token is not None:
-            print(
-                "warning: doctor --token is deprecated (process-visible); "
-                "use --config with per-peer token_file",
-                file=sys.stderr,
-            )
-            configured = sorted(peer_id for peer_id, _ in args.peer if peer_id in token_sources)
-            if configured:
-                print(
-                    "warning: --token ignored for peers with a configured token_file: "
-                    + ", ".join(configured),
-                    file=sys.stderr,
-                )
         links = [
-            PeerLink(
-                peer_id=peer_id,
-                uri=uri,
-                token=args.token if peer_id not in token_sources else None,
-                token_source=token_sources.get(peer_id),
-            )
+            PeerLink(peer_id=peer_id, uri=uri, token_source=token_sources.get(peer_id))
             for peer_id, uri in args.peer
         ]
         trust_by_peer = _doctor_trust_by_peer(links, trust, config)
@@ -425,7 +401,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 links=links,
                 state_dir=args.state_dir,
                 fetcher_factory=_default_fetcher_factory(
-                    args.local_id, args.token, trust_by_peer=trust_by_peer
+                    args.local_id, trust_by_peer=trust_by_peer
                 ),
                 federation_store=args.federation_store,
                 peer_domain_ids=peer_domain_ids,
@@ -649,7 +625,6 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
             state_dir=config.state_dir,
             fetcher_factory=_default_fetcher_factory(
                 config.local_id,
-                None,
                 trust_by_peer=trust_by_peer,
             ),
             federation_store=peer.federation_store,
@@ -708,7 +683,6 @@ def main(argv: list[str] | None = None) -> int:
             journal=PeerJournal(runtime.state_dir, policy=runtime.journal_policy),
             fetcher_factory=_default_fetcher_factory(
                 runtime.local_id,
-                None,
                 trust_by_peer=runtime.trust_by_peer,
             ),
             drain_budget=runtime.drain_budget,

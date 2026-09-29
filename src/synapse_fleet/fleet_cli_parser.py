@@ -81,11 +81,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="deprecated peer hub to follow (repeatable)",
     )
     run.add_argument(
-        "--token",
-        default=None,
-        help="deprecated inline bearer token (process-visible; use config token_file)",
-    )
-    run.add_argument(
         "--licence-file",
         default=None,
         help="deprecated path to an owner-only signed Fleet licence",
@@ -136,11 +131,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--credentials-dir",
         default=None,
         help=argparse.SUPPRESS,
-    )
-    doctor.add_argument(
-        "--token",
-        default=None,
-        help="deprecated inline bearer token (process-visible; use --config token_file)",
     )
     doctor.add_argument(
         "--max-clock-skew",

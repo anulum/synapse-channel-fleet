@@ -193,7 +193,6 @@ def test_config_and_legacy_flags_cannot_be_mixed(tmp_path, capsys):
 def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
     tmp_path, recording_transport, capsys
 ):
-    secret = "legacy-secret"
     licence = write_licence_material(tmp_path, hub_limit=2)
     assert (
         cli.main(
@@ -206,8 +205,6 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
                 "fleet-a",
                 "--peer",
                 "hub-b=ws://peer-b:8876",
-                "--token",
-                secret,
                 "--licence-file",
                 str(licence.licence_path),
                 "--licence-trust-store",
@@ -220,8 +217,7 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
 
     output = capsys.readouterr()
     assert "legacy sync flags are deprecated" in output.err
-    assert secret not in output.err
-    assert recording_transport[0]["token"] == secret
+    assert recording_transport[0]["token"] is None  # no inline token path remains
     assert recording_transport[0]["limit"] == 500
 
 
@@ -331,7 +327,7 @@ def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
         return fetch
 
     monkeypatch.setattr(cli, "network_fetcher", builder)
-    factory = cli._default_fetcher_factory("fleet-a", "wrong-global")
+    factory = cli._default_fetcher_factory("fleet-a")
     factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876", token="right-per-peer"))
 
     assert captured == ["right-per-peer"]

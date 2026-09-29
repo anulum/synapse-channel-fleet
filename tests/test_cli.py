@@ -67,8 +67,6 @@ def test_sync_run_once_mirrors_and_writes_status(tmp_path, fake_transport):
             "fleet-a",
             "--peer",
             "hub-b=ws://peer:8876",
-            "--token",
-            "secret-token",
             *_licence_args(tmp_path),
             "--once",
         ]
@@ -77,7 +75,7 @@ def test_sync_run_once_mirrors_and_writes_status(tmp_path, fake_transport):
     assert fake_transport["target"] == {
         "uri": "ws://peer:8876",
         "local_id": "fleet-a",
-        "token": "secret-token",
+        "token": None,
         "limit": 500,
     }
     status = json.loads((state / "status.json").read_text())
@@ -1050,7 +1048,7 @@ def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatc
         return fetch
 
     monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_network_fetcher)
-    factory = cli._default_fetcher_factory("fleet-a", None, trust=trust)
+    factory = cli._default_fetcher_factory("fleet-a", trust=trust)
     fetcher = factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
     asyncio.run(fetcher(0))
     connector = captured["connector"]
@@ -1071,7 +1069,7 @@ async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path)
 
     _certfile, store, trust_path = _pinned_setup(tmp_path, expires_at=time.time() - 60.0)
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
-    fetch = cli._default_fetcher_factory("fleet-a", None, trust=trust)(
+    fetch = cli._default_fetcher_factory("fleet-a", trust=trust)(
         PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:1")
     )
 
@@ -1093,7 +1091,7 @@ def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):
         return fetch
 
     monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
-    factory = cli._default_fetcher_factory("fleet-a", None)
+    factory = cli._default_fetcher_factory("fleet-a")
     factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876"))
     assert "connector" not in captured
 
@@ -1546,7 +1544,7 @@ def test_unconfigured_doctor_refuses_duplicate_peer_ids_before_state_or_transpor
     assert captured.err == "error: doctor --peer contains duplicate id 'duplicate'\n"
 
 
-def test_doctor_config_token_file_wins_over_deprecated_token(tmp_path, monkeypatch, capsys):
+def test_doctor_uses_each_peers_token_file_and_no_other_token(tmp_path, monkeypatch, capsys):
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(
         tmp_path,
@@ -1570,42 +1568,14 @@ def test_doctor_config_token_file_wins_over_deprecated_token(tmp_path, monkeypat
             "hub-c=ws://peer-c:8876",
             "--config",
             str(config),
-            "--token",
-            "fallback-token",
         ]
     )
     assert code == 0
     assert seen == {
         "ws://peer-b:8876": "token-b-value",
-        "ws://peer-c:8876": "fallback-token",
+        "ws://peer-c:8876": None,
     }
-    err = capsys.readouterr().err
-    assert "doctor --token is deprecated" in err
-    assert "--token ignored for peers with a configured token_file: hub-b" in err
-
-
-def test_doctor_deprecated_token_warns_but_still_authenticates(tmp_path, monkeypatch, capsys):
-    seen = _token_capturing_transport(monkeypatch)
-    state = tmp_path / "state"
-    state.mkdir()
-    code = cli.main(
-        [
-            "doctor",
-            "--state-dir",
-            str(state),
-            "--local-id",
-            "fleet-a",
-            "--peer",
-            "hub-b=ws://peer:8876",
-            "--token",
-            "secret-token",
-        ]
-    )
-    assert code == 0
-    assert seen == {"ws://peer:8876": "secret-token"}
-    err = capsys.readouterr().err
-    assert "warning: doctor --token is deprecated (process-visible)" in err
-    assert "ignored" not in err
+    assert "--token" not in capsys.readouterr().err
 
 
 def test_doctor_bad_config_exits_two(tmp_path, capsys):

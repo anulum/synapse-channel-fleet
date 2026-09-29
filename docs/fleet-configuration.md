@@ -254,9 +254,12 @@ deprecation warning and requires explicit `--licence-file` plus
 `--licence-trust-store`; licence enforcement cannot be bypassed through the
 legacy path. Repeated `--peer` entries must have unique peer IDs; duplicates
 fail before the deprecation warning, licence or trust reads, durable-state
-creation, and transport. Global `--interval`, `--limit`, trust flags, scheduler
-flags, and especially inline `--token` cannot be mixed with `--config`.
+creation, and transport. Global `--interval`, `--limit`, trust flags and
+scheduler flags cannot be mixed with `--config`.
 
-An inline legacy token is process-visible by definition. Do not use that path
-for a service. The systemd unit and all new examples use only versioned config
-plus credential files.
+There is no inline `--token` on `sync run` or `doctor`. A token on the command
+line is visible in the process list, so it was removed before the first Fleet
+release. The legacy flags reach only peers that need no token. An
+authenticated peer needs the versioned config and its owner-only `token_file`
+(or a systemd credential). The systemd unit and all examples use only that
+path.

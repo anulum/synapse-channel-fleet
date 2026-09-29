@@ -122,7 +122,7 @@ def test_an_epoch_expired_peering_is_denied_before_any_socket_opens(tmp_path, ce
     # wrongly authorised (the monotonic regression), the fetch would surface a
     # connection failure instead of the authorisation refusal asserted here.
     trust = _trust_with_expiry(tmp_path, certfile, time.time() - 3600.0)
-    factory = _default_fetcher_factory("fleet-a", None, trust=trust)
+    factory = _default_fetcher_factory("fleet-a", trust=trust)
     fetch = factory(PeerLink(peer_id=DOMAIN, uri="ws://127.0.0.1:1"))
     with pytest.raises(MultiHubFetchError, match="not authorised"):
         asyncio.run(fetch(0))

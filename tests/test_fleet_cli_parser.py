@@ -90,22 +90,33 @@ def test_doctor_parser_accepts_config_and_deprecated_token():
             "fleet.json",
             "--credentials-dir",
             "creds",
-            "--token",
-            "secret",
         ]
     )
     assert args.config == "fleet.json"
     assert args.credentials_dir == "creds"
-    assert args.token == "secret"
+    assert not hasattr(args, "token")
 
 
-def test_doctor_token_help_marks_it_deprecated(capsys):
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["sync", "run"],
+        ["doctor", "--state-dir", "s", "--local-id", "a", "--peer", "hub-b=ws://p:1"],
+    ],
+)
+def test_the_process_visible_inline_token_flag_is_gone(command, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        build_parser().parse_args([*command, "--token", "secret"])
+    assert exit_info.value.code == 2
+    assert "unrecognized arguments: --token secret" in capsys.readouterr().err
+
+
+def test_doctor_help_names_no_inline_token(capsys):
     with pytest.raises(SystemExit):
         build_parser().parse_args(["doctor", "--help"])
     help_text = capsys.readouterr().out
     normalized = " ".join(help_text.split())
-    assert "deprecated inline bearer token (process-visible; use" in normalized
-    assert "--config token_file)" in normalized
+    assert "--token " not in normalized
     assert "federation store file; must be paired with" in normalized
     assert "operator trust config; must be paired with --federation-store" in normalized
     assert "finite, nonnegative absolute peer clock skew" in normalized

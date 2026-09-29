@@ -79,6 +79,18 @@ Contact: www.anulum.li | protoscience@anulum.li
   exponential backoff like a transport error. Completed-page partial success
   and empty short pages remain successful polls.
 
+### Removed
+
+- **Inline `--token` on `sync run` and `doctor` (FLEET-T03).** A token on the
+  command line is visible in the process list.
+  - Peer tokens now come only from owner-only `token_file` entries in the
+    versioned config, or from systemd credentials.
+  - The deprecated legacy flags still reach peers that need no token.
+  - `_default_fetcher_factory` no longer takes a global token.
+  - Library callers may still give a `PeerLink` its own token; that never
+    appears in a command line.
+  - No licensee delivery has happened, so no deployed command line breaks.
+
 ### Changed
 
 - Advance the exact product Core pin to the published 0.99.32 wheel (SHA-256

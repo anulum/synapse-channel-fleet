@@ -160,8 +160,9 @@ See [`deploy/fleet.example.json`](deploy/fleet.example.json) and
 document and trust-store contracts are in
 [Offline Fleet licence verification](docs/licence-verification.md). The former
 global flags remain as one explicitly deprecated compatibility path, still
-requiring explicit licence inputs; an inline `--token` is process-visible and
-is never used by the systemd unit.
+requiring explicit licence inputs. There is no inline `--token`: a token would
+be visible in the process list, so peer tokens come only from owner-only
+`token_file` entries in the versioned config.
 
 Forward one operator claim through its configured owner and inspect the
 durable counters:

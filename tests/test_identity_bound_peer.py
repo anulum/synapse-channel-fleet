@@ -119,7 +119,7 @@ def _daemon(tmp_path, local_id, uri, name):
         local_id=local_id,
         links=[link],
         journal=PeerJournal(tmp_path / name),
-        fetcher_factory=_default_fetcher_factory(local_id, None),
+        fetcher_factory=_default_fetcher_factory(local_id),
         backoff=BackoffPolicy(initial=1.0, maximum=1.0),
     )
 

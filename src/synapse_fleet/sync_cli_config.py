@@ -217,7 +217,6 @@ def _runtime_from_legacy(args: argparse.Namespace) -> ResolvedSyncConfig:
         PeerLink(
             peer_id=peer_id,
             uri=uri,
-            token=args.token,
             batch_limit=limit,
             poll_interval=interval,
         )
@@ -267,7 +266,6 @@ def _configured_legacy_flags(args: argparse.Namespace) -> list[str]:
         "state_dir",
         "local_id",
         "peer",
-        "token",
         "limit",
         "interval",
         "federation_store",
