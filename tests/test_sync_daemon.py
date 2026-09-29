@@ -13,7 +13,7 @@ import time
 import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
-from synapse_channel.core.protocol import negotiate_protocol_version
+from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION, negotiate_protocol_version
 
 from journal_test_support import cursor_path
 from synapse_fleet import sync_daemon
@@ -490,10 +490,10 @@ class NegotiatedPeer:
 @pytest.mark.parametrize(
     ("peer_version", "effective_version", "warning_fragment"),
     [
-        (2, 2, None),
+        (WIRE_PROTOCOL_VERSION, WIRE_PROTOCOL_VERSION, None),
         (None, 1, "did not advertise"),
         (1, 1, "older than local"),
-        (3, 2, "newer than local"),
+        (WIRE_PROTOCOL_VERSION + 1, WIRE_PROTOCOL_VERSION, "newer than local"),
     ],
 )
 async def test_run_cycle_records_core_wire_negotiation(
@@ -506,7 +506,7 @@ async def test_run_cycle_records_core_wire_negotiation(
 
     observation = status.peers[0].wire_compatibility
     assert observation is not None
-    assert observation.local_version == 2
+    assert observation.local_version == WIRE_PROTOCOL_VERSION
     assert observation.peer_version == peer_version
     assert observation.effective_version == effective_version
     if warning_fragment is None:
@@ -734,9 +734,9 @@ async def test_real_hub_poll_measures_the_injected_clock_offset(tmp_path):
     assert peer.clock_skew_seconds is not None
     assert 3.0 < peer.clock_skew_seconds < 7.0
     assert peer.wire_compatibility is not None
-    assert peer.wire_compatibility.local_version == 2
-    assert peer.wire_compatibility.peer_version == 2
-    assert peer.wire_compatibility.effective_version == 2
+    assert peer.wire_compatibility.local_version == WIRE_PROTOCOL_VERSION
+    assert peer.wire_compatibility.peer_version == WIRE_PROTOCOL_VERSION
+    assert peer.wire_compatibility.effective_version == WIRE_PROTOCOL_VERSION
     assert peer.wire_compatibility.warning is None
     assert peer.wire_compatibility.observed_at == peer.last_success_at
 

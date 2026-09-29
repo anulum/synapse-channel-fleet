@@ -114,12 +114,13 @@ def test_capture_ignores_absent_invalid_and_malformed_core_results():
 
 
 def test_current_wire_observation_replaces_or_retains_the_previous_value():
-    previous = WireCompatibility(2, 1, 1, "older", 10.0)
+    local = WIRE_PROTOCOL_VERSION
+    previous = WireCompatibility(local, 1, 1, "older", 10.0)
     current = capture_or_retain_wire_compatibility(
-        _NegotiatedFetcher(negotiate_protocol_version(2)), 20.0, previous
+        _NegotiatedFetcher(negotiate_protocol_version(local)), 20.0, previous
     )
 
-    assert current == WireCompatibility(2, 2, 2, None, 20.0)
+    assert current == WireCompatibility(local, local, local, None, 20.0)
     assert capture_or_retain_wire_compatibility(object(), 30.0, previous) is previous
     assert capture_or_retain_wire_compatibility(object(), 30.0, None) is None
 

@@ -102,11 +102,17 @@ def _validate_core_seams(
     *,
     installed_core_version: str,
     validate_product_imports: bool,
+    exact_wire: bool,
 ) -> None:
     from synapse_channel.core.federation_store import STORE_VERSION
     from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION
 
-    if WIRE_PROTOCOL_VERSION != contract.wire_versions.hub_protocol:
+    if exact_wire:
+        if WIRE_PROTOCOL_VERSION != contract.wire_versions.hub_protocol:
+            raise CoreCompatibilityError("installed Core hub wire version disagrees with manifest")
+    elif WIRE_PROTOCOL_VERSION > contract.wire_versions.hub_protocol:
+        # The diagnostic N-1 member may predate the product's wire version: Core's
+        # peers negotiate down to the older version. A newer wire is never N-1.
         raise CoreCompatibilityError("installed Core hub wire version disagrees with manifest")
     if STORE_VERSION != contract.wire_versions.federation_store:
         raise CoreCompatibilityError(
@@ -157,6 +163,7 @@ def validate_installed_core_compatibility(
         contract,
         installed_core_version=installed_core_version,
         validate_product_imports=True,
+        exact_wire=True,
     )
     return contract
 
@@ -168,9 +175,10 @@ def validate_diagnostic_core_compatibility(
 
     This explicit CI-only boundary does not widen Fleet's product metadata pin.
     It verifies shared wire/store seams plus capabilities already released by
-    the diagnostic Core version. Fleet's complete production import inventory
-    remains an exact-product gate because newer product modules need not exist
-    in N−1.
+    the diagnostic Core version. Its hub wire version may be older than the
+    product's, because Core peers negotiate down, but never newer. Fleet's
+    complete production import inventory remains an exact-product gate because
+    newer product modules need not exist in N−1.
 
     Parameters
     ----------
@@ -196,5 +204,6 @@ def validate_diagnostic_core_compatibility(
         contract,
         installed_core_version=installed_core_version,
         validate_product_imports=False,
+        exact_wire=False,
     )
     return contract

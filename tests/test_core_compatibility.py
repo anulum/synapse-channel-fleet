@@ -59,10 +59,10 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.26"
-    assert contract.test_window.current == "0.99.26"
+    assert contract.product_requirement == "synapse-channel==0.99.29"
+    assert contract.test_window.current == "0.99.29"
     assert contract.test_window.n_minus_1 == "0.99.5"
-    assert contract.wire_versions.hub_protocol == 2
+    assert contract.wire_versions.hub_protocol == 5
     assert contract.wire_versions.federation_store == 1
 
 
@@ -70,8 +70,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.26 is published as an immutable PyPI wheel" in contract_doc
-    assert "55519db8bc339c86ace335e5b6e63797218a93bbb1246a4fa169f845315446e1" in contract_doc
+    assert "Core 0.99.29 is published as an immutable PyPI wheel" in contract_doc
+    assert "0d3af814308af8ddcc873ba8df917c17287698c46f0980998cf01dcb97b0e89c" in contract_doc
     assert "does not replace the" in contract_doc
     assert "multi-platform CI, SBOM, provenance, or publication gates owned by RC03" in " ".join(
         contract_doc.split()
@@ -90,7 +90,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["client-mtls-follower"].status == "supported"
     causal = capabilities["content-bound-task-causality"]
     assert causal.mode == "preserve"
-    assert causal.released_core_version == "0.99.26"
+    assert causal.released_core_version == "0.99.29"
     assert causal.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.task_causality",
@@ -101,7 +101,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"
-    assert windows_trust.released_core_version == "0.99.26"
+    assert windows_trust.released_core_version == "0.99.29"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.secure_path",
@@ -110,11 +110,32 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     )
     assert capabilities["multihub-serving-policy"].status == "supported"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
-    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.26"
+    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.29"
     assert capabilities["multihub-serving-policy"].required_core_symbols
     relay = capabilities["operator-relay-dead-letter-forwarding"]
     assert relay.status == "supported"
-    assert relay.released_core_version == "0.99.26"
+    assert relay.released_core_version == "0.99.29"
+
+
+def test_hub_features_from_core_0_99_27_onwards_are_admitted_as_core_owned() -> None:
+    """Delivery, attachments and message forwarding are admitted, not operated, by Fleet."""
+    capabilities = {
+        item.capability_id: item for item in load_core_compatibility().capability_support
+    }
+    for capability_id in (
+        "cross-hub-message-forwarding",
+        "scoped-attachments",
+        "session-bound-delivery",
+    ):
+        item = capabilities[capability_id]
+        assert (item.owner, item.status, item.promotion_gate) == (
+            "core",
+            "core-owned",
+            "core-ownership",
+        )
+        assert item.released_core_version is None
+        assert item.required_core_symbols == ()
+        assert "core-hub" in item.surfaces
 
 
 def test_supported_capability_requires_exact_product_release() -> None:
@@ -179,7 +200,7 @@ def test_promoted_capability_module_must_exist_in_the_installed_product_core() -
             "must declare required Core symbols",
         ),
         (
-            lambda item: item.update(released_core_version="0.99.26"),
+            lambda item: item.update(released_core_version="0.99.29"),
             "pending Core capabilities must not assert",
         ),
         (
@@ -228,7 +249,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "client-mtls-follower",
-            {"released_core_version": "0.99.26"},
+            {"released_core_version": "0.99.29"},
             "must not assert Core release evidence",
         ),
         (
@@ -238,7 +259,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "hub-local-coordination-security-clients",
-            {"released_core_version": "0.99.26"},
+            {"released_core_version": "0.99.29"},
             "must not assert Fleet support evidence",
         ),
         (
@@ -365,7 +386,7 @@ def test_parser_rejects_invalid_schema_types_and_order(
 
 
 def test_parser_rejects_non_finite_json_and_malformed_evidence() -> None:
-    text = MANIFEST.read_text(encoding="utf-8").replace('"hub_protocol": 2', '"hub_protocol": NaN')
+    text = MANIFEST.read_text(encoding="utf-8").replace('"hub_protocol": 5', '"hub_protocol": NaN')
     with pytest.raises(CoreCompatibilityError, match="non-finite JSON"):
         parse_core_compatibility(text)
 
@@ -439,7 +460,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
-    product["requirement"] = "synapse-channel>=0.99.26"
+    product["requirement"] = "synapse-channel>=0.99.29"
     with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
         parse_core_compatibility(json.dumps(payload))
 
@@ -514,29 +535,29 @@ def test_runtime_validator_rejects_unverifiable_core_provenance(
     tmp_path: Path,
 ) -> None:
     def import_without_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.26", __file__=None)
+        return SimpleNamespace(__version__="0.99.29", __file__=None)
 
     with monkeypatch.context() as patch:
         patch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_without_file)
         with pytest.raises(CoreCompatibilityError, match="no verifiable source path"):
-            runtime._validate_imported_core_provenance("0.99.26")
+            runtime._validate_imported_core_provenance("0.99.29")
 
     missing_init = tmp_path / "missing" / "synapse_channel" / "__init__.py"
 
     def import_missing_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.26", __file__=str(missing_init))
+        return SimpleNamespace(__version__="0.99.29", __file__=str(missing_init))
 
     monkeypatch.setattr(
         "synapse_fleet.core_compatibility_runtime.import_module", import_missing_file
     )
     with pytest.raises(CoreCompatibilityError, match="provenance could not be verified"):
-        runtime._validate_imported_core_provenance("0.99.26")
+        runtime._validate_imported_core_provenance("0.99.29")
 
 
 @pytest.mark.parametrize(
     ("validator", "metadata_version"),
     [
-        (validate_installed_core_compatibility, "0.99.26"),
+        (validate_installed_core_compatibility, "0.99.29"),
         (validate_diagnostic_core_compatibility, "0.99.5"),
     ],
 )
@@ -582,6 +603,26 @@ def test_runtime_validator_rejects_wire_store_and_symbol_drift() -> None:
                 ),
             )
         )
+
+
+@pytest.mark.parametrize(("manifest_wire", "accepted"), [(6, True), (4, False)])
+def test_diagnostic_validator_accepts_an_older_wire_but_never_a_newer_one(
+    monkeypatch: pytest.MonkeyPatch, manifest_wire: int, accepted: bool
+) -> None:
+    """N-1 may speak an older wire (peers negotiate down); a newer wire is never N-1."""
+    contract = load_core_compatibility()
+    contract = replace(
+        contract, wire_versions=replace(contract.wire_versions, hub_protocol=manifest_wire)
+    )
+    monkeypatch.setattr(
+        runtime, "_installed_core_version", lambda _contract: contract.test_window.n_minus_1
+    )
+    monkeypatch.setattr(runtime, "_validate_imported_core_provenance", lambda _version: None)
+    if accepted:
+        assert validate_diagnostic_core_compatibility(contract) is contract
+    else:
+        with pytest.raises(CoreCompatibilityError, match="hub wire version"):
+            validate_diagnostic_core_compatibility(contract)
 
 
 def test_diagnostic_validator_accepts_only_the_explicit_n_minus_1_boundary(

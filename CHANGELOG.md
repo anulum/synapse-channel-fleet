@@ -63,6 +63,18 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.29 wheel (SHA-256
+  `0d3af814308af8ddcc873ba8df917c17287698c46f0980998cf01dcb97b0e89c`) and bind
+  Fleet metadata, the compatibility manifest, both hash locks, provenance input,
+  tests and operator documentation to it. The hub wire version moves from 2 to 5.
+  Session-bound delivery (wire 3), scoped attachments (wire 4) and cross-hub
+  message forwarding (wire 5) are admitted as Core-owned capabilities that Fleet
+  preserves but does not operate. Every Core symbol Fleet consumes keeps its
+  signature; `EventKind` gains four delivery kinds and loses none. The
+  diagnostic N-1 gate now accepts an older hub wire version, because Core peers
+  negotiate down, but still refuses a newer one; the product gate stays exact.
+  Tests that hardcoded wire version 2 now read Core's constant.
+
 - Advance Gitleaks from 8.24.3 to 8.30.1 and the typos action from v1.48.0 to
   v1.50.2 across every surface that declares them: the workflow version and both
   content-addressed digests, the CI contract checker, its test fixture and the
