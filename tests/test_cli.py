@@ -1099,7 +1099,7 @@ def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):
 
 
 def test_dispatching_prober_is_none_without_trust():
-    assert cli._trust_dispatching_prober([], None) is None
+    assert cli._trust_dispatching_prober([], {}) is None
 
 
 async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monkeypatch):
@@ -1132,8 +1132,11 @@ async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monk
 
     monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
     monkeypatch.setattr(cli, "default_tls_prober", fake_default)
-    links = [PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890")]
-    probe = cli._trust_dispatching_prober(links, trust)
+    links = [
+        PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"),
+        PeerLink(peer_id="hub-open", uri="wss://open:8891"),
+    ]
+    probe = cli._trust_dispatching_prober(links, {"hub-b": trust})
     assert await probe("127.0.0.1", 8890) == 123.0
     assert await probe("other", 9999) == 456.0
     assert calls == [("pinned", "127.0.0.1", 8890), ("default", "other", 9999)]
@@ -1149,7 +1152,7 @@ def test_dispatching_prober_denies_an_unconfigured_link(tmp_path):
     with pytest.raises(FleetTrustError, match="not in the trust config"):
         cli._trust_dispatching_prober(
             [PeerLink(peer_id="hub-x", uri="wss://other:9999")],
-            trust,
+            {"hub-x": trust},
         )
 
 
@@ -1164,7 +1167,9 @@ async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkey
         return 456.0
 
     monkeypatch.setattr(cli, "default_tls_prober", fake_default)
-    probe = cli._trust_dispatching_prober([PeerLink(peer_id="hub-b", uri="wss://")], trust)
+    probe = cli._trust_dispatching_prober(
+        [PeerLink(peer_id="hub-b", uri="wss://")], {"hub-b": trust}
+    )
     assert await probe("127.0.0.1", 8890) == 456.0
 
 

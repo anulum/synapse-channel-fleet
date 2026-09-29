@@ -73,7 +73,12 @@ paths also match, while still applying the correct peer ID. A peer without
 local/trusted network.
 
 Client identity fields must appear together and require `trust`: Fleet never
-presents a client private key over an unpinned transport. Their paths accept
+presents a client private key over an unpinned transport.
+
+`synapse-fleet doctor --config` probes each peer through that peer's own
+`trust` pair and client identity, as `sync run` and `maintenance` do. The
+global `--trust-config`/`--federation-store` pair covers diagnosed peers without
+their own `trust` and supplies the peering-state check. Their paths accept
 the same direct or `credential:NAME` forms as `token_file`.
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,

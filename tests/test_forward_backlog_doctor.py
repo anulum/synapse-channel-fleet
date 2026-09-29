@@ -271,6 +271,8 @@ def test_doctor_config_probes_a_packaged_tls_hub_through_its_pin(tmp_path, capsy
         text_output = capsys.readouterr().out
     assert receipt["forward_state"] == "pending"
     peer = json.loads(json_output)["peers"][0]
+    assert peer["reachable"] is True, peer["error"]
+    assert not any("tls probe failed" in warning for warning in peer["warnings"])
     assert peer["forward_backlog_state"] == "reported"
     assert peer["forward_backlog"]["laptop"]["pending"] == 1
     assert json_code == text_code == 1
@@ -354,7 +356,7 @@ async def test_a_configured_peer_without_trust_or_token_is_probed_openly(tmp_pat
             ],
         }
         config = parse_fleet_config(json.dumps(document).encode(), tmp_path / "fleet.json")
-        probers = configured_backlog_probers(config, {"workstation", "plain"})
+        probers = configured_backlog_probers(config, {"workstation", "plain"}, {})
         backlog = await probers["workstation"]()
     finally:
         serve_task.cancel()

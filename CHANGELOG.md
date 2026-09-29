@@ -54,6 +54,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- `synapse-fleet doctor --config` now probes each peer through that peer's
+  own configured `trust` pair and client identity. It used only the global
+  `--trust-config` pair, so a mutual-TLS peer that `sync run` reached showed as
+  "peer unreachable", with a system-CA TLS warning. The global pair still
+  covers peers without their own trust and supplies peering state
+  (DOCTOR-CONFIG-PEER-TRUST).
+
 - Retain observed peer drain completion and budget-exhaustion evidence in
   JSON and terminal output instead of showing only poll success.
 

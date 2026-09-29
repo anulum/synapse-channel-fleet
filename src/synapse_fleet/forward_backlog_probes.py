@@ -7,34 +7,29 @@
 # SYNAPSE Fleet — build per-peer health probes from the versioned configuration
 """Build the doctor's forward-backlog probes from a versioned Fleet configuration.
 
-Each configured ``health`` probe reuses the TLS material of its own peer: the
-pinned certificate from the peer's trust pair and, when configured, the client
-identity it presents to that peer. A ``wss://`` peer without a trust pair is
-probed against the system trust store, as its WebSocket transport is.
+Each configured ``health`` probe reuses the trust the doctor probes that peer's
+WebSocket through: the pinned certificate and, when configured, the client
+identity it presents to that peer. A ``wss://`` peer without trust is probed
+against the system trust store, as its WebSocket transport is.
 """
 
 from __future__ import annotations
 
 import ssl
+from collections.abc import Mapping
 
 from synapse_fleet.federation_trust import FederationTrust
-from synapse_fleet.fleet_config import FleetConfig, PeerConfig
+from synapse_fleet.fleet_config import FleetConfig
 from synapse_fleet.forward_backlog import ForwardBacklogProber, forward_backlog_prober
 from synapse_fleet.pinned_transport import pinned_ssl_context_from_pem
 from synapse_fleet.token_source import TokenFileSource
 
 
-def _peer_ssl_context(peer: PeerConfig) -> ssl.SSLContext | None:
-    """Return the peer's pinned client TLS context, or ``None`` without a trust pair."""
-    if peer.trust_config is None or peer.federation_store is None:
+def _peer_ssl_context(peer_id: str, trust: FederationTrust | None) -> ssl.SSLContext | None:
+    """Return the peer's pinned client TLS context, or ``None`` without trust."""
+    if trust is None:
         return None
-    trust = FederationTrust.load(
-        federation_store=peer.federation_store,
-        trust_config=peer.trust_config,
-        client_certificate_file=peer.client_certificate_file,
-        client_key_file=peer.client_key_file,
-    )
-    snapshot = trust.snapshot_for(peer.peer_id)
+    snapshot = trust.snapshot_for(peer_id)
     return pinned_ssl_context_from_pem(
         snapshot.certificate_pem,
         source=", ".join(snapshot.peer.certfiles),
@@ -44,7 +39,9 @@ def _peer_ssl_context(peer: PeerConfig) -> ssl.SSLContext | None:
 
 
 def configured_backlog_probers(
-    config: FleetConfig, peer_ids: set[str]
+    config: FleetConfig,
+    peer_ids: set[str],
+    trust_by_peer: Mapping[str, FederationTrust],
 ) -> dict[str, ForwardBacklogProber]:
     """Return a forward-backlog probe for each selected peer with a ``health`` block.
 
@@ -54,6 +51,8 @@ def configured_backlog_probers(
         The validated configuration bound to this doctor run.
     peer_ids : set[str]
         Peers being diagnosed; other configured peers are not probed.
+    trust_by_peer : Mapping[str, FederationTrust]
+        The trust the doctor probes each peer through, with its client identity.
 
     Returns
     -------
@@ -63,7 +62,7 @@ def configured_backlog_probers(
     Raises
     ------
     FleetTrustError
-        If a probed peer's trust pair or client identity is unusable.
+        If a probed peer's trust snapshot is unusable.
     TokenSourceError
         If a probed peer's health token file is missing or unsafe.
     PinnedTransportError
@@ -80,6 +79,6 @@ def configured_backlog_probers(
         probers[peer.peer_id] = forward_backlog_prober(
             peer.uri,
             token_source=token_source,
-            ssl_context=_peer_ssl_context(peer),
+            ssl_context=_peer_ssl_context(peer.peer_id, trust_by_peer.get(peer.peer_id)),
         )
     return probers

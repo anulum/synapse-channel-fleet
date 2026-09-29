@@ -51,7 +51,12 @@ from synapse_fleet.doctor import (
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
-from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
+from synapse_fleet.fleet_config import (
+    FleetConfig,
+    FleetConfigError,
+    PeerConfig,
+    load_fleet_config,
+)
 from synapse_fleet.fleet_health import (
     DEFAULT_MAX_STATUS_AGE_SECONDS,
     FleetHealthError,
@@ -185,7 +190,7 @@ async def _run_daemon(
 
 def _trust_dispatching_prober(
     links: list[PeerLink],
-    trust: FederationTrust | None,
+    trust_by_peer: Mapping[str, FederationTrust],
 ) -> TlsProber | None:
     """Build a doctor TLS prober that honours per-peer certificate pins.
 
@@ -193,26 +198,29 @@ def _trust_dispatching_prober(
     ----------
     links : list[PeerLink]
         Diagnosed peers; each link's URI host/port keys the dispatch.
-    trust : FederationTrust | None
-        Operator trust config. Every supplied link must have a valid live
-        snapshot; configured peers are probed through the certificates
-        captured in that snapshot.
+    trust_by_peer : Mapping[str, FederationTrust]
+        Trust per peer id. Every link named here must have a valid live
+        snapshot and is probed through the certificates and client identity
+        captured in that snapshot; other links use the default prober.
 
     Returns
     -------
     TlsProber | None
-        Dispatching prober, or None without a trust config (the
-        doctor then keeps its default prober).
+        Dispatching prober, or None without any trust (the doctor then
+        keeps its default prober).
 
     Raises
     ------
     FleetTrustError
-        If any supplied peer is absent, revoked, inaccessible, or invalid.
+        If any trusted peer is absent, revoked, inaccessible, or invalid.
     """
-    if trust is None:
+    if not trust_by_peer:
         return None
     pinned: dict[tuple[str, int], TlsProber] = {}
     for link in links:
+        trust = trust_by_peer.get(link.peer_id)
+        if trust is None:
+            continue
         snapshot = trust.snapshot_for(link.peer_id)
         parsed = urlparse(link.uri)
         if parsed.hostname is None:
@@ -232,6 +240,41 @@ def _trust_dispatching_prober(
         return await prober(host, port)
 
     return _probe
+
+
+def _configured_trust(peer: PeerConfig) -> FederationTrust | None:
+    """Load one configured peer's own trust pair with its client identity."""
+    if peer.trust_config is None or peer.federation_store is None:
+        return None
+    return FederationTrust.load(
+        federation_store=peer.federation_store,
+        trust_config=peer.trust_config,
+        client_certificate_file=peer.client_certificate_file,
+        client_key_file=peer.client_key_file,
+    )
+
+
+def _doctor_trust_by_peer(
+    links: list[PeerLink],
+    trust: FederationTrust | None,
+    config: FleetConfig | None,
+) -> dict[str, FederationTrust]:
+    """Return the trust each diagnosed peer is probed through.
+
+    A peer's own ``trust`` pair in the versioned config wins, because it
+    carries the client identity that peer requires. The global
+    ``--trust-config`` pair covers every other diagnosed peer.
+    """
+    selected = {link.peer_id for link in links}
+    trust_by_peer = {} if trust is None else dict.fromkeys(selected, trust)
+    if config is not None:
+        for peer in config.peers:
+            if peer.peer_id not in selected:
+                continue
+            configured = _configured_trust(peer)
+            if configured is not None:
+                trust_by_peer[peer.peer_id] = configured
+    return trust_by_peer
 
 
 def _doctor_config(args: argparse.Namespace) -> FleetConfig | None:
@@ -351,16 +394,20 @@ def _run_doctor(args: argparse.Namespace) -> int:
             )
             for peer_id, uri in args.peer
         ]
-        tls_prober = _trust_dispatching_prober(links, trust)
+        trust_by_peer = _doctor_trust_by_peer(links, trust, config)
+        tls_prober = _trust_dispatching_prober(links, trust_by_peer)
         peer_domain_ids = (
             None
-            if trust is None
-            else {link.peer_id: trust.snapshot_for(link.peer_id).peer.domain_id for link in links}
+            if not trust_by_peer
+            else {
+                peer_id: peer_trust.snapshot_for(peer_id).peer.domain_id
+                for peer_id, peer_trust in trust_by_peer.items()
+            }
         )
         backlog_probers = (
             None
             if config is None
-            else configured_backlog_probers(config, {link.peer_id for link in links})
+            else configured_backlog_probers(config, {link.peer_id for link in links}, trust_by_peer)
         )
     except (
         ValueError,
@@ -377,7 +424,9 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 local_id=args.local_id,
                 links=links,
                 state_dir=args.state_dir,
-                fetcher_factory=_default_fetcher_factory(args.local_id, args.token, trust=trust),
+                fetcher_factory=_default_fetcher_factory(
+                    args.local_id, args.token, trust_by_peer=trust_by_peer
+                ),
                 federation_store=args.federation_store,
                 peer_domain_ids=peer_domain_ids,
                 tls_prober=tls_prober,
@@ -583,14 +632,8 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
     diagnoses = []
     generated_at = time.time()
     for peer in config.peers:
-        trust = None
-        if peer.trust_config is not None and peer.federation_store is not None:
-            trust = FederationTrust.load(
-                federation_store=peer.federation_store,
-                trust_config=peer.trust_config,
-                client_certificate_file=peer.client_certificate_file,
-                client_key_file=peer.client_key_file,
-            )
+        trust = _configured_trust(peer)
+        trust_by_peer = {} if trust is None else {peer.peer_id: trust}
         link = PeerLink(
             peer_id=peer.peer_id,
             uri=peer.uri,
@@ -607,7 +650,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
             fetcher_factory=_default_fetcher_factory(
                 config.local_id,
                 None,
-                trust_by_peer={} if trust is None else {peer.peer_id: trust},
+                trust_by_peer=trust_by_peer,
             ),
             federation_store=peer.federation_store,
             peer_domain_ids=(
@@ -615,7 +658,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
                 if trust is None
                 else {peer.peer_id: trust.snapshot_for(peer.peer_id).peer.domain_id}
             ),
-            tls_prober=_trust_dispatching_prober([link], trust),
+            tls_prober=_trust_dispatching_prober([link], trust_by_peer),
         )
         diagnoses.extend(diagnosis.peers)
     return DoctorReport(config.local_id, generated_at, None, diagnoses)
