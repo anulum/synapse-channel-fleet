@@ -233,8 +233,13 @@ def free_port() -> int:
 
 
 @contextmanager
-def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
-    """Run one real packaged Core hub and yield its URI and database."""
+def running_hub(
+    tmp_path: Path, hub_id: str, *, hub_arguments: Sequence[str] = ()
+) -> Iterator[LiveHub]:
+    """Run one real packaged Core hub and yield its URI and database.
+
+    ``hub_arguments`` are appended to the ``synapse hub`` command line.
+    """
     port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
     log_path = tmp_path / f"{hub_id}.log"
@@ -262,6 +267,7 @@ def running_hub(tmp_path: Path, hub_id: str) -> Iterator[LiveHub]:
                 str(serving.server_key),
                 "--multihub-serving-policy",
                 str(serving.serving_policy),
+                *hub_arguments,
             ],
             cwd=ROOT,
             stdout=log,

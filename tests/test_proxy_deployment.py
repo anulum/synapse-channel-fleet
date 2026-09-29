@@ -25,6 +25,11 @@ from pathlib import Path
 
 import pytest
 from synapse_channel.core.hub import SynapseHub
+from synapse_channel.core.identity_binding import (
+    enroll_identity_key,
+    load_identity_trust_bundle,
+)
+from synapse_channel.core.identity_keys import generate_signing_key, public_key_b64
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
@@ -236,6 +241,53 @@ async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path):
     assert peer.last_error is not None
     assert "certificate" in peer.last_error.lower() or "ssl" in peer.last_error.lower()
     assert peer.clock_skew_seconds is None
+
+
+async def test_an_identity_bound_hub_behind_the_proxy_refuses_the_follower(tmp_path):
+    """The runbook's documented limit: TLS ends at the proxy, so no peer proof arrives.
+
+    The follower registers without an identity signature and the hub never sees a
+    client certificate, so a hub requiring identity binding refuses it.
+    """
+    proxy_cert, proxy_key = _make_cert(tmp_path, "edge-proxy")
+    trust = tmp_path / "identity-trust.json"
+    enroll_identity_key(
+        trust,
+        key_id="seat-1",
+        public_key_b64=public_key_b64(generate_signing_key()),
+        senders=["SYNAPSE-CHANNEL/seat"],
+    )
+    store, _open_hub = _seeded_hub(tmp_path)
+    hub = SynapseHub(
+        hub_id="syn-peer",
+        journal=store,
+        identity_trust_bundle=load_identity_trust_bundle(trust),
+        require_identity_binding=True,
+    )
+    hub_port = _free_port()
+    serve_task = asyncio.create_task(hub.serve("127.0.0.1", hub_port))
+    proxy = None
+    try:
+        await _await_listening(hub_port)
+        proxy, proxy_port = await _tls_terminating_proxy(
+            proxy_cert, proxy_key, f"ws://127.0.0.1:{hub_port}"
+        )
+        daemon = _daemon_through_proxy(tmp_path, proxy_port, proxy_cert)
+        status = await daemon.run_cycle()
+    finally:
+        if proxy is not None:
+            proxy.close()
+            await proxy.wait_closed()
+        serve_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await serve_task
+        store.close()
+
+    peer = status.peers[0]
+    assert peer.consecutive_failures == 1
+    assert peer.cursor == 0
+    assert peer.last_error is not None
+    assert "identity binding failed" in peer.last_error
 
 
 def test_nat_proxy_doctor_example_pairs_trust_config_with_federation_store() -> None:

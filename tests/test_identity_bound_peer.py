@@ -11,10 +11,16 @@ Core 0.99.31 makes an off-loopback hub require provisioned identity. Fleet's
 follower registers under its serving-grant id without an identity signature; the
 hub accepts that id because its grant is proven by the peer certificate. A name
 with no grant still has to present an enrolled signature and is refused.
+
+The first test runs the hub in process and injects the peer certificate at the
+serving policy's certificate source. The second runs the packaged ``synapse hub``
+with a declared multi-seat profile, so the start-up identity gate applies, and the
+packaged ``synapse-fleet sync run`` over real mutual TLS.
 """
 
 import asyncio
 import socket
+import subprocess  # nosec B404
 import time
 
 from synapse_channel.core.hub import SynapseHub
@@ -30,9 +36,18 @@ from multihub_serving_test_support import (
     injected_serving_policy,
     write_multihub_test_material,
 )
+from otel_test_support import (
+    FLEET_BIN,
+    ROOT,
+    SYNAPSE_BIN,
+    free_port,
+    running_hub,
+    write_live_fleet_config,
+)
 from synapse_fleet.cli import _default_fetcher_factory
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
+from synapse_fleet.sync_status import read_status
 
 
 def _free_port():
@@ -55,7 +70,7 @@ async def _await_listening(port):
     raise TimeoutError(f"nothing listening on {port}")
 
 
-def _identity_bound_hub(tmp_path):
+def _enrolled_trust(tmp_path):
     trust = tmp_path / "identity-trust.json"
     enroll_identity_key(
         trust,
@@ -63,7 +78,11 @@ def _identity_bound_hub(tmp_path):
         public_key_b64=public_key_b64(generate_signing_key()),
         senders=["SYNAPSE-CHANNEL/seat"],
     )
-    store = EventStore(tmp_path / "peer.db")
+    return trust
+
+
+def _seeded_store(path):
+    store = EventStore(path)
     store.append(
         EventKind.LEDGER_PROGRESS,
         {
@@ -75,6 +94,12 @@ def _identity_bound_hub(tmp_path):
         },
         durable=True,
     )
+    return store
+
+
+def _identity_bound_hub(tmp_path):
+    trust = _enrolled_trust(tmp_path)
+    store = _seeded_store(tmp_path / "peer.db")
     serving = write_multihub_test_material(
         tmp_path, hub_id="syn-peer-serving", senders=("fleet-a",)
     )
@@ -116,3 +141,56 @@ async def test_a_granted_peer_syncs_and_an_ungranted_name_is_refused(tmp_path):
     assert granted.peers[0].cursor == 1
     assert refused.peers[0].cursor == 0
     assert refused.peers[0].consecutive_failures == 1
+
+
+def test_a_multi_seat_hub_refuses_to_start_without_provisioned_identity(tmp_path):
+    started = subprocess.run(  # nosec B603
+        [
+            str(SYNAPSE_BIN),
+            "hub",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(free_port()),
+            "--db",
+            str(tmp_path / "hub.db"),
+            "--expect-multi-seat",
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert started.returncode != 0
+    assert "declares a multi-seat profile without provisioned identity" in (
+        started.stdout + started.stderr
+    )
+
+
+def test_fleet_syncs_a_multi_seat_identity_bound_hub_over_mutual_tls(tmp_path):
+    hub_id = "hub-bound"
+    _seeded_store(tmp_path / f"{hub_id}.db").close()
+    trust = _enrolled_trust(tmp_path)
+    state_dir = tmp_path / "fleet-state"
+    identity_flags = (
+        "--expect-multi-seat",
+        "--identity-trust",
+        str(trust),
+        "--require-identity-binding",
+    )
+    with running_hub(tmp_path, hub_id, hub_arguments=identity_flags) as hub:
+        config = write_live_fleet_config(tmp_path, state_dir=state_dir, hubs=(hub,))
+        synced = subprocess.run(  # nosec B603
+            [str(FLEET_BIN), "sync", "run", "--config", str(config), "--once"],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    assert synced.returncode == 0, synced.stdout + synced.stderr
+    assert PeerJournal(state_dir).cursor(hub_id) == 1
+    status = read_status(state_dir)
+    assert status is not None
+    assert [peer["consecutive_failures"] for peer in status["peers"]] == [0]

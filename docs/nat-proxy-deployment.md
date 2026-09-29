@@ -36,6 +36,29 @@ synapse hub --host 127.0.0.1 --port 8876 --db /var/lib/synapse/hub.db
 Nothing about the hub changes for a proxy deployment; it serves plaintext
 WebSocket on loopback exactly as on a trusted LAN.
 
+### Identity behind the proxy
+
+Core 0.99.31 refuses to start a hub bound off loopback, or declared
+multi-seat, unless it runs with `--identity-trust` and
+`--require-identity-binding`. This hub binds loopback, so that start-up check
+does not apply. It is still reachable by every WAN client holding the bearer
+token, and Core's security guide lists provisioned identity as required for an
+internet-exposed hub behind a reverse proxy.
+
+Fleet followers cannot satisfy identity binding through this layout yet. A
+follower registers under its serving-grant id without an identity signature
+and proves that id only with its mutual-TLS client certificate. TLS ends at the
+proxy, so the hub never sees the certificate and refuses the follower
+(`identity binding denied … missing_signature`, close code 4013). Choose one:
+
+- **Mutual TLS at the hub.** Serve TLS from the hub itself (`--tls-certfile`,
+  `--tls-keyfile`, `--multihub-serving-policy`) with identity binding on, and
+  give each follower its client certificate (see *Client mTLS identity
+  contract* in `fleet-configuration.md`).
+- **Token-only followers.** Keep this proxy layout without identity binding.
+  The bearer token is then the only authentication a follower passes, and any
+  token holder can register as any name.
+
 ## 2. Proxy — Caddy terminating `wss://`
 
 Caddy proxies WebSocket upgrades transparently; one site block suffices:
@@ -144,6 +167,14 @@ reverse proxy presenting the pinned certificate, and the fleet's pinned
 transport dialling through it. It proves the sync pull drains the hub
 through the middlebox, that the per-peer clock-skew record survives
 proxying, and that a mispinned proxy certificate fails the pull closed.
+Those two tests give the hub a serving policy whose peer certificate is
+injected, because a TLS-terminating proxy forwards none; they prove the
+transport through the middlebox, not certificate-based peer admission. A third
+test runs the hub with identity binding behind the same proxy and proves the
+follower is refused, as described in *Identity behind the proxy*.
+`tests/test_identity_bound_peer.py` proves the supported alternative: a
+packaged hub with a declared multi-seat profile and identity binding serves
+the packaged `synapse-fleet sync run` over real mutual TLS.
 `tests/test_live_trust_reload.py` adds one persistent daemon and rotates the
 live proxy certificate plus policy/key material while that daemon remains
 running; it also proves corrupt and unreadable updates fail closed.
