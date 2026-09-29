@@ -101,4 +101,4 @@ Claim-only rows have null board provenance. A null conflict means the retained
 mirror contains no unresolved divergence, not that unreachable or absent peers
 agree. Peer `last_success_at` remains the separate freshness evidence; replaying
 a checkpoint does not make observations fresh. These fields work with the
-existing Core 0.99.33 product pin and survive checkpoint replay and pruning.
+existing Core 0.99.34 product pin and survive checkpoint replay and pruning.

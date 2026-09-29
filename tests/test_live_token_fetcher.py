@@ -9,6 +9,8 @@
 
 import pytest
 from synapse_channel.core.clock_skew import ClockSkew
+from synapse_channel.core.identity_keys import generate_signing_key
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import ProtocolNegotiation
 
@@ -51,10 +53,12 @@ async def test_fetcher_builds_eagerly_and_only_rebuilds_after_token_rotation(tmp
     built = []
     calls = []
 
-    def builder(uri, *, local_id, token, limit):
+    signer = PeerRegistrationSigner(generate_signing_key(), "fleet-a-key")
+
+    def builder(uri, *, local_id, token, limit, signer):
         if token == "token-three":
             raise RuntimeError(f"builder reflected {token}")
-        built.append((uri, local_id, token, limit))
+        built.append((uri, local_id, token, limit, signer))
         return FakeFetch(token, calls)
 
     fetcher = LiveTokenFetcher(
@@ -62,8 +66,9 @@ async def test_fetcher_builds_eagerly_and_only_rebuilds_after_token_rotation(tmp
         local_id="fleet-a",
         token_source=source,
         fetcher_builder=builder,
+        signer=signer,
     )
-    assert built == [("ws://peer:8876", "fleet-a", "token-one", 25)]
+    assert built == [("ws://peer:8876", "fleet-a", "token-one", 25, signer)]
 
     await fetcher(3)
     await fetcher(4)

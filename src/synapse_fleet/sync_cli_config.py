@@ -14,6 +14,8 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
+
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import (
     FLEET_CONFIG_VERSION,
@@ -29,6 +31,7 @@ from synapse_fleet.peer_drain import (
     DEFAULT_MAX_DRAIN_SECONDS,
     DrainBudget,
 )
+from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.sync_cli_scheduling import DEFAULT_MAX_CONCURRENCY
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
@@ -59,6 +62,8 @@ class ResolvedSyncConfig:
         Immutable-segment rotation limits.
     once : bool
         Whether the daemon exits after its first cycle.
+    signer : PeerRegistrationSigner | None
+        The configured identity key signing every pull frame, or ``None``.
     """
 
     local_id: str
@@ -69,6 +74,7 @@ class ResolvedSyncConfig:
     max_concurrency: int
     journal_policy: JournalPolicy
     once: bool
+    signer: PeerRegistrationSigner | None = None
 
 
 def configure_config_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -173,6 +179,7 @@ def _runtime_from_config(config: FleetConfig, *, once: bool) -> ResolvedSyncConf
         max_concurrency=scheduler.max_concurrency,
         journal_policy=config.journal,
         once=once,
+        signer=configured_signer(config),
     )
 
 

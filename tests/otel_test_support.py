@@ -234,11 +234,16 @@ def free_port() -> int:
 
 @contextmanager
 def running_hub(
-    tmp_path: Path, hub_id: str, *, hub_arguments: Sequence[str] = ()
+    tmp_path: Path,
+    hub_id: str,
+    *,
+    hub_arguments: Sequence[str] = (),
+    identity_key_id: str | None = None,
 ) -> Iterator[LiveHub]:
     """Run one real packaged Core hub and yield its URI and database.
 
     ``hub_arguments`` are appended to the ``synapse hub`` command line.
+    ``identity_key_id`` makes the Fleet serving grant name that identity key.
     """
     port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
@@ -247,6 +252,7 @@ def running_hub(
         tmp_path,
         hub_id=hub_id,
         senders=("fleet-otel-e2e",),
+        identity_key_id=identity_key_id,
     )
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
@@ -389,8 +395,14 @@ def write_live_fleet_config(
     *,
     state_dir: Path,
     hubs: Sequence[LiveHub],
+    identity: dict[str, str] | None = None,
+    client_certificate: bool = True,
 ) -> Path:
-    """Write a signed-licence Fleet config following every supplied hub."""
+    """Write a signed-licence Fleet config following every supplied hub.
+
+    ``identity`` becomes the config's follower identity-key block, and
+    ``client_certificate=False`` leaves out the peers' client certificates.
+    """
     material = write_licence_material(tmp_path, hub_limit=len(hubs) + 1)
     config = tmp_path / "fleet.json"
     document = {
@@ -409,8 +421,14 @@ def write_live_fleet_config(
             {
                 "id": hub.hub_id,
                 "uri": hub.uri,
-                "client_certificate_file": str(hub.client_certificate),
-                "client_key_file": str(hub.client_key),
+                **(
+                    {
+                        "client_certificate_file": str(hub.client_certificate),
+                        "client_key_file": str(hub.client_key),
+                    }
+                    if client_certificate
+                    else {}
+                ),
                 "trust": {
                     "config": str(hub.fleet_trust_config),
                     "federation_store": str(hub.fleet_federation_store),
@@ -421,6 +439,8 @@ def write_live_fleet_config(
             for hub in hubs
         ],
     }
+    if identity is not None:
+        document["identity"] = identity
     config.write_text(json.dumps(document), encoding="utf-8")
     config.chmod(0o600)
     return config

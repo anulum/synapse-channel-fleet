@@ -14,6 +14,7 @@ import pytest
 from synapse_fleet.fleet_config import (
     FleetConfigError,
     HealthProbeConfig,
+    IdentityKeyConfig,
     load_fleet_config,
     parse_fleet_config,
 )
@@ -375,6 +376,47 @@ def test_a_health_probe_is_optional_and_resolves_its_token_file(tmp_path):
 def test_a_health_probe_schema_is_exact_and_secret_free(tmp_path, health, match):
     document = _document()
     document["peers"][0]["health"] = health
+    with pytest.raises(FleetConfigError, match=match) as refused:
+        _parse(tmp_path, document)
+    assert "s3cret" not in str(refused.value)
+
+
+def test_an_identity_key_is_optional_and_resolves_like_a_credential(tmp_path):
+    assert _parse(tmp_path).identity is None
+    document = _document()
+    document["identity"] = {"key_file": "keys/fleet-a.pem", "key_id": " fleet-a-key "}
+    assert _parse(tmp_path, document).identity == IdentityKeyConfig(
+        key_file=tmp_path / "keys/fleet-a.pem", key_id="fleet-a-key"
+    )
+
+    runtime = tmp_path / "credentials"
+    document["identity"]["key_file"] = "credential:fleet-a.pem"
+    configured = _parse(tmp_path, document, credentials_directory=runtime)
+    assert configured.identity is not None
+    assert configured.identity.key_file == runtime / "fleet-a.pem"
+
+
+@pytest.mark.parametrize(
+    ("identity", "match"),
+    [
+        ("keys/fleet-a.pem", "identity must be an object"),
+        ({"key_file": "keys/fleet-a.pem"}, "identity is missing fields: key_id"),
+        ({"key_id": "fleet-a-key"}, "identity is missing fields: key_file"),
+        ({"key_file": "k.pem", "key_id": "  "}, "identity key_id must be a non-empty string"),
+        ({"key_file": "", "key_id": "k"}, "identity key_file must be a non-empty string"),
+        (
+            {"key_file": "k.pem", "key_id": "k", "sender": "fleet-a"},
+            "identity has unknown fields: sender",
+        ),
+        (
+            {"key_file": "k.pem", "key_id": "k", "secret": "s3cret"},
+            "identity contains forbidden inline secret fields: secret",
+        ),
+    ],
+)
+def test_the_identity_schema_is_exact_and_secret_free(tmp_path, identity, match):
+    document = _document()
+    document["identity"] = identity
     with pytest.raises(FleetConfigError, match=match) as refused:
         _parse(tmp_path, document)
     assert "s3cret" not in str(refused.value)

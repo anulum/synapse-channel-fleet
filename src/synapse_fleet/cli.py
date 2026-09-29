@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 from synapse_channel.core.federation_store import FederationRecord
 from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.multihub_transport import network_fetcher
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 
 from synapse_fleet.cert_lifecycle import (
     CertLifecycleError,
@@ -74,6 +75,7 @@ from synapse_fleet.maintenance_cli import run_maintenance_command
 from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
 from synapse_fleet.otel_cli import run_otel_command
+from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_tls_prober_from_pem
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
@@ -94,6 +96,7 @@ def _default_fetcher_factory(
     trust: FederationTrust | None = None,
     trust_by_peer: Mapping[str, FederationTrust] | None = None,
     clock: Callable[[], float] = time.time,
+    signer: PeerRegistrationSigner | None = None,
 ) -> Callable[[PeerLink], EventFetcher]:
     """Return the production fetcher factory over the core transport.
 
@@ -113,6 +116,9 @@ def _default_fetcher_factory(
         Wall clock in UNIX epoch seconds passed to the authoriser and
         re-sampled per poll. Persisted peering expiries use the same clock
         domain; monotonic time is reserved for duration measurement.
+    signer : PeerRegistrationSigner | None
+        The configured identity key signing every link's pull frames, or
+        ``None`` to send them unsigned.
 
     Returns
     -------
@@ -132,12 +138,14 @@ def _default_fetcher_factory(
                 token_source=token_source,
                 trust=peer_trust,
                 authorisation_clock=clock,
+                signer=signer,
             )
         return LiveTokenFetcher(
             link=link,
             local_id=local_id,
             token_source=token_source,
             fetcher_builder=network_fetcher,
+            signer=signer,
         )
 
     return factory
@@ -365,6 +373,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
             )
         config = _doctor_config(args)
         _validate_doctor_config_binding(args, config)
+        signer = None if config is None else configured_signer(config)
         token_sources = _doctor_token_sources(config)
         links = [
             PeerLink(peer_id=peer_id, uri=uri, token_source=token_sources.get(peer_id))
@@ -401,7 +410,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 links=links,
                 state_dir=args.state_dir,
                 fetcher_factory=_default_fetcher_factory(
-                    args.local_id, trust_by_peer=trust_by_peer
+                    args.local_id, trust_by_peer=trust_by_peer, signer=signer
                 ),
                 federation_store=args.federation_store,
                 peer_domain_ids=peer_domain_ids,
@@ -607,6 +616,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
     """Probe each configured peer through its own pinned transport and identity."""
     diagnoses = []
     generated_at = time.time()
+    signer = configured_signer(config)
     for peer in config.peers:
         trust = _configured_trust(peer)
         trust_by_peer = {} if trust is None else {peer.peer_id: trust}
@@ -626,6 +636,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
             fetcher_factory=_default_fetcher_factory(
                 config.local_id,
                 trust_by_peer=trust_by_peer,
+                signer=signer,
             ),
             federation_store=peer.federation_store,
             peer_domain_ids=(
@@ -684,6 +695,7 @@ def main(argv: list[str] | None = None) -> int:
             fetcher_factory=_default_fetcher_factory(
                 runtime.local_id,
                 trust_by_peer=runtime.trust_by_peer,
+                signer=runtime.signer,
             ),
             drain_budget=runtime.drain_budget,
             max_concurrency=runtime.max_concurrency,

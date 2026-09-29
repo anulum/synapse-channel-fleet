@@ -28,7 +28,11 @@ from synapse_channel.core.identity_binding import (
     enroll_identity_key,
     load_identity_trust_bundle,
 )
-from synapse_channel.core.identity_keys import generate_signing_key, public_key_b64
+from synapse_channel.core.identity_keys import (
+    generate_signing_key,
+    public_key_b64,
+    write_signing_key,
+)
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import EventStore
 
@@ -194,3 +198,67 @@ def test_fleet_syncs_a_multi_seat_identity_bound_hub_over_mutual_tls(tmp_path):
     status = read_status(state_dir)
     assert status is not None
     assert [peer["consecutive_failures"] for peer in status["peers"]] == [0]
+
+
+def test_fleet_syncs_with_its_config_identity_key_and_no_client_certificate(tmp_path):
+    """F06: the follower proves its id with the configured key, as behind a TLS proxy.
+
+    The packaged hub requires identity binding, and its serving grant names the
+    follower's identity key (Core 0.99.34). The packaged ``synapse-fleet sync run``
+    presents no client certificate. With the config's ``identity`` block it mirrors
+    the hub; without it, the hub refuses the registration.
+    """
+    hub_id = "hub-keyed"
+    _seeded_store(tmp_path / f"{hub_id}.db").close()
+    trust = _enrolled_trust(tmp_path)
+    follower_key = generate_signing_key()
+    key_file = tmp_path / "fleet-identity.pem"
+    write_signing_key(key_file, follower_key)
+    enroll_identity_key(
+        trust,
+        key_id="fleet-otel-e2e-key",
+        public_key_b64=public_key_b64(follower_key),
+        senders=["fleet-otel-e2e"],
+    )
+    identity_flags = (
+        "--expect-multi-seat",
+        "--identity-trust",
+        str(trust),
+        "--require-identity-binding",
+    )
+    keyed_state = tmp_path / "keyed-state"
+    bare_state = tmp_path / "bare-state"
+    with running_hub(
+        tmp_path, hub_id, hub_arguments=identity_flags, identity_key_id="fleet-otel-e2e-key"
+    ) as hub:
+        results = []
+        for state_dir, identity in (
+            (keyed_state, {"key_file": str(key_file), "key_id": "fleet-otel-e2e-key"}),
+            (bare_state, None),
+        ):
+            config_dir = tmp_path / state_dir.name
+            config_dir.mkdir()
+            config = write_live_fleet_config(
+                config_dir,
+                state_dir=state_dir,
+                hubs=(hub,),
+                identity=identity,
+                client_certificate=False,
+            )
+            results.append(
+                subprocess.run(  # nosec B603
+                    [str(FLEET_BIN), "sync", "run", "--config", str(config), "--once"],
+                    cwd=ROOT,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+            )
+    keyed, bare = results
+    assert keyed.returncode == 0, keyed.stdout + keyed.stderr
+    assert PeerJournal(keyed_state).cursor(hub_id) == 1
+    assert PeerJournal(bare_state).cursor(hub_id) == 0
+    bare_status = read_status(bare_state)
+    assert bare_status is not None
+    assert [peer["consecutive_failures"] for peer in bare_status["peers"]] == [1]

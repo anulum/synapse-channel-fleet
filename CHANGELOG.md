@@ -13,6 +13,23 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- **A follower can prove its id with an identity key
+  (F06-PROXY-FOLLOWER-IDENTITY).** The versioned config gains an optional root
+  `identity` object: `key_file` (an owner-only Ed25519 PEM, a path or
+  `credential:NAME`) and `key_id`.
+  - `sync run`, `doctor --config` and `maintenance` sign the first frame of
+    every peer pull with that key, as `local_id`.
+  - A hub that requires identity binding then admits the follower without a
+    client certificate, which a TLS-terminating proxy removes.
+  - The hub serves it when its serving grant for `local_id` names the key as
+    `identity_key_id` (Core 0.99.34).
+  - An unusable key fails `config validate` and daemon start, and the error
+    names the file, never key material.
+  - Capability `signed-follower-registration`; Core symbols
+    `peer_identity.PeerRegistrationSigner`,
+    `peer_identity.load_peer_registration_signer` and
+    `identity_keys.IdentityKeyError`.
+
 - `synapse-fleet doctor --config` shows each configured peer hub's cross-hub
   forward backlog, read from Core `/health` (Core 0.99.30 or later with
   `--metrics`). The new per-peer `health` block names the owner-only metrics
@@ -92,6 +109,16 @@ Contact: www.anulum.li | protoscience@anulum.li
   - No licensee delivery has happened, so no deployed command line breaks.
 
 ### Changed
+
+- Advance the exact product Core pin to the published 0.99.34 wheel (SHA-256
+  `3eae04fc0a3e1299940973cddce8aadde55c1bce4fc1b31982473bb988d5a9c7`, sdist
+  `f8b55d7e2c14dd3825bfd4d4509d4cfdfda9846ae25d4255480a8256ebfd5d7d`).
+  - 0.99.34 lets a serving grant name an identity key, so a signing follower
+    behind a TLS-terminating proxy is served, not only admitted; Fleet's
+    identity key (above) relies on it.
+  - Consumed symbols are otherwise signature-identical; the hub wire version
+    (5), the federation-store version (1) and Core's base dependency metadata
+    are unchanged.
 
 - Advance the exact product Core pin to the published 0.99.33 wheel (SHA-256
   `477549e85382bf7815d068df00bfbd41773cf2aea09df060d377acae655ba267`, sdist

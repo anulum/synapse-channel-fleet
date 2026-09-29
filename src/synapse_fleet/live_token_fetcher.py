@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import ProtocolNegotiation
 
@@ -40,6 +41,9 @@ class LiveTokenFetcher:
         Just-in-time credential source. ``None`` means an open peer.
     fetcher_builder : Callable[..., EventFetcher]
         Core transport constructor, injected for focused tests.
+    signer : PeerRegistrationSigner | None
+        Identity key signing each pull frame, for a hub that requires identity
+        binding but cannot see a client certificate; ``None`` sends it unsigned.
     """
 
     def __init__(
@@ -49,12 +53,14 @@ class LiveTokenFetcher:
         local_id: str,
         token_source: TokenSource | None,
         fetcher_builder: FetcherBuilder,
+        signer: PeerRegistrationSigner | None = None,
     ) -> None:
         """Retain peer wiring and eagerly build the initial transport."""
         self._link = link
         self._local_id = local_id
         self._token_source = token_source
         self._fetcher_builder = fetcher_builder
+        self._signer = signer
         self._fingerprint: bytes | None = None
         self._fetcher: EventFetcher | None = None
         self.last_clock_skew: ClockSkew | None = None
@@ -86,6 +92,7 @@ class LiveTokenFetcher:
                 local_id=self._local_id,
                 token=material.value,
                 limit=self._link.batch_limit,
+                signer=self._signer,
             )
             self._fingerprint = material.fingerprint
         return self._fetcher

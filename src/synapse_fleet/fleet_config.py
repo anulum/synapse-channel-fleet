@@ -35,9 +35,10 @@ _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
         "peers",
     }
 )
-_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal"}
+_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity"}
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
+_IDENTITY_FIELDS = frozenset({"key_file", "key_id"})
 _PEER_FIELDS = frozenset(
     {
         "id",
@@ -103,6 +104,22 @@ class HealthProbeConfig:
 
 
 @dataclass(frozen=True)
+class IdentityKeyConfig:
+    """The follower's own identity key, enrolled on peer hubs for ``local_id``.
+
+    Parameters
+    ----------
+    key_file : Path
+        Owner-only Ed25519 PKCS#8 PEM private key.
+    key_id : str
+        Key id the peer hubs' identity trust bundles know the key by.
+    """
+
+    key_file: Path
+    key_id: str
+
+
+@dataclass(frozen=True)
 class PeerConfig:
     """Strict configuration for one followed peer.
 
@@ -165,6 +182,8 @@ class FleetConfig:
         Immutable-segment rotation limits.
     peers : tuple[PeerConfig, ...]
         Non-empty, unique peer entries in operator order.
+    identity : IdentityKeyConfig | None
+        Optional identity key signing every peer's pull frames.
     """
 
     path: Path
@@ -175,6 +194,7 @@ class FleetConfig:
     scheduler: SchedulerConfig
     journal: JournalPolicy
     peers: tuple[PeerConfig, ...]
+    identity: IdentityKeyConfig | None = None
 
 
 def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -380,6 +400,33 @@ def _parse_health(
     return HealthProbeConfig(token_file=token_file)
 
 
+def _parse_identity(
+    value: object,
+    *,
+    base: Path,
+    credentials_directory: Path | None,
+) -> IdentityKeyConfig:
+    """Parse the exact follower identity-key object."""
+    if not isinstance(value, dict):
+        raise FleetConfigError("identity must be an object")
+    identity = cast("dict[str, object]", value)
+    _require_fields(
+        identity,
+        allowed=_IDENTITY_FIELDS,
+        required=_IDENTITY_FIELDS,
+        label="identity",
+    )
+    return IdentityKeyConfig(
+        key_file=_resolve_credential_file(
+            identity["key_file"],
+            "identity key_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        ),
+        key_id=_nonempty_string(identity["key_id"], "identity key_id"),
+    )
+
+
 def _parse_peer(
     value: object,
     *,
@@ -559,6 +606,15 @@ def parse_fleet_config(
         scheduler=_parse_scheduler(document["scheduler"]),
         journal=_parse_journal(document["journal"]) if "journal" in document else JournalPolicy(),
         peers=peers,
+        identity=(
+            _parse_identity(
+                document["identity"],
+                base=base,
+                credentials_directory=credentials_directory,
+            )
+            if "identity" in document
+            else None
+        ),
     )
 
 

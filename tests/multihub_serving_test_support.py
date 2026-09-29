@@ -160,8 +160,13 @@ def write_multihub_test_material(
     hub_id: str,
     senders: tuple[str, ...],
     validity_days: int = 1,
+    identity_key_id: str | None = None,
 ) -> MultiHubTestMaterial:
-    """Create one private loopback CA, server/client identity, and strict policy."""
+    """Create one private loopback CA, server/client identity, and strict policy.
+
+    ``identity_key_id``, when given, is named by every grant, so a sender the hub's
+    identity trust bundle binds to that key is served without a client certificate.
+    """
     if validity_days <= 0:
         raise ValueError("test certificate validity must be positive")
     root = tmp_path / f"multihub-{hub_id}"
@@ -239,6 +244,7 @@ def write_multihub_test_material(
                         "domain_id": CLIENT_DOMAIN,
                         "namespace": NAMESPACE,
                         "signing_key_id": SIGNING_KEY_ID,
+                        **({} if identity_key_id is None else {"identity_key_id": identity_key_id}),
                     }
                     for sender in senders
                 ],

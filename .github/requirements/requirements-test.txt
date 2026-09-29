@@ -966,9 +966,9 @@ stevedore==5.9.1 ; python_full_version >= '3.11' \
     --hash=sha256:5c8ff3a9f336cc1a06ac0f597bc79d11a2f950bfd32e290ca56b5a301fafafbf \
     --hash=sha256:e97a2667923efda926e8713fde6a73616df68210a3cbc6f02b48967b676fd8bf
     # via bandit
-synapse-channel==0.99.33 \
-    --hash=sha256:477549e85382bf7815d068df00bfbd41773cf2aea09df060d377acae655ba267 \
-    --hash=sha256:bee7034e131a391fca5a3708fbeb56c6d724fcde2ed39bb47ce9de211797f5c5
+synapse-channel==0.99.34 \
+    --hash=sha256:3eae04fc0a3e1299940973cddce8aadde55c1bce4fc1b31982473bb988d5a9c7 \
+    --hash=sha256:f8b55d7e2c14dd3825bfd4d4509d4cfdfda9846ae25d4255480a8256ebfd5d7d
     # via -r .github/requirements/requirements-test.in
 tomli==2.4.1 ; python_full_version <= '3.11' \
     --hash=sha256:01f520d4f53ef97964a240a035ec2a869fe1a37dde002b57ebc4417a27ccd853 \

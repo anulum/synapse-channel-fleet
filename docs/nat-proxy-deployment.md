@@ -45,12 +45,17 @@ does not apply. It is still reachable by every WAN client holding the bearer
 token, and Core's security guide lists provisioned identity as required for an
 internet-exposed hub behind a reverse proxy.
 
-Fleet followers cannot satisfy identity binding through this layout yet. A
-follower registers under its serving-grant id without an identity signature
-and proves that id only with its mutual-TLS client certificate. TLS ends at the
-proxy, so the hub never sees the certificate and refuses the follower
+TLS ends at the proxy, so the hub never sees a follower's client
+certificate. An unsigned follower is refused
 (`identity binding denied … missing_signature`, close code 4013). Choose one:
 
+- **Signed followers (Core 0.99.34).** Give the follower an identity key (the
+  `identity` block in `fleet-configuration.md`). Enrol its public half on the
+  hub for the follower's `local_id`, and name that key as `identity_key_id` in
+  the hub's serving grant for `local_id`. The signature passes through the
+  proxy, and the grant serves the follower on it. A signed follower whose grant
+  does not name its key is admitted but receives empty snapshots, so check the
+  grant when a proxied follower mirrors nothing.
 - **Mutual TLS at the hub.** Serve TLS from the hub itself (`--tls-certfile`,
   `--tls-keyfile`, `--multihub-serving-policy`) with identity binding on, and
   give each follower its client certificate (see *Client mTLS identity
@@ -172,8 +177,13 @@ proxying, and that a mispinned proxy certificate fails the pull closed.
 Those two tests give the hub a serving policy whose peer certificate is
 injected, because a TLS-terminating proxy forwards none; they prove the
 transport through the middlebox, not certificate-based peer admission. A third
-test runs the hub with identity binding behind the same proxy and proves the
-follower is refused, as described in *Identity behind the proxy*.
+test runs the hub with identity binding and an identity-key serving grant
+behind the same proxy, reading certificates with the production reader. It
+proves that the unsigned follower is refused, that the follower signing with
+the granted key drains the journal, and that one signing with another enrolled
+key is served nothing. `tests/test_identity_bound_peer.py` also runs the
+packaged `synapse-fleet sync run` with the config `identity` block and no
+client certificate against a packaged identity-bound hub.
 `tests/test_identity_bound_peer.py` proves the supported alternative: a
 packaged hub with a declared multi-seat profile and identity binding serves
 the packaged `synapse-fleet sync run` over real mutual TLS.

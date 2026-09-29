@@ -16,6 +16,7 @@ from typing import Any, cast
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.multihub_transport import network_fetcher
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import ProtocolNegotiation
 
@@ -45,6 +46,9 @@ class LiveTrustFetcher:
         Live loader retaining the config and store paths.
     authorisation_clock : Callable[[], float]
         UNIX epoch clock sampled by the authoriser.
+    signer : PeerRegistrationSigner | None
+        Identity key signing each pull frame, for a hub that requires identity
+        binding but cannot see a client certificate; ``None`` sends it unsigned.
 
     Notes
     -----
@@ -61,6 +65,7 @@ class LiveTrustFetcher:
         token_source: TokenSource | None,
         trust: FederationTrust,
         authorisation_clock: Callable[[], float] = time.time,
+        signer: PeerRegistrationSigner | None = None,
     ) -> None:
         """Retain wiring without loading trust material or opening a socket.
 
@@ -76,12 +81,15 @@ class LiveTrustFetcher:
             Live loader retaining the authoritative config and store paths.
         authorisation_clock : Callable[[], float]
             UNIX epoch clock sampled by the snapshot authoriser.
+        signer : PeerRegistrationSigner | None
+            Identity key signing each pull frame, or ``None``.
         """
         self._link = link
         self._local_id = local_id
         self._token_source = token_source
         self._trust = trust
         self._authorisation_clock = authorisation_clock
+        self._signer = signer
         self._generation: str | None = None
         self._token_fingerprint: bytes | None = None
         self._fetcher: EventFetcher | None = None
@@ -121,6 +129,7 @@ class LiveTrustFetcher:
             limit=self._link.batch_limit,
             authoriser=snapshot.authoriser(self._authorisation_clock),
             connector=cast("Any", connector),
+            signer=self._signer,
         )
 
     def _current_fetcher(self, material: TokenMaterial) -> EventFetcher:

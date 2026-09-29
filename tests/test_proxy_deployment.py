@@ -31,10 +31,13 @@ from synapse_channel.core.identity_binding import (
 )
 from synapse_channel.core.identity_keys import generate_signing_key, public_key_b64
 from synapse_channel.core.journal import EventKind
+from synapse_channel.core.multihub_serving_config import load_multihub_serving_config
 from synapse_channel.core.multihub_transport import network_fetcher
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import EventStore
 from websockets.asyncio.client import connect as ws_connect
 from websockets.asyncio.server import serve as ws_serve
+from websockets.exceptions import ConnectionClosed
 
 from multihub_serving_test_support import (
     injected_serving_policy,
@@ -110,8 +113,17 @@ async def _tls_terminating_proxy(certfile, keyfile, backend_uri):
         async with ws_connect(backend_uri) as backend:
 
             async def pump(source, sink):
-                async for frame in source:
-                    await sink.send(frame)
+                # Forward frames, and forward a close code as a real proxy does
+                # (a hub refusing identity closes with 4013).
+                try:
+                    async for frame in source:
+                        await sink.send(frame)
+                except ConnectionClosed as closed:
+                    received = closed.rcvd
+                    await sink.close(
+                        code=received.code if received is not None else 1011,
+                        reason=received.reason if received is not None else "",
+                    )
 
             upstream = asyncio.create_task(pump(client, backend))
             downstream = asyncio.create_task(pump(backend, client))
@@ -168,17 +180,18 @@ def _seeded_hub(tmp_path):
     )
 
 
-def _daemon_through_proxy(tmp_path, proxy_port, certfile):
+def _daemon_through_proxy(tmp_path, proxy_port, certfile, *, signer=None, state="state"):
     link = PeerLink(peer_id="syn-peer", uri=f"wss://localhost:{proxy_port}")
     return SyncDaemon(
         local_id="fleet-a",
         links=[link],
-        journal=PeerJournal(tmp_path / "state"),
+        journal=PeerJournal(tmp_path / state),
         fetcher_factory=lambda lnk: network_fetcher(
             lnk.uri,
             local_id="fleet-a",
             limit=lnk.batch_limit,
             connector=pinned_connector(certfile),
+            signer=signer,
         ),
     )
 
@@ -243,11 +256,14 @@ async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path):
     assert peer.clock_skew_seconds is None
 
 
-async def test_an_identity_bound_hub_behind_the_proxy_refuses_the_follower(tmp_path):
-    """The runbook's documented limit: TLS ends at the proxy, so no peer proof arrives.
+async def test_an_identity_bound_hub_behind_the_proxy_admits_only_a_signing_follower(tmp_path):
+    """TLS ends at the proxy, so only the follower's identity signature arrives.
 
-    The follower registers without an identity signature and the hub never sees a
-    client certificate, so a hub requiring identity binding refuses it.
+    The hub reads certificates with the production reader and never sees one. Its
+    serving grant for ``fleet-a`` names the follower's identity key (Core 0.99.34).
+    An unsigned follower is refused at registration; a follower signing with that
+    key is admitted and drains the journal; one signing with another key enrolled
+    for the same id is admitted but served nothing (F06).
     """
     proxy_cert, proxy_key = _make_cert(tmp_path, "edge-proxy")
     trust = tmp_path / "identity-trust.json"
@@ -257,12 +273,32 @@ async def test_an_identity_bound_hub_behind_the_proxy_refuses_the_follower(tmp_p
         public_key_b64=public_key_b64(generate_signing_key()),
         senders=["SYNAPSE-CHANNEL/seat"],
     )
+    follower_key = generate_signing_key()
+    enroll_identity_key(
+        trust,
+        key_id="fleet-a-key",
+        public_key_b64=public_key_b64(follower_key),
+        senders=["fleet-a"],
+    )
+    spare_key = generate_signing_key()
+    enroll_identity_key(
+        trust,
+        key_id="fleet-a-spare",
+        public_key_b64=public_key_b64(spare_key),
+        senders=["fleet-a"],
+    )
+    signer = PeerRegistrationSigner(follower_key, "fleet-a-key")
+    spare = PeerRegistrationSigner(spare_key, "fleet-a-spare")
+    serving = write_multihub_test_material(
+        tmp_path, hub_id="syn-peer-proxied", senders=("fleet-a",), identity_key_id="fleet-a-key"
+    )
     store, _open_hub = _seeded_hub(tmp_path)
     hub = SynapseHub(
         hub_id="syn-peer",
         journal=store,
         identity_trust_bundle=load_identity_trust_bundle(trust),
         require_identity_binding=True,
+        multihub_serving_policy=load_multihub_serving_config(serving.serving_policy).policy,
     )
     hub_port = _free_port()
     serve_task = asyncio.create_task(hub.serve("127.0.0.1", hub_port))
@@ -272,8 +308,13 @@ async def test_an_identity_bound_hub_behind_the_proxy_refuses_the_follower(tmp_p
         proxy, proxy_port = await _tls_terminating_proxy(
             proxy_cert, proxy_key, f"ws://127.0.0.1:{hub_port}"
         )
-        daemon = _daemon_through_proxy(tmp_path, proxy_port, proxy_cert)
-        status = await daemon.run_cycle()
+        unsigned = await _daemon_through_proxy(tmp_path, proxy_port, proxy_cert).run_cycle()
+        signed = await _daemon_through_proxy(
+            tmp_path, proxy_port, proxy_cert, signer=signer, state="signed-state"
+        ).run_cycle()
+        other_key = await _daemon_through_proxy(
+            tmp_path, proxy_port, proxy_cert, signer=spare, state="spare-state"
+        ).run_cycle()
     finally:
         if proxy is not None:
             proxy.close()
@@ -283,11 +324,18 @@ async def test_an_identity_bound_hub_behind_the_proxy_refuses_the_follower(tmp_p
             await serve_task
         store.close()
 
-    peer = status.peers[0]
-    assert peer.consecutive_failures == 1
-    assert peer.cursor == 0
-    assert peer.last_error is not None
-    assert "identity binding failed" in peer.last_error
+    refused = unsigned.peers[0]
+    assert refused.consecutive_failures == 1
+    assert refused.cursor == 0
+    assert refused.last_error is not None
+    assert "identity binding failed" in refused.last_error
+    admitted = signed.peers[0]
+    assert admitted.consecutive_failures == 0
+    assert admitted.last_error is None
+    assert admitted.cursor == 2
+    not_granted = other_key.peers[0]
+    assert not_granted.consecutive_failures == 0
+    assert not_granted.cursor == 0
 
 
 def test_nat_proxy_doctor_example_pairs_trust_config_with_federation_store() -> None:

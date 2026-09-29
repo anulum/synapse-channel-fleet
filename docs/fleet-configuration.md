@@ -33,6 +33,7 @@ The root object has exactly these fields:
 | `licence_trust_store` | Operator-controlled Ed25519 public-key trust store. |
 | `scheduler` | Exact bounded-work object described below. |
 | `journal` | Optional exact rotation limits; bounded defaults apply when omitted. |
+| `identity` | Optional follower identity key, described below. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
 
 `scheduler` requires positive `max_concurrency`, `max_pages`, `max_events`,
@@ -74,6 +75,32 @@ local/trusted network.
 
 Client identity fields must appear together and require `trust`: Fleet never
 presents a client private key over an unpinned transport.
+
+## Follower identity key
+
+The optional root `identity` object has exactly two fields:
+
+| Field | Contract |
+| --- | --- |
+| `key_file` | Owner-only Ed25519 PKCS#8 PEM private key; a path or `credential:NAME`. |
+| `key_id` | Non-empty key id the peer hubs' identity trust bundles know it by. |
+
+With it, Fleet signs the first frame of every peer pull as `local_id`, like a
+seat's registration:
+- A hub that requires identity binding admits the follower without a client
+  certificate, for example behind a TLS-terminating proxy.
+- To be served, and not only admitted, the hub's
+  `--multihub-serving-policy` grant for `local_id` must name this key as
+  `identity_key_id` (Core 0.99.34).
+- Without such a grant, the hub admits the follower and answers every pull
+  with an empty snapshot.
+
+Enrol the public half on each hub for `local_id`, for example with
+`synapse identity machine-key --sender LOCAL_ID --trust FILE` on the hub
+side. Fleet reads the key once at start-up, through Core's owner-only secret
+reader. A missing, shared-mode or non-Ed25519 key fails `config validate`
+and daemon start. The diagnostic names the file, never key material.
+`sync run`, `doctor --config` and `maintenance` all sign with it.
 
 `synapse-fleet doctor --config` probes each peer through that peer's own
 `trust` pair and client identity, as `sync run` and `maintenance` do. The
