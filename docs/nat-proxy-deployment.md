@@ -54,7 +54,9 @@ proxy, so the hub never sees the certificate and refuses the follower
 - **Mutual TLS at the hub.** Serve TLS from the hub itself (`--tls-certfile`,
   `--tls-keyfile`, `--multihub-serving-policy`) with identity binding on, and
   give each follower its client certificate (see *Client mTLS identity
-  contract* in `fleet-configuration.md`).
+  contract* in `fleet-configuration.md`). The edge can still sit in front as
+  a TCP/TLS passthrough (Caddy's layer-4 app, HAProxy `mode tcp`), because
+  the hub then owns the handshake and sees the certificate.
 - **Token-only followers.** Keep this proxy layout without identity binding.
   The bearer token is then the only authentication a follower passes, and any
   token holder can register as any name.
