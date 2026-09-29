@@ -20,7 +20,7 @@ access it needs.
 | Workflow | Sole responsibility |
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.10–3.13 package suite with the 100% coverage gate. |
-| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.30 and diagnostic Core 0.99.5. |
+| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.31 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
@@ -40,9 +40,9 @@ hash. CI installs external Python dependencies only with `--require-hashes`.
 The local Fleet source or built wheel is then installed with `--no-deps`, so
 package metadata cannot initiate an unreviewed resolution.
 
-- `requirements-test.txt` binds the exact Core 0.99.30 product environment.
+- `requirements-test.txt` binds the exact Core 0.99.31 product environment.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
-  environment. Fleet's wheel metadata remains pinned to 0.99.30; the diagnostic
+  environment. Fleet's wheel metadata remains pinned to 0.99.31; the diagnostic
   validator is the only accepted check in this intentionally inconsistent
   environment.
 - `requirements-tools.txt` extends the current product environment with the
@@ -97,8 +97,8 @@ The supply-chain job uploads one private CI artifact containing:
 
 The provenance input binds the source repository, ref, commit, workflow, runner
 and Python version, every built subject digest, and the exact released Core
-0.99.30 wheel digest verified at PyPI
-(https://pypi.org/pypi/synapse-channel/0.99.30/json). The builder creates the file
+0.99.31 wheel digest verified at PyPI
+(https://pypi.org/pypi/synapse-channel/0.99.31/json). The builder creates the file
 owner-only and refuses symlinks, duplicate artifact names, oversized files,
 malformed hashes, and replacement of an existing output.
 

@@ -63,6 +63,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.31 wheel (SHA-256
+  `8858c6a030a74a0b2f468af93ef07e997d8f86031032697c36e3704bd8a1ec6b`, sdist
+  `f9f041860c229ff6cfecc4635289ff4935b0b0e043ea2eed40a51782c37bf25c`).
+  - Every Core symbol Fleet consumes, Core's base dependency metadata, the hub
+    wire version (5) and the federation-store version (1) are unchanged.
+  - 0.99.31 changes how hubs run: an off-loopback or declared multi-seat hub now
+    requires provisioned identity, and a `--db` hub authenticates its journal
+    rows.
+  - A Fleet follower registering under its serving-grant id is admitted by an
+    identity-bound hub. A new real-hub test pins this: the granted follower
+    syncs, an ungranted name is refused, and the same granted follower is
+    refused on Core 0.99.30.
+
 - Advance the exact product Core pin to the published 0.99.30 wheel (SHA-256
   `029d42fb164371e5c84ab96a10460a34b2d3d61374d291a09a2898650b0f452e`). Every Core
   symbol Fleet consumes, Core's base dependency metadata, the hub wire version (5)

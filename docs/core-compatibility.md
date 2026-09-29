@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.30`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.31`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.30 is published as an immutable PyPI wheel with SHA-256
-`029d42fb164371e5c84ab96a10460a34b2d3d61374d291a09a2898650b0f452e`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.30/json). The pin is the
+Core 0.99.31 is published as an immutable PyPI wheel with SHA-256
+`8858c6a030a74a0b2f468af93ef07e997d8f86031032697c36e3704bd8a1ec6b`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.31/json). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.30 and the previous
+Compatibility CI exercises the current product Core 0.99.31 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -41,7 +41,7 @@ manifest's exactly. The diagnostic N−1 gate accepts an older hub wire version,
 because Core peers negotiate down to the older side, and refuses a newer one.
 Core 0.99.5 speaks wire version 2 against the product's version 5.
 
-## Feature profile admitted with Core 0.99.30
+## Feature profile admitted with Core 0.99.31
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -59,9 +59,22 @@ contract. The added `EventKind` members for delivery intents are additive; no
 existing kind was removed. The Core public symbols Fleet consumes are otherwise
 unchanged in signature from 0.99.26.
 
-Core 0.99.30 adds the cross-hub forward backlog to the hub's `/health` and
+Core 0.99.30 added the cross-hub forward backlog to the hub's `/health` and
 `/metrics` HTTP surfaces. Fleet does not read it yet, and it touches no Core
 symbol Fleet consumes.
+
+Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:
+- **Provisioned identity.** A hub bound off loopback (for example on a tailnet
+  address), or one declared multi-seat, now refuses to start without
+  `--identity-trust` and `--require-identity-binding`. Enrol each seat with
+  `synapse identity machine-key --sender NAME --trust FILE`.
+- **Peer hubs.** A peer hub granted by `--multihub-serving-policy` proves its id
+  with its pinned mutual-TLS client certificate. Fleet's cross-hub forwarding,
+  watch and claim routing therefore keep working into an identity-bound hub.
+- **Row authentication.** A `--db` hub also authenticates every journal row with
+  `DB.rowmac.key`. Back that key up with the log.
+- **Unchanged:** the wire version (5), the federation-store version (1) and Core's
+  base dependencies.
 
 The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Any new Core import therefore requires an
@@ -76,7 +89,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.30 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.31 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact
