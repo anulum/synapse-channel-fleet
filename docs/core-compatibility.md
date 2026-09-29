@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.31`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.32`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.31 is published as an immutable PyPI wheel with SHA-256
-`8858c6a030a74a0b2f468af93ef07e997d8f86031032697c36e3704bd8a1ec6b`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.31/json). The pin is the
+Core 0.99.32 is published as an immutable PyPI wheel with SHA-256
+`1736df59595d3f4dc609240ac242239c3a926f5db1c60d0eeed0b4662cc92f88`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.32/json). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.31 and the previous
+Compatibility CI exercises the current product Core 0.99.32 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -41,7 +41,7 @@ manifest's exactly. The diagnostic N−1 gate accepts an older hub wire version,
 because Core peers negotiate down to the older side, and refuses a newer one.
 Core 0.99.5 speaks wire version 2 against the product's version 5.
 
-## Feature profile admitted with Core 0.99.31
+## Feature profile admitted with Core 0.99.32
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -78,6 +78,19 @@ Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:
 - **Unchanged:** the wire version (5), the federation-store version (1) and Core's
   base dependencies.
 
+Core 0.99.32 changes no surface Fleet consumes:
+- **Encrypted payloads.** Chat payload envelopes move to version 2, whose
+  authenticated data binds a message id and creation time, and a listener opens
+  each envelope once. Fleet does not create or open payload envelopes.
+- **Message-auth sequence.** The shipped client derives its per-message
+  authentication sequence from time, so a restarted client stays above a strict
+  floor. Fleet does not sign seat frames.
+- **Evidence verification.** `synapse aef trust|export|verify|inclusion` checks a
+  hub's AEF evidence offline. It is a Core command, not a Fleet import.
+- **Unchanged:** all 76 consumed and capability-required symbols across 27
+  modules (compared by signature on both installed wheels), the wire version
+  (5), the federation-store version (1) and Core's base dependencies.
+
 The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Any new Core import therefore requires an
 explicit contract update and review rather than silently widening the seam.
@@ -91,7 +104,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.31 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.32 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

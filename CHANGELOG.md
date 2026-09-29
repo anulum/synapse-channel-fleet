@@ -81,6 +81,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.32 wheel (SHA-256
+  `1736df59595d3f4dc609240ac242239c3a926f5db1c60d0eeed0b4662cc92f88`, sdist
+  `8dbe7f6aa1a424b83cdb5dd17bd2c58a1f509b274afa1254321acbc670791260`).
+  - Every Core symbol Fleet consumes, Core's base dependency metadata, the hub
+    wire version (5) and the federation-store version (1) are unchanged.
+  - 0.99.32 changes only surfaces Fleet does not use: encrypted chat payloads
+    (envelope version 2, opened once per receiver), the client's per-message
+    authentication sequence, and the new `synapse aef` verification commands.
+
 - Advance the exact product Core pin to the published 0.99.31 wheel (SHA-256
   `8858c6a030a74a0b2f468af93ef07e997d8f86031032697c36e3704bd8a1ec6b`, sdist
   `f9f041860c229ff6cfecc4635289ff4935b0b0e043ea2eed40a51782c37bf25c`).
