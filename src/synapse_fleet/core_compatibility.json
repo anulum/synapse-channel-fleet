@@ -1,23 +1,23 @@
 {
   "capability_support": [
-    {"capability_id": "atomic-federation-store", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["trust-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.federation_store": ["FederationRecord", "STORE_VERSION"]}},
+    {"capability_id": "atomic-federation-store", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["trust-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.federation_store": ["FederationRecord", "STORE_VERSION"]}},
     {"capability_id": "client-mtls-follower", "owner": "fleet", "mode": "operate", "status": "supported", "surfaces": ["fleet-sync", "live-trust"], "promotion_gate": "fleet-source", "released_core_version": null, "required_core_symbols": {}},
-    {"capability_id": "content-bound-task-causality", "owner": "shared", "mode": "preserve", "status": "supported", "surfaces": ["fleet-sync", "peer-journal"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.task_causality": ["TASK_CAUSAL_PARENT_FIELD", "parse_task_causal_parent"]}},
+    {"capability_id": "content-bound-task-causality", "owner": "shared", "mode": "preserve", "status": "supported", "surfaces": ["fleet-sync", "peer-journal"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.task_causality": ["TASK_CAUSAL_PARENT_FIELD", "parse_task_causal_parent"]}},
     {"capability_id": "content-minimized-health", "owner": "fleet", "mode": "operate", "status": "supported", "surfaces": ["fleet-health"], "promotion_gate": "fleet-source", "released_core_version": null, "required_core_symbols": {}},
     {"capability_id": "cross-hub-message-forwarding", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-hub", "peer-journal"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
-    {"capability_id": "federated-causality-and-otel", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["audit", "otel"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.causality_federation": ["build_federated_graph"], "synapse_channel.core.causality_otel": ["OtelProjection"]}},
+    {"capability_id": "federated-causality-and-otel", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["audit", "otel"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.causality_federation": ["build_federated_graph"], "synapse_channel.core.causality_otel": ["OtelProjection"]}},
     {"capability_id": "forward-backlog-view", "owner": "fleet", "mode": "operate", "status": "supported", "surfaces": ["fleet-doctor"], "promotion_gate": "fleet-source", "released_core_version": null, "required_core_symbols": {}},
     {"capability_id": "future-event-preservation", "owner": "fleet", "mode": "preserve", "status": "supported", "surfaces": ["peer-journal"], "promotion_gate": "fleet-source", "released_core_version": null, "required_core_symbols": {}},
     {"capability_id": "hub-local-coordination-security-clients", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-cli"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
-    {"capability_id": "multihub-claim-forwarding", "owner": "shared", "mode": "operate", "status": "supported", "surfaces": ["fleet-claim"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.multihub_claim_transport": ["forward_claim"]}},
-    {"capability_id": "multihub-serving-policy", "owner": "core", "mode": "operate", "status": "supported", "surfaces": ["core-hub"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.multihub_serving_config": ["LoadedMultiHubServingConfig", "load_multihub_serving_config"]}},
-    {"capability_id": "operator-relay-dead-letter-forwarding", "owner": "core", "mode": "preserve", "status": "supported", "surfaces": ["core-hub", "peer-journal"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.dead_letter_forwarding_transport": ["forward_dead_letter"], "synapse_channel.core.multihub_serving_config": ["load_multihub_serving_config"], "synapse_channel.core.operator_relay_transport": ["relay_operator_action"]}},
+    {"capability_id": "multihub-claim-forwarding", "owner": "shared", "mode": "operate", "status": "supported", "surfaces": ["fleet-claim"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.multihub_claim_transport": ["forward_claim"]}},
+    {"capability_id": "multihub-serving-policy", "owner": "core", "mode": "operate", "status": "supported", "surfaces": ["core-hub"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.multihub_serving_config": ["LoadedMultiHubServingConfig", "load_multihub_serving_config"]}},
+    {"capability_id": "operator-relay-dead-letter-forwarding", "owner": "core", "mode": "preserve", "status": "supported", "surfaces": ["core-hub", "peer-journal"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.dead_letter_forwarding_transport": ["forward_dead_letter"], "synapse_channel.core.multihub_serving_config": ["load_multihub_serving_config"], "synapse_channel.core.operator_relay_transport": ["relay_operator_action"]}},
     {"capability_id": "partition-heal-evidence", "owner": "fleet", "mode": "operate", "status": "supported", "surfaces": ["fleet-health", "peer-journal"], "promotion_gate": "fleet-source", "released_core_version": null, "required_core_symbols": {}},
-    {"capability_id": "receipt-audit-equality", "owner": "shared", "mode": "operate", "status": "supported", "surfaces": ["audit"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "sign_merkle_commitment"]}},
+    {"capability_id": "receipt-audit-equality", "owner": "shared", "mode": "operate", "status": "supported", "surfaces": ["audit"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "sign_merkle_commitment"]}},
     {"capability_id": "scoped-attachments", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-hub"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
     {"capability_id": "session-bound-delivery", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-hub", "peer-journal"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
-    {"capability_id": "windows-owner-only-trust-inputs", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["live-trust"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.secure_path": ["SecurePathError", "assert_owner_only_file_path"]}},
-    {"capability_id": "wire-version-negotiation", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.32", "required_core_symbols": {"synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"]}}
+    {"capability_id": "windows-owner-only-trust-inputs", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["live-trust"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.secure_path": ["SecurePathError", "assert_owner_only_file_path"]}},
+    {"capability_id": "wire-version-negotiation", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.33", "required_core_symbols": {"synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"]}}
   ],
   "consumed_symbols": {
     "synapse_channel.core.causality": ["DEFAULT_MAX_GRAPH_NODES", "GRAPH_KINDS", "LIFECYCLE"],
@@ -79,7 +79,7 @@
     }
   ],
   "fleet_version": "0.8.1",
-  "product_core": {"requirement": "synapse-channel==0.99.32", "version": "0.99.32"},
+  "product_core": {"requirement": "synapse-channel==0.99.33", "version": "0.99.33"},
   "required_features": [
     "atomic-federation-store",
     "content-bound-task-causality",
@@ -91,6 +91,6 @@
     "wire-version-negotiation"
   ],
   "schema_version": "synapse-fleet.core-compatibility.v2",
-  "test_window": {"current": "0.99.32", "n_minus_1": "0.99.5"},
+  "test_window": {"current": "0.99.33", "n_minus_1": "0.99.5"},
   "wire_versions": {"federation_store": 1, "hub_protocol": 5}
 }

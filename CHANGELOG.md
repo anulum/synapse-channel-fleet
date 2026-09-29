@@ -93,6 +93,17 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.33 wheel (SHA-256
+  `477549e85382bf7815d068df00bfbd41773cf2aea09df060d377acae655ba267`, sdist
+  `bee7034e131a391fca5a3708fbeb56c6d724fcde2ed39bb47ce9de211797f5c5`).
+  - Four consumed transports (`network_fetcher`, `forward_claim`,
+    `relay_operator_action`, `forward_dead_letter`) gain an optional `signer=`
+    keyword whose default leaves the frames unchanged; every other consumed
+    symbol is signature-identical.
+  - `EventKind` gains `identity_enrollment` and `entitlement_advert`. The hub
+    wire version (5), the federation-store version (1) and Core's base
+    dependency metadata are unchanged.
+
 - Advance the exact product Core pin to the published 0.99.32 wheel (SHA-256
   `1736df59595d3f4dc609240ac242239c3a926f5db1c60d0eeed0b4662cc92f88`, sdist
   `8dbe7f6aa1a424b83cdb5dd17bd2c58a1f509b274afa1254321acbc670791260`).
