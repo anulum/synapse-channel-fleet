@@ -63,6 +63,12 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.30 wheel (SHA-256
+  `029d42fb164371e5c84ab96a10460a34b2d3d61374d291a09a2898650b0f452e`). Every Core
+  symbol Fleet consumes, Core's base dependency metadata, the hub wire version (5)
+  and the federation-store version (1) are identical to 0.99.29; 0.99.30 adds only
+  the hub's forward-backlog health and metrics fields.
+
 - Advance the exact product Core pin to the published 0.99.29 wheel (SHA-256
   `0d3af814308af8ddcc873ba8df917c17287698c46f0980998cf01dcb97b0e89c`) and bind
   Fleet metadata, the compatibility manifest, both hash locks, provenance input,
