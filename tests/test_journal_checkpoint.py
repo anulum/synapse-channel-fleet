@@ -638,3 +638,46 @@ def test_checkpoint_load_wraps_filesystem_metadata_failure(tmp_path, monkeypatch
 def test_decoder_rejects_malformed_duplicate_and_nonfinite_json(raw, match):
     with pytest.raises(JournalIntegrityError, match=match):
         decode_checkpoint(raw)
+
+
+def _raw_checkpoint(anchors):
+    """A checkpoint built without reduction, as an older pinned Core wrote it."""
+    ordered = tuple(merge_event_logs(anchors))
+    cursors = {}
+    for event in ordered:
+        cursors[event.hub_id] = max(cursors.get(event.hub_id, 0), event.seq)
+    return JournalCheckpoint(
+        created_at=100.0,
+        peers={hub_id: _peer(cursor) for hub_id, cursor in cursors.items()},
+        anchors=ordered,
+        observed_state=fold_observed_state(ordered).to_dict(),
+    )
+
+
+def test_opaque_anchors_a_newer_core_knows_survive_the_pin_upgrade():
+    """A checkpoint from a Core that did not know these kinds still verifies and compacts."""
+    upgraded = [
+        _hub_event("hub-a", 5, 50.0, EventKind.IDENTITY_ENROLLMENT, outcome="applied"),
+        _hub_event("hub-a", 6, 60.0, EventKind.ENTITLEMENT_ADVERT, advertiser="OPS/owner"),
+    ]
+    old = _raw_checkpoint((*checkpoint_anchors(_prefix_events()), *upgraded))
+    assert checkpoint_anchors(old.anchors) != old.anchors  # the strict equality refused this
+
+    assert decode_checkpoint(old.to_bytes()) == old
+    compacted = JournalCheckpoint.create(
+        created_at=200.0, peers=dict(old.peers), events=old.anchors
+    )
+    assert not {e.identity for e in upgraded} & {e.identity for e in compacted.anchors}
+
+
+def test_a_surplus_folded_or_unbounded_anchor_is_still_refused():
+    stale_board = _hub_event("hub-a", 5, 5.0, EventKind.LEDGER_TASK, task_id="t1", status="old")
+    fresh_board = _hub_event("hub-a", 6, 6.0, EventKind.LEDGER_TASK, task_id="t1", status="new")
+    with pytest.raises(JournalIntegrityError, match="not a minimal fold basis"):
+        _raw_checkpoint((stale_board, fresh_board))
+    flood = [
+        _hub_event("hub-a", seq, float(seq), EventKind.IDENTITY_ENROLLMENT, outcome="applied")
+        for seq in range(1, MAX_OPAQUE_ANCHORS + 2)
+    ]
+    with pytest.raises(JournalIntegrityError, match="not a minimal fold basis"):
+        _raw_checkpoint(flood)

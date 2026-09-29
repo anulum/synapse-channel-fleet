@@ -58,6 +58,36 @@ MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 """Maximum accepted durable checkpoint representation."""
 
 _CLAIM_KINDS = frozenset({EventKind.CLAIM, EventKind.TASK_UPDATE, EventKind.RELEASE})
+_BASELINE_KINDS = frozenset(
+    {
+        "chat",
+        "checkpoint",
+        "claim",
+        "dead_letter_escalation",
+        "dead_letter_forwarding",
+        "delivery_receipt_deferred",
+        "delivery_receipt_expired",
+        "delivery_receipt_immediate",
+        "delivery_receipt_requested",
+        "finding",
+        "handoff",
+        "idempotency",
+        "identity_pin_reclaim",
+        "ledger_progress",
+        "ledger_task",
+        "mailbox_watermark",
+        "operator_relay",
+        "recall",
+        "release",
+        "resource",
+        "sandbox_run",
+        "task_update",
+    }
+)
+"""Event kinds Core 0.99.5, the oldest Core Fleet supports, already knew.
+
+No supported Core kept these opaque, so a surplus anchor of one is never legitimate.
+"""
 _SHA256_CHARS = frozenset("0123456789abcdef")
 _PEER_FIELDS = frozenset(
     {
@@ -208,6 +238,30 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     return merge_event_logs(retained_board.values(), progress, claims.values(), opaque)
 
 
+def _verify_minimal(anchors: tuple[HubEvent, ...]) -> None:
+    """Refuse anchors that are not the reduction of themselves, allowing upgraded opaques.
+
+    A checkpoint written under an older pinned Core keeps every event kind that Core did
+    not know, verbatim and bounded. After the pin advances, a kind the new Core knows but
+    does not fold would be compacted away by :func:`checkpoint_anchors`, so the strict
+    equality would refuse an honest checkpoint and every replay built on it. Such surplus
+    anchors are accepted while their kind is known now but was unknown to Core 0.99.5, the
+    oldest supported Core, and while they stay within the opaque-anchor limit; the next
+    checkpoint compacts them. A surplus of any kind every supported Core knew (a board,
+    progress, claim or chat event) is never legitimate and still refuses.
+    """
+    canonical = checkpoint_anchors(anchors)
+    if canonical == anchors:
+        return
+    kept = {event.identity for event in canonical}
+    surplus = [event for event in anchors if event.identity not in kept]
+    # Both sequences are in merge order, so a mismatch always leaves a surplus.
+    if len(surplus) > MAX_OPAQUE_ANCHORS or any(
+        not is_known_kind(event.kind) or event.kind in _BASELINE_KINDS for event in surplus
+    ):
+        raise JournalIntegrityError("checkpoint anchors are not a minimal fold basis")
+
+
 @dataclass(frozen=True)
 class CheckpointPeer:
     """One peer cursor and the segment-chain range proven by a checkpoint."""
@@ -317,8 +371,7 @@ class JournalCheckpoint:
                 sorted(events, key=lambda event: event.seq),
                 after_seq=0,
             )
-        if checkpoint_anchors(self.anchors) != self.anchors:
-            raise JournalIntegrityError("checkpoint anchors are not a minimal fold basis")
+        _verify_minimal(self.anchors)
         if not isinstance(self.observed_state, Mapping):
             raise JournalIntegrityError("checkpoint observed_state fields are invalid")
         expected_state = fold_observed_state(self.anchors).to_dict()

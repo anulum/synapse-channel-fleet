@@ -11,6 +11,21 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Fixed
+
+- **A checkpoint no longer bricks the journal after a Core pin upgrade.**
+  - A checkpoint keeps every event kind its pinned Core does not know, as
+    opaque anchors.
+  - After the pin advanced to a Core that knows such a kind but does not fold
+    it, the strict minimality check refused the whole checkpoint, and with it
+    the observed view and replay. 0.99.33 added `identity_enrollment` and
+    `entitlement_advert`, which is what surfaced it.
+  - The check now accepts a surplus anchor whose kind is known now but was
+    unknown to Core 0.99.5, the oldest supported Core, within the opaque-anchor
+    limit; the next checkpoint compacts it.
+  - A surplus board, progress, claim, chat or other baseline event still
+    refuses.
+
 ### Added
 
 - **A follower can prove its id with an identity key
