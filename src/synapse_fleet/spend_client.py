@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — reserve and settle on a pool owner hub, surviving lost answers (F02 phase 4)
+"""Ask a pool owner hub for reservations and settlements, and never guess a grant.
+
+The owner (a Core hub started with ``--spend-ledger``) is the only authority. This
+client adds what a follower needs on an unreliable network:
+
+- **Idempotent retries.** A retry reuses the same key (reservation) or usage reference
+  (settlement), so the owner replays its stored answer instead of deciding twice.
+- **Recovery of a lost answer.** A timeout is ambiguous: the owner may have committed a
+  grant. The client first asks ``query`` for the stored answer, and only then retries.
+- **No cache.** Every answer comes from the owner. A grant is never served locally.
+- **Fencing.** An admitted grant is *usable* only when no verified owner revocation
+  fences its epoch (:func:`synapse_channel.core.spend_epoch.usable_grant`). A fenced
+  grant may still be settled, but it must not start new work.
+
+The client fails closed. When the owner cannot be reached after the configured
+attempts it raises :class:`SpendOwnerUnavailable`, and the caller must not start
+paid work.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
+from synapse_channel.core.spend_epoch import OwnerRevocation, usable_grant
+from synapse_channel.core.spend_transport import (
+    DEFAULT_SPEND_TIMEOUT,
+    Connector,
+    SpendTransportError,
+    SpendTransportTimeoutError,
+    request_spend,
+)
+
+from synapse_fleet.claim_forwarding import RetryPolicy
+
+_QUERY_FIELDS = ("pool_id", "seat", "task", "operation", "key")
+
+
+class SpendOwnerUnavailable(RuntimeError):
+    """The pool owner gave no answer within the retry budget; start no paid work."""
+
+
+@dataclass(frozen=True)
+class SpendOutcome:
+    """The owner's answer to one reservation, and whether work may start on it.
+
+    Attributes
+    ----------
+    response : Mapping[str, object]
+        The owner's answer exactly as stored: a grant or the uniform refusal.
+    admitted : bool
+        Whether the owner granted the reservation.
+    usable : bool
+        Whether new work may start: admitted, and not fenced by a revocation.
+    recovered : bool
+        Whether the answer was recovered by ``query`` after a lost reply.
+    attempts : int
+        Requests sent, including queries.
+    """
+
+    response: Mapping[str, object]
+    admitted: bool
+    usable: bool
+    recovered: bool
+    attempts: int
+
+
+class ResilientSpendClient:
+    """Reserve and settle on one pool owner hub with bounded, idempotent retries.
+
+    Parameters
+    ----------
+    uri : str
+        The owner hub's websocket URI.
+    local_id : str
+        This hub's id, as the owner's serving policy grants it.
+    connector : Connector or None
+        A pinned TLS connector for ``wss://``; ``None`` uses the plain client.
+    signer : PeerRegistrationSigner or None
+        This hub's identity key, for an identity-key grant.
+    token : str or None
+        A connect token for a secured owner.
+    retry : RetryPolicy
+        Attempts and backoff for transport failures.
+    revocations : Callable[[], Sequence[OwnerRevocation]]
+        Returns the verified revocations to fence grants with; read on every reserve.
+    timeout : float
+        Seconds to wait for one answer.
+    sleep : Callable[[float], Awaitable[None]]
+        The backoff sleep.
+    """
+
+    def __init__(
+        self,
+        *,
+        uri: str,
+        local_id: str,
+        connector: Connector | None = None,
+        signer: PeerRegistrationSigner | None = None,
+        token: str | None = None,
+        retry: RetryPolicy | None = None,
+        revocations: Callable[[], Sequence[OwnerRevocation]] = tuple,
+        timeout: float = DEFAULT_SPEND_TIMEOUT,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._uri = uri
+        self._local_id = local_id
+        self._connector = connector
+        self._signer = signer
+        self._token = token
+        self._retry = retry or RetryPolicy()
+        self._revocations = revocations
+        self._timeout = timeout
+        self._sleep = sleep
+
+    async def _ask(self, action: str, document: Mapping[str, Any]) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "uri": self._uri,
+            "local_id": self._local_id,
+            "token": self._token,
+            "timeout": self._timeout,
+            "signer": self._signer,
+        }
+        if self._connector is not None:
+            options["connector"] = self._connector
+        return await request_spend(action, document, **options)
+
+    async def reserve(self, document: Mapping[str, Any]) -> SpendOutcome:
+        """Reserve once on the owner, retrying and recovering until it answers.
+
+        Raises
+        ------
+        SpendOwnerUnavailable
+            When no answer arrives within the retry budget.
+        """
+        attempts = 0
+        for retry_index in range(self._retry.attempts):
+            if retry_index:
+                await self._sleep(self._retry.backoff(retry_index))
+            attempts += 1
+            try:
+                return self._outcome(await self._ask("reserve", document), False, attempts)
+            except SpendTransportTimeoutError:
+                attempts += 1
+                recovered = await self._recover(document)
+                if recovered is not None:
+                    return self._outcome(recovered, True, attempts)
+            except SpendTransportError:
+                continue
+        raise SpendOwnerUnavailable(
+            f"the pool owner at {self._uri!r} did not answer after {attempts} requests"
+        )
+
+    async def _recover(self, document: Mapping[str, Any]) -> Mapping[str, object] | None:
+        """Return the stored answer for the request's key, or ``None`` if there is none yet."""
+        query = {name: document.get(name) for name in _QUERY_FIELDS}
+        try:
+            found = await self._ask("query", query)
+        except SpendTransportError:
+            return None
+        response = found.get("response")
+        return response if found.get("found") is True and isinstance(response, Mapping) else None
+
+    def _outcome(
+        self, response: Mapping[str, object], recovered: bool, attempts: int
+    ) -> SpendOutcome:
+        admitted = response.get("admitted") is True
+        return SpendOutcome(
+            response=response,
+            admitted=admitted,
+            usable=admitted and usable_grant(response, self._revocations()),
+            recovered=recovered,
+            attempts=attempts,
+        )
+
+    async def settle(self, document: Mapping[str, Any]) -> Mapping[str, object]:
+        """Settle usage on the owner, retrying on any transport failure.
+
+        A settlement is idempotent per usage reference, so a retry after a lost reply
+        returns the owner's stored answer.
+
+        Raises
+        ------
+        SpendOwnerUnavailable
+            When no answer arrives within the retry budget.
+        """
+        for retry_index in range(self._retry.attempts):
+            if retry_index:
+                await self._sleep(self._retry.backoff(retry_index))
+            try:
+                return await self._ask("settle", document)
+            except SpendTransportError:
+                continue
+        raise SpendOwnerUnavailable(f"the pool owner at {self._uri!r} did not answer a settlement")

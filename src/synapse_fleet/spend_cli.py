@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — `synapse-fleet spend`: reserve and settle on a pool owner (F02 phase 4)
+"""``synapse-fleet spend``: ask a configured pool owner hub, and keep its revocations.
+
+``reserve`` and ``settle`` reach the owner through the peer entry of the versioned
+Fleet config, with that peer's pinned TLS trust and client identity, its token file,
+and the config's ``identity`` key. The client retries idempotently and recovers a
+lost reply by key (:mod:`synapse_fleet.spend_client`).
+
+Exit codes:
+- ``reserve``: 0 when the grant is admitted *and* usable; 1 when it is refused, or
+  admitted but fenced by a recorded revocation; 2 when the owner is unavailable or
+  the input is invalid.
+- ``settle``: 0 when settled; 1 when refused; 2 as for ``reserve``.
+
+``revocation add --dir DIR --keys KEYS.json --file SIGNED.json`` records an owner
+revocation that the pool's operator keys verify. ``revocation list --dir DIR``
+prints the recorded revocations, each re-verified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+from synapse_channel.core.spend_epoch import OwnerRevocation
+
+from synapse_fleet.claim_forwarding import RetryPolicy
+from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
+from synapse_fleet.licence_gate import LicenceError, verify_licence
+from synapse_fleet.peer_identity_config import configured_signer
+from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
+from synapse_fleet.spend_client import ResilientSpendClient, SpendOwnerUnavailable
+from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
+from synapse_fleet.token_source import TokenFileSource, TokenSourceError
+
+_MAX_DOCUMENT_BYTES = 65_536
+
+
+class SpendCommandError(ValueError):
+    """The command line or its input files are invalid."""
+
+
+def configure_spend_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register ``synapse-fleet spend``.
+
+    Parameters
+    ----------
+    commands : argparse._SubParsersAction[argparse.ArgumentParser]
+        Root command collection.
+    """
+    spend = commands.add_parser("spend", help="reserve and settle on a shared-pool owner hub")
+    actions = spend.add_subparsers(dest="spend_action", required=True)
+    for name, help_text in (
+        ("reserve", "reserve on the owner hub; exit 0 only for a usable grant"),
+        ("settle", "settle usage on the owner hub"),
+    ):
+        action = actions.add_parser(name, help=help_text)
+        action.add_argument("--config", required=True, help="versioned Fleet JSON")
+        action.add_argument("--credentials-dir", default=None, help=argparse.SUPPRESS)
+        action.add_argument("--peer", required=True, help="configured owner peer id")
+        action.add_argument("--file", required=True, help="owner-only JSON document")
+        action.add_argument("--revocations", default=None, help="revocation store directory")
+        action.add_argument("--attempts", type=int, default=3, help="total transport attempts")
+        action.add_argument("--initial-backoff", type=float, default=0.5)
+        action.add_argument("--timeout", type=float, default=10.0, help="seconds per attempt")
+    revocation = actions.add_parser("revocation", help="record or list owner revocations")
+    revocation_actions = revocation.add_subparsers(dest="revocation_action", required=True)
+    add = revocation_actions.add_parser("add", help="record a verified owner revocation")
+    add.add_argument("--dir", required=True, help="owner-only revocation store directory")
+    add.add_argument("--keys", required=True, help="the pool's operator keys (owner-only JSON)")
+    add.add_argument("--file", required=True, help="the signed revocation (owner-only JSON)")
+    listing = revocation_actions.add_parser("list", help="print recorded revocations")
+    listing.add_argument("--dir", required=True, help="owner-only revocation store directory")
+
+
+def _document(path: str) -> Any:
+    try:
+        raw = read_owner_only_file_nofollow(
+            Path(path), label="spend input", max_bytes=_MAX_DOCUMENT_BYTES
+        )
+        return json.loads(raw)
+    except (UnsafeInputFileError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SpendCommandError(f"cannot read {path}: {exc}") from exc
+
+
+def _object(path: str) -> dict[str, Any]:
+    document = _document(path)
+    if not isinstance(document, dict):
+        raise SpendCommandError(f"{path} must hold a JSON object")
+    return cast("dict[str, Any]", document)
+
+
+def _peer(args: argparse.Namespace) -> tuple[FleetConfig, PeerConfig]:
+    config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
+    peer = next((item for item in config.peers if item.peer_id == args.peer), None)
+    if peer is None:
+        raise SpendCommandError(f"fleet config has no peer {args.peer!r}")
+    verify_licence(
+        config.licence_file, config.licence_trust_store, required_hubs=len(config.peers) + 1
+    )
+    return config, peer
+
+
+def _connector(peer: PeerConfig) -> Any:
+    if peer.trust_config is None or peer.federation_store is None:
+        return None
+    trust = FederationTrust.load(
+        federation_store=peer.federation_store,
+        trust_config=peer.trust_config,
+        client_certificate_file=peer.client_certificate_file,
+        client_key_file=peer.client_key_file,
+    )
+    snapshot = trust.snapshot_for(peer.peer_id)
+    return pinned_connector_from_pem(
+        snapshot.certificate_pem,
+        source=", ".join(snapshot.peer.certfiles),
+        client_certificate_pem=snapshot.client_certificate_pem,
+        client_key_pem=snapshot.client_key_pem,
+    )
+
+
+def _client(args: argparse.Namespace) -> ResilientSpendClient:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise SpendCommandError("--timeout must be a positive number")
+    retry = RetryPolicy(attempts=args.attempts, initial_backoff=args.initial_backoff)
+    config, peer = _peer(args)
+    store = RevocationStore(args.revocations) if args.revocations else None
+    token = (
+        TokenFileSource(peer.token_file, peer.peer_id).read().value
+        if peer.token_file is not None
+        else None
+    )
+    revocations: tuple[OwnerRevocation, ...] = store.load() if store is not None else ()
+    return ResilientSpendClient(
+        uri=peer.uri,
+        local_id=config.local_id,
+        connector=_connector(peer),
+        signer=configured_signer(config),
+        token=token,
+        retry=retry,
+        revocations=lambda: revocations,
+        timeout=args.timeout,
+    )
+
+
+def _run_request(args: argparse.Namespace) -> int:
+    try:
+        client = _client(args)
+        document = _object(args.file)
+        if args.spend_action == "reserve":
+            outcome = asyncio.run(client.reserve(document))
+            print(
+                json.dumps(
+                    {
+                        "response": dict(outcome.response),
+                        "usable": outcome.usable,
+                        "recovered": outcome.recovered,
+                        "attempts": outcome.attempts,
+                    },
+                    sort_keys=True,
+                )
+            )
+            return 0 if outcome.usable else 1
+        settled = asyncio.run(client.settle(document))
+        print(json.dumps(dict(settled), sort_keys=True))
+        return 0 if settled.get("settled") is True else 1
+    except SpendOwnerUnavailable as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except (
+        FleetConfigError,
+        FleetTrustError,
+        LicenceError,
+        PinnedTransportError,
+        RevocationStoreError,
+        SpendCommandError,
+        TokenSourceError,
+        ValueError,
+    ) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _run_revocation(args: argparse.Namespace) -> int:
+    try:
+        store = RevocationStore(args.dir)
+        if args.revocation_action == "add":
+            keys = _object(args.keys)
+            revocation = store.add(_document(args.file), keys)
+            print(json.dumps(revocation.body(), sort_keys=True))
+        else:
+            for item in store.load():
+                print(json.dumps(item.body(), sort_keys=True))
+    except (RevocationStoreError, SpendCommandError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def run_spend_command(args: argparse.Namespace) -> int:
+    """Run one ``synapse-fleet spend`` action.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed ``spend`` arguments.
+
+    Returns
+    -------
+    int
+        The documented exit code.
+    """
+    if args.spend_action == "revocation":
+        return _run_revocation(args)
+    return _run_request(args)

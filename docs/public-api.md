@@ -41,6 +41,35 @@ Every callable, class, and exception above carries a NumPy-style runtime
 docstring. The package-root facade loads the real owning module lazily so metadata
 and diagnostic compatibility checks remain importable under the declared N-1 Core.
 
+## Shared-pool reservations (F02, not yet enforced)
+
+`synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
+DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.35 hub started
+with `--spend-ledger`. The request goes through that peer's config entry:
+pinned TLS and client identity when it has `trust`, its `token_file`, and the
+config's `identity` key.
+- **Retries.** A retry reuses the same key or usage reference, so the owner
+  replays its stored answer.
+- **Lost replies.** After a timeout the client asks `query` for the stored
+  answer before it retries.
+- **No local grant.** A grant is never served from a local cache.
+- **Exit codes for `reserve`.**
+  - 0: the grant is admitted and usable.
+  - 1: refused, or admitted but fenced by a recorded revocation. A fenced grant
+    may still be settled, but it must not start new work.
+  - 2: the owner is unavailable or the input is invalid.
+
+  Settlements are idempotent per usage reference.
+- **Revocations.** When an owner fails, its operator signs a revocation of the
+  owner's epoch.
+  - `synapse-fleet spend revocation add --dir DIR --keys KEYS.json --file
+    SIGNED.json` records it only when the pool's operator keys verify it.
+  - `revocation list --dir DIR` prints the records, each verified again.
+
+The owner's ledger bounds reservations, but it cannot stop a provider from
+billing. Enforcement stays off until the two-hub evidence and an independent
+review are complete.
+
 ## Advertised pools (advisory)
 
 `synapse-fleet pools --state-dir STATE [--project P] [--capability C]

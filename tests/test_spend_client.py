@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — the reservation client against a real owner hub and a lossy network
+"""Idempotent retries, lost-reply recovery, fail-closed unavailability and fencing."""
+
+import os
+
+import pytest
+from synapse_channel.core.spend_epoch import sign_owner_revocation
+
+from spend_owner_support import (
+    OPERATOR_KEY,
+    OPERATOR_KEYS,
+    ledger,
+    lossy_proxy,
+    owner_hub,
+    reservation,
+    served,
+    write_json,
+)
+from synapse_fleet.claim_forwarding import RetryPolicy
+from synapse_fleet.spend_client import ResilientSpendClient, SpendOwnerUnavailable
+from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
+
+FAST = RetryPolicy(attempts=3, initial_backoff=0.01, max_backoff=0.02)
+
+
+def _client(uri, signer, **options):
+    return ResilientSpendClient(
+        uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=1.0, **options
+    )
+
+
+def _grants(spend):
+    return [event for event in spend.audit("pool-a") if event["kind"] == "grant"]
+
+
+async def test_a_grant_is_usable_replayed_by_key_and_settled(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        client = _client(uri, signer)
+        first = await client.reserve(reservation())
+        again = await client.reserve(reservation())
+        refused = await client.reserve(reservation(key="k2", upper_bound="31"))
+        settled = await client.settle(
+            {
+                "pool_id": "pool-a",
+                "reservation_id": first.response["reservation_id"],
+                "usage_ref": "u1",
+                "amount": "5",
+                "provenance": "billed",
+                "final": True,
+            }
+        )
+    assert first.admitted and first.usable and not first.recovered and first.attempts == 1
+    assert again.response == first.response
+    assert not refused.admitted and not refused.usable
+    assert settled["settled"] is True
+    assert len(_grants(spend)) == 1
+
+
+async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner, lossy_proxy(owner, lose_replies=1) as uri:
+        outcome = await _client(uri, signer).reserve(reservation())
+    assert outcome.admitted and outcome.usable and outcome.recovered
+    assert outcome.attempts == 2  # the reserve that timed out, then the query
+    assert len(_grants(spend)) == 1
+
+
+async def test_a_request_that_never_arrived_is_sent_again(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner, lossy_proxy(owner, lose_requests=1) as uri:
+        outcome = await _client(uri, signer).reserve(reservation())
+    assert outcome.admitted and not outcome.recovered
+    assert outcome.attempts == 3  # lost reserve, query finding nothing, reserve again
+    assert len(_grants(spend)) == 1
+
+
+async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner, lossy_proxy(owner, lose_replies=2) as uri:
+        outcome = await _client(uri, signer).reserve(reservation())
+    assert outcome.admitted and not outcome.recovered
+    assert outcome.attempts == 3  # lost reserve, lost query, replayed reserve
+    assert len(_grants(spend)) == 1
+
+
+async def test_an_unreachable_owner_fails_closed():
+    client = ResilientSpendClient(uri="ws://127.0.0.1:9", local_id="fleet-a", retry=FAST)
+    with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
+        await client.reserve(reservation())
+    with pytest.raises(SpendOwnerUnavailable, match="settlement"):
+        await client.settle({"pool_id": "pool-a"})
+
+
+async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner:
+        grant = await _client(owner, signer).reserve(reservation())
+        settle = {
+            "pool_id": "pool-a",
+            "reservation_id": grant.response["reservation_id"],
+            "usage_ref": "u1",
+            "amount": "5",
+            "provenance": "billed",
+            "final": False,
+        }
+        async with lossy_proxy(owner, lose_replies=1) as uri:
+            settled = await _client(uri, signer).settle(settle)
+    assert settled["settled"] is True
+    assert len([e for e in spend.audit("pool-a") if e["kind"] == "settlement"]) == 1
+
+
+async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path):
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    store_dir = tmp_path / "revocations"
+    store_dir.mkdir(mode=0o700)
+    store = RevocationStore(store_dir)
+    checkpoint = spend.checkpoint("pool-a")
+    signed = sign_owner_revocation(
+        {
+            "pool_id": "pool-a",
+            "revoked_epoch": 1,
+            "new_epoch": 2,
+            "new_owner_hub_id": "owner-hub-2",
+            "ledger_sequence": checkpoint["sequence"],
+            "ledger_digest": checkpoint["digest"],
+            "attestation": "host_retired",
+            "cause": "owner host lost",
+            "issued_at": "2026-10-01T00:00:00Z",
+        },
+        OPERATOR_KEY,
+        "operator-1",
+    )
+    store.add(signed, OPERATOR_KEYS)
+    store.add(signed, OPERATOR_KEYS)  # recording the same revocation twice is harmless
+    async with served(hub) as uri:
+        outcome = await _client(uri, signer, revocations=store.load).reserve(reservation())
+    assert outcome.admitted and not outcome.usable
+    assert len(store.load()) == 1
+
+
+def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    with pytest.raises(RevocationStoreError):
+        RevocationStore(shared)
+    store_dir = tmp_path / "revocations"
+    store_dir.mkdir(mode=0o700)
+    store = RevocationStore(store_dir)
+    with pytest.raises(RevocationStoreError, match="documented fields"):
+        store.add({"revocation": {}, "key_id": "x", "signature": "y"}, OPERATOR_KEYS)
+    tampered = store_dir / "tampered.json"
+    write_json(tampered, {"keys": OPERATOR_KEYS, "document": {"revocation": {}}})
+    with pytest.raises(RevocationStoreError, match="tampered.json is invalid"):
+        store.load()
+    os.remove(tampered)
+    write_json(store_dir / "garbage.json", "not a record")
+    with pytest.raises(RevocationStoreError, match="garbage.json is invalid"):
+        store.load()

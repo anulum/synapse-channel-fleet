@@ -28,6 +28,19 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Added
 
+- **`synapse-fleet spend` reserves and settles on a shared-pool owner hub (F02
+  phase 4, not yet enforced).**
+  - It uses the owner peer's config entry: pinned TLS, client identity, token
+    and the `identity` key.
+  - Retries are idempotent (same key, same usage reference). A lost reply is
+    recovered with `query` before any retry, and a grant is never cached.
+  - An unreachable owner fails closed with exit 2.
+  - `spend revocation add|list` keeps an owner-only store of operator-signed
+    owner revocations, verified on write and on every read. A grant of a
+    revoked epoch is reported as not usable.
+  - Capability `shared-pool-reservations`; Core symbols from `spend_transport`
+    and `spend_epoch`.
+
 - **`synapse-fleet pools` ranks peer hubs' advertised compute pools (F03
   option A).** It reads the redacted `entitlement_advert` rows owners publish
   with Core's `synapse entitlements advertise` from the local mirror only.

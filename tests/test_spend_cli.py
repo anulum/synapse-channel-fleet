@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — `synapse-fleet spend` against a packaged pool owner hub over pinned TLS
+"""A packaged owner hub runs ``--spend-ledger`` over mutual TLS; Fleet reserves via its config."""
+
+import asyncio
+import json
+from datetime import datetime, timezone
+
+from synapse_channel.core.spend_epoch import sign_owner_revocation
+from synapse_channel.core.spend_ledger import SpendLedger
+
+from licence_test_support import write_licence_material
+from otel_test_support import running_hub, write_live_fleet_config
+from spend_owner_support import (
+    OPERATOR_KEY,
+    OPERATOR_KEYS,
+    ledger,
+    owner_hub,
+    pool,
+    reservation,
+    served,
+    write_json,
+)
+from synapse_fleet import cli
+
+FOLLOWER = "fleet-otel-e2e"
+
+
+def _run(capsys, *argv):
+    code = cli.main(["spend", *argv])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_fleet_reserves_settles_and_fences_through_its_config(tmp_path, capsys):
+    hub_id = "hub-owner-spend"
+    home = tmp_path / "owner-spend"
+    home.mkdir(mode=0o700)
+    ledger_path = home / "ledger.sqlite3"
+    spend = SpendLedger(ledger_path, owner_hub_id=hub_id)
+    spend.configure(
+        pool(owner_hub_id=hub_id, grantees=[{"hub": FOLLOWER, "project": "PROJ"}]),
+        now=datetime.now(timezone.utc),
+    )
+    revocations = tmp_path / "revocations"
+    revocations.mkdir(mode=0o700)
+    with running_hub(tmp_path, hub_id, hub_arguments=("--spend-ledger", str(ledger_path))) as hub:
+        config = write_live_fleet_config(tmp_path, state_dir=tmp_path / "state", hubs=(hub,))
+        base = ["--config", str(config), "--peer", hub_id, "--timeout", "5"]
+        request = write_json(tmp_path / "reserve.json", reservation())
+        code, out, _err = _run(capsys, "reserve", *base, "--file", str(request))
+        assert code == 0
+        granted = json.loads(out)
+        assert granted["usable"] is True and granted["response"]["admitted"] is True
+
+        too_big = write_json(tmp_path / "big.json", reservation(key="k2", upper_bound="99"))
+        assert _run(capsys, "reserve", *base, "--file", str(too_big))[0] == 1
+
+        settle = {
+            "pool_id": "pool-a",
+            "reservation_id": granted["response"]["reservation_id"],
+            "usage_ref": "u1",
+            "amount": "5",
+            "provenance": "billed",
+            "final": True,
+        }
+        code, out, _err = _run(
+            capsys, "settle", *base, "--file", str(write_json(tmp_path / "s.json", settle))
+        )
+        assert code == 0 and json.loads(out)["settled"] is True
+        refused_settle = write_json(tmp_path / "s2.json", {**settle, "usage_ref": "u2"})
+        assert _run(capsys, "settle", *base, "--file", str(refused_settle))[0] == 1
+
+        checkpoint = spend.checkpoint("pool-a")
+        signed = sign_owner_revocation(
+            {
+                "pool_id": "pool-a",
+                "revoked_epoch": 1,
+                "new_epoch": 2,
+                "new_owner_hub_id": "hub-successor",
+                "ledger_sequence": checkpoint["sequence"],
+                "ledger_digest": checkpoint["digest"],
+                "attestation": "old_key_revoked",
+                "cause": "rotating the owner",
+                "issued_at": "2026-10-01T00:00:00Z",
+            },
+            OPERATOR_KEY,
+            "operator-1",
+        )
+        keys = write_json(tmp_path / "keys.json", OPERATOR_KEYS)
+        signed_file = write_json(tmp_path / "signed.json", signed)
+        store = ["--dir", str(revocations)]
+        code, out, _err = _run(
+            capsys, "revocation", "add", *store, "--keys", str(keys), "--file", str(signed_file)
+        )
+        assert code == 0 and json.loads(out)["revoked_epoch"] == 1
+        code, out, _err = _run(capsys, "revocation", "list", *store)
+        assert code == 0 and json.loads(out)["new_owner_hub_id"] == "hub-successor"
+        fenced = write_json(tmp_path / "f.json", reservation(key="k3", upper_bound="1"))
+        code, out, _err = _run(
+            capsys, "reserve", *base, "--file", str(fenced), "--revocations", str(revocations)
+        )
+        assert code == 1
+        assert json.loads(out)["response"]["admitted"] is True  # granted, but fenced
+
+        bad_keys = write_json(tmp_path / "bad-keys.json", ["not", "an", "object"])
+        assert (
+            _run(
+                capsys,
+                "revocation",
+                "add",
+                *store,
+                "--keys",
+                str(bad_keys),
+                "--file",
+                str(signed_file),
+            )[0]
+            == 2
+        )
+        assert (
+            _run(
+                capsys,
+                "reserve",
+                "--config",
+                str(config),
+                "--peer",
+                "nobody",
+                "--file",
+                str(request),
+            )[0]
+            == 2
+        )
+        assert _run(capsys, "reserve", *base[:4], "--timeout", "0", "--file", str(request))[0] == 2
+        assert _run(capsys, "reserve", *base, "--file", str(tmp_path / "missing.json"))[0] == 2
+
+    code, _out, err = _run(capsys, "reserve", *base, "--attempts", "1", "--file", str(request))
+    assert code == 2 and "did not answer" in err  # the owner hub has stopped
+
+
+async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_proxy(tmp_path, capsys):
+    """No peer ``trust``: plain ``ws://`` and the config's identity key, as behind a proxy."""
+    spend = ledger(tmp_path)
+    hub, _signer = owner_hub(tmp_path, spend)
+    licence = write_licence_material(tmp_path, hub_limit=2)
+    async with served(hub) as uri:
+        config = write_json(
+            tmp_path / "fleet.json",
+            {
+                "version": 2,
+                "local_id": "fleet-a",
+                "state_dir": str(tmp_path / "state"),
+                "licence_file": str(licence.licence_path),
+                "licence_trust_store": str(licence.trust_path),
+                "scheduler": {
+                    "max_concurrency": 1,
+                    "max_pages": 1,
+                    "max_events": 10,
+                    "max_peer_seconds": 5,
+                },
+                "peers": [{"id": "owner-hub", "uri": uri, "interval": 1, "limit": 10}],
+                "identity": {
+                    "key_file": str(tmp_path / "fleet-a-identity.pem"),
+                    "key_id": "fleet-a-key",
+                },
+            },
+        )
+        request = write_json(tmp_path / "reserve.json", reservation())
+        code = await asyncio.to_thread(
+            cli.main,
+            [
+                "spend",
+                "reserve",
+                "--config",
+                str(config),
+                "--peer",
+                "owner-hub",
+                "--file",
+                str(request),
+            ],
+        )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["usable"] is True

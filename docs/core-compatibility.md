@@ -133,9 +133,9 @@ Core 0.99.35 adds the pool-owner layer of F02, and changes no consumed symbol:
   shared pools. It decides reservations in an owner-only ledger and answers
   peer `spend_request` frames behind its multi-hub serving policy. Owner
   failover uses an operator-signed epoch revocation.
-- **Fleet adoption.** Fleet's resilient reservation client (F02 phase 4)
-  builds on it next, and will consume `spend_transport`, `spend_wire` and
-  `spend_epoch`.
+- **Fleet adoption.** `synapse-fleet spend` (capability
+  `shared-pool-reservations`) consumes `spend_transport.request_spend` and its
+  errors, and `spend_epoch.verify_owner_revocation` and `usable_grant`.
 - **Unchanged:** all 81 consumed and capability-required symbols (compared by
   signature on both installed wheels), the wire version (5), the
   federation-store version (1), the 35 event kinds and Core's base dependencies.

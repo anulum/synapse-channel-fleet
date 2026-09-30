@@ -17,6 +17,7 @@
     {"capability_id": "receipt-audit-equality", "owner": "shared", "mode": "operate", "status": "supported", "surfaces": ["audit"], "promotion_gate": "installed-core", "released_core_version": "0.99.35", "required_core_symbols": {"synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "sign_merkle_commitment"]}},
     {"capability_id": "scoped-attachments", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-hub"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
     {"capability_id": "session-bound-delivery", "owner": "core", "mode": "preserve", "status": "core-owned", "surfaces": ["core-hub", "peer-journal"], "promotion_gate": "core-ownership", "released_core_version": null, "required_core_symbols": {}},
+    {"capability_id": "shared-pool-reservations", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-spend"], "promotion_gate": "installed-core", "released_core_version": "0.99.35", "required_core_symbols": {"synapse_channel.core.spend_epoch": ["usable_grant", "verify_owner_revocation"], "synapse_channel.core.spend_transport": ["request_spend"]}},
     {"capability_id": "signed-follower-registration", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-doctor", "fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.35", "required_core_symbols": {"synapse_channel.core.peer_identity": ["PeerRegistrationSigner", "load_peer_registration_signer"]}},
     {"capability_id": "windows-owner-only-trust-inputs", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["live-trust"], "promotion_gate": "installed-core", "released_core_version": "0.99.35", "required_core_symbols": {"synapse_channel.core.secure_path": ["SecurePathError", "assert_owner_only_file_path"]}},
     {"capability_id": "wire-version-negotiation", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.35", "required_core_symbols": {"synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"]}}
@@ -45,6 +46,8 @@
     "synapse_channel.core.persistence": ["StoredEvent"],
     "synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
     "synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "load_receipt_signing_key", "load_receipt_verification_key", "sign_merkle_commitment"],
+    "synapse_channel.core.spend_epoch": ["OwnerRevocation", "SpendEpochError", "usable_grant", "verify_owner_revocation"],
+    "synapse_channel.core.spend_transport": ["Connector", "DEFAULT_SPEND_TIMEOUT", "SpendTransportError", "SpendTransportTimeoutError", "request_spend"],
     "synapse_channel.core.task_causality": ["TASK_CAUSAL_PARENT_FIELD", "parse_task_causal_parent"],
     "synapse_channel.core.tls": ["MTLSPeerTrustBundle", "MTLSTrustedPeer", "certificate_sha256_pin", "certificate_sha256_pin_from_der"],
     "synapse_channel.otel_export": ["DEFAULT_EXPORT_TIMEOUT", "push_projection"]

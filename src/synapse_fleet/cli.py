@@ -84,6 +84,7 @@ from synapse_fleet.pool_adverts import (
     mirrored_events,
     render_pool_advice,
 )
+from synapse_fleet.spend_cli import run_spend_command
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
@@ -724,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_health(args)
     if args.command == "maintenance":
         return run_maintenance_command(args, live_probe=_maintenance_probe)
+    if args.command == "spend":
+        return run_spend_command(args)
     if args.command == "pools":
         return _run_pools(args)
     if args.command == "observed":
