@@ -141,6 +141,15 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- Advance the exact product Core pin to the published 0.99.35 wheel (SHA-256
+  `2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709`, sdist
+  `7a5dde5c44e5633803a6cad23b5064d76359a40b093d12f7c6727200b8b50f46`).
+  - 0.99.35 adds the F02 pool-owner layer (spend ledger, peer reservations,
+    owner failover) that Fleet's reservation client builds on.
+  - All 81 consumed symbols are signature-identical; the wire version (5), the
+    federation-store version (1), the event kinds and Core's base dependency
+    metadata are unchanged.
+
 - Advance the exact product Core pin to the published 0.99.34 wheel (SHA-256
   `3eae04fc0a3e1299940973cddce8aadde55c1bce4fc1b31982473bb988d5a9c7`, sdist
   `f8b55d7e2c14dd3825bfd4d4509d4cfdfda9846ae25d4255480a8256ebfd5d7d`).

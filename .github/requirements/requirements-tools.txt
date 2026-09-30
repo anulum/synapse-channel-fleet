@@ -1734,9 +1734,9 @@ stevedore==5.9.1 ; python_full_version >= '3.11' \
     # via
     #   -r .github/requirements/requirements-tools.in
     #   bandit
-synapse-channel==0.99.34 \
-    --hash=sha256:3eae04fc0a3e1299940973cddce8aadde55c1bce4fc1b31982473bb988d5a9c7 \
-    --hash=sha256:f8b55d7e2c14dd3825bfd4d4509d4cfdfda9846ae25d4255480a8256ebfd5d7d
+synapse-channel==0.99.35 \
+    --hash=sha256:2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709 \
+    --hash=sha256:7a5dde5c44e5633803a6cad23b5064d76359a40b093d12f7c6727200b8b50f46
     # via -r .github/requirements/requirements-test.in
 tomli==2.4.1 \
     --hash=sha256:01f520d4f53ef97964a240a035ec2a869fe1a37dde002b57ebc4417a27ccd853 \

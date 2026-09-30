@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.34`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.35`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.34 is published as an immutable PyPI wheel with SHA-256
-`3eae04fc0a3e1299940973cddce8aadde55c1bce4fc1b31982473bb988d5a9c7`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.34/json). The pin is the
+Core 0.99.35 is published as an immutable PyPI wheel with SHA-256
+`2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.35/json). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.34 and the previous
+Compatibility CI exercises the current product Core 0.99.35 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -41,7 +41,7 @@ manifest's exactly. The diagnostic N−1 gate accepts an older hub wire version,
 because Core peers negotiate down to the older side, and refuses a newer one.
 Core 0.99.5 speaks wire version 2 against the product's version 5.
 
-## Feature profile admitted with Core 0.99.34
+## Feature profile admitted with Core 0.99.35
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -128,6 +128,18 @@ Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:
 - **Unchanged:** every other consumed symbol, the wire version (5), the
   federation-store version (1) and Core's base dependencies.
 
+Core 0.99.35 adds the pool-owner layer of F02, and changes no consumed symbol:
+- **Spend ledger and peer protocol.** A hub started with `--spend-ledger` owns
+  shared pools. It decides reservations in an owner-only ledger and answers
+  peer `spend_request` frames behind its multi-hub serving policy. Owner
+  failover uses an operator-signed epoch revocation.
+- **Fleet adoption.** Fleet's resilient reservation client (F02 phase 4)
+  builds on it next, and will consume `spend_transport`, `spend_wire` and
+  `spend_epoch`.
+- **Unchanged:** all 81 consumed and capability-required symbols (compared by
+  signature on both installed wheels), the wire version (5), the
+  federation-store version (1), the 35 event kinds and Core's base dependencies.
+
 The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Any new Core import therefore requires an
 explicit contract update and review rather than silently widening the seam.
@@ -141,7 +153,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.34 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.35 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact
