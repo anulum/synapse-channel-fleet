@@ -360,8 +360,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
     Returns
     -------
     int
-        ``0`` when every peer is healthy, ``1`` when any peer has a
-        warning or is unreachable, ``2`` on bad configuration.
+        ``0`` when status is current and every peer is healthy, ``1`` for
+        status or peer warnings, ``2`` on bad configuration.
     """
     if args.credentials_dir is not None and args.config is None:
         print("error: doctor --credentials-dir requires --config", file=sys.stderr)
@@ -425,6 +425,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 max_clock_skew_seconds=args.max_clock_skew,
                 backlog_probers=backlog_probers,
                 max_forward_backlog_age=args.max_forward_backlog_age,
+                max_status_age_seconds=args.max_status_age,
             )
         )
     except ValueError as exc:
@@ -436,8 +437,15 @@ def _run_doctor(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(report.to_dict(), sort_keys=True))
     else:
-        age = "never" if report.status_age_s is None else f"{report.status_age_s:.0f}s ago"
+        if report.status_age_s is None:
+            age = "never"
+        elif report.status_age_s < 0:
+            age = f"{-report.status_age_s:.0f}s in the future"
+        else:
+            age = f"{report.status_age_s:.0f}s ago"
         print(f"local_id: {report.local_id}  status: {age}  healthy: {report.healthy}")
+        for warning in report.status_warnings:
+            print(f"  ! {warning}")
         for peer in report.peers:
             reach = f"rtt={peer.rtt_ms:.0f}ms" if peer.reachable else "UNREACHABLE"
             skew = (

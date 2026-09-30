@@ -7,28 +7,45 @@
 # SYNAPSE Fleet — tests for the operator CLI
 """End-to-end CLI runs with an injected transport, real state files."""
 
+from __future__ import annotations
+
+import asyncio
 import json
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
+from synapse_channel.core.multihub_federation import MultiHubAuthoriser
+from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
+from typing_extensions import NotRequired
 
 from licence_test_support import write_licence_material
 from synapse_fleet import cli
+from synapse_fleet.doctor import TlsProber
+from synapse_fleet.fleet_cli_parser import build_parser
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.peer_journal import PeerJournal
-from synapse_fleet.sync_daemon import AsyncSleeper
+from synapse_fleet.sync_daemon import AsyncSleeper, SyncDaemon
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
 
 
-def _event(seq):
+class TransportState(TypedDict):
+    """Recorded inputs and responses of the existing transport fixture."""
+
+    events: list[StoredEvent]
+    calls: list[int]
+    target: NotRequired[dict[str, str | int | None]]
+
+
+def _event(seq: int) -> StoredEvent:
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload={"n": seq})
 
 
-def _licence_args(tmp_path, *, hub_limit=8):
+def _licence_args(tmp_path: Path, *, hub_limit: int = 8) -> list[str]:
     material = write_licence_material(tmp_path, hub_limit=hub_limit)
     return [
         "--licence-file",
@@ -39,13 +56,20 @@ def _licence_args(tmp_path, *, hub_limit=8):
 
 
 @pytest.fixture()
-def fake_transport(monkeypatch):
-    served = {"events": [_event(1), _event(2)], "calls": []}
+def fake_transport(monkeypatch: pytest.MonkeyPatch) -> TransportState:
+    served: TransportState = {"events": [_event(1), _event(2)], "calls": []}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **_kwargs: object,
+    ) -> EventFetcher:
         served["target"] = {"uri": uri, "local_id": local_id, "token": token, "limit": limit}
 
-        async def fetch(after_seq):
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             served["calls"].append(after_seq)
             return [e for e in served["events"] if e.seq > after_seq][: limit or 500]
 
@@ -55,7 +79,9 @@ def fake_transport(monkeypatch):
     return served
 
 
-def test_sync_run_once_mirrors_and_writes_status(tmp_path, fake_transport):
+def test_sync_run_once_mirrors_and_writes_status(
+    tmp_path: Path, fake_transport: TransportState
+) -> None:
     state = tmp_path / "state"
     code = cli.main(
         [
@@ -83,7 +109,9 @@ def test_sync_run_once_mirrors_and_writes_status(tmp_path, fake_transport):
     assert status["peers"][0]["cursor"] == 2
 
 
-def test_sync_run_resumes_on_second_invocation(tmp_path, fake_transport):
+def test_sync_run_resumes_on_second_invocation(
+    tmp_path: Path, fake_transport: TransportState
+) -> None:
     state = tmp_path / "state"
     argv = [
         "sync",
@@ -106,7 +134,9 @@ def test_sync_run_resumes_on_second_invocation(tmp_path, fake_transport):
     assert status["peers"][0]["cursor"] == 3
 
 
-def test_status_human_and_json(tmp_path, fake_transport, capsys):
+def test_status_human_and_json(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     state = tmp_path / "state"
     cli.main(
         [
@@ -135,19 +165,23 @@ def test_status_human_and_json(tmp_path, fake_transport, capsys):
     assert parsed["peers"][0]["wire_compatibility"] is None
 
 
-def test_status_without_snapshot_exits_one(tmp_path, capsys):
+def test_status_without_snapshot_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert cli.main(["sync", "status", "--state-dir", str(tmp_path / "empty")]) == 1
     assert "no status snapshot" in capsys.readouterr().err
 
 
-def test_invalid_peer_argument_is_rejected(tmp_path):
+def test_invalid_peer_argument_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         cli.main(
             ["sync", "run", "--state-dir", str(tmp_path), "--local-id", "a", "--peer", "no-equals"]
         )
 
 
-def test_invalid_link_configuration_exits_two(tmp_path, capsys):
+def test_invalid_link_configuration_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     code = cli.main(
         [
             "sync",
@@ -165,7 +199,7 @@ def test_invalid_link_configuration_exits_two(tmp_path, capsys):
     assert "ws:// or wss://" in capsys.readouterr().err
 
 
-class _CapturingDaemon:
+class _CapturingDaemon(SyncDaemon):
     """Daemon double recording every argument ``_run_daemon`` forwards.
 
     The signature mirrors :meth:`synapse_fleet.sync_daemon.SyncDaemon.run`
@@ -200,35 +234,42 @@ class _CapturingDaemon:
         self.observed_source_id = observed_source_id
 
 
-async def test_run_daemon_registers_signal_handler_that_stops(tmp_path, monkeypatch):
+async def test_run_daemon_registers_signal_handler_that_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     handlers = {}
 
     class FakeLoop:
-        def add_signal_handler(self, signum, handler):
+        def add_signal_handler(self, signum: int, handler: Callable[[], None]) -> None:
             handlers[signum] = handler
 
-    monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
+    monkeypatch.setattr(asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
     await cli._run_daemon(daemon, str(tmp_path), once=False)
     assert daemon.state_dir == str(tmp_path)
-    assert daemon.sleeper is cli.asyncio.sleep
+    assert daemon.sleeper is asyncio.sleep
     assert daemon.observed_export_file is None
     assert daemon.observed_source_id is None
+    assert daemon.stop is not None
     assert daemon.stop() is False
     next(iter(handlers.values()))()
+    assert daemon.stop is not None
     assert daemon.stop() is True
 
 
-async def test_run_daemon_tolerates_loop_without_signal_support(tmp_path, monkeypatch):
+async def test_run_daemon_tolerates_loop_without_signal_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     class FakeLoop:
-        def add_signal_handler(self, signum, handler):
+        def add_signal_handler(self, signum: int, handler: Callable[[], None]) -> None:
             raise NotImplementedError
 
-    monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
+    monkeypatch.setattr(asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
     await cli._run_daemon(daemon, str(tmp_path), once=True)
     assert daemon.observed_export_file is None
     assert daemon.observed_source_id is None
+    assert daemon.stop is not None
     assert daemon.stop() is True
 
 
@@ -239,7 +280,7 @@ async def test_run_daemon_forwards_the_studio_export_pair(
         def add_signal_handler(self, signum: int, handler: Callable[[], None]) -> None:
             raise NotImplementedError
 
-    monkeypatch.setattr(cli.asyncio, "get_running_loop", FakeLoop)
+    monkeypatch.setattr(asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
     export_file = tmp_path / "mirror.json"
 
@@ -253,13 +294,15 @@ async def test_run_daemon_forwards_the_studio_export_pair(
 
     assert daemon.observed_export_file == str(export_file)
     assert daemon.observed_source_id == "lab"
+    assert daemon.stop is not None
     assert daemon.stop() is True
 
 
-def test_doctor_healthy_exits_zero(tmp_path, fake_transport):
+def test_doctor_healthy_exits_zero(tmp_path: Path, fake_transport: TransportState) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", time.time(), []))
     fake_transport["events"] = []
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     code = cli.main(
         [
             "doctor",
@@ -274,7 +317,9 @@ def test_doctor_healthy_exits_zero(tmp_path, fake_transport):
     assert code == 0
 
 
-def test_doctor_warns_and_exits_one(tmp_path, fake_transport, capsys):
+def test_doctor_warns_and_exits_one(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     state = tmp_path / "state"
     state.mkdir()
     code = cli.main(
@@ -293,10 +338,13 @@ def test_doctor_warns_and_exits_one(tmp_path, fake_transport, capsys):
     assert "cursor lag 2 events" in out
 
 
-def test_doctor_json_output(tmp_path, fake_transport, capsys):
+def test_doctor_json_output(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", time.time(), []))
     fake_transport["events"] = []
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     cli.main(
         [
             "doctor",
@@ -314,7 +362,9 @@ def test_doctor_json_output(tmp_path, fake_transport, capsys):
     assert parsed["peers"][0]["peer_id"] == "hub-b"
 
 
-def test_doctor_invalid_status_exits_one_without_traceback(tmp_path, fake_transport, capsys):
+def test_doctor_invalid_status_exits_one_without_traceback(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     state = tmp_path / "state"
     state.mkdir()
     status_path = state / "status.json"
@@ -343,7 +393,9 @@ def test_doctor_invalid_status_exits_one_without_traceback(tmp_path, fake_transp
     assert "Traceback" not in captured.err
 
 
-def test_health_command_renders_empty_counts_only_report(tmp_path, capsys):
+def test_health_command_renders_empty_counts_only_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert cli.main(["health", "--state-dir", str(tmp_path), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["level"] == "green"
@@ -351,13 +403,15 @@ def test_health_command_renders_empty_counts_only_report(tmp_path, capsys):
     assert report["telemetry"] == "none"
 
 
-def test_health_command_renders_text_and_bounds_integrity_errors(tmp_path, monkeypatch, capsys):
+def test_health_command_renders_text_and_bounds_integrity_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert cli.main(["health", "--state-dir", str(tmp_path)]) == 0
     captured = capsys.readouterr()
     assert "fleet health: green" in captured.out
     assert captured.err == ""
 
-    def fail_health(_state_dir):
+    def fail_health(_state_dir: str | Path) -> None:
         raise JournalIntegrityError("injected health refusal")
 
     monkeypatch.setattr(cli, "build_fleet_health", fail_health)
@@ -367,13 +421,15 @@ def test_health_command_renders_text_and_bounds_integrity_errors(tmp_path, monke
     assert captured.err == "error: injected health refusal\n"
 
 
-def test_main_dispatches_otel_command(monkeypatch):
+def test_main_dispatches_otel_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "run_otel_command", lambda _args: 17)
 
     assert cli.main(["otel", "verify", "--receipt", "missing.json"]) == 17
 
 
-def test_health_command_configured_readiness_is_counts_only(tmp_path, capsys):
+def test_health_command_configured_readiness_is_counts_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     now = time.time()
     config = tmp_path / "fleet.json"
     config.write_text(
@@ -436,7 +492,7 @@ def test_health_command_configured_readiness_is_counts_only(tmp_path, capsys):
     assert "secret-local-identity" not in encoded
 
 
-def test_health_command_rejects_two_state_sources(tmp_path):
+def test_health_command_rejects_two_state_sources(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         cli.main(
             [
@@ -461,9 +517,13 @@ def test_health_command_rejects_two_state_sources(tmp_path):
     ],
 )
 def test_health_state_mode_rejects_configured_readiness_options_before_read(
-    tmp_path, monkeypatch, capsys, extra_args, expected_options
-):
-    def fail_health(_state_dir):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra_args: list[str],
+    expected_options: str,
+) -> None:
+    def fail_health(_state_dir: str | Path) -> None:
         pytest.fail("state health must not be read after a mode-contract error")
 
     monkeypatch.setattr(cli, "build_fleet_health", fail_health)
@@ -479,9 +539,18 @@ def test_health_state_mode_rejects_configured_readiness_options_before_read(
     )
 
 
-def test_doctor_unreachable_reports_and_exits_one(tmp_path, monkeypatch, capsys):
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
-        async def fetch(after_seq):
+def test_doctor_unreachable_reports_and_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **_kwargs: object,
+    ) -> EventFetcher:
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             raise ConnectionError("refused")
 
         return fetch
@@ -504,7 +573,7 @@ def test_doctor_unreachable_reports_and_exits_one(tmp_path, monkeypatch, capsys)
     assert "UNREACHABLE" in capsys.readouterr().out
 
 
-def test_doctor_invalid_link_exits_two(tmp_path, capsys):
+def test_doctor_invalid_link_exits_two(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code = cli.main(
         [
             "doctor",
@@ -520,7 +589,9 @@ def test_doctor_invalid_link_exits_two(tmp_path, capsys):
     assert "ws:// or wss://" in capsys.readouterr().err
 
 
-def test_sync_run_requires_both_trust_flags_together(tmp_path, fake_transport, capsys):
+def test_sync_run_requires_both_trust_flags_together(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     code = cli.main(
         [
             "sync",
@@ -541,7 +612,9 @@ def test_sync_run_requires_both_trust_flags_together(tmp_path, fake_transport, c
     assert "must be used together" in capsys.readouterr().err
 
 
-def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch, capsys):
+def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A real authoriser (deny — the peer is not in the store) must stop the
     # poll before the transport is even consulted: the cursor stays at 0.
     import subprocess  # nosec B404
@@ -609,8 +682,16 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch,
 
     calls = {"n": 0}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, authoriser=None, **_kw):
-        async def fetch(after_seq):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        authoriser: MultiHubAuthoriser | None = None,
+        **_kw: object,
+    ) -> EventFetcher:
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             # Mirror the core transport: consult the authoriser first,
             # deny-closed before any network work.
             if authoriser is not None and not authoriser().allowed:
@@ -647,7 +728,9 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(tmp_path, monkeypatch,
     assert calls["n"] == 0, "denied poll must not reach the transport body"
 
 
-def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
+def test_observed_renders_mirror_after_a_sync(
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     fake_transport["events"] = [
         StoredEvent(
             seq=1,
@@ -684,7 +767,9 @@ def test_observed_renders_mirror_after_a_sync(tmp_path, fake_transport, capsys):
     assert parsed["tasks"][0]["claim_hub"] == "hub-b"
 
 
-def test_observed_corrupt_mirror_exits_one(tmp_path, capsys):
+def test_observed_corrupt_mirror_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     state = tmp_path / "state"
     (state / "journal").mkdir(parents=True)
     mirror = state / "journal" / "hub-b.jsonl"
@@ -695,7 +780,13 @@ def test_observed_corrupt_mirror_exits_one(tmp_path, capsys):
     assert "corrupt" in capsys.readouterr().err
 
 
-def _fed_store(tmp_path, *, pins=("sha256:old",), keys=("k-old",), revoked=False):
+def _fed_store(
+    tmp_path: Path,
+    *,
+    pins: tuple[str, ...] = ("sha256:old",),
+    keys: tuple[str, ...] = ("k-old",),
+    revoked: bool = False,
+) -> Path:
     from synapse_channel.core.federation import FederationPeer, ScopeGrant
     from synapse_channel.core.federation_store import (
         FederationRecord,
@@ -719,7 +810,7 @@ def _fed_store(tmp_path, *, pins=("sha256:old",), keys=("k-old",), revoked=False
     return path
 
 
-def test_federation_list_human_and_json(tmp_path, capsys):
+def test_federation_list_human_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = _fed_store(tmp_path)
     assert cli.main(["federation", "list", "--federation-store", str(store)]) == 0
     assert "hub-b: pins=1 keys=1" in capsys.readouterr().out
@@ -730,7 +821,9 @@ def test_federation_list_human_and_json(tmp_path, capsys):
     assert parsed[0]["certificate_pins"] == ["sha256:old"]
 
 
-def test_federation_list_shows_expiry_days(tmp_path, capsys):
+def test_federation_list_shows_expiry_days(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     import time
 
     from synapse_channel.core.federation import FederationPeer, ScopeGrant
@@ -758,7 +851,9 @@ def test_federation_list_shows_expiry_days(tmp_path, capsys):
     assert "expiry=19" in out or "expiry=20" in out
 
 
-def test_federation_add_and_remove_pin_by_value(tmp_path, capsys):
+def test_federation_add_and_remove_pin_by_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     store = _fed_store(tmp_path)
     assert (
         cli.main(
@@ -794,7 +889,9 @@ def test_federation_add_and_remove_pin_by_value(tmp_path, capsys):
     assert "pins=1" in capsys.readouterr().out
 
 
-def test_federation_add_pin_from_certfile(tmp_path, capsys):
+def test_federation_add_pin_from_certfile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     import subprocess  # nosec B404
 
     from synapse_channel.core.tls import certificate_sha256_pin
@@ -842,7 +939,9 @@ def test_federation_add_pin_from_certfile(tmp_path, capsys):
     assert certificate_sha256_pin(cert) in load_store(store)["hub-b"].peer.certificate_pins
 
 
-def test_federation_remove_last_pin_is_refused(tmp_path, capsys):
+def test_federation_remove_last_pin_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     store = _fed_store(tmp_path)
     code = cli.main(
         [
@@ -860,7 +959,7 @@ def test_federation_remove_last_pin_is_refused(tmp_path, capsys):
     assert "last certificate pin" in capsys.readouterr().err
 
 
-def test_federation_key_rotation(tmp_path, capsys):
+def test_federation_key_rotation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = _fed_store(tmp_path)
     assert (
         cli.main(
@@ -896,7 +995,9 @@ def test_federation_key_rotation(tmp_path, capsys):
     assert "keys=1" in capsys.readouterr().out
 
 
-def test_federation_revoke_and_reinstate(tmp_path, capsys):
+def test_federation_revoke_and_reinstate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     store = _fed_store(tmp_path)
     assert (
         cli.main(["federation", "revoke", "--federation-store", str(store), "--domain", "hub-b"])
@@ -910,18 +1011,27 @@ def test_federation_revoke_and_reinstate(tmp_path, capsys):
     assert "REVOKED" not in capsys.readouterr().out
 
 
-def test_federation_absent_domain_exits_one(tmp_path, capsys):
+def test_federation_absent_domain_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     store = _fed_store(tmp_path)
     code = cli.main(["federation", "revoke", "--federation-store", str(store), "--domain", "hub-z"])
     assert code == 1
     assert "no peering for domain" in capsys.readouterr().err
 
 
-def test_multiple_peers_are_followed(tmp_path, monkeypatch):
+def test_multiple_peers_are_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fetchers = {}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
-        async def fetch(after_seq):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **_kwargs: object,
+    ) -> EventFetcher:
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             return [e for e in [_event(1)] if e.seq > after_seq]
 
         fetchers[uri] = True
@@ -951,7 +1061,13 @@ def test_multiple_peers_are_followed(tmp_path, monkeypatch):
     assert [p["peer_id"] for p in status["peers"]] == ["hub-b", "hub-c"]
 
 
-def _pinned_setup(tmp_path, *, expires_at=None, peer_id="hub-b", domain_id="hub-b"):
+def _pinned_setup(
+    tmp_path: Path,
+    *,
+    expires_at: float | None = None,
+    peer_id: str = "hub-b",
+    domain_id: str = "hub-b",
+) -> tuple[Path, Path, Path]:
     """Build a matching certificate, federation store, and trust config."""
     import subprocess  # nosec B404
 
@@ -1027,8 +1143,9 @@ def _pinned_setup(tmp_path, *, expires_at=None, peer_id="hub-b", domain_id="hub-
     return certfile, store, trust
 
 
-def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatch):
-    import asyncio
+async def test_sync_factory_uses_pinned_connector_for_pinned_peer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
 
     from synapse_fleet import live_trust_fetcher
     from synapse_fleet.federation_trust import FederationTrust
@@ -1039,10 +1156,17 @@ def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatc
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
     captured = {}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **kwargs):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **kwargs: object,
+    ) -> EventFetcher:
         captured.update(kwargs)
 
-        async def fetch(after_seq):
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -1050,16 +1174,16 @@ def test_sync_factory_uses_pinned_connector_for_pinned_peer(tmp_path, monkeypatc
     monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_network_fetcher)
     factory = cli._default_fetcher_factory("fleet-a", trust=trust)
     fetcher = factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
-    asyncio.run(fetcher(0))
+    await fetcher(0)
     connector = captured["connector"]
-    assert connector is not None
+    assert callable(connector)
     # The pinned connector is fail-closed: a plaintext URI for a pinned
     # peer must be refused, never silently unprotected.
     with pytest.raises(PinnedTransportError, match="wss://"):
         connector("ws://127.0.0.1:8890")
 
 
-async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path):
+async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path: Path) -> None:
     import time
 
     from synapse_channel.core.multihub_transport import MultiHubFetchError
@@ -1077,15 +1201,24 @@ async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path)
         await fetch(0)
 
 
-def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):
+def test_sync_factory_keeps_default_connector_without_trust(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from synapse_fleet.sync_daemon import PeerLink
 
     captured = {}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **kwargs):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **kwargs: object,
+    ) -> EventFetcher:
         captured.update(kwargs)
 
-        async def fetch(after_seq):
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -1096,11 +1229,13 @@ def test_sync_factory_keeps_default_connector_without_trust(monkeypatch):
     assert "connector" not in captured
 
 
-def test_dispatching_prober_is_none_without_trust():
+def test_dispatching_prober_is_none_without_trust() -> None:
     assert cli._trust_dispatching_prober([], {}) is None
 
 
-async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monkeypatch):
+async def test_dispatching_prober_routes_pinned_and_default_hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from synapse_fleet.federation_trust import FederationTrust
     from synapse_fleet.sync_daemon import PeerLink
 
@@ -1109,22 +1244,22 @@ async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monk
     calls = []
 
     def fake_pinned_prober(
-        certificate_pem,
+        certificate_pem: str,
         *,
-        source,
-        client_certificate_pem,
-        client_key_pem,
-    ):
+        source: str,
+        client_certificate_pem: str | None,
+        client_key_pem: str | None,
+    ) -> TlsProber:
         assert client_certificate_pem is None
         assert client_key_pem is None
 
-        async def probe(host, port):
+        async def probe(host: str, port: int) -> float | None:
             calls.append(("pinned", host, port))
             return 123.0
 
         return probe
 
-    async def fake_default(host, port):
+    async def fake_default(host: str, port: int) -> float | None:
         calls.append(("default", host, port))
         return 456.0
 
@@ -1135,12 +1270,14 @@ async def test_dispatching_prober_routes_pinned_and_default_hosts(tmp_path, monk
         PeerLink(peer_id="hub-open", uri="wss://open:8891"),
     ]
     probe = cli._trust_dispatching_prober(links, {"hub-b": trust})
+    assert probe is not None
     assert await probe("127.0.0.1", 8890) == 123.0
+    assert probe is not None
     assert await probe("other", 9999) == 456.0
     assert calls == [("pinned", "127.0.0.1", 8890), ("default", "other", 9999)]
 
 
-def test_dispatching_prober_denies_an_unconfigured_link(tmp_path):
+def test_dispatching_prober_denies_an_unconfigured_link(tmp_path: Path) -> None:
     from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
     from synapse_fleet.sync_daemon import PeerLink
 
@@ -1154,20 +1291,23 @@ def test_dispatching_prober_denies_an_unconfigured_link(tmp_path):
         )
 
 
-async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkeypatch):
+async def test_dispatching_prober_skips_a_link_without_hostname(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from synapse_fleet.federation_trust import FederationTrust
     from synapse_fleet.sync_daemon import PeerLink
 
     _certfile, store, trust_path = _pinned_setup(tmp_path)
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
 
-    async def fake_default(host, port):
+    async def fake_default(host: str, port: int) -> float | None:
         return 456.0
 
     monkeypatch.setattr(cli, "default_tls_prober", fake_default)
     probe = cli._trust_dispatching_prober(
         [PeerLink(peer_id="hub-b", uri="wss://")], {"hub-b": trust}
     )
+    assert probe is not None
     assert await probe("127.0.0.1", 8890) == 456.0
 
 
@@ -1178,7 +1318,9 @@ async def test_dispatching_prober_skips_a_link_without_hostname(tmp_path, monkey
         ("--federation-store", "federation.json"),
     ],
 )
-def test_doctor_trust_inputs_must_be_paired(tmp_path, capsys, flag, filename):
+def test_doctor_trust_inputs_must_be_paired(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str, filename: str
+) -> None:
     code = cli.main(
         [
             "doctor",
@@ -1198,7 +1340,9 @@ def test_doctor_trust_inputs_must_be_paired(tmp_path, capsys, flag, filename):
     assert captured.out == ""
 
 
-def test_doctor_bad_trust_config_exits_two(tmp_path, capsys):
+def test_doctor_bad_trust_config_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     _certfile, store, _trust = _pinned_setup(tmp_path)
     code = cli.main(
         [
@@ -1219,14 +1363,16 @@ def test_doctor_bad_trust_config_exits_two(tmp_path, capsys):
     assert "trust config unreadable" in capsys.readouterr().err
 
 
-def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_transport):
+def test_doctor_with_trust_probes_the_pinned_peer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_transport: TransportState
+) -> None:
     _certfile, store, trust_path = _pinned_setup(tmp_path)
     probed = []
 
-    def fake_pinned_prober(certificate_pem, *, source, **identity):
+    def fake_pinned_prober(certificate_pem: str, *, source: str, **identity: object) -> TlsProber:
         assert identity == {"client_certificate_pem": None, "client_key_pem": None}
 
-        async def probe(host, port):
+        async def probe(host: str, port: int) -> float | None:
             probed.append((host, port))
             return 1e12  # far future: no expiry warning
 
@@ -1254,8 +1400,12 @@ def test_doctor_with_trust_probes_the_pinned_peer(tmp_path, monkeypatch, fake_tr
 
 
 def test_doctor_maps_fleet_alias_to_federation_domain(
-    tmp_path, monkeypatch, fake_transport, capsys
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_transport: TransportState,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", time.time(), []))
     from synapse_fleet import live_trust_fetcher
 
     fake_transport["events"] = []
@@ -1263,14 +1413,14 @@ def test_doctor_maps_fleet_alias_to_federation_domain(
         tmp_path, peer_id="operator-alias", domain_id="hub-b"
     )
 
-    def fake_pinned_prober(_certificate_pem, **_kwargs):
-        async def probe(_host, _port):
+    def fake_pinned_prober(_certificate_pem: str, **_kwargs: object) -> TlsProber:
+        async def probe(_host: str, _port: int) -> float | None:
             return 1e12
 
         return probe
 
-    def fake_pinned_fetcher(_uri, **_kwargs):
-        async def fetch(_after_seq):
+    def fake_pinned_fetcher(_uri: str, **_kwargs: object) -> EventFetcher:
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -1298,8 +1448,8 @@ def test_doctor_maps_fleet_alias_to_federation_domain(
     assert report["peers"][0]["peering_state"] == "active"
 
 
-def test_doctor_parser_carries_the_clock_skew_threshold():
-    parser = cli._build_parser()
+def test_doctor_parser_carries_the_clock_skew_threshold() -> None:
+    parser = build_parser()
     args = parser.parse_args(
         ["doctor", "--state-dir", "s", "--local-id", "a", "--peer", "hub-b=ws://peer:8876"]
     )
@@ -1322,8 +1472,11 @@ def test_doctor_parser_carries_the_clock_skew_threshold():
 
 @pytest.mark.parametrize("threshold", ["nan", "inf", "-inf", "-0.1"])
 def test_doctor_rejects_invalid_clock_skew_before_transport(
-    tmp_path, fake_transport, capsys, threshold
-):
+    tmp_path: Path,
+    fake_transport: TransportState,
+    capsys: pytest.CaptureFixture[str],
+    threshold: str,
+) -> None:
     code = cli.main(
         [
             "doctor",
@@ -1346,8 +1499,8 @@ def test_doctor_rejects_invalid_clock_skew_before_transport(
 
 
 def test_doctor_renders_stored_wire_warning_without_unreachable_label(
-    tmp_path, fake_transport, capsys
-):
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
     from synapse_fleet.wire_compatibility import WireCompatibility
 
@@ -1389,7 +1542,7 @@ def test_doctor_renders_stored_wire_warning_without_unreachable_label(
     assert "UNREACHABLE" not in out
 
 
-def _doctor_fleet_config(tmp_path, peers):
+def _doctor_fleet_config(tmp_path: Path, peers: list[tuple[str, str, str | None]]) -> Path:
     entries = []
     for peer_id, uri, token in peers:
         entry = {"id": peer_id, "uri": uri, "interval": 5.0, "limit": 500}
@@ -1422,13 +1575,20 @@ def _doctor_fleet_config(tmp_path, peers):
     return config_path
 
 
-def _token_capturing_transport(monkeypatch):
+def _token_capturing_transport(monkeypatch: pytest.MonkeyPatch) -> dict[str, str | None]:
     seen = {}
 
-    def fake_network_fetcher(uri, *, local_id, token=None, limit=None, **_kwargs):
+    def fake_network_fetcher(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **_kwargs: object,
+    ) -> EventFetcher:
         seen[uri] = token
 
-        async def fetch(after_seq):
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -1437,7 +1597,10 @@ def _token_capturing_transport(monkeypatch):
     return seen
 
 
-def test_doctor_config_gives_each_peer_its_own_token(tmp_path, monkeypatch, capsys):
+def test_doctor_config_gives_each_peer_its_own_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", time.time(), []))
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(
         tmp_path,
@@ -1447,7 +1610,7 @@ def test_doctor_config_gives_each_peer_its_own_token(tmp_path, monkeypatch, caps
         ],
     )
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     code = cli.main(
         [
             "doctor",
@@ -1487,8 +1650,14 @@ def test_doctor_config_gives_each_peer_its_own_token(tmp_path, monkeypatch, caps
     ],
 )
 def test_doctor_config_refuses_crosswired_runtime_coordinates(
-    tmp_path, monkeypatch, capsys, local_id, state_suffix, peers, message
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    local_id: str,
+    state_suffix: str,
+    peers: tuple[str, ...],
+    message: str,
+) -> None:
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(
         tmp_path,
@@ -1517,8 +1686,8 @@ def test_doctor_config_refuses_crosswired_runtime_coordinates(
 
 
 def test_unconfigured_doctor_refuses_duplicate_peer_ids_before_state_or_transport(
-    tmp_path, fake_transport, capsys
-):
+    tmp_path: Path, fake_transport: TransportState, capsys: pytest.CaptureFixture[str]
+) -> None:
     state = tmp_path / "state"
 
     code = cli.main(
@@ -1544,7 +1713,10 @@ def test_unconfigured_doctor_refuses_duplicate_peer_ids_before_state_or_transpor
     assert captured.err == "error: doctor --peer contains duplicate id 'duplicate'\n"
 
 
-def test_doctor_uses_each_peers_token_file_and_no_other_token(tmp_path, monkeypatch, capsys):
+def test_doctor_uses_each_peers_token_file_and_no_other_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", time.time(), []))
     seen = _token_capturing_transport(monkeypatch)
     config = _doctor_fleet_config(
         tmp_path,
@@ -1554,7 +1726,7 @@ def test_doctor_uses_each_peers_token_file_and_no_other_token(tmp_path, monkeypa
         ],
     )
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     code = cli.main(
         [
             "doctor",
@@ -1578,7 +1750,7 @@ def test_doctor_uses_each_peers_token_file_and_no_other_token(tmp_path, monkeypa
     assert "--token" not in capsys.readouterr().err
 
 
-def test_doctor_bad_config_exits_two(tmp_path, capsys):
+def test_doctor_bad_config_exits_two(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code = cli.main(
         [
             "doctor",
@@ -1597,9 +1769,9 @@ def test_doctor_bad_config_exits_two(tmp_path, capsys):
 
 
 def test_doctor_rejects_credentials_directory_without_config_before_diagnosis(
-    tmp_path, monkeypatch, capsys
-):
-    async def fail_diagnosis(**_kwargs):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def fail_diagnosis(**_kwargs: object) -> None:
         pytest.fail("doctor must not diagnose after a credential-mode error")
 
     monkeypatch.setattr(cli, "diagnose", fail_diagnosis)
@@ -1625,7 +1797,9 @@ def test_doctor_rejects_credentials_directory_without_config_before_diagnosis(
     assert captured.err == "error: doctor --credentials-dir requires --config\n"
 
 
-def test_doctor_unsafe_token_file_exits_two(tmp_path, capsys):
+def test_doctor_unsafe_token_file_exits_two(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     config = _doctor_fleet_config(tmp_path, [("hub-b", "ws://peer:8876", "token-b-value")])
     (tmp_path / "hub-b.token").chmod(0o644)
     code = cli.main(

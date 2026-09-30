@@ -107,6 +107,10 @@ and daemon start. The diagnostic names the file, never key material.
 global `--trust-config`/`--federation-store` pair covers diagnosed peers without
 their own `trust` and supplies the peering-state check. Their paths accept
 the same direct or `credential:NAME` forms as `token_file`.
+The diagnosed daemon status must also be current (300 seconds by default,
+set with `--max-status-age`). Missing, stale, future-dated, or wrong-identity
+status fails health even when all configured peer probes succeed; see
+[deployment diagnosis](public-api.md#deployment-diagnosis).
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,

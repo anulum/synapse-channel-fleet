@@ -241,11 +241,13 @@ def running_hub(
     hub_arguments: Sequence[str] = (),
     identity_key_id: str | None = None,
     senders: Sequence[str] = ("fleet-otel-e2e",),
+    validity_days: int = 1,
 ) -> Iterator[LiveHub]:
     """Run one real packaged Core hub and yield its URI and database.
 
     ``hub_arguments`` are appended to the ``synapse hub`` command line.
     ``identity_key_id`` makes the Fleet serving grant name that identity key.
+    ``validity_days`` controls the real test certificates' expiry interval.
     """
     port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
@@ -255,6 +257,7 @@ def running_hub(
         hub_id=hub_id,
         senders=tuple(senders),
         identity_key_id=identity_key_id,
+        validity_days=validity_days,
     )
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603

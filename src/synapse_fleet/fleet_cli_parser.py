@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 
 from synapse_fleet.claim_forward_cli import configure_forward_parser
-from synapse_fleet.doctor import DEFAULT_CLOCK_SKEW_WARN_SECONDS
+from synapse_fleet.doctor import DEFAULT_CLOCK_SKEW_WARN_SECONDS, DEFAULT_STATUS_AGE_WARN_SECONDS
 from synapse_fleet.forward_backlog import DEFAULT_FORWARD_BACKLOG_WARN_SECONDS
 from synapse_fleet.journal_cli import configure_journal_parser
 from synapse_fleet.maintenance_cli import configure_maintenance_parser
@@ -133,6 +133,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--credentials-dir",
         default=None,
         help=argparse.SUPPRESS,
+    )
+    doctor.add_argument(
+        "--max-status-age",
+        type=float,
+        default=DEFAULT_STATUS_AGE_WARN_SECONDS,
+        metavar="SECONDS",
+        help="finite, nonnegative maximum daemon status age in seconds (default: 300)",
     )
     doctor.add_argument(
         "--max-clock-skew",

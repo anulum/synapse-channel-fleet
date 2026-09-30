@@ -62,8 +62,8 @@ production grade.
   reads the last snapshot one-shot (including per-peer `skew=+N.Ns` clock
   drift and Core-negotiated local/peer/effective wire versions with observation
   age), `doctor` runs a read-only federation
-  health pass (reachability + RTT, cursor lag, mirror integrity, TLS
-  certificate expiry, per-peering revocation/expiry, and each configured
+  health pass (daemon status freshness, reachability + RTT, cursor lag, mirror
+  integrity, TLS certificate expiry, per-peering revocation/expiry, and each configured
   peer hub's cross-hub forward backlog from Core `/health`), `observed`
   renders peers' coordination state OFFLINE from the mirror with every
   claim tagged `observed@<hub>` (advisory, never local authority), and
@@ -180,6 +180,22 @@ synapse-fleet forward status \
 See [Lease-correct claim forwarding](docs/claim-forwarding.md) for exact
 fingerprints, lease/release invalidation, retries, exit codes, and status
 semantics.
+
+Diagnose live peers and retained daemon status:
+
+```bash
+synapse-fleet doctor --config /etc/synapse-fleet/hubA.json \
+  --state-dir /var/lib/synapse-fleet/hubA --local-id hubA \
+  --peer hubB=wss://hubB:8890 --max-status-age 300 --json
+```
+
+`doctor` requires a daemon status snapshot at most 300 seconds old by default.
+Missing, stale, future-dated, or wrong-identity status produces exit 1 even when
+all live peer probes succeed. `--max-status-age SECONDS` accepts a finite,
+nonnegative limit; future timestamps always fail. JSON `status_warnings` and
+text findings describe local status separately from peer reachability. A fresh
+snapshot records a completed daemon cycle; it does not prove the process is
+still running. See [the diagnosis contract](docs/public-api.md#deployment-diagnosis).
 
 Verify durable state while the daemon is stopped:
 

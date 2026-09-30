@@ -123,8 +123,13 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
      --federation-store /etc/synapse-fleet/federation.json
    ```
 
-5. **Validate** with the doctor — reachability, cursor lag, certificate
-   expiry, and the clock skew measured through the proxy:
+5. **Validate** with the doctor — current daemon status, reachability, cursor
+   lag, certificate expiry, and the clock skew measured through the proxy.
+   Wait for a daemon cycle to write status; missing or older-than-300-second
+   status produces exit 1 even when live peer probes succeed. Adjust the finite,
+   nonnegative age limit with `--max-status-age SECONDS`; future-dated or
+   wrong-identity status always produces a finding. See
+   [deployment diagnosis](public-api.md#deployment-diagnosis).
 
    ```bash
    synapse-fleet doctor \

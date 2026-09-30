@@ -41,6 +41,24 @@ Every callable, class, and exception above carries a NumPy-style runtime
 docstring. The package-root facade loads the real owning module lazily so metadata
 and diagnostic compatibility checks remain importable under the declared N-1 Core.
 
+## Deployment diagnosis
+
+`diagnose` accepts `max_status_age_seconds=300.0`, a finite, nonnegative age
+limit. `DoctorReport.healthy` requires at least one probed peer, a current
+snapshot for the diagnosed `local_id`, and no local status or peer findings.
+`DoctorReport.status_warnings` is a tuple of local status findings; `to_dict()`
+serialises it as the additive JSON `status_warnings` array. Peer reachability
+and warnings remain independent of those findings. `status_age_s` is `None`
+when status is missing and negative when its timestamp is in the future.
+Future status is never accepted, including with a larger age limit. A snapshot
+exactly at the limit is current. A fresh snapshot does not prove daemon liveness.
+
+The `doctor` command exposes the same limit as `--max-status-age SECONDS`.
+It exits 0 only for a healthy report, 1 for status/peer findings or invalid
+persisted status, and 2 for invalid configuration, including a negative or
+non-finite age limit. Existing status JSON validation and peer trust checks
+remain mandatory.
+
 ## Shared-pool reservations (F02, not yet enforced)
 
 `synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file

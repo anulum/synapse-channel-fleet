@@ -21,6 +21,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- `doctor` no longer reports a healthy deployment merely because live peers
+  respond while daemon status is missing, stale, future-dated, or for another
+  identity. The default status age limit is 300 seconds, configurable with
+  `--max-status-age`; local `status_warnings` remain separate from peer findings.
+
 - **`synapse-fleet spend`: findings of the independent F02 review
   (SCPN-PHASE-ORCHESTRATOR/codex-01a0eea6).**
   - **R2.** An expired grant, for example one replayed or recovered after a lost

@@ -65,7 +65,9 @@ negotiation; a failed attempt never replaces it with an invented value.
 
 `synapse-fleet doctor` prefers the current successful probe negotiation. If a
 probe cannot provide a valid negotiation, it retains the daemon's last valid
-status observation for that peer.
+status observation for that peer. Live negotiations do not replace the daemon
+status freshness requirement: missing, stale, future-dated, or wrong-identity
+status remains attention-required. See [deployment diagnosis](public-api.md#deployment-diagnosis).
 
 Doctor JSON carries the same `wire_compatibility` object plus a derived
 `wire_compatibility_age_seconds`. Text output prints the same local, peer,

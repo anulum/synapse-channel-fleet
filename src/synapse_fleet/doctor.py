@@ -47,6 +47,8 @@ from synapse_fleet.wire_compatibility import (
     wire_compatibility_warnings,
 )
 
+DEFAULT_STATUS_AGE_WARN_SECONDS = 300.0
+"""Maximum retained daemon status age, in seconds, before a doctor warning."""
 CERT_EXPIRY_WARN_DAYS = 30.0
 DEFAULT_CLOCK_SKEW_WARN_SECONDS = 2.0
 """Absolute local-minus-peer skew, in seconds, past which the doctor warns.
@@ -134,17 +136,25 @@ class DoctorReport:
         Age of the daemon's status snapshot; ``None`` when absent.
     peers : list[PeerDiagnosis]
         Per-peer results in link order.
+    status_warnings : tuple[str, ...]
+        Missing, stale, future-dated, or incorrectly scoped daemon status findings.
     """
 
     local_id: str
     generated_at: float
     status_age_s: float | None
     peers: list[PeerDiagnosis] = field(default_factory=list)
+    status_warnings: tuple[str, ...] = ()
 
     @property
     def healthy(self) -> bool:
-        """Return ``True`` when no peer has warnings or errors."""
-        return all(peer.reachable and not peer.warnings for peer in self.peers)
+        """Return whether status is current and every probed peer is healthy."""
+        return (
+            self.status_age_s is not None
+            and not self.status_warnings
+            and bool(self.peers)
+            and all(peer.reachable and not peer.warnings for peer in self.peers)
+        )
 
     def to_dict(self) -> dict[str, object]:
         """Return the JSON-shaped report.
@@ -158,6 +168,7 @@ class DoctorReport:
             "local_id": self.local_id,
             "generated_at": self.generated_at,
             "status_age_s": self.status_age_s,
+            "status_warnings": list(self.status_warnings),
             "healthy": self.healthy,
             "peers": [
                 {
@@ -294,6 +305,7 @@ async def diagnose(
     max_clock_skew_seconds: float = DEFAULT_CLOCK_SKEW_WARN_SECONDS,
     backlog_probers: Mapping[str, ForwardBacklogProber] | None = None,
     max_forward_backlog_age: float = DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
+    max_status_age_seconds: float = DEFAULT_STATUS_AGE_WARN_SECONDS,
 ) -> DoctorReport:
     """Run one bounded diagnosis pass.
 
@@ -331,6 +343,10 @@ async def diagnose(
         Age, in seconds, of the oldest unanswered forward past which the
         doctor warns.
 
+    max_status_age_seconds : float
+        Finite, nonnegative maximum daemon snapshot age in seconds. Future
+        timestamps are always warnings. Fresh status does not prove process liveness.
+
     Returns
     -------
     DoctorReport
@@ -350,10 +366,19 @@ async def diagnose(
         or max_forward_backlog_age < 0
     ):
         raise ValueError("maximum forward backlog age must be finite and nonnegative")
+    if (
+        isinstance(max_status_age_seconds, bool)
+        or not isinstance(max_status_age_seconds, (int, float))
+        or not math.isfinite(max_status_age_seconds)
+        or max_status_age_seconds < 0
+    ):
+        raise ValueError("maximum status age must be finite and nonnegative")
+    now = clock()
+    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        raise ValueError("doctor clock must be finite")
     journal = PeerJournal(state_dir)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""
-    now = clock()
 
     records: dict[str, FederationRecord] | None = None
     if federation_store is not None:
@@ -361,10 +386,25 @@ async def diagnose(
 
     snapshot = read_status(state_dir)
     status_age: float | None = None
-    if snapshot is not None:
+    status_warnings: list[str] = []
+    if snapshot is None:
+        status_warnings.append("daemon status missing")
+    else:
         written_at = snapshot.get("written_at")
         if isinstance(written_at, int | float):
-            status_age = max(0.0, now - float(written_at))
+            status_age = now - float(written_at)
+            if status_age < 0:
+                status_warnings.append("daemon status timestamp is in the future")
+            elif status_age > max_status_age_seconds:
+                status_warnings.append(
+                    f"daemon status stale: {status_age:.1f}s exceeds {max_status_age_seconds:.1f}s"
+                )
+        else:
+            status_warnings.append("daemon status timestamp unavailable")
+        if snapshot.get("local_id") != local_id:
+            status_warnings.append("daemon status local_id disagrees with diagnosis")
+    if not links:
+        status_warnings.append("no peers configured for diagnosis")
     recorded_wire = recorded_wire_compatibilities(snapshot)
 
     diagnoses: list[PeerDiagnosis] = []
@@ -482,5 +522,9 @@ async def diagnose(
         )
 
     return DoctorReport(
-        local_id=local_id, generated_at=now, status_age_s=status_age, peers=diagnoses
+        local_id=local_id,
+        generated_at=now,
+        status_age_s=status_age,
+        peers=diagnoses,
+        status_warnings=tuple(status_warnings),
     )

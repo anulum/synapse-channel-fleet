@@ -134,7 +134,11 @@ journal is healthy.
 `synapse-fleet doctor` also performs the strict `cursor == segmented tail`
 read for each configured peer and reports `journal_ok=false` with a bounded
 corruption warning when it fails. Doctor is the live posture summary; it does
-not take the maintenance lock or expose repairability details. Stop the daemon
+not take the maintenance lock or expose repairability details. Its health result
+also requires current daemon status (300 seconds by default). Missing, stale,
+future-dated, or wrong-identity status produces a separate local finding even
+when the journal and live peer probe are healthy; see
+[deployment diagnosis](public-api.md#deployment-diagnosis). Stop the daemon
 and use `journal verify` for the authoritative per-peer anatomy, exact status,
 tail/cursor values, retention telemetry, and safe next action.
 

@@ -7,10 +7,15 @@
 # SYNAPSE Fleet — tests for the doctor health checks
 """Diagnosis over injected probes, real journal/store files."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import ssl
 import subprocess  # nosec B404
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TypedDict
 
 import pytest
 from synapse_channel.core.federation import FederationPeer
@@ -19,12 +24,16 @@ from synapse_channel.core.federation_store import (
     PeerProvenance,
     save_store,
 )
+from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION, negotiate_protocol_version
+from typing_extensions import Unpack
 
 from synapse_fleet import doctor
 from synapse_fleet.doctor import (
     CERT_EXPIRY_WARN_DAYS,
+    DoctorReport,
+    TlsProber,
     default_tls_prober,
     diagnose,
     not_after_from_cert,
@@ -34,32 +43,47 @@ from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
 
+
+class DiagnosisOptions(TypedDict, total=False):
+    """Typed optional overrides for the existing doctor regression fixtures."""
+
+    local_id: str
+    links: list[PeerLink]
+    state_dir: str | Path
+    fetcher_factory: Callable[[PeerLink], EventFetcher]
+    federation_store: str | Path | None
+    peer_domain_ids: Mapping[str, str] | None
+    tls_prober: TlsProber | None
+    clock: Callable[[], float]
+    monotonic: Callable[[], float]
+
+
 NOW = 1_000_000.0
 
 
-def _event(seq):
+def _event(seq: int) -> StoredEvent:
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload={"n": seq})
 
 
-def _reachable_fetcher(pending):
-    async def fetch(after_seq):
+def _reachable_fetcher(pending: int) -> Callable[[PeerLink], EventFetcher]:
+    async def fetch(after_seq: int) -> list[StoredEvent]:
         return [_event(after_seq + i + 1) for i in range(pending)]
 
     return lambda _link: fetch
 
 
-def _unreachable_fetcher():
-    async def fetch(after_seq):
+def _unreachable_fetcher() -> Callable[[PeerLink], EventFetcher]:
+    async def fetch(after_seq: int) -> list[StoredEvent]:
         raise ConnectionError("refused")
 
     return lambda _link: fetch
 
 
-def _links(uri="ws://peer:8876"):
+def _links(uri: str = "ws://peer:8876") -> list[PeerLink]:
     return [PeerLink(peer_id="hub-b", uri=uri)]
 
 
-async def _diagnose(tmp_path, **kwargs):
+async def _diagnose(tmp_path: Path, **kwargs: Unpack[DiagnosisOptions]) -> DoctorReport:
     kwargs.setdefault("local_id", "fleet-a")
     kwargs.setdefault("links", _links())
     kwargs.setdefault("state_dir", str(tmp_path / "state"))
@@ -68,7 +92,8 @@ async def _diagnose(tmp_path, **kwargs):
     return await diagnose(**kwargs)
 
 
-async def test_healthy_peer_no_lag(tmp_path):
+async def test_healthy_peer_no_lag(tmp_path: Path) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", NOW, [PeerSyncStatus("hub-b", 0)]))
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
     peer = report.peers[0]
     assert peer.reachable is True
@@ -78,26 +103,27 @@ async def test_healthy_peer_no_lag(tmp_path):
     assert report.healthy is True
 
 
-async def test_cursor_lag_is_warned(tmp_path):
+async def test_cursor_lag_is_warned(tmp_path: Path) -> None:
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(4))
     assert "cursor lag 4 events" in report.peers[0].warnings
     assert report.healthy is False
 
 
-async def test_large_lag_reports_at_least(tmp_path):
+async def test_large_lag_reports_at_least(tmp_path: Path) -> None:
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(100))
     assert "cursor lag at least 100 events" in report.peers[0].warnings
 
 
-async def test_unreachable_peer_is_flagged(tmp_path):
+async def test_unreachable_peer_is_flagged(tmp_path: Path) -> None:
     report = await _diagnose(tmp_path, fetcher_factory=_unreachable_fetcher())
     peer = report.peers[0]
     assert peer.reachable is False
+    assert peer.error is not None
     assert "ConnectionError" in peer.error
     assert "peer unreachable" in peer.warnings
 
 
-async def test_corrupt_mirror_is_flagged(tmp_path):
+async def test_corrupt_mirror_is_flagged(tmp_path: Path) -> None:
     journal = PeerJournal(tmp_path / "state")
     journal.append_events("hub-b", [_event(1)])
     (tmp_path / "state" / "journal" / "hub-b.jsonl").write_text("garbage\n")
@@ -106,7 +132,7 @@ async def test_corrupt_mirror_is_flagged(tmp_path):
     assert any("mirror corrupt" in w for w in report.peers[0].warnings)
 
 
-async def test_status_age_reported(tmp_path):
+async def test_status_age_reported(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir()
     write_status(
@@ -121,12 +147,14 @@ async def test_status_age_reported(tmp_path):
     assert report.status_age_s == pytest.approx(120.0)
 
 
-async def test_no_status_snapshot_age_is_none(tmp_path):
+async def test_no_status_snapshot_age_is_none(tmp_path: Path) -> None:
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
     assert report.status_age_s is None
 
 
-async def test_status_snapshot_without_numeric_written_at_has_no_age(tmp_path, monkeypatch):
+async def test_status_snapshot_without_numeric_written_at_has_no_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         doctor,
         "read_status",
@@ -138,7 +166,7 @@ async def test_status_snapshot_without_numeric_written_at_has_no_age(tmp_path, m
     assert report.status_age_s is None
 
 
-async def test_malformed_status_written_at_is_refused(tmp_path):
+async def test_malformed_status_written_at_is_refused(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir()
     status_path = state / "status.json"
@@ -168,7 +196,7 @@ async def test_malformed_status_written_at_is_refused(tmp_path):
         ],
     ],
 )
-async def test_malformed_recorded_wire_status_is_refused(tmp_path, peers):
+async def test_malformed_recorded_wire_status_is_refused(tmp_path: Path, peers: object) -> None:
     state = tmp_path / "state"
     state.mkdir()
     status_path = state / "status.json"
@@ -179,8 +207,8 @@ async def test_malformed_recorded_wire_status_is_refused(tmp_path, peers):
         await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
 
 
-async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path):
-    async def prober(host, port):
+async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path: Path) -> None:
+    async def prober(host: str, port: int) -> float | None:
         return None
 
     report = await _diagnose(
@@ -195,10 +223,10 @@ async def test_tls_prober_returning_no_expiry_adds_no_warning(tmp_path):
     assert peer.warnings == ()
 
 
-async def test_tls_expiry_within_window_is_warned(tmp_path):
+async def test_tls_expiry_within_window_is_warned(tmp_path: Path) -> None:
     soon = NOW + 5 * 86400.0
 
-    async def prober(host, port):
+    async def prober(host: str, port: int) -> float | None:
         return soon
 
     report = await _diagnose(
@@ -213,8 +241,8 @@ async def test_tls_expiry_within_window_is_warned(tmp_path):
     assert any("expires in" in w for w in peer.warnings)
 
 
-async def test_tls_expired_certificate_is_warned(tmp_path):
-    async def prober(host, port):
+async def test_tls_expired_certificate_is_warned(tmp_path: Path) -> None:
+    async def prober(host: str, port: int) -> float | None:
         return NOW - 86400.0
 
     report = await _diagnose(
@@ -227,8 +255,8 @@ async def test_tls_expired_certificate_is_warned(tmp_path):
     assert "tls certificate EXPIRED" in report.peers[0].warnings
 
 
-async def test_tls_healthy_certificate_no_warning(tmp_path):
-    async def prober(host, port):
+async def test_tls_healthy_certificate_no_warning(tmp_path: Path) -> None:
+    async def prober(host: str, port: int) -> float | None:
         return NOW + (CERT_EXPIRY_WARN_DAYS + 100) * 86400.0
 
     report = await _diagnose(
@@ -241,8 +269,8 @@ async def test_tls_healthy_certificate_no_warning(tmp_path):
     assert report.peers[0].warnings == ()
 
 
-async def test_tls_probe_failure_is_tolerated(tmp_path):
-    async def prober(host, port):
+async def test_tls_probe_failure_is_tolerated(tmp_path: Path) -> None:
+    async def prober(host: str, port: int) -> float | None:
         raise TimeoutError("no route")
 
     report = await _diagnose(
@@ -255,8 +283,10 @@ async def test_tls_probe_failure_is_tolerated(tmp_path):
     assert any("tls probe failed" in w for w in report.peers[0].warnings)
 
 
-async def test_default_tls_probe_failure_is_labelled_system_ca(tmp_path, monkeypatch):
-    async def prober(host, port):
+async def test_default_tls_probe_failure_is_labelled_system_ca(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def prober(host: str, port: int) -> float | None:
         raise TimeoutError("no route")
 
     monkeypatch.setattr(doctor, "default_tls_prober", prober)
@@ -269,10 +299,12 @@ async def test_default_tls_probe_failure_is_labelled_system_ca(tmp_path, monkeyp
     assert any("system-CA tls probe failed" in w for w in report.peers[0].warnings)
 
 
-async def test_default_tls_probe_expiry_is_labelled_system_ca(tmp_path, monkeypatch):
+async def test_default_tls_probe_expiry_is_labelled_system_ca(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     soon = NOW + 5 * 86400.0
 
-    async def prober(host, port):
+    async def prober(host: str, port: int) -> float | None:
         return soon
 
     monkeypatch.setattr(doctor, "default_tls_prober", prober)
@@ -285,8 +317,10 @@ async def test_default_tls_probe_expiry_is_labelled_system_ca(tmp_path, monkeypa
     assert any("system-CA tls certificate expires in" in w for w in report.peers[0].warnings)
 
 
-async def test_default_tls_probe_expired_certificate_is_labelled_system_ca(tmp_path, monkeypatch):
-    async def prober(host, port):
+async def test_default_tls_probe_expired_certificate_is_labelled_system_ca(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def prober(host: str, port: int) -> float | None:
         return NOW - 86400.0
 
     monkeypatch.setattr(doctor, "default_tls_prober", prober)
@@ -299,7 +333,7 @@ async def test_default_tls_probe_expired_certificate_is_labelled_system_ca(tmp_p
     assert "system-CA tls certificate EXPIRED" in report.peers[0].warnings
 
 
-def _store(tmp_path, *, revoked=False, expires_at=None):
+def _store(tmp_path: Path, *, revoked: bool = False, expires_at: float | None = None) -> str:
     peer = FederationPeer(domain_id="hub-b", revoked=revoked, expires_at=expires_at)
     record = FederationRecord(
         peer=peer,
@@ -310,7 +344,8 @@ def _store(tmp_path, *, revoked=False, expires_at=None):
     return str(path)
 
 
-async def test_active_peering_is_healthy(tmp_path):
+async def test_active_peering_is_healthy(tmp_path: Path) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", NOW, [PeerSyncStatus("hub-b", 0)]))
     store = _store(tmp_path, expires_at=NOW + 86400.0)
     report = await _diagnose(
         tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
@@ -319,7 +354,7 @@ async def test_active_peering_is_healthy(tmp_path):
     assert report.healthy is True
 
 
-async def test_revoked_peering_is_warned(tmp_path):
+async def test_revoked_peering_is_warned(tmp_path: Path) -> None:
     store = _store(tmp_path, revoked=True)
     report = await _diagnose(
         tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
@@ -328,7 +363,7 @@ async def test_revoked_peering_is_warned(tmp_path):
     assert "peering revoked" in report.peers[0].warnings
 
 
-async def test_expired_peering_is_warned(tmp_path):
+async def test_expired_peering_is_warned(tmp_path: Path) -> None:
     store = _store(tmp_path, expires_at=NOW - 1.0)
     report = await _diagnose(
         tmp_path, fetcher_factory=_reachable_fetcher(0), federation_store=store
@@ -336,7 +371,7 @@ async def test_expired_peering_is_warned(tmp_path):
     assert report.peers[0].peering_state == "expired"
 
 
-async def test_unknown_peer_in_store_is_warned(tmp_path):
+async def test_unknown_peer_in_store_is_warned(tmp_path: Path) -> None:
     store = _store(tmp_path, expires_at=NOW + 86400.0)
     report = await _diagnose(
         tmp_path,
@@ -356,8 +391,8 @@ async def test_unknown_peer_in_store_is_warned(tmp_path):
     ],
 )
 async def test_peering_state_uses_validated_alias_to_domain_mapping(
-    tmp_path, revoked, expires_at, expected
-):
+    tmp_path: Path, revoked: bool, expires_at: float | None, expected: str
+) -> None:
     store = _store(tmp_path, revoked=revoked, expires_at=expires_at)
     report = await _diagnose(
         tmp_path,
@@ -369,7 +404,7 @@ async def test_peering_state_uses_validated_alias_to_domain_mapping(
     assert report.peers[0].peering_state == expected
 
 
-async def test_explicit_domain_mapping_does_not_fallback_for_missing_alias(tmp_path):
+async def test_explicit_domain_mapping_does_not_fallback_for_missing_alias(tmp_path: Path) -> None:
     store = _store(tmp_path, expires_at=NOW + 86400.0)
     report = await _diagnose(
         tmp_path,
@@ -380,7 +415,7 @@ async def test_explicit_domain_mapping_does_not_fallback_for_missing_alias(tmp_p
     assert report.peers[0].peering_state == "unknown-peer"
 
 
-def test_not_after_from_cert_parses_and_tolerates_missing():
+def test_not_after_from_cert_parses_and_tolerates_missing() -> None:
     assert not_after_from_cert({"notAfter": "Oct  1 14:26:21 2026 GMT"}) == pytest.approx(
         1790864781.0
     )
@@ -390,7 +425,7 @@ def test_not_after_from_cert_parses_and_tolerates_missing():
 
 
 @pytest.mark.integration
-async def test_default_tls_prober_reads_live_certificate():
+async def test_default_tls_prober_reads_live_certificate() -> None:
     import socket
 
     try:
@@ -400,7 +435,9 @@ async def test_default_tls_prober_reads_live_certificate():
     assert expiry is not None and expiry > 0
 
 
-async def test_default_tls_prober_reads_a_local_trusted_certificate(tmp_path, monkeypatch):
+async def test_default_tls_prober_reads_a_local_trusted_certificate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Exercise the default prober through a real loopback TLS handshake."""
     certificate = tmp_path / "doctor.pem"
     key = tmp_path / "doctor.key"
@@ -431,9 +468,9 @@ async def test_default_tls_prober_reads_a_local_trusted_certificate(tmp_path, mo
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_context.load_cert_chain(certificate, key)
     client_context = ssl.create_default_context(cafile=str(certificate))
-    monkeypatch.setattr(doctor.ssl, "create_default_context", lambda: client_context)
+    monkeypatch.setattr(ssl, "create_default_context", lambda: client_context)
 
-    async def close_connection(_reader, writer):
+    async def close_connection(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         writer.close()
         await writer.wait_closed()
 
@@ -448,9 +485,10 @@ async def test_default_tls_prober_reads_a_local_trusted_certificate(tmp_path, mo
     assert expiry is not None and expiry > 0
 
 
-async def test_report_serialises_to_dict(tmp_path):
+async def test_report_serialises_to_dict(tmp_path: Path) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", NOW, [PeerSyncStatus("hub-b", 0)]))
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
-    payload = report.to_dict()
+    payload = json.loads(json.dumps(report.to_dict()))
     assert payload["local_id"] == "fleet-a"
     assert payload["healthy"] is True
     assert payload["peers"][0]["peer_id"] == "hub-b"
@@ -459,24 +497,24 @@ async def test_report_serialises_to_dict(tmp_path):
 class _SkewProbeFetch:
     """Probe fetcher object mirroring the core transport's skew attribute."""
 
-    def __init__(self, seconds):
+    def __init__(self, seconds: float) -> None:
         from synapse_channel.core.clock_skew import ClockSkew
 
         self.last_clock_skew = ClockSkew(
             peer_timestamp=1000.0 - seconds, observed_at=1000.0, seconds=seconds
         )
 
-    async def __call__(self, after_seq):
+    async def __call__(self, after_seq: int) -> list[StoredEvent]:
         return []
 
 
 class _NegotiatedProbeFetch:
     """Probe carrying Core's negotiate-down result through the doctor path."""
 
-    def __init__(self, peer_version):
+    def __init__(self, peer_version: int | None) -> None:
         self.last_protocol_negotiation = negotiate_protocol_version(peer_version)
 
-    async def __call__(self, _after_seq):
+    async def __call__(self, _after_seq: int) -> list[StoredEvent]:
         return []
 
 
@@ -490,8 +528,9 @@ class _NegotiatedProbeFetch:
     ],
 )
 async def test_doctor_reports_wire_compatibility_without_transport_failure(
-    tmp_path, peer_version, effective_version, warning_fragment
-):
+    tmp_path: Path, peer_version: int | None, effective_version: int, warning_fragment: str | None
+) -> None:
+    write_status(tmp_path / "state", SyncStatus("fleet-a", NOW, [PeerSyncStatus("hub-b", 0)]))
     fetch = _NegotiatedProbeFetch(peer_version)
     report = await _diagnose(tmp_path, fetcher_factory=lambda _link: fetch)
 
@@ -502,7 +541,7 @@ async def test_doctor_reports_wire_compatibility_without_transport_failure(
     assert peer.wire_compatibility.local_version == WIRE_PROTOCOL_VERSION
     assert peer.wire_compatibility.peer_version == peer_version
     assert peer.wire_compatibility.effective_version == effective_version
-    payload = report.to_dict()["peers"][0]
+    payload = json.loads(json.dumps(report.to_dict()))["peers"][0]
     assert payload["wire_compatibility"]["peer_version"] == peer_version
     assert payload["wire_compatibility_age_seconds"] == 0.0
     if warning_fragment is None:
@@ -513,7 +552,7 @@ async def test_doctor_reports_wire_compatibility_without_transport_failure(
         assert report.healthy is False
 
 
-async def test_unreachable_doctor_probe_retains_status_wire_observation(tmp_path):
+async def test_unreachable_doctor_probe_retains_status_wire_observation(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir()
     observation = WireCompatibility(
@@ -539,10 +578,13 @@ async def test_unreachable_doctor_probe_retains_status_wire_observation(tmp_path
     assert peer.wire_compatibility == observation
     assert "peer unreachable" in peer.warnings
     assert any("wire compatibility" in warning for warning in peer.warnings)
-    assert report.to_dict()["peers"][0]["wire_compatibility_age_seconds"] == 75.0
+    assert (
+        json.loads(json.dumps(report.to_dict()))["peers"][0]["wire_compatibility_age_seconds"]
+        == 75.0
+    )
 
 
-async def test_doctor_warns_past_the_clock_skew_threshold(tmp_path):
+async def test_doctor_warns_past_the_clock_skew_threshold(tmp_path: Path) -> None:
     fetch = _SkewProbeFetch(9.9)
     report = await diagnose(
         local_id="fleet-a",
@@ -554,10 +596,10 @@ async def test_doctor_warns_past_the_clock_skew_threshold(tmp_path):
     assert peer.clock_skew_seconds == 9.9
     assert any("clock skew +9.9s exceeds" in w for w in peer.warnings)
     assert report.healthy is False
-    assert report.to_dict()["peers"][0]["clock_skew_seconds"] == 9.9
+    assert json.loads(json.dumps(report.to_dict()))["peers"][0]["clock_skew_seconds"] == 9.9
 
 
-async def test_doctor_records_a_small_skew_without_warning(tmp_path):
+async def test_doctor_records_a_small_skew_without_warning(tmp_path: Path) -> None:
     fetch = _SkewProbeFetch(0.4)
     report = await diagnose(
         local_id="fleet-a",
@@ -570,7 +612,7 @@ async def test_doctor_records_a_small_skew_without_warning(tmp_path):
     assert not any("clock skew" in w for w in peer.warnings)
 
 
-async def test_doctor_honours_a_custom_skew_threshold(tmp_path):
+async def test_doctor_honours_a_custom_skew_threshold(tmp_path: Path) -> None:
     fetch = _SkewProbeFetch(0.4)
     report = await diagnose(
         local_id="fleet-a",
@@ -583,7 +625,9 @@ async def test_doctor_honours_a_custom_skew_threshold(tmp_path):
 
 
 @pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf"), -0.1, True])
-async def test_doctor_rejects_invalid_skew_threshold_before_state(tmp_path, threshold):
+async def test_doctor_rejects_invalid_skew_threshold_before_state(
+    tmp_path: Path, threshold: float
+) -> None:
     state = tmp_path / "state"
 
     with pytest.raises(ValueError, match="maximum clock skew must be finite and nonnegative"):
@@ -598,7 +642,7 @@ async def test_doctor_rejects_invalid_skew_threshold_before_state(tmp_path, thre
     assert not state.exists()
 
 
-async def test_doctor_reads_an_unmeasured_skew_as_none(tmp_path):
+async def test_doctor_reads_an_unmeasured_skew_as_none(tmp_path: Path) -> None:
     report = await diagnose(
         local_id="fleet-a",
         links=_links(),
