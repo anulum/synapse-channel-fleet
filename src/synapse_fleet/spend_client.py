@@ -15,6 +15,10 @@ client adds what a follower needs on an unreliable network:
 - **Recovery of a lost answer.** A timeout is ambiguous: the owner may have committed a
   grant. The client first asks ``query`` for the stored answer, and only then retries.
 - **No cache.** Every answer comes from the owner. A grant is never served locally.
+- **One request at a time.** Each request registers this hub's id on a fresh
+  connection, and the owner binds one live socket per name. Concurrent requests from
+  one hub would collide ("name conflict"), so a client sends them one at a time.
+  Different hubs still reach the owner concurrently.
 - **Fencing.** An admitted grant is *usable* only when no verified owner revocation
   fences its epoch (:func:`synapse_channel.core.spend_epoch.usable_grant`). A fenced
   grant may still be settled, but it must not start new work.
@@ -122,6 +126,7 @@ class ResilientSpendClient:
         self._revocations = revocations
         self._timeout = timeout
         self._sleep = sleep
+        self._one_at_a_time = asyncio.Lock()
 
     async def _ask(self, action: str, document: Mapping[str, Any]) -> dict[str, Any]:
         options: dict[str, Any] = {
@@ -133,7 +138,8 @@ class ResilientSpendClient:
         }
         if self._connector is not None:
             options["connector"] = self._connector
-        return await request_spend(action, document, **options)
+        async with self._one_at_a_time:
+            return await request_spend(action, document, **options)
 
     async def reserve(self, document: Mapping[str, Any]) -> SpendOutcome:
         """Reserve once on the owner, retrying and recovering until it answers.

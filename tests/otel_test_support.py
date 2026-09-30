@@ -59,6 +59,7 @@ class LiveHub:
     client_key: Path
     fleet_trust_config: Path
     fleet_federation_store: Path
+    pid: int = 0
 
 
 @dataclass(frozen=True)
@@ -239,6 +240,7 @@ def running_hub(
     *,
     hub_arguments: Sequence[str] = (),
     identity_key_id: str | None = None,
+    senders: Sequence[str] = ("fleet-otel-e2e",),
 ) -> Iterator[LiveHub]:
     """Run one real packaged Core hub and yield its URI and database.
 
@@ -251,7 +253,7 @@ def running_hub(
     serving = write_multihub_test_material(
         tmp_path,
         hub_id=hub_id,
-        senders=("fleet-otel-e2e",),
+        senders=tuple(senders),
         identity_key_id=identity_key_id,
     )
     with log_path.open("w", encoding="utf-8") as log:
@@ -300,6 +302,7 @@ def running_hub(
                 client_key=serving.client_key,
                 fleet_trust_config=serving.fleet_trust_config,
                 fleet_federation_store=serving.fleet_federation_store,
+                pid=process.pid,
             )
         finally:
             if process.poll() is None:
@@ -397,6 +400,7 @@ def write_live_fleet_config(
     hubs: Sequence[LiveHub],
     identity: dict[str, str] | None = None,
     client_certificate: bool = True,
+    local_id: str = "fleet-otel-e2e",
 ) -> Path:
     """Write a signed-licence Fleet config following every supplied hub.
 
@@ -407,7 +411,7 @@ def write_live_fleet_config(
     config = tmp_path / "fleet.json"
     document = {
         "version": 2,
-        "local_id": "fleet-otel-e2e",
+        "local_id": local_id,
         "state_dir": str(state_dir),
         "licence_file": str(material.licence_path),
         "licence_trust_store": str(material.trust_path),
