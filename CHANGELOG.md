@@ -11,6 +11,14 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ## [Unreleased]
 
+### Changed
+
+- **Spend tests under strict types.** The spend client, CLI and evidence-matrix
+  tests are now clean under `mypy --strict`, gated in CI, in the workflow
+  contract and in a pre-commit hook. The evidence module states its real
+  scope: one packaged owner hub and two requesting client identities, with
+  the bound governing new admissions.
+
 ### Fixed
 
 - **`synapse-fleet spend`: findings of the independent F02 review

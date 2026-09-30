@@ -29,6 +29,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
         (
+            "mypy --strict tests/spend_owner_support.py tests/test_spend_client.py "
+            "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py"
+        ),
+        (
             "mypy --strict tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
             "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py"

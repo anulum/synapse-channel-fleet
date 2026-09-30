@@ -81,6 +81,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^tests/test_journal_(lock|retention)\.py$
+      - id: mypy-spend-tests
+        name: strict mypy over the spend reservation tests
+        entry: >-
+          python tools/hook_python.py -m mypy --strict
+          tests/spend_owner_support.py tests/test_spend_client.py
+          tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
+        language: system
+        pass_filenames: false
+        files: ^(?:src/synapse_fleet/spend_.*|tests/(?:spend_owner_support|test_spend_.*))\.py$
       - id: ci-contract
         name: workflow contract matches the declared CI surface
         entry: python tools/hook_python.py tools/check_ci_contract.py .

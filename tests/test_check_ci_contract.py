@@ -108,6 +108,12 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
+            "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py",
+            "tests/test_spend_cli.py",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
             "true",
             "missing required command",
