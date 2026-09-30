@@ -326,7 +326,10 @@ from pathlib import Path
 from synapse_fleet.journal_lock import StateDirectoryLock
 with StateDirectoryLock(sys.argv[1], "parent"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False)
-    Path(sys.argv[2]).write_text(str(child.pid), encoding="ascii")
+    # Publish atomically: the watcher polls for the file and must never read it empty.
+    staged = Path(sys.argv[2] + ".tmp")
+    staged.write_text(str(child.pid), encoding="ascii")
+    staged.replace(sys.argv[2])
     time.sleep(30)
 """
 marker = Path(sys.argv[2])
