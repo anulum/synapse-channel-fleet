@@ -10,7 +10,9 @@
 import asyncio
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
+import pytest
 from synapse_channel.core.spend_epoch import sign_owner_revocation
 from synapse_channel.core.spend_ledger import SpendLedger
 
@@ -27,17 +29,20 @@ from spend_owner_support import (
     write_json,
 )
 from synapse_fleet import cli
+from synapse_fleet.spend_revocations import RevocationStore
 
 FOLLOWER = "fleet-otel-e2e"
 
 
-def _run(capsys, *argv):
+def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]:
     code = cli.main(["spend", *argv])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
 
-def test_fleet_reserves_settles_and_fences_through_its_config(tmp_path, capsys):
+def test_fleet_reserves_settles_and_fences_through_its_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     hub_id = "hub-owner-spend"
     home = tmp_path / "owner-spend"
     home.mkdir(mode=0o700)
@@ -142,7 +147,9 @@ def test_fleet_reserves_settles_and_fences_through_its_config(tmp_path, capsys):
     assert code == 2 and "did not answer" in err  # the owner hub has stopped
 
 
-async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_proxy(tmp_path, capsys):
+async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_proxy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """No peer ``trust``: plain ``ws://`` and the config's identity key, as behind a proxy."""
     spend = ledger(tmp_path)
     hub, _signer = owner_hub(tmp_path, spend)
@@ -185,3 +192,80 @@ async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_prox
         )
     assert code == 0
     assert json.loads(capsys.readouterr().out)["usable"] is True
+
+
+async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_grant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review R3: the CLI reads the revocation store when it classifies, not before the request."""
+    from spend_owner_support import lossy_proxy
+
+    spend = ledger(tmp_path)
+    hub, _signer = owner_hub(tmp_path, spend)
+    licence = write_licence_material(tmp_path, hub_limit=2)
+    store_dir = tmp_path / "revocations"
+    store_dir.mkdir(mode=0o700)
+    checkpoint = spend.checkpoint("pool-a")
+    signed = sign_owner_revocation(
+        {
+            "pool_id": "pool-a",
+            "revoked_epoch": 1,
+            "new_epoch": 2,
+            "new_owner_hub_id": "owner-hub-2",
+            "ledger_sequence": checkpoint["sequence"],
+            "ledger_digest": checkpoint["digest"],
+            "attestation": "host_retired",
+            "cause": "owner lost while a reply was in flight",
+            "issued_at": "2026-10-01T00:00:00Z",
+        },
+        OPERATOR_KEY,
+        "operator-1",
+    )
+    async with served(hub) as owner, lossy_proxy(owner, delay_replies=2.0) as uri:
+        config = write_json(
+            tmp_path / "fleet.json",
+            {
+                "version": 2,
+                "local_id": "fleet-a",
+                "state_dir": str(tmp_path / "state"),
+                "licence_file": str(licence.licence_path),
+                "licence_trust_store": str(licence.trust_path),
+                "scheduler": {
+                    "max_concurrency": 1,
+                    "max_pages": 1,
+                    "max_events": 10,
+                    "max_peer_seconds": 5,
+                },
+                "peers": [{"id": "owner-hub", "uri": uri, "interval": 1, "limit": 10}],
+                "identity": {
+                    "key_file": str(tmp_path / "fleet-a-identity.pem"),
+                    "key_id": "fleet-a-key",
+                },
+            },
+        )
+        request = write_json(tmp_path / "reserve.json", reservation())
+        running = asyncio.create_task(
+            asyncio.to_thread(
+                cli.main,
+                [
+                    "spend",
+                    "reserve",
+                    "--config",
+                    str(config),
+                    "--peer",
+                    "owner-hub",
+                    "--file",
+                    str(request),
+                    "--revocations",
+                    str(store_dir),
+                    "--timeout",
+                    "10",
+                ],
+            )
+        )
+        await asyncio.sleep(0.8)  # the request is at the owner; its reply is still held back
+        RevocationStore(store_dir).add(signed, OPERATOR_KEYS)
+        code = await running
+    out = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert out["response"]["admitted"] is True and out["usable"] is False

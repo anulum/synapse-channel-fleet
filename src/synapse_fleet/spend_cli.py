@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.core.spend_epoch import OwnerRevocation
+from synapse_channel.core.spend_transport import Connector as SpendConnector
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
@@ -42,7 +42,11 @@ from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
-from synapse_fleet.spend_client import ResilientSpendClient, SpendOwnerUnavailable
+from synapse_fleet.spend_client import (
+    ResilientSpendClient,
+    SpendOwnerUnavailable,
+    spend_connector,
+)
 from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
@@ -76,6 +80,12 @@ def configure_spend_parser(commands: argparse._SubParsersAction[argparse.Argumen
         action.add_argument("--attempts", type=int, default=3, help="total transport attempts")
         action.add_argument("--initial-backoff", type=float, default=0.5)
         action.add_argument("--timeout", type=float, default=10.0, help="seconds per attempt")
+        action.add_argument(
+            "--max-clock-skew",
+            type=float,
+            default=30.0,
+            help="seconds before expiry within which a grant is not usable (default: 30)",
+        )
     revocation = actions.add_parser("revocation", help="record or list owner revocations")
     revocation_actions = revocation.add_subparsers(dest="revocation_action", required=True)
     add = revocation_actions.add_parser("add", help="record a verified owner revocation")
@@ -114,7 +124,7 @@ def _peer(args: argparse.Namespace) -> tuple[FleetConfig, PeerConfig]:
     return config, peer
 
 
-def _connector(peer: PeerConfig) -> Any:
+def _connector(peer: PeerConfig) -> SpendConnector | None:
     if peer.trust_config is None or peer.federation_store is None:
         return None
     trust = FederationTrust.load(
@@ -124,11 +134,13 @@ def _connector(peer: PeerConfig) -> Any:
         client_key_file=peer.client_key_file,
     )
     snapshot = trust.snapshot_for(peer.peer_id)
-    return pinned_connector_from_pem(
-        snapshot.certificate_pem,
-        source=", ".join(snapshot.peer.certfiles),
-        client_certificate_pem=snapshot.client_certificate_pem,
-        client_key_pem=snapshot.client_key_pem,
+    return spend_connector(
+        pinned_connector_from_pem(
+            snapshot.certificate_pem,
+            source=", ".join(snapshot.peer.certfiles),
+            client_certificate_pem=snapshot.client_certificate_pem,
+            client_key_pem=snapshot.client_key_pem,
+        )
     )
 
 
@@ -143,7 +155,8 @@ def _client(args: argparse.Namespace) -> ResilientSpendClient:
         if peer.token_file is not None
         else None
     )
-    revocations: tuple[OwnerRevocation, ...] = store.load() if store is not None else ()
+    if store is not None:
+        store.load()  # a corrupt store refuses before any request is sent
     return ResilientSpendClient(
         uri=peer.uri,
         local_id=config.local_id,
@@ -151,8 +164,10 @@ def _client(args: argparse.Namespace) -> ResilientSpendClient:
         signer=configured_signer(config),
         token=token,
         retry=retry,
-        revocations=lambda: revocations,
+        # Read and verify the store again at classification time, after any delay (R3).
+        revocations=store.load if store is not None else tuple,
         timeout=args.timeout,
+        max_clock_skew_seconds=args.max_clock_skew,
     )
 
 

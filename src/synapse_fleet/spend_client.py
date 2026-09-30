@@ -19,9 +19,12 @@ client adds what a follower needs on an unreliable network:
   connection, and the owner binds one live socket per name. Concurrent requests from
   one hub would collide ("name conflict"), so a client sends them one at a time.
   Different hubs still reach the owner concurrently.
-- **Fencing.** An admitted grant is *usable* only when no verified owner revocation
-  fences its epoch (:func:`synapse_channel.core.spend_epoch.usable_grant`). A fenced
-  grant may still be settled, but it must not start new work.
+- **Use boundary.** An admitted grant is *usable* only while it has not expired, with
+  a margin for clock skew between this host and the owner, and while no verified owner
+  revocation fences its epoch (:func:`synapse_channel.core.spend_epoch.usable_grant`).
+  Revocations are read again at every classification. A grant that is not usable may
+  still be settled, but it must not start new work. A replayed or recovered answer is
+  the owner's original grant, so its expiry is checked here, at the time of use.
 
 The client fails closed. When the owner cannot be reached after the configured
 attempts it raises :class:`SpendOwnerUnavailable`, and the caller must not start
@@ -31,9 +34,11 @@ paid work.
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING, Any, cast
 
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.spend_epoch import OwnerRevocation, usable_grant
@@ -47,7 +52,38 @@ from synapse_channel.core.spend_transport import (
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 
+if TYPE_CHECKING:
+    from synapse_fleet.pinned_transport import Connector as PinnedConnector
+
 _QUERY_FIELDS = ("pool_id", "seat", "task", "operation", "key")
+DEFAULT_MAX_CLOCK_SKEW_SECONDS = 30.0
+"""Margin before a grant's expiry within which no new work starts."""
+
+
+def spend_connector(connector: PinnedConnector) -> Connector:
+    """Return a Fleet pinned connector typed for the spend transport.
+
+    :mod:`synapse_fleet.pinned_transport` types its connections as ``object`` because
+    several core seams share it. At run time each is a websockets client connection,
+    which provides the ``send`` and ``recv`` that :func:`request_spend` uses.
+    """
+    return cast("Connector", connector)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _unexpired(response: Mapping[str, object], now: datetime, margin: float) -> bool:
+    """Return whether the grant's owner-stamped expiry is beyond ``now`` plus ``margin``."""
+    raw = response.get("expires_at")
+    if not isinstance(raw, str):
+        return False
+    try:
+        expires_at = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
+    except ValueError:
+        return False
+    return expires_at.tzinfo is not None and expires_at > now + timedelta(seconds=margin)
 
 
 class SpendOwnerUnavailable(RuntimeError):
@@ -102,6 +138,10 @@ class ResilientSpendClient:
         Seconds to wait for one answer.
     sleep : Callable[[float], Awaitable[None]]
         The backoff sleep.
+    clock : Callable[[], datetime]
+        The current UTC time, read when an answer is classified.
+    max_clock_skew_seconds : float
+        A grant closer to its expiry than this is not usable.
     """
 
     def __init__(
@@ -116,7 +156,11 @@ class ResilientSpendClient:
         revocations: Callable[[], Sequence[OwnerRevocation]] = tuple,
         timeout: float = DEFAULT_SPEND_TIMEOUT,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], datetime] = _utc_now,
+        max_clock_skew_seconds: float = DEFAULT_MAX_CLOCK_SKEW_SECONDS,
     ) -> None:
+        if not math.isfinite(max_clock_skew_seconds) or max_clock_skew_seconds < 0:
+            raise ValueError("max_clock_skew_seconds must be a non-negative number")
         self._uri = uri
         self._local_id = local_id
         self._connector = connector
@@ -126,6 +170,8 @@ class ResilientSpendClient:
         self._revocations = revocations
         self._timeout = timeout
         self._sleep = sleep
+        self._clock = clock
+        self._max_clock_skew = max_clock_skew_seconds
         self._one_at_a_time = asyncio.Lock()
 
     async def _ask(self, action: str, document: Mapping[str, Any]) -> dict[str, Any]:
@@ -184,7 +230,9 @@ class ResilientSpendClient:
         return SpendOutcome(
             response=response,
             admitted=admitted,
-            usable=admitted and usable_grant(response, self._revocations()),
+            usable=admitted
+            and _unexpired(response, self._clock(), self._max_clock_skew)
+            and usable_grant(response, self._revocations()),
             recovered=recovered,
             attempts=attempts,
         )

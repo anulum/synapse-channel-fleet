@@ -13,6 +13,16 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- **`synapse-fleet spend`: findings of the independent F02 review
+  (SCPN-PHASE-ORCHESTRATOR/codex-01a0eea6).**
+  - **R2.** An expired grant, for example one replayed or recovered after a lost
+    reply, was reported usable. Usability now requires the owner-stamped expiry
+    to lie beyond `--max-clock-skew` (default 30 s), and a missing or unreadable
+    expiry fails closed.
+  - **R3.** The CLI loaded the revocation store once before the request, so a
+    revocation delivered while the reply was delayed was missed. It now
+    re-reads and re-verifies the store when it classifies the answer.
+
 - **A checkpoint no longer bricks the journal after a Core pin upgrade.**
   - A checkpoint keeps every event kind its pinned Core does not know, as
     opaque anchors.

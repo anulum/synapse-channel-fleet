@@ -53,6 +53,11 @@ config's `identity` key.
 - **Lost replies.** After a timeout the client asks `query` for the stored
   answer before it retries.
 - **No local grant.** A grant is never served from a local cache.
+- **Usable grant.** A grant is usable only while its owner-stamped expiry is
+  more than `--max-clock-skew` seconds away (default 30), and while no recorded
+  revocation fences its epoch. The client checks both when it classifies the
+  answer, including a replayed or recovered one, and re-reads the revocation
+  store at that time.
 - **Exit codes for `reserve`.**
   - 0: the grant is admitted and usable.
   - 1: refused, or admitted but fenced by a recorded revocation. A fenced grant

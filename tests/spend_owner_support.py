@@ -144,12 +144,13 @@ async def served(hub: SynapseHub) -> AsyncIterator[str]:
 
 @contextlib.asynccontextmanager
 async def lossy_proxy(
-    backend: str, *, lose_replies: int = 0, lose_requests: int = 0
+    backend: str, *, lose_replies: int = 0, lose_requests: int = 0, delay_replies: float = 0.0
 ) -> AsyncIterator[str]:
     """A real websocket proxy that loses the first replies or requests, then relays.
 
     ``lose_replies`` connections deliver their request but never see the answer;
-    ``lose_requests`` connections never deliver their request at all.
+    ``lose_requests`` connections never deliver their request at all; every relayed
+    reply is held back ``delay_replies`` seconds.
     """
     connections = 0
 
@@ -161,15 +162,16 @@ async def lossy_proxy(
         drop_reply = lose_requests <= index < lose_requests + lose_replies
         async with connect(backend) as upstream:
 
-            async def forward(source: Any, sink: Any, drop: bool) -> None:
+            async def forward(source: Any, sink: Any, drop: bool, delay: float) -> None:
                 with contextlib.suppress(ConnectionClosed):
                     async for frame in source:
                         if not drop:
+                            await asyncio.sleep(delay)
                             await sink.send(frame)
 
             tasks = [
-                asyncio.create_task(forward(client, upstream, drop_request)),
-                asyncio.create_task(forward(upstream, client, drop_reply)),
+                asyncio.create_task(forward(client, upstream, drop_request, 0.0)),
+                asyncio.create_task(forward(upstream, client, drop_reply, delay_replies)),
             ]
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in tasks:

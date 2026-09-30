@@ -7,10 +7,18 @@
 # SYNAPSE Fleet — the reservation client against a real owner hub and a lossy network
 """Idempotent retries, lost-reply recovery, fail-closed unavailability and fencing."""
 
+import asyncio
+import json
 import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
 import pytest
+from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.spend_epoch import sign_owner_revocation
+from synapse_channel.core.spend_ledger import SpendLedger
+from websockets.asyncio.server import ServerConnection, serve
 
 from spend_owner_support import (
     OPERATOR_KEY,
@@ -29,17 +37,17 @@ from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreErro
 FAST = RetryPolicy(attempts=3, initial_backoff=0.01, max_backoff=0.02)
 
 
-def _client(uri, signer, **options):
+def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> ResilientSpendClient:
     return ResilientSpendClient(
         uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=1.0, **options
     )
 
 
-def _grants(spend):
+def _grants(spend: SpendLedger) -> list[dict[str, Any]]:
     return [event for event in spend.audit("pool-a") if event["kind"] == "grant"]
 
 
-async def test_a_grant_is_usable_replayed_by_key_and_settled(tmp_path):
+async def test_a_grant_is_usable_replayed_by_key_and_settled(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as uri:
@@ -64,7 +72,7 @@ async def test_a_grant_is_usable_replayed_by_key_and_settled(tmp_path):
     assert len(_grants(spend)) == 1
 
 
-async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(tmp_path):
+async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_replies=1) as uri:
@@ -74,7 +82,7 @@ async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(tmp_path)
     assert len(_grants(spend)) == 1
 
 
-async def test_a_request_that_never_arrived_is_sent_again(tmp_path):
+async def test_a_request_that_never_arrived_is_sent_again(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_requests=1) as uri:
@@ -84,7 +92,7 @@ async def test_a_request_that_never_arrived_is_sent_again(tmp_path):
     assert len(_grants(spend)) == 1
 
 
-async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path):
+async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_replies=2) as uri:
@@ -94,7 +102,7 @@ async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path):
     assert len(_grants(spend)) == 1
 
 
-async def test_an_unreachable_owner_fails_closed():
+async def test_an_unreachable_owner_fails_closed() -> None:
     client = ResilientSpendClient(uri="ws://127.0.0.1:9", local_id="fleet-a", retry=FAST)
     with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
         await client.reserve(reservation())
@@ -102,7 +110,7 @@ async def test_an_unreachable_owner_fails_closed():
         await client.settle({"pool_id": "pool-a"})
 
 
-async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path):
+async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner:
@@ -121,7 +129,7 @@ async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path):
     assert len([e for e in spend.audit("pool-a") if e["kind"] == "settlement"]) == 1
 
 
-async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path):
+async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     store_dir = tmp_path / "revocations"
@@ -151,7 +159,7 @@ async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path):
     assert len(store.load()) == 1
 
 
-def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path):
+def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path: Path) -> None:
     shared = tmp_path / "shared"
     shared.mkdir()
     shared.chmod(0o755)
@@ -170,3 +178,47 @@ def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path):
     write_json(store_dir / "garbage.json", "not a record")
     with pytest.raises(RevocationStoreError, match="garbage.json is invalid"):
         store.load()
+
+
+async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_path: Path) -> None:
+    """Review R2: the stored grant replays byte for byte, but expiry blocks new work."""
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        client = _client(uri, signer, max_clock_skew_seconds=0)
+        fresh = await client.reserve(reservation(wall_seconds=2))
+        await asyncio.sleep(2.5)
+        replayed = await client.reserve(reservation(wall_seconds=2))
+        cautious = _client(uri, signer, max_clock_skew_seconds=30)
+        short = await cautious.reserve(reservation(key="k2", wall_seconds=20))
+    assert fresh.usable and replayed.admitted and not replayed.usable
+    assert replayed.response == fresh.response
+    assert short.admitted and not short.usable  # within the clock-skew margin
+    assert spend.status("pool-a", now=datetime.now(timezone.utc))["outstanding"] == "40"
+    with pytest.raises(ValueError, match="non-negative"):
+        ResilientSpendClient(uri="ws://x", local_id="fleet-a", max_clock_skew_seconds=-1)
+
+
+@pytest.mark.parametrize("expires_at", [None, "soon", "2099-01-01T00:00:00"])
+async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
+    expires_at: str | None,
+) -> None:
+    """Fail closed on the owner's answer itself: a real server answering an admitted grant."""
+    response: dict[str, object] = {"admitted": True, "pool_id": "pool-a", "epoch": 1}
+    if expires_at is not None:
+        response["expires_at"] = expires_at
+
+    async def handler(connection: ServerConnection) -> None:
+        await connection.recv()
+        await connection.send(
+            json.dumps(
+                {"type": "spend_result", "spend_action": "reserve", "spend_result": response}
+            )
+        )
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        uri = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        outcome = await ResilientSpendClient(uri=uri, local_id="fleet-a", retry=FAST).reserve(
+            reservation()
+        )
+    assert outcome.admitted and not outcome.usable
