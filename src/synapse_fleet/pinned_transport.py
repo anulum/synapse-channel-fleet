@@ -26,13 +26,13 @@ import asyncio
 import os
 import ssl
 import tempfile
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import cast
 
 from synapse_channel.core.multihub_transport import PING_INTERVAL
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 
 from synapse_fleet.doctor import TlsProber, not_after_from_cert
 
@@ -182,13 +182,26 @@ def pinned_ssl_context_from_pem(
 def _connector_for_context(context: ssl.SSLContext) -> Connector:
     """Bind one immutable TLS context into the core connector seam."""
 
+    @asynccontextmanager
+    async def _session(
+        manager: AbstractAsyncContextManager[ClientConnection],
+    ) -> AsyncIterator[object]:
+        async with manager as connection:
+            try:
+                yield connection
+            finally:
+                try:
+                    await connection.close()
+                finally:
+                    # Peer EOF may finish WebSocket shutdown before Python 3.10
+                    # marks its SSL transport closed. Close our owned transport
+                    # explicitly while the event loop is still running.
+                    connection.transport.close()
+
     def _connect(uri: str) -> AbstractAsyncContextManager[object]:
         if not uri.startswith("wss://"):
             raise PinnedTransportError(f"pinned peer must be reached over wss://, refusing {uri!r}")
-        return cast(
-            "AbstractAsyncContextManager[object]",
-            connect(uri, ssl=context, ping_interval=PING_INTERVAL),
-        )
+        return _session(connect(uri, ssl=context, ping_interval=PING_INTERVAL))
 
     return _connect
 

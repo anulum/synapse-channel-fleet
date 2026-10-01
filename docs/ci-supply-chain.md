@@ -40,7 +40,12 @@ The foreign-owner container test closes its temporary in-memory coverage databas
 in `finally` after transferring the real measured arcs to the active collector.
 The 100% statement and branch gate includes that genuine container measurement.
 Killed-writer tests also drain and close their parent-owned process pipes.
-Strict MyPy covers the entire proxy acceptance test file.
+Pinned WebSocket sessions explicitly close their owned TLS transport after the
+WebSocket closes, including peer EOF, body failure and cancellation. This also
+handles Python 3.10 transport finalizers that can otherwise report a resource
+warning after peer shutdown. Real TLS tests exercise both file and snapshot
+connectors. Strict MyPy covers the proxy, journal durability, forward backlog
+and pinned transport lifecycle acceptance files.
 
 ## Hash-locked environments
 

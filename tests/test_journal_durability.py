@@ -7,12 +7,16 @@
 # SYNAPSE Fleet — peer-journal crash-durability tests
 """Inject every persistence-boundary failure and kill a real append process."""
 
+from __future__ import annotations
+
 import os
 import stat
 import subprocess  # nosec B404
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -28,6 +32,7 @@ from synapse_fleet.journal_storage import (
     replace_cursor_at,
 )
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.safe_input_files import DEFAULT_MAX_INPUT_FILE_BYTES, read_owner_only_file_at
 
 
 @pytest.mark.parametrize(
@@ -43,24 +48,22 @@ from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
     ],
 )
 def test_failure_at_each_persistence_boundary_never_leaves_cursor_ahead(
-    tmp_path,
-    monkeypatch,
-    target,
-    occurrence,
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, occurrence: int
+) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
-    original = getattr(journal_storage, target)
+    original = cast(Callable[..., None], getattr(journal_storage, target))
     calls = 0
 
-    def fail_selected(*args):
+    def fail_selected(*args: object) -> None:
         nonlocal calls
         calls += 1
         if calls != occurrence:
             return original(*args)
         if target == "_write_all" and occurrence == 1:
-            descriptor, data = args
+            descriptor = cast(int, args[0])
+            data = cast(bytes, args[1])
             original(descriptor, data[: max(1, len(data) // 2)])
         raise OSError(f"injected {target} failure at call {occurrence}")
 
@@ -80,7 +83,7 @@ def test_failure_at_each_persistence_boundary_never_leaves_cursor_ahead(
     assert not list((state / "cursor").glob("*.tmp"))
 
 
-def test_journal_and_cursor_are_owner_only_and_unique_temps_are_removed(tmp_path):
+def test_journal_and_cursor_are_owner_only_and_unique_temps_are_removed(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
 
@@ -91,7 +94,7 @@ def test_journal_and_cursor_are_owner_only_and_unique_temps_are_removed(tmp_path
     assert not list((state / "cursor").glob(".*.tmp"))
 
 
-def test_read_only_journal_refuses_without_advancing_cursor(tmp_path):
+def test_read_only_journal_refuses_without_advancing_cursor(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
@@ -107,7 +110,7 @@ def test_read_only_journal_refuses_without_advancing_cursor(tmp_path):
     assert [stored.seq for stored in journal.read_events("hub-b")] == [1]
 
 
-def test_invalid_batch_is_refused_before_any_write(tmp_path):
+def test_invalid_batch_is_refused_before_any_write(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
@@ -121,7 +124,7 @@ def test_invalid_batch_is_refused_before_any_write(tmp_path):
     assert cursor_path(state).read_bytes() == before_cursor
 
 
-def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path):
+def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal_dir = state / "journal"
     journal_dir.mkdir(parents=True, mode=0o700)
@@ -140,7 +143,7 @@ def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path):
     assert stat.S_IMODE(victim.stat().st_mode) == 0o644
 
 
-def test_active_journal_refuses_redirected_parent(tmp_path):
+def test_active_journal_refuses_redirected_parent(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     target_dir = tmp_path / "target"
@@ -160,9 +163,8 @@ def test_active_journal_refuses_redirected_parent(tmp_path):
 
 
 def test_active_journal_read_stays_bound_to_validated_parent_during_swap(
-    tmp_path,
-    monkeypatch,
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     journal_dir = tmp_path / "journal"
     replacement = tmp_path / "replacement"
     original = tmp_path / "original"
@@ -174,12 +176,27 @@ def test_active_journal_read_stays_bound_to_validated_parent_during_swap(
     replacement_path = replacement / path.name
     replacement_path.write_bytes(b"replacement-other")
     replacement_path.chmod(0o600)
-    real_read = journal_storage.read_owner_only_file_at
+    real_read = read_owner_only_file_at
 
-    def swap_then_read(parent_descriptor, name, **kwargs):
+    def swap_then_read(
+        parent_descriptor: int,
+        name: str,
+        *,
+        label: str,
+        max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
+        expected_posix_mode: int | None = None,
+        require_single_link: bool = False,
+    ) -> bytes:
         journal_dir.rename(original)
         replacement.rename(journal_dir)
-        return real_read(parent_descriptor, name, **kwargs)
+        return real_read(
+            parent_descriptor,
+            name,
+            label=label,
+            max_bytes=max_bytes,
+            expected_posix_mode=expected_posix_mode,
+            require_single_link=require_single_link,
+        )
 
     monkeypatch.setattr(journal_storage, "read_owner_only_file_at", swap_then_read)
 
@@ -187,7 +204,7 @@ def test_active_journal_read_stays_bound_to_validated_parent_during_swap(
     assert path.read_bytes() == b"replacement-other"
 
 
-def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path):
+def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal_dir = state / "journal"
     journal_dir.mkdir(parents=True, mode=0o700)
@@ -221,36 +238,41 @@ def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path
     assert path.stat().st_size == MAX_ACTIVE_JOURNAL_BYTES
 
 
-def test_active_journal_maps_metadata_read_failure_to_integrity_error(tmp_path, monkeypatch):
+def test_active_journal_maps_metadata_read_failure_to_integrity_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     path = journal_dir / "hub-b.jsonl"
     original_stat = os.stat
 
-    def fail_target_stat(candidate, **kwargs):
+    def fail_target_stat(
+        candidate: str, *, dir_fd: int | None = None, follow_symlinks: bool = True
+    ) -> os.stat_result:
         if candidate == path.name:
             raise OSError("metadata unavailable")
-        return original_stat(candidate, **kwargs)
+        return original_stat(candidate, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(journal_storage.os, "stat", fail_target_stat)
+    monkeypatch.setattr(os, "stat", fail_target_stat)
 
     with pytest.raises(JournalIntegrityError, match="metadata unavailable"):
         journal_storage.read_journal(path, "hub-b")
 
 
-def test_active_journal_refuses_without_secure_append_capability(tmp_path, monkeypatch):
+def test_active_journal_refuses_without_secure_append_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
-    monkeypatch.setattr(journal_storage.os, "O_NOFOLLOW", 0)
+    monkeypatch.setattr(os, "O_NOFOLLOW", 0)
 
     with pytest.raises(JournalIntegrityError, match="secure journal append is unavailable"):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
 def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failure(
-    tmp_path,
-    monkeypatch,
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tmp_path.chmod(0o700)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -279,11 +301,13 @@ def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failu
         os.close(parent_descriptor)
 
 
-def test_descriptor_relative_append_refuses_without_secure_capability(tmp_path, monkeypatch):
+def test_descriptor_relative_append_refuses_without_secure_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tmp_path.chmod(0o700)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        monkeypatch.setattr(journal_storage.os, "O_NOFOLLOW", 0)
+        monkeypatch.setattr(os, "O_NOFOLLOW", 0)
         with pytest.raises(JournalIntegrityError, match="secure journal append"):
             journal_storage.append_journal_at(
                 parent_descriptor,
@@ -295,12 +319,12 @@ def test_descriptor_relative_append_refuses_without_secure_capability(tmp_path, 
         os.close(parent_descriptor)
 
 
-def test_active_journal_refuses_filesystem_anchor():
+def test_active_journal_refuses_filesystem_anchor() -> None:
     with pytest.raises(JournalIntegrityError, match="anchor is not an owned state directory"):
         journal_storage.append_journal(Path("/"), "hub-b", b"event\n")
 
 
-def test_active_journal_requires_owner_only_parent(tmp_path):
+def test_active_journal_requires_owner_only_parent(tmp_path: Path) -> None:
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     journal_dir.chmod(0o755)
@@ -312,7 +336,7 @@ def test_active_journal_requires_owner_only_parent(tmp_path):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
-def test_active_journal_rejects_open_nonregular_descriptor(tmp_path):
+def test_active_journal_rejects_open_nonregular_descriptor(tmp_path: Path) -> None:
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     path = journal_dir / "hub-b.jsonl"
@@ -325,38 +349,42 @@ def test_active_journal_rejects_open_nonregular_descriptor(tmp_path):
         os.close(reader)
 
 
-def test_active_journal_rejects_foreign_owner_metadata(tmp_path, monkeypatch):
+def test_active_journal_rejects_foreign_owner_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
-    effective_user = journal_storage.os.geteuid()
+    effective_user = os.geteuid()
     calls = 0
 
-    def change_effective_user_after_parent_check():
+    def change_effective_user_after_parent_check() -> int:
         nonlocal calls
         calls += 1
         return effective_user if calls == 1 else effective_user + 1
 
-    monkeypatch.setattr(journal_storage.os, "geteuid", change_effective_user_after_parent_check)
+    monkeypatch.setattr(os, "geteuid", change_effective_user_after_parent_check)
 
     with pytest.raises(JournalIntegrityError, match="journal is not owned"):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
-def test_zero_progress_write_refuses_without_advancing_cursor(tmp_path, monkeypatch):
+def test_zero_progress_write_refuses_without_advancing_cursor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
-    original_write = journal_storage.os.write
+    original_write = os.write
     calls = 0
 
-    def stop_first_write(file_descriptor, data):
+    def stop_first_write(file_descriptor: int, data: bytes) -> int:
         nonlocal calls
         calls += 1
         if calls == 1:
             return 0
         return original_write(file_descriptor, data)
 
-    monkeypatch.setattr(journal_storage.os, "write", stop_first_write)
+    monkeypatch.setattr(os, "write", stop_first_write)
 
     with pytest.raises(JournalIntegrityError, match="write returned no progress"):
         journal.append_events("hub-b", [event(2)])
@@ -365,7 +393,7 @@ def test_zero_progress_write_refuses_without_advancing_cursor(tmp_path, monkeypa
     assert [stored.seq for stored in journal.read_events("hub-b")] == [1]
 
 
-def test_sigkill_between_journal_fsync_and_cursor_replace_never_skips(tmp_path):
+def test_sigkill_between_journal_fsync_and_cursor_replace_never_skips(tmp_path: Path) -> None:
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
@@ -374,6 +402,8 @@ def test_sigkill_between_journal_fsync_and_cursor_replace_never_skips(tmp_path):
 import sys
 import time
 from pathlib import Path
+from collections.abc import Callable
+from typing import cast
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 from synapse_fleet import journal_storage
@@ -411,7 +441,7 @@ PeerJournal(state).append_events(
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=5.0)
+        process.communicate(timeout=5.0)
 
     reopened = PeerJournal(state)
     report = reopened.inspect("hub-b")
@@ -422,7 +452,7 @@ PeerJournal(state).append_events(
         reopened.read_events("hub-b")
 
 
-def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path):
+def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path: Path) -> None:
     cursor_dir = tmp_path / "cursor"
     cursor_dir.mkdir(mode=0o700)
     path = cursor_dir / "hub-b.cursor"
@@ -461,7 +491,9 @@ def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path):
     assert list(redirected.iterdir()) == []
 
 
-def test_cursor_read_stays_bound_to_validated_parent_during_swap(tmp_path, monkeypatch):
+def test_cursor_read_stays_bound_to_validated_parent_during_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cursor_dir = tmp_path / "cursor"
     replacement = tmp_path / "replacement"
     original = tmp_path / "original"
@@ -473,12 +505,27 @@ def test_cursor_read_stays_bound_to_validated_parent_during_swap(tmp_path, monke
     replacement_path = replacement / path.name
     replacement_path.write_text("99", encoding="ascii")
     replacement_path.chmod(0o600)
-    real_read = journal_storage.read_owner_only_file_at
+    real_read = read_owner_only_file_at
 
-    def swap_then_read(parent_descriptor, name, **kwargs):
+    def swap_then_read(
+        parent_descriptor: int,
+        name: str,
+        *,
+        label: str,
+        max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
+        expected_posix_mode: int | None = None,
+        require_single_link: bool = False,
+    ) -> bytes:
         cursor_dir.rename(original)
         replacement.rename(cursor_dir)
-        return real_read(parent_descriptor, name, **kwargs)
+        return real_read(
+            parent_descriptor,
+            name,
+            label=label,
+            max_bytes=max_bytes,
+            expected_posix_mode=expected_posix_mode,
+            require_single_link=require_single_link,
+        )
 
     monkeypatch.setattr(journal_storage, "read_owner_only_file_at", swap_then_read)
 
