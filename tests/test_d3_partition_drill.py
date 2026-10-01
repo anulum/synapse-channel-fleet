@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from d3_dependency_test_support import assert_release_commit, event_rows
 from d3_partition_test_support import (
     EDGE_HUB,
     NAMESPACE,
@@ -180,7 +181,16 @@ def test_real_partition_freezes_then_heals_deterministically(
     assert baseline_peer["cursor"] == partition_peer["cursor"] == 1
     assert partition_peer["consecutive_failures"] == 1
     assert str(partition_peer["last_error"]).startswith("MultiHubFetchError:")
-    assert heal_peer["cursor"] == 2
+    assert event_rows(peer_db) == [
+        ("claim", f"{RUN_ID}.contest", "claimed"),
+        ("release", f"{RUN_ID}.contest", ""),
+        ("idempotency", "", ""),
+    ]
+    assert (
+        heal_peer["cursor"]
+        == assert_release_commit(peer_db, task_id=f"{RUN_ID}.contest", owner=f"{NAMESPACE}/peer")
+        == 3
+    )
     assert verdict["verdict"] == "pass"
     assert verdict["run_id"] == RUN_ID
     claims = verdict["claims"]

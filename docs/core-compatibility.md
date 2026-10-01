@@ -147,6 +147,9 @@ Core 0.99.36 changes the grant use-boundary contract:
   Expiry and fencing are evaluated by Core rather than duplicated locally.
 - Core classifies an interrupted WebSocket upgrade as `SpendTransportError`.
   Fleet retains bounded reserve/query/settle recovery through that public error.
+- CLI releases commit an operation-bound `idempotency` event with the release.
+  Fleet preserves both journal records; D3 ceremonies verify their request,
+  response and sequence binding without adding a semantic task dependency.
 - In-memory hub forwarding ledgers retire their private SQLite connections;
   persistent journal connection ownership is unchanged.
 - Hub wire version advances from 5 to 6 for recipient-hub attachment grants.

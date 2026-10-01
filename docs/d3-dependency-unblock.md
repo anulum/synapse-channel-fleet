@@ -29,6 +29,11 @@ scheduler or a consensus system.
 
 ## Evidence boundary
 
+Core 0.99.36 commits each CLI release together with an `idempotency` event.
+Retain both records in each journal: the operation record binds its response,
+request digest and commit sequence to the preceding release. This additional
+record does not create a task dependency or grant consumer work.
+
 The verdict checks:
 
 1. hub B recorded the producer's open ledger snapshot, repository claim,

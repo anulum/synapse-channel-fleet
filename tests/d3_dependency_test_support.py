@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import socket
 import subprocess  # nosec B404
 import sys
@@ -169,6 +171,39 @@ def event_rows(db_path: Path) -> list[tuple[str, str, str]]:
             )
             for event in store.read_all()
         ]
+    finally:
+        store.close()
+
+
+def assert_release_commit(db_path: Path, *, task_id: str, owner: str) -> int:
+    """Verify both durable release witnesses and return the committed journal cursor."""
+    store = EventStore(db_path)
+    try:
+        release, commit = store.read_all()[-2:]
+        assert release.kind == "release" and release.payload["task_id"] == task_id
+        assert commit.kind == "idempotency" and commit.seq == release.seq + 1
+        payload = commit.payload
+        response = payload["response"]
+        assert response["sender"] == "SynapseHub" and response["type"] == "release_granted"
+        assert response["task_id"] == task_id and response["owner"] == owner
+        assert response["receipt"]["released"] is True
+        assert response["receipt"]["task_id"] == task_id
+        assert response["receipt"]["owner"] == owner
+        assert payload["key"] == f"{owner}\0release\0{response['release_operation_id']}"
+        assert payload["request_digest"] == response["request_digest"]
+        assert payload["first_event_seq"] == release.seq and payload["commit_seq"] == commit.seq
+        digest = hashlib.sha256(
+            json.dumps(response, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode(
+                "ascii"
+            )
+        ).hexdigest()
+        assert payload["response_sha256"] == digest
+        operation = store.get_operation(payload["key"])
+        assert operation is not None and operation.response == response
+        assert operation.first_event_seq == release.seq and operation.commit_seq == commit.seq
+        assert operation.request_digest == payload["request_digest"]
+        assert operation.response_sha256 == digest
+        return commit.seq
     finally:
         store.close()
 

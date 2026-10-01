@@ -22,6 +22,7 @@ from synapse_channel.core.persistence import EventStore
 from d3_dependency_test_support import (
     ROOT,
     SCRIPT,
+    assert_release_commit,
     event_rows,
     git_repo,
     live_args,
@@ -111,12 +112,26 @@ def test_three_phase_replay_proves_exact_dependency_and_new_only_output(tmp_path
             ("claim", f"{run_id}.producer", "claimed"),
             ("ledger_task", f"{run_id}.producer", "done"),
             ("release", f"{run_id}.producer", ""),
+            ("idempotency", "", ""),
         ]
         assert event_rows(consumer_db) == [
             ("ledger_task", f"{run_id}.consumer", "open"),
             ("claim", f"{run_id}.consumer", "claimed"),
             ("release", f"{run_id}.consumer", ""),
+            ("idempotency", "", ""),
         ]
+        assert (
+            assert_release_commit(
+                producer_db, task_id=f"{run_id}.producer", owner="d3/test-producer"
+            )
+            == 5
+        )
+        assert (
+            assert_release_commit(
+                consumer_db, task_id=f"{run_id}.consumer", owner="d3/test-consumer"
+            )
+            == 4
+        )
 
         real_ln = shutil.which("ln")
         assert real_ln is not None

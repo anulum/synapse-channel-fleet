@@ -70,6 +70,11 @@ The compatibility manifest's immutable Core 0.99.2 partition profile records
 historical implementation evidence only. A fresh physical ceremony must record
 the exact current Fleet/Core artifact pair separately.
 
+With Core 0.99.36, CLI release adds an `idempotency` commit event after the
+release event. Fleet's journal cursor covers both records; compare it with the
+retained committed journal sequence, rather than counting semantic task events.
+The partition freeze and post-heal task view still require separate proof.
+
 Start hub B on its host with its durable demonstration database:
 
 ```bash
