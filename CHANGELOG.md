@@ -13,6 +13,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- The exact Core product pair advances to 0.99.36 and hub wire version 6,
+  preserving peer negotiation and leaving attachment transfers Core-owned.
+  Grant usability passes the
+  current time and configured clock-skew margin to Core, including replay and
+  lost-reply recovery. Interrupted handshakes use Core's transport error;
+  in-memory forwarding ledgers now retire their SQLite connections.
+
 - **Spend tests under strict types.** The spend client, CLI and evidence-matrix
   tests are now clean under `mypy --strict`, gated in CI, in the workflow
   contract and in a pre-commit hook. The evidence module states its real

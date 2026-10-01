@@ -10,7 +10,7 @@
 import asyncio
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -221,6 +221,48 @@ async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_pa
     assert spend.status("pool-a", now=datetime.now(timezone.utc))["outstanding"] == "40"
     with pytest.raises(ValueError, match="non-negative"):
         ResilientSpendClient(uri="ws://x", local_id="fleet-a", max_clock_skew_seconds=-1)
+
+
+@pytest.mark.parametrize(
+    ("margin", "remaining", "usable"),
+    [
+        (0.0, 0.0, False),
+        (0.0, 1.0, True),
+        (30.0, 29.0, False),
+        (30.0, 30.0, False),
+        (30.0, 31.0, True),
+    ],
+)
+async def test_a_replayed_grant_uses_the_current_clock_and_exact_skew_boundary(
+    tmp_path: Path, margin: float, remaining: float, usable: bool
+) -> None:
+    """A real owner's original grant stays counted while the current use time changes."""
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        original = await _client(uri, signer).reserve(reservation(wall_seconds=1000))
+        assert original.usable
+        expiry = datetime.fromisoformat(str(original.response["expires_at"]).replace("Z", "+00:00"))
+        now = expiry - timedelta(seconds=remaining)
+        replay = await _client(
+            uri, signer, clock=lambda: now, max_clock_skew_seconds=margin
+        ).reserve(reservation(wall_seconds=1000))
+        assert replay.response == original.response
+        assert replay.admitted and replay.usable is usable
+        assert len(_grants(spend)) == 1
+        assert spend.status("pool-a", now=now)["outstanding"] == "20"
+        settlement = await _client(uri, signer).settle(
+            {
+                "pool_id": "pool-a",
+                "reservation_id": original.response["reservation_id"],
+                "usage_ref": "clock-boundary-usage",
+                "amount": "5",
+                "provenance": "billed",
+                "final": True,
+            }
+        )
+        assert settlement["settled"] is True
+        assert spend.status("pool-a", now=now)["outstanding"] == "0"
 
 
 @pytest.mark.parametrize("expires_at", [None, "soon", "2099-01-01T00:00:00"])

@@ -37,7 +37,7 @@ import asyncio
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
@@ -49,7 +49,6 @@ from synapse_channel.core.spend_transport import (
     SpendTransportTimeoutError,
     request_spend,
 )
-from websockets.exceptions import InvalidMessage
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 
@@ -73,18 +72,6 @@ def spend_connector(connector: PinnedConnector) -> Connector:
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _unexpired(response: Mapping[str, object], now: datetime, margin: float) -> bool:
-    """Return whether the grant's owner-stamped expiry is beyond ``now`` plus ``margin``."""
-    raw = response.get("expires_at")
-    if not isinstance(raw, str):
-        return False
-    try:
-        expires_at = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
-    except ValueError:
-        return False
-    return expires_at.tzinfo is not None and expires_at > now + timedelta(seconds=margin)
 
 
 class SpendOwnerUnavailable(RuntimeError):
@@ -186,11 +173,7 @@ class ResilientSpendClient:
         if self._connector is not None:
             options["connector"] = self._connector
         async with self._one_at_a_time:
-            try:
-                return await request_spend(action, document, **options)
-            except InvalidMessage as exc:
-                # Older Core clients do not classify an interrupted handshake.
-                raise SpendTransportError("the owner handshake was interrupted") from exc
+            return await request_spend(action, document, **options)
 
     async def reserve(self, document: Mapping[str, Any]) -> SpendOutcome:
         """Reserve once on the owner, retrying and recovering until it answers.
@@ -236,8 +219,12 @@ class ResilientSpendClient:
             response=response,
             admitted=admitted,
             usable=admitted
-            and _unexpired(response, self._clock(), self._max_clock_skew)
-            and usable_grant(response, self._revocations()),
+            and usable_grant(
+                response,
+                self._revocations(),
+                now=self._clock(),
+                min_remaining_seconds=self._max_clock_skew,
+            ),
             recovered=recovered,
             attempts=attempts,
         )
