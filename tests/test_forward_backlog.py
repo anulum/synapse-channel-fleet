@@ -168,6 +168,7 @@ def _endpoint(answer, *, tls_context=None) -> Iterator[str]:
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     if tls_context is not None:
+        tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
         server.socket = tls_context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -226,7 +227,9 @@ def _tls_server_context(material):
 def test_a_tls_hub_is_probed_through_the_pin_and_refused_without_it(tmp_path):
     material = write_multihub_test_material(tmp_path, hub_id="hub-a", senders=("fleet-a",))
     answer = _Answer(body=json.dumps({"message_forward": {}}).encode())
-    with _endpoint(answer, tls_context=_tls_server_context(material)) as uri:
+    context = _tls_server_context(material)
+    with _endpoint(answer, tls_context=context) as uri:
+        assert context.minimum_version == ssl.TLSVersion.TLSv1_2
         pinned = fetch_health_document(
             uri, token=None, ssl_context=pinned_ssl_context(material.server_certificate)
         )
