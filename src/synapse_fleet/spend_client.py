@@ -49,6 +49,7 @@ from synapse_channel.core.spend_transport import (
     SpendTransportTimeoutError,
     request_spend,
 )
+from websockets.exceptions import InvalidMessage
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 
@@ -185,7 +186,11 @@ class ResilientSpendClient:
         if self._connector is not None:
             options["connector"] = self._connector
         async with self._one_at_a_time:
-            return await request_spend(action, document, **options)
+            try:
+                return await request_spend(action, document, **options)
+            except InvalidMessage as exc:
+                # Older Core clients do not classify an interrupted handshake.
+                raise SpendTransportError("the owner handshake was interrupted") from exc
 
     async def reserve(self, document: Mapping[str, Any]) -> SpendOutcome:
         """Reserve once on the owner, retrying and recovering until it answers.

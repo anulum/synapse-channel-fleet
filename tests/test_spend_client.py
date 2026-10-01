@@ -110,6 +110,30 @@ async def test_an_unreachable_owner_fails_closed() -> None:
         await client.settle({"pool_id": "pool-a"})
 
 
+async def test_interrupted_handshake_fails_closed_with_the_bounded_retry_budget() -> None:
+    """A real owner socket closing mid-upgrade gives no grant or settlement."""
+    handshakes = 0
+
+    async def disconnect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal handshakes
+        try:
+            header = await reader.readuntil(b"\r\n\r\n")
+            assert b"Upgrade: websocket" in header
+            handshakes += 1
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(disconnect, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = ResilientSpendClient(uri=f"ws://127.0.0.1:{port}", local_id="fleet-a", retry=FAST)
+        with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
+            await client.reserve(reservation())
+        with pytest.raises(SpendOwnerUnavailable, match="settlement"):
+            await client.settle({"pool_id": "pool-a"})
+    assert handshakes == 6
+
+
 async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path: Path) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
