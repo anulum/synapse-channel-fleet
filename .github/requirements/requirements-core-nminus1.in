@@ -7,9 +7,9 @@
 # SYNAPSE Fleet — diagnostic Core N-1 CI dependency inputs
 
 build==1.6.1
-cryptography==50.0.1
-opentelemetry-exporter-otlp-proto-http==1.44.0
-opentelemetry-sdk==1.44.0
+cryptography==50.0.2
+opentelemetry-exporter-otlp-proto-http==1.45.0
+opentelemetry-sdk==1.45.0
 setuptools==84.0.0
 synapse-channel==0.99.5
 wheel==0.48.0

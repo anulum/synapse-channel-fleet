@@ -21,7 +21,9 @@ import socket
 import ssl
 import subprocess  # nosec B404
 import time
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+from typing import cast
 
 import pytest
 from synapse_channel.core.hub import SynapseHub
@@ -35,7 +37,9 @@ from synapse_channel.core.multihub_serving_config import load_multihub_serving_c
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import EventStore
+from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.client import connect as ws_connect
+from websockets.asyncio.server import Server, ServerConnection
 from websockets.asyncio.server import serve as ws_serve
 from websockets.exceptions import ConnectionClosed
 
@@ -48,7 +52,7 @@ from synapse_fleet.pinned_transport import pinned_connector
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 
 
-def _make_cert(tmp_path, name):
+def _make_cert(tmp_path: Path, name: str) -> tuple[Path, Path]:
     """Generate one self-signed EC cert with loopback SANs."""
     cert = tmp_path / f"{name}.pem"
     key = tmp_path / f"{name}.key"
@@ -79,13 +83,15 @@ def _make_cert(tmp_path, name):
     return cert, key
 
 
-def _free_port():
+def _free_port() -> int:
+    """Return an available loopback TCP port."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+        return int(probe.getsockname()[1])
 
 
-async def _await_listening(port):
+async def _await_listening(port: int) -> None:
+    """Wait until the actual hub accepts a loopback connection."""
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
         try:
@@ -99,7 +105,9 @@ async def _await_listening(port):
     raise TimeoutError(f"nothing listening on {port}")
 
 
-async def _tls_terminating_proxy(certfile, keyfile, backend_uri):
+async def _tls_terminating_proxy(
+    certfile: Path, keyfile: Path, backend_uri: str
+) -> tuple[Server, int]:
     """Serve a real TLS-terminating WebSocket reverse proxy on a free port.
 
     The same shape Caddy provides in production: the proxy owns the TLS
@@ -109,10 +117,15 @@ async def _tls_terminating_proxy(certfile, keyfile, backend_uri):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certfile, keyfile)
 
-    async def handler(client):
+    async def handler(client: ServerConnection) -> None:
+        """Relay a live TLS client to the plaintext backend."""
         async with ws_connect(backend_uri) as backend:
 
-            async def pump(source, sink):
+            async def pump(
+                source: ServerConnection | ClientConnection,
+                sink: ServerConnection | ClientConnection,
+            ) -> None:
+                """Relay frames and preserve a peer refusal close code."""
                 # Forward frames, and forward a close code as a real proxy does
                 # (a hub refusing identity closes with 4013).
                 try:
@@ -141,8 +154,8 @@ async def _tls_terminating_proxy(certfile, keyfile, backend_uri):
     return server, port
 
 
-def _seeded_hub(tmp_path):
-    """A live hub whose journal already carries two mirrorable events."""
+def _seeded_store(tmp_path: Path) -> EventStore:
+    """Open a journal carrying two mirrorable events without allocating a hub."""
     store = EventStore(tmp_path / "peer.db")
     store.append(
         EventKind.LEDGER_TASK,
@@ -168,6 +181,12 @@ def _seeded_hub(tmp_path):
         ts=2.0,
         durable=True,
     )
+    return store
+
+
+def _seeded_hub(tmp_path: Path) -> tuple[EventStore, SynapseHub]:
+    """Create the single hub whose serve task owns its checkpoint lifecycle."""
+    store = _seeded_store(tmp_path)
     serving = write_multihub_test_material(
         tmp_path,
         hub_id="syn-peer",
@@ -180,8 +199,22 @@ def _seeded_hub(tmp_path):
     )
 
 
-def _daemon_through_proxy(tmp_path, proxy_port, certfile, *, signer=None, state="state"):
+def _daemon_through_proxy(
+    tmp_path: Path,
+    proxy_port: int,
+    certfile: Path,
+    *,
+    signer: PeerRegistrationSigner | None = None,
+    state: str = "state",
+) -> SyncDaemon:
+    """Build a follower using the actual proxy certificate and optional signed identity."""
     link = PeerLink(peer_id="syn-peer", uri=f"wss://localhost:{proxy_port}")
+    pinned = pinned_connector(certfile)
+
+    def connector(uri: str) -> AbstractAsyncContextManager[ClientConnection]:
+        """Expose the real pinned WebSocket client to the Core fetcher contract."""
+        return cast(AbstractAsyncContextManager[ClientConnection], pinned(uri))
+
     return SyncDaemon(
         local_id="fleet-a",
         links=[link],
@@ -190,13 +223,14 @@ def _daemon_through_proxy(tmp_path, proxy_port, certfile, *, signer=None, state=
             lnk.uri,
             local_id="fleet-a",
             limit=lnk.batch_limit,
-            connector=pinned_connector(certfile),
+            connector=connector,
             signer=signer,
         ),
     )
 
 
-async def test_sync_pulls_a_hub_behind_a_tls_terminating_proxy(tmp_path):
+async def test_sync_pulls_a_hub_behind_a_tls_terminating_proxy(tmp_path: Path) -> None:
+    """Drain the real journal through the pinned TLS proxy."""
     proxy_cert, proxy_key = _make_cert(tmp_path, "edge-proxy")
     store, hub = _seeded_hub(tmp_path)
     hub_port = _free_port()
@@ -225,7 +259,8 @@ async def test_sync_pulls_a_hub_behind_a_tls_terminating_proxy(tmp_path):
     assert abs(peer.clock_skew_seconds) < 5.0
 
 
-async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path):
+async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path: Path) -> None:
+    """Refuse a real proxy presenting a certificate outside the follower pin."""
     proxy_cert, proxy_key = _make_cert(tmp_path, "edge-proxy")
     impostor_cert, _impostor_key = _make_cert(tmp_path, "impostor")
     store, hub = _seeded_hub(tmp_path)
@@ -256,7 +291,9 @@ async def test_a_mispinned_proxy_certificate_fails_the_pull_closed(tmp_path):
     assert peer.clock_skew_seconds is None
 
 
-async def test_an_identity_bound_hub_behind_the_proxy_admits_only_a_signing_follower(tmp_path):
+async def test_an_identity_bound_hub_behind_the_proxy_admits_only_a_signing_follower(
+    tmp_path: Path,
+) -> None:
     """TLS ends at the proxy, so only the follower's identity signature arrives.
 
     The hub reads certificates with the production reader and never sees one. Its
@@ -292,7 +329,7 @@ async def test_an_identity_bound_hub_behind_the_proxy_admits_only_a_signing_foll
     serving = write_multihub_test_material(
         tmp_path, hub_id="syn-peer-proxied", senders=("fleet-a",), identity_key_id="fleet-a-key"
     )
-    store, _open_hub = _seeded_hub(tmp_path)
+    store = _seeded_store(tmp_path)
     hub = SynapseHub(
         hub_id="syn-peer",
         journal=store,

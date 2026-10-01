@@ -28,7 +28,7 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -58,6 +58,7 @@ jobs:
         run: |
           mypy
           mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py
+          mypy --strict tests/test_proxy_deployment.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
           mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py
       - name: Workflow contract
@@ -82,14 +83,16 @@ jobs:
           docker info
           docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
       - name: Package tests with coverage gate
-        run: pytest --cov --cov-fail-under=100
+        run: >-
+          pytest --cov --cov-fail-under=100
+          -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
 
   native-windows-custody:
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"

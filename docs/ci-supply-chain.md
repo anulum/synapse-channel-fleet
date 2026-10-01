@@ -32,6 +32,16 @@ environment from the hash-locked tools graph before it builds. The build uses
 `--no-isolation` inside that environment so PEP 517 cannot resolve a second,
 unreviewed dependency graph.
 
+The package suite treats resource leaks and unraisable exceptions as failures.
+A Python 3.13 SQLite warning may surface during a later test when garbage is
+collected; allocation provenance determines the owning fixture. Proxy fixtures
+create only the hub they actually serve, so its shutdown closes its checkpoint.
+The foreign-owner container test closes its temporary in-memory coverage database
+in `finally` after transferring the real measured arcs to the active collector.
+The 100% statement and branch gate includes that genuine container measurement.
+Killed-writer tests also drain and close their parent-owned process pipes.
+Strict MyPy covers the entire proxy acceptance test file.
+
 ## Hash-locked environments
 
 The human-edited inputs live in `.github/requirements/*.in`. Their paired

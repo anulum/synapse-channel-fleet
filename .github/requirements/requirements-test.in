@@ -8,15 +8,15 @@
 
 bandit==1.9.4
 build==1.6.1
-cryptography==50.0.1
+cryptography==50.0.2
 mypy==2.3.1
-opentelemetry-exporter-otlp-proto-http==1.44.0
-opentelemetry-sdk==1.44.0
+opentelemetry-exporter-otlp-proto-http==1.45.0
+opentelemetry-sdk==1.45.0
 pytest==9.1.1
 pytest-asyncio==1.4.0
 pytest-cov==7.1.0
 PyYAML==6.0.3
-ruff==0.16.8
+ruff==0.16.10
 setuptools==84.0.0
 synapse-channel==0.99.36
 tomli==2.4.1 ; python_version < "3.11"

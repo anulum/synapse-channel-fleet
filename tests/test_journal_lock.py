@@ -92,6 +92,7 @@ def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> 
 
 
 def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> None:
+    """Recover the real killed writer lease and close the parent-owned stderr pipe."""
     state = tmp_path / "state"
     PeerJournal(state)
     marker = tmp_path / "locked"
@@ -114,7 +115,7 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> 
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=5.0)
+        process.communicate(timeout=5.0)
 
     with StateDirectoryLock(state, "replacement") as replacement:
         assert json.loads(replacement.path.read_text())["owner"] == "replacement"
@@ -871,14 +872,17 @@ print(json.dumps({"result": "FOREIGN_OWNER_PUBLIC_PASS", "euid": uid,
         if active is not None:
             child_source = str(source / "synapse_fleet/journal_lock.py")
             child_data = CoverageData(no_disk=True)
-            child_data.loads(base64.b64decode(result["coverage"], validate=True))
-            assert set(child_data.measured_files()) == {child_source}
-            installed_module = sys.modules[StateDirectoryLock.__module__].__file__
-            assert installed_module is not None
-            measured_source = str(Path(installed_module).resolve())
-            arcs = child_data.arcs(child_source)
-            assert arcs is not None
-            active.get_data().add_arcs({measured_source: arcs})
+            try:
+                child_data.loads(base64.b64decode(result["coverage"], validate=True))
+                assert set(child_data.measured_files()) == {child_source}
+                installed_module = sys.modules[StateDirectoryLock.__module__].__file__
+                assert installed_module is not None
+                measured_source = str(Path(installed_module).resolve())
+                arcs = child_data.arcs(child_source)
+                assert arcs is not None
+                active.get_data().add_arcs({measured_source: arcs})
+            finally:
+                child_data.close(force=True)
     finally:
         try:
             cleanup = subprocess.run(

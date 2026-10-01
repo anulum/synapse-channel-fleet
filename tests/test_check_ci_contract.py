@@ -51,14 +51,11 @@ def test_live_workflows_satisfy_the_ci_contract() -> None:
 
 def test_contract_rejects_mutable_action_and_missing_hash_gate(tmp_path: Path) -> None:
     root = _workflow_copy(tmp_path)
-    ci = root / ".github" / "workflows" / "ci.yml"
-    text = ci.read_text(encoding="utf-8")
-    ci.write_text(
-        text.replace(
-            "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
-            "actions/checkout@v7",
-        ),
-        encoding="utf-8",
+    _replace(
+        root,
+        "ci.yml",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "actions/checkout@v7",
     )
     with pytest.raises(CIContractError, match="immutable"):
         validate_ci_contract(root)
@@ -100,6 +97,19 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("filename", "old", "new", "message"),
     [
+        (
+            "ci.yml",
+            "mypy --strict tests/test_proxy_deployment.py",
+            "true",
+            "missing required command",
+        ),
+        ("ci.yml", "-W error::ResourceWarning", "", "missing required command"),
+        (
+            "ci.yml",
+            "-W error::pytest.PytestUnraisableExceptionWarning",
+            "",
+            "missing required command",
+        ),
         (
             "ci.yml",
             "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",

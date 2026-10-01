@@ -28,6 +28,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ruff format --check src tests tools",
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
+        "mypy --strict tests/test_proxy_deployment.py",
         (
             "mypy --strict tests/spend_owner_support.py tests/test_spend_client.py "
             "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py"
@@ -43,6 +44,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
         ),
         "pytest --cov --cov-fail-under=100",
+        "-W error::ResourceWarning",
+        "-W error::pytest.PytestUnraisableExceptionWarning",
         "--cov=tools --cov-branch --cov-fail-under=100",
         "tools/check_ci_contract.py",
     ),
