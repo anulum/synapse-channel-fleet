@@ -108,6 +108,7 @@ def _verifying_context(
         raise PinnedTransportError(f"pinned certificate unusable: {source}: {exc}") from exc
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     _load_client_identity(
         context,
         client_certificate_pem=client_certificate_pem,
@@ -119,9 +120,9 @@ def _verifying_context(
 def pinned_ssl_context(certfile: str | Path) -> ssl.SSLContext:
     """Build a client TLS context whose only trust anchor is the pin.
 
-    The pinned certificate is loaded as the sole CA, so the handshake
-    verifies the peer's chain against exactly that certificate — a
-    different certificate, even one publicly trusted, is refused.
+    The pinned certificate is the explicit trust anchor, including a leaf
+    signed by a separate CA. Partial-chain verification ends at that pin;
+    a different certificate, even one issued by the same CA, is refused.
     Hostname checking stays on: the pinned certificate must carry the
     peer's name or address in its SAN.
 

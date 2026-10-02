@@ -238,6 +238,14 @@ loads it into the in-memory `SSLContext`, and removes the staging files before
 the connector is returned. The connector continues to verify the server against
 the exact pinned certificate set and refuses plaintext `ws://`.
 
+A configured server certificate may be self-signed or signed by a CA. Fleet
+uses Python's [partial-chain verification](https://docs.python.org/3/library/ssl.html#ssl.VERIFY_X509_PARTIAL_CHAIN)
+to treat the exact configured certificate as the trust anchor. A CA-signed
+leaf therefore works without trusting its issuer's other certificates.
+Hostname and expiry verification remain enabled, and an unlisted certificate
+from the same CA is refused. Client mTLS credentials remain separate from the
+server pin.
+
 For direct paths, atomically replace both owner-only files before the next poll;
 an intermediate mismatched generation fails closed and normal backoff retries
 the next complete generation. With systemd `LoadCredential=`, restart the unit

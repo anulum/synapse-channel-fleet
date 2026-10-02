@@ -35,6 +35,11 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Fixed
 
+- Pinned TLS accepts the configured CA-signed server leaf on Python 3.10–3.12.
+  Explicit partial-chain verification ends at the configured certificate;
+  hostname, expiry and client mTLS checks remain enabled. A different server
+  certificate issued by the same CA is refused.
+
 - `doctor` no longer reports a healthy deployment merely because live peers
   respond while daemon status is missing, stale, future-dated, or for another
   identity. The default status age limit is 300 seconds, configurable with
