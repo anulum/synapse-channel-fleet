@@ -5,6 +5,7 @@ Proprietary — not open source; licensed per signed agreement only
 © Code 2020–2026 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — hub and peer configuration
 -->
 
 # Versioned Fleet configuration and peer credentials
@@ -19,6 +20,38 @@ synapse-fleet sync run --config /etc/synapse-fleet/hubA.json
 The complete deployable example is
 [`deploy/fleet.example.json`](../deploy/fleet.example.json). JSON is
 non-secret: a bearer value is never valid in this document.
+
+## Hub host prerequisites
+
+Fleet follows a Core hub; its own mirror directory and the hub database have
+separate storage contracts. A Core hub bound outside loopback requires a
+SQLCipher-backed database and `--db-key-file`. Install Core's `sqlcipher`
+extra using the approved, hash-locked package inputs for that host, then create
+an owner-only key before creating a new database:
+
+```bash
+install -d -m 700 /var/lib/synapse-hub
+synapse encrypt-key generate /var/lib/synapse-hub/db.key
+synapse hub --host HUB_ADDRESS --port 8890 \
+  --db /var/lib/synapse-hub/hub.db \
+  --db-key-file /var/lib/synapse-hub/db.key
+```
+
+Replace `HUB_ADDRESS` with the local listening address. The command illustrates
+storage arguments. Add the deployment's TLS, token,
+identity and federation serving-policy arguments before exposing the listener.
+Retain the database key with the protected backup. For an existing plaintext
+journal, stop its hub and use Core's explicit migration procedure with a
+backup; supplying a key to the old file does not convert it. Forwarded journals
+also need the explicit receiving-ownership binding required by Core 0.99.37
+before adoption.
+
+Confirm that each host admits the other host's actual hub TCP port; standing
+SSH reachability alone does not prove this. Restrict firewall rules to the
+intended peers and preserve TLS and identity verification. A temporary test
+rule needs independent automatic cleanup and exact before/after verification.
+See [cross-hub validation](cross-hub-validation.md) for the physical test scope
+and observed delivery semantics.
 
 ## Version 2 schema
 

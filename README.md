@@ -5,6 +5,7 @@ Proprietary — not open source; licensed per signed agreement only
 © Code 2020–2026 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — package overview
 -->
 
 # SYNAPSE CHANNEL Fleet (commercial tier)
@@ -145,6 +146,9 @@ its pinned release archive digest is verified. The build workflow produces a
 wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
 SLSA provenance input. It cannot publish packages or create a release. See
 [CI and private supply-chain contract](docs/ci-supply-chain.md).
+
+See [cross-hub validation](docs/cross-hub-validation.md) for the finite physical
+Linux matrix, exact tested artifacts, network prerequisites and result scope.
 
 ## Usage
 

@@ -5,6 +5,7 @@ Proprietary — not open source; licensed per signed agreement only
 © Code 2020–2026 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — change history
 -->
 
 # Changelog
@@ -17,8 +18,13 @@ Contact: www.anulum.li | protoscience@anulum.li
   Receiving-journal storage profile 4 fixes forwarded expiry and session
   supersession; existing forwarded journals require Core's explicit offline
   ownership binding and a pre-adoption backup. Wire version 6, historical D3
-  evidence and diagnostic Core 0.99.5 remain unchanged. Physical corrected-pair
-  acceptance is still required.
+  evidence and diagnostic Core 0.99.5 remain unchanged. The corrected unsigned
+  CI pair passed the finite two-host Linux matrix over a Tailscale tunnel and
+  direct LAN, including receiving expiry, outage/restart, deduplication, actual
+  old-peer refusal and guarded restoration. See
+  [cross-hub validation](docs/cross-hub-validation.md) for the tested objects and
+  scope; signed Fleet release, sustained load and native Windows qualification
+  remain separate.
 
 - The exact Core product pair advances to 0.99.36 and hub wire version 6,
   preserving peer negotiation and leaving attachment transfers Core-owned.
