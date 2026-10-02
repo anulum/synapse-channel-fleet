@@ -62,7 +62,7 @@ build_statement = TOOL.build_statement
 main = TOOL.main
 write_statement = TOOL.write_statement
 
-CORE_DIGEST = "5a16dde22da41db93ed5f7f5eb5c5d4e58fc2e66beb63de9b4090c5eae3e0db8"
+CORE_DIGEST = "33ea2da42367af314198e6dac6949a6df747a75b1d44581261a9743dab7529a1"
 SOURCE_SHA = "1b2226b85c693b89ac2063e867c2687dce0168c3"
 
 
@@ -78,7 +78,7 @@ def _statement(artifacts: list[Path]) -> _Statement:
             ),
             runner_os="Linux",
             python_version="3.12.3",
-            core_version="0.99.36",
+            core_version="0.99.37",
             core_wheel_sha256=CORE_DIGEST,
             artifacts=artifacts,
         ),
@@ -100,7 +100,7 @@ def test_statement_is_sorted_and_binds_exact_artifacts(tmp_path: Path) -> None:
     predicate = statement["predicate"]
     assert predicate["buildDefinition"]["resolvedDependencies"] == [
         {
-            "uri": "pkg:pypi/synapse-channel@0.99.36",
+            "uri": "pkg:pypi/synapse-channel@0.99.37",
             "digest": {"sha256": CORE_DIGEST},
         }
     ]
@@ -129,7 +129,7 @@ def test_statement_refuses_symlinks_duplicate_names_and_bad_hashes(tmp_path: Pat
             workflow_ref="workflow",
             runner_os="Linux",
             python_version="3.12",
-            core_version="0.99.36",
+            core_version="0.99.37",
             core_wheel_sha256="bad",
             artifacts=[artifact],
         )
@@ -159,7 +159,7 @@ def test_statement_refuses_malformed_bounded_inputs(
         "workflow_ref": "workflow",
         "runner_os": "Linux",
         "python_version": "3.12.3",
-        "core_version": "0.99.36",
+        "core_version": "0.99.37",
         "core_wheel_sha256": CORE_DIGEST,
         "artifacts": [artifact],
     }
@@ -232,7 +232,7 @@ def test_cli_writes_the_statement(tmp_path: Path) -> None:
                 "--python-version",
                 "3.12.3",
                 "--core-version",
-                "0.99.36",
+                "0.99.37",
                 "--core-wheel-sha256",
                 CORE_DIGEST,
                 "--artifact",
@@ -263,7 +263,7 @@ def test_cli_reports_invalid_artifact(tmp_path: Path, capsys: pytest.CaptureFixt
                 "--python-version",
                 "3.12.3",
                 "--core-version",
-                "0.99.36",
+                "0.99.37",
                 "--core-wheel-sha256",
                 CORE_DIGEST,
                 "--artifact",

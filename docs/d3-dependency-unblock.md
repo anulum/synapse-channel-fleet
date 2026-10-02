@@ -29,7 +29,7 @@ scheduler or a consensus system.
 
 ## Evidence boundary
 
-Core 0.99.36 commits each CLI release together with an `idempotency` event.
+Core 0.99.36 and later commit each CLI release together with an `idempotency` event.
 Retain both records in each journal: the operation record binds its response,
 request digest and commit sequence to the preceding release. This additional
 record does not create a task dependency or grant consumer work.
@@ -56,7 +56,7 @@ The script alone cannot prove which chassis produced a copied database.
 ## Prerequisites
 
 - Install Fleet with its exact current product Core pin. Fleet `0.8.1` is
-  pinned to `synapse-channel==0.99.36`. The immutable Core 0.99.2 profile in
+  pinned to `synapse-channel==0.99.37`. The immutable Core 0.99.2 profile in
   the compatibility manifest describes historical implementation evidence,
   not the artifact pair for this fresh physical ceremony.
 - Use two dedicated demonstration hubs with different `--hub-id` values and

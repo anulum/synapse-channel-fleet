@@ -15,23 +15,23 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.36`, including
+Fleet 0.8.1 currently requires exactly `synapse-channel==0.99.37`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.36 is published as an immutable PyPI wheel with SHA-256
-`5a16dde22da41db93ed5f7f5eb5c5d4e58fc2e66beb63de9b4090c5eae3e0db8`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.36/json). The pin is the
+Core 0.99.37 is published as an immutable PyPI wheel with SHA-256
+`33ea2da42367af314198e6dac6949a6df747a75b1d44581261a9743dab7529a1`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.37/json). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.36 and the previous
+Compatibility CI exercises the current product Core 0.99.37 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -41,7 +41,7 @@ manifest's exactly. The diagnostic N−1 gate accepts an older hub wire version,
 because Core peers negotiate down to the older side, and refuses a newer one.
 Core 0.99.5 speaks wire version 2 against the product's version 6.
 
-## Feature profile admitted with Core 0.99.36
+## Feature profile admitted with Core 0.99.37
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -140,7 +140,7 @@ Core 0.99.35 adds the pool-owner layer of F02, and changes no consumed symbol:
   signature on both installed wheels), the wire version (5), the
   federation-store version (1), the 35 event kinds and Core's base dependencies.
 
-Core 0.99.36 changes the grant use-boundary contract:
+Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
 - `usable_grant` requires `now` and accepts `min_remaining_seconds`. Fleet
   supplies its current clock and configured skew margin on every owner answer,
   including recovered or replayed grants, and reloads verified revocations.
@@ -162,6 +162,33 @@ The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Any new Core import therefore requires an
 explicit contract update and review rather than silently widening the seam.
 
+## Receiving-journal adoption in Core 0.99.37
+
+Core 0.99.37 corrects forwarded delivery expiry and recipient-session
+supersession. Delivery storage profile 4 binds the server-selected receiving
+hub separately from the immutable request origin. The request profile remains
+3, the hub wire version remains 6 and the federation-store version remains 1.
+All 90 consumed or capability-required symbols across 32 modules and Core's
+package dependency requirements are unchanged from 0.99.36.
+
+An existing storage-profile-3 journal containing forwarded deliveries needs
+explicit offline receiving-hub binding before startup. Stop every writer,
+retain a consistent backup and the original encryption and row-authentication
+keys, and follow Core's [receiving-hub recovery procedure](https://github.com/anulum/synapse-channel/blob/v0.99.37/docs/delivery-journal-recovery.md).
+Older delivery-aware releases, including 0.99.36, cannot open a profile-4 or
+bound legacy journal. Rollback requires a pre-adoption backup; do not downgrade
+that journal in place or rewrite its request origin.
+
+Fleet preserves the new binding event as an ordinary Core journal event. It
+adds no receiving-hub authority or attachment-transfer shim. Installed-wheel
+compatibility admission does not establish physical federation acceptance:
+the original workstation/laptop run on 0.99.36 passed bidirectional TLS chat
+but failed expiry. Fresh corrected-pair tests must establish expiry, session
+replacement and recovery before those outcomes are declared. Direct LAN,
+ML350, Windows and 100-terminal capacity remain separate evidence gates.
+Dashboard consumers must distinguish peer reachability, replication freshness,
+queued or quarantined delivery, recipient acknowledgement and task completion.
+
 ## Capability ownership and release state
 
 Schema v2 adds a strict `capability_support` matrix. `supported` means the
@@ -171,7 +198,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.36 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.37 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

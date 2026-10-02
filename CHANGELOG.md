@@ -13,6 +13,13 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 ### Changed
 
+- The exact current Core pin advances to the published 0.99.37 wheel.
+  Receiving-journal storage profile 4 fixes forwarded expiry and session
+  supersession; existing forwarded journals require Core's explicit offline
+  ownership binding and a pre-adoption backup. Wire version 6, historical D3
+  evidence and diagnostic Core 0.99.5 remain unchanged. Physical corrected-pair
+  acceptance is still required.
+
 - The exact Core product pair advances to 0.99.36 and hub wire version 6,
   preserving peer negotiation and leaving attachment transfers Core-owned.
   Grant usability passes the

@@ -52,7 +52,7 @@ Use dedicated demonstration hubs and a new Fleet state directory. Do not point
 the drill at a production hub or journal: event stores and observed views can
 contain identity, task, path, and claim metadata.
 
-The safest physical layout for the current product Core `0.99.36` is:
+The safest physical layout for the current product Core `0.99.37` is:
 
 - hub B listens on peer-host loopback;
 - an authenticated encrypted tunnel exposes hub B at a loopback endpoint on
@@ -60,7 +60,7 @@ The safest physical layout for the current product Core `0.99.36` is:
 - hub A's `--multihub-watch` and Fleet's sole peer both use that endpoint; and
 - the operator drops and restores the tunnel outside the demo script.
 
-This avoids putting a standing-watch token in process arguments. Core 0.99.36
+This avoids putting a standing-watch token in process arguments. Core 0.99.37
 supports `--token-file` for hub clients, but its separate
 `--multihub-watch-token` option has no token-file form. Do not move that secret
 into argv to make the demonstration convenient. Use a loopback hub behind the
@@ -70,7 +70,7 @@ The compatibility manifest's immutable Core 0.99.2 partition profile records
 historical implementation evidence only. A fresh physical ceremony must record
 the exact current Fleet/Core artifact pair separately.
 
-With Core 0.99.36, CLI release adds an `idempotency` commit event after the
+With Core 0.99.36 and later, CLI release adds an `idempotency` commit event after the
 release event. Fleet's journal cursor covers both records; compare it with the
 retained committed journal sequence, rather than counting semantic task events.
 The partition freeze and post-heal task view still require separate proof.
