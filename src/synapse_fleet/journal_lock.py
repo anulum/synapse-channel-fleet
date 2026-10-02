@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -21,12 +20,19 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
-from types import TracebackType
-from typing import Literal
+from types import ModuleType, TracebackType
+from typing import Literal, cast
 
 from synapse_fleet.journal_atomic import open_owner_subdirectory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
+
+fcntl: ModuleType | None
+try:
+    fcntl = import_module("fcntl")
+except ModuleNotFoundError:
+    fcntl = None
 
 
 class JournalLockError(JournalIntegrityError):
@@ -202,6 +208,8 @@ class StateDirectoryLock:
         JournalLockError
             If the lock file is inaccessible or another process owns it.
         """
+        if fcntl is None:
+            raise JournalLockError("state-directory locking is unavailable on this platform")
         if self._descriptor is not None:
             raise JournalLockError(f"state-directory lock is already held by {self._owner!r}")
         descriptor = -1
@@ -356,8 +364,9 @@ class StateDirectoryLock:
         self._descriptor = None
         try:
             if descriptor is not None:
+                locking = cast(ModuleType, fcntl)
                 try:
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                    locking.flock(descriptor, locking.LOCK_UN)
                 finally:
                     os.close(descriptor)
         finally:

@@ -25,6 +25,8 @@ from typing import cast
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
+
 LICENCE_SCHEMA_VERSION = 1
 """Current signed licence-file schema version."""
 
@@ -129,6 +131,13 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _read_document(path: Path, label: str, *, owner_only: bool) -> bytes:
     """Read one bounded regular file without following its final symlink."""
+    if os.name == "nt":
+        try:
+            return read_owner_only_file_nofollow(
+                path, label=label, max_bytes=MAX_LICENCE_FILE_BYTES
+            )
+        except UnsafeInputFileError as exc:
+            raise LicenceError(str(exc)) from None
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)

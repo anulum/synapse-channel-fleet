@@ -59,6 +59,8 @@ jobs:
           mypy
           mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py
           mypy --strict tests/test_proxy_deployment.py
+          mypy --strict tests/test_licence_portable_inputs.py
+          mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
           mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py
@@ -118,6 +120,8 @@ jobs:
       - name: Exercise native Windows custody boundaries
         shell: bash
         run: |
+          python -m pytest -q tests/test_licence_portable_inputs.py
+          python -m pytest -q tests/test_cli_without_posix_locks.py
           python -m pytest -q \
             tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks \
             tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed

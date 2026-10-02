@@ -41,6 +41,14 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Native Windows licence admission uses NT ownership and DACL checks for both
+  signed licence and public-key trust inputs, replacing the POSIX-only UID
+  call. Unsafe files still exit with code 2 before peer credentials or network
+  use; signature, revocation, time and hub-count verification are unchanged.
+  Operator help and offline configuration validation also start without POSIX
+  locking support; unsupported journal and metrics writers refuse before
+  creating state.
+
 - Pinned TLS accepts the configured CA-signed server leaf on Python 3.10–3.12.
   Explicit partial-chain verification ends at the configured certificate;
   hostname, expiry and client mTLS checks remain enabled. A different server

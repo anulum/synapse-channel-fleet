@@ -103,7 +103,31 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "true",
             "missing required command",
         ),
+        (
+            "ci.yml",
+            "mypy --strict tests/test_licence_portable_inputs.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_licence_portable_inputs.py",
+            "true",
+            "missing required command",
+        ),
         ("ci.yml", "-W error::ResourceWarning", "", "missing required command"),
+        (
+            "ci.yml",
+            "mypy --strict tests/test_cli_without_posix_locks.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_cli_without_posix_locks.py",
+            "true",
+            "missing required command",
+        ),
         (
             "ci.yml",
             "-W error::pytest.PytestUnraisableExceptionWarning",

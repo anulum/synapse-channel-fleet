@@ -30,11 +30,51 @@ Version-2 Fleet configuration requires two root fields:
 }
 ```
 
-The licence file may use a direct path or a `credential:NAME` reference. It is
-licensee-specific and must be a regular non-symlink file with exact mode `0400`
-or `0600`. The trust store contains only public keys; it must be owner-readable
-and not group- or world-writable. Both files must be owned by root or the
-running service user, and both inputs are bounded to 256 KiB.
+The licence file may use a direct path or a `credential:NAME` reference. Both
+inputs must be regular files and are bounded to 256 KiB.
+
+On POSIX, the licensee-specific licence file requires exact mode `0400` or
+`0600`. The public-key trust store must be owner-readable and not group- or
+world-writable. Both files must be owned by root or the running service user;
+the final symlink is refused.
+
+On native Windows, both files require ownership by the running service user
+and an owner-only NT DACL. SYSTEM and Administrators entries are permitted by
+Core's existing custody policy. A public-key trust store that grants access to
+other ordinary users is refused on Windows. POSIX mode bits do not establish
+this policy on NTFS. Fleet uses its portable input reader, which refuses leaf
+and parent reparse traversal, holds the same read-only handle for content with
+write/delete sharing withheld, and checks the DACL before and after the read.
+
+Prepare the two DACLs while running as the account that will run Fleet:
+
+```powershell
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$paths = @(
+    'C:\ProgramData\SynapseFleet\fleet.licence.json',
+    'C:\ProgramData\SynapseFleet\licence-trust.json'
+)
+foreach ($path in $paths) {
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true, $false)
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $sid, 'FullControl', 'Allow'
+    )
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $path -AclObject $acl
+}
+synapse-fleet config validate 'C:\ProgramData\SynapseFleet\fleet.json'
+```
+
+The validation command checks the signed scope without starting a daemon or
+connecting to a peer. Unsafe files exit with code 2; the signature, revocation,
+time and hub-count checks remain mandatory on both platforms.
+
+Passing licence validation does not establish native Windows journal support.
+The current journal and claim-forward metrics writers require POSIX locks and
+refuse unsupported platforms before creating state. Operator help and offline
+configuration validation remain available without that locking backend.
 
 ## Signed licence schema
 

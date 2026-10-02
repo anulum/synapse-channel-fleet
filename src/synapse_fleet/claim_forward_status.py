@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import math
 import os
@@ -17,11 +16,19 @@ import secrets
 import stat
 import time
 from collections.abc import Callable, Mapping
+from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 from typing import Any, cast
 
 from synapse_fleet.journal_atomic import ensure_owner_directory, open_owner_directory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
+
+fcntl: ModuleType | None
+try:
+    fcntl = import_module("fcntl")
+except ModuleNotFoundError:
+    fcntl = None
 
 FORWARD_STATUS_VERSION = 1
 FORWARD_STATUS_NAME = "claim-forward-status.json"
@@ -263,8 +270,9 @@ def _open_lock(directory_descriptor: int) -> int:
 def _close_lock(descriptor: int, *, acquired: bool) -> None:
     """Release one lock, using successful descriptor close as the fallback."""
     if acquired:
+        locking = cast(ModuleType, fcntl)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            locking.flock(descriptor, locking.LOCK_UN)
         except OSError:
             pass
     try:
@@ -384,6 +392,8 @@ def record_forward_metrics(
     ForwardStatusError
         Input, state, locking, encoding, or pre-replacement persistence failed.
     """
+    if fcntl is None:
+        raise ForwardStatusError("claim-forward status locking is unavailable on this platform")
     increment = _validate_counters(dict(delta), "counter delta")
     written_at = clock()
     if isinstance(written_at, bool) or not isinstance(written_at, (int, float)):
