@@ -5,6 +5,8 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — workflow contract tests
+"""Reject unsafe workflow structure, dependency commands and missing domain gates."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -46,10 +48,12 @@ def _replace(root: Path, filename: str, old: str, new: str) -> None:
 
 
 def test_live_workflows_satisfy_the_ci_contract() -> None:
+    """Accept the actual maintained workflows under the production contract."""
     validate_ci_contract(ROOT)
 
 
 def test_contract_rejects_mutable_action_and_missing_hash_gate(tmp_path: Path) -> None:
+    """Refuse floating actions and dependency installation without locked hashes."""
     root = _workflow_copy(tmp_path)
     _replace(
         root,
@@ -71,6 +75,7 @@ def test_contract_rejects_mutable_action_and_missing_hash_gate(tmp_path: Path) -
 
 
 def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> None:
+    """Reject ambiguous YAML mappings and unauthorised package-publication commands."""
     root = _workflow_copy(tmp_path)
     codeql = root / ".github" / "workflows" / "codeql.yml"
     codeql.write_text(
@@ -111,11 +116,82 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
+            "mypy --strict tests/test_journal_checkpoint_platforms.py "
+            "tests/checkpoint_permission_support.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_journal_checkpoint_platforms.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "python -m pytest -q tests/test_licence_portable_inputs.py",
             "true",
             "missing required command",
         ),
         ("ci.yml", "-W error::ResourceWarning", "", "missing required command"),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_otel_receipt_pressure_platforms.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_otel_receipt_platforms.py",
+            "true",
+            "missing required command",
+        ),
+        ("ci.yml", "tests/receipt_sharing_support.py", "", "missing required command"),
+        ("ci.yml", "tests/lock_lifecycle_support.py", "", "missing required command"),
+        (
+            "ci.yml",
+            "mypy --strict tests/test_journal_retention_plan_platforms.py",
+            "",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_journal_retention_plan_platforms.py",
+            "",
+            "missing required command",
+        ),
+        ("ci.yml", "tests/maintenance_live_support.py", "", "missing required command"),
+        (
+            "ci.yml",
+            "mypy --strict tests/test_safe_input_name_platforms.py",
+            "",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_safe_input_name_platforms.py",
+            "",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage"',
+            "",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_maintenance_preview_platforms.py "
+            "tests/test_maintenance_live_platforms.py",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "python -m pytest -q tests/test_journal_lock_platforms.py",
+            "true",
+            "missing required command",
+        ),
         (
             "ci.yml",
             "mypy --strict tests/test_cli_without_posix_locks.py",
@@ -249,6 +325,7 @@ def test_contract_rejects_structural_regressions(
     new: str,
     message: str,
 ) -> None:
+    """Reject unsafe workflow mutations, including removal of native pressure tests."""
     root = _workflow_copy(tmp_path)
     _replace(root, filename, old, new)
 
@@ -257,6 +334,7 @@ def test_contract_rejects_structural_regressions(
 
 
 def test_contract_rejects_missing_workflow_and_nonstandard_retry(tmp_path: Path) -> None:
+    """Refuse absent required workflows and dependency retry contracts without bounds."""
     root = _workflow_copy(tmp_path)
     (root / ".github" / "workflows" / "codeql.yml").unlink()
     with pytest.raises(CIContractError, match="missing or unsafe"):
@@ -278,6 +356,7 @@ def test_yaml_loader_and_shape_guards(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Reject malformed mappings, duplicate keys and invalid nested workflow shapes."""
     invalid = tmp_path / "invalid.yml"
     invalid.write_text("[", encoding="utf-8")
     with pytest.raises(CIContractError, match="valid YAML"):
@@ -313,6 +392,7 @@ def test_yaml_loader_and_shape_guards(
 
 
 def test_cli_reports_pass_and_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Expose both valid and invalid workflow verdicts through the registered tool CLI."""
     assert TOOL.main([str(ROOT)]) == 0
     assert "PASS" in capsys.readouterr().out
 

@@ -14,6 +14,20 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Maintenance preview classifies explicitly empty service and tunnel unit
+  names as invalid references through both the public API and CLI.
+
+- Writer shutdown releases borrowed-operation accounting even when descriptor
+  closure fails, preventing an indefinite wait after a reported kernel error.
+
+- Receipt custody tests qualify real Windows parent-reader sharing refusal,
+  handle release and publication recovery, plus POSIX advisory-lock behavior.
+
+- Receipt custody tests now include real Linux file-size refusal and a bounded
+  Windows NTFS disk-full fixture, with same-target recovery and disk restoration.
+  The native CI contract requires the storage-pressure case. Source archives
+  include public CI tools and workflows for their contract tests.
+
 - The exact current Core pin advances to the published 0.99.37 wheel.
   Receiving-journal storage profile 4 fixes forwarded expiry and session
   supersession; existing forwarded journals require Core's explicit offline

@@ -83,6 +83,8 @@ production grade.
   configuration, signed licence, pinned TLS material, retained rollback copy,
   service dependencies and live authenticated peer state before an operator
   change. `maintenance verify` checks post-change health and cursor progress.
+  Typed authentication findings survive credential redaction and remain
+  distinct from unreachable peers and superseded connections.
   Both commands are read-only; see the [maintenance runbook](docs/maintenance.md).
 - **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
   one configured owner and reads its current token/trust generation. Exact
@@ -166,7 +168,9 @@ document and trust-store contracts are in
 global flags remain as one explicitly deprecated compatibility path, still
 requiring explicit licence inputs. There is no inline `--token`: a token would
 be visible in the process list, so peer tokens come only from owner-only
-`token_file` entries in the versioned config.
+`token_file` entries in the versioned config. These prove the effective owner
+and mode `0400` or `0600` on POSIX, or the current user's SID and owner-only
+DACL on Windows. See the [token-file contract](docs/fleet-configuration.md#token-file-contract).
 
 Forward one operator claim through its configured owner and inspect the
 durable counters:

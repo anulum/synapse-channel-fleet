@@ -35,7 +35,7 @@ The export and offline phases establish all of the following:
 5. at least one recorded cross-hub causal edge becomes a resolvable span link
    labelled `federation:<basis>`;
 6. Core's production exporter reports that it sent every projected span;
-7. the mode-`0600` receipt binds the bounded attribute profile, projection
+7. the owner-only receipt binds the bounded attribute profile, projection
    digest, span-identity digest, collector base and traces endpoint, service
    name, counts, and each hub's cursor, event range, RFC 6962 root, freshness,
    and clock measurement; and
@@ -47,6 +47,38 @@ and receipt publication cannot be transactional: if the collector accepts but
 the local new-only write loses a race or fails, the command returns failure and
 there is no positive receipt. Preserve the collector record as an unmatched
 failed attempt; do not reconstruct a receipt manually.
+If another writer occupies the receipt target while the collector accepts the
+request, its bytes remain intact and the CLI reports the collision. Keep that
+accepted request separate from a later successful export and its receipt.
+Invalid journal evidence is refused before a collector request; the original
+evidence remains available for investigation and explicit recovery.
+The status snapshot must be a regular readable file. A directory at
+`status.json` or a file whose reads are denied is refused before export;
+journal and cursor bytes are preserved. Restore the valid status file and its
+owner permissions before retrying. Cross-platform tests exercise actual
+Linux file modes and Windows read-denial ACLs, verify permission restoration,
+and obtain a healthy snapshot from the restored state.
+
+The installed `synapse-fleet otel export` and `otel verify` commands support
+Linux and Windows. Linux receipts use mode `0600`; Windows receipts receive a
+protected owner DACL at creation. Native Windows publication retains the
+parent and exclusive file handles through file and directory flush, and
+deletes an unpublished file through its original handle. Reading refuses
+reparse traversal, aliased files, unsafe permissions and unstable bytes.
+Existing parent permissions and case-sensitivity settings are preserved.
+The shell ceremony below requires a POSIX shell; it is separate from the
+cross-platform CLI. CLI failures expose fixed operator messages, with explicit
+authored refusals for receipt collisions and requested hub/link constraints.
+Collector-controlled SDK diagnostics from the exporting thread are replaced
+with fixed text; unrelated threads retain their normal logging. Failed
+collector requests never produce a positive export receipt.
+
+With `--require-federation-link`, two valid hub journals without a recorded
+cross-hub edge are refused before any collector request or receipt creation.
+The refusal preserves journal and status bytes. Exporting those independent
+traces without the option records zero federation links in the receipt; it
+does not establish a causal connection between the hubs. Omitting `--json`
+prints the same verified span, trace and link counts with the receipt path.
 
 ## Prerequisites
 
@@ -218,6 +250,13 @@ following applies:
   collector rejects the batch, or Core reports a short export;
   or
 - the receipt target exists, becomes occupied, or cannot be persisted.
+
+The receipt writer validates semantic evidence before creating a file. Schema
+versions must be supported integers; booleans and floating-point equivalents
+are refused. Hub identifiers must be non-blank strings, unique and sorted.
+Counts, sequence ranges, timestamps and the collector traces endpoint must
+agree. The reader applies the same invariants and verifies the canonical
+SHA-256. Legacy schema-one receipts imply the diagnostic attribute profile.
 
 The offline phase returns non-zero and publishes no verdict when the receipt or
 capture is unsafe, malformed, mismatched, duplicate-attributed, unresolved,

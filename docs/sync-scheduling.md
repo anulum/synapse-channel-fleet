@@ -127,3 +127,30 @@ Version-1 Fleet JSON supplies `interval` and `limit` per peer; see
 applies one `--interval` and page `--limit` to every listed peer, but it now
 passes through one deprecation-warning compatibility converter and cannot be
 mixed with `--config`.
+
+## Orderly stop
+
+On POSIX, SIGINT and SIGTERM request an orderly stop. In a Windows console,
+Ctrl+C and Ctrl+Break request the same drain boundary. The daemon finishes its
+current bounded cycle, writes the resulting snapshot and releases its writer
+lease. A stop received during idle polling or failure backoff wakes that wait.
+Peer connectivity failures remain visible in status even when the daemon exits
+normally with code `0`.
+
+An operator or dashboard must wait for the process to exit before starting a
+replacement writer. A stop request alone does not prove that the writer has
+released its state directory. Forced process termination follows a separate
+recovery path: the replacement must reacquire the lease and verify/replay the
+durable journal before synchronising again.
+
+
+## Diagnostic failure output
+
+`doctor --json` reports an unavailable peer with `error: "Peer probe failed."`
+and a `peer unreachable` warning. TLS failures retain the `tls probe failed`
+finding and its `system-CA` label when the default trust store is used.
+Unavailable forward-backlog probes report `forward backlog unavailable`;
+corrupt mirrors report `local mirror corrupt`. These findings do not include
+caught exception names, operating-system messages or reflected peer text.
+The JSON report remains suitable for dashboard consumption, while the command
+returns exit code 1 whenever the deployment is unhealthy.

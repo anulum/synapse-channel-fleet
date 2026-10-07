@@ -28,11 +28,29 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ruff format --check src tests tools",
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
+        "mypy --strict tests/test_journal_retention_plan_platforms.py",
+        "python -m pytest -q tests/test_journal_retention_plan_platforms.py",
+        "mypy --strict tests/test_journal_checkpoint_platforms.py "
+        "tests/checkpoint_permission_support.py",
+        "python -m pytest -q tests/test_journal_checkpoint_platforms.py",
+        "mypy --strict tests/test_safe_input_name_platforms.py",
+        "python -m pytest -q tests/test_safe_input_name_platforms.py",
+        'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage"',
         "mypy --strict tests/test_proxy_deployment.py",
         "mypy --strict tests/test_licence_portable_inputs.py",
         "python -m pytest -q tests/test_licence_portable_inputs.py",
         "mypy --strict tests/test_cli_without_posix_locks.py",
         "python -m pytest -q tests/test_cli_without_posix_locks.py",
+        "python -m pytest -q tests/test_otel_receipt_pressure_platforms.py",
+        "python -m pytest -q tests/test_otel_receipt_platforms.py",
+        "tests/receipt_sharing_support.py",
+        "tests/lock_lifecycle_support.py",
+        "tests/maintenance_live_support.py",
+        (
+            "python -m pytest -q tests/test_maintenance_preview_platforms.py "
+            "tests/test_maintenance_live_platforms.py"
+        ),
+        "python -m pytest -q tests/test_journal_lock_platforms.py",
         (
             "mypy --strict tests/spend_owner_support.py tests/test_spend_client.py "
             "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py"

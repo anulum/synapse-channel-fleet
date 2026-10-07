@@ -28,10 +28,12 @@ from synapse_fleet.journal_atomic import (
     durable_unlink_at,
     ensure_owner_directory,
     ensure_owner_subdirectory,
+    open_owner_directory_nofollow,
     open_owner_subdirectory_nofollow,
 )
 from synapse_fleet.journal_checkpoint import CheckpointPeer, JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_retention_plan import (
     MAX_PRUNE_PLAN_FILENAMES,
     PRUNE_PLAN_FILE_NAME,
@@ -128,8 +130,8 @@ def _regular_file_exists(path: Path, *, label: str) -> bool:
         mode = path.lstat().st_mode
     except FileNotFoundError:
         return False
-    except OSError as exc:
-        raise JournalIntegrityError(f"{label} metadata is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"{label} metadata is unreadable") from None
     if not stat.S_ISREG(mode):
         raise JournalIntegrityError(f"{label} is not a regular file")
     return True
@@ -138,11 +140,11 @@ def _regular_file_exists(path: Path, *, label: str) -> bool:
 def _regular_file_exists_at(directory_descriptor: int, name: str, *, label: str) -> bool:
     """Check one regular leaf beneath a held directory without following links."""
     try:
-        mode = os.stat(name, dir_fd=directory_descriptor, follow_symlinks=False).st_mode
+        mode = stat_at(directory_descriptor, name).st_mode
     except FileNotFoundError:
         return False
-    except OSError as exc:
-        raise JournalIntegrityError(f"{label} metadata is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"{label} metadata is unreadable") from None
     if not stat.S_ISREG(mode):
         raise JournalIntegrityError(f"{label} is not a regular file")
     return True
@@ -157,7 +159,6 @@ def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
         raise AssertionError("required peer-journal directory was not opened")
     segment_root_descriptor = -1
     segment_descriptor = -1
-    quarantine_descriptor = -1
     try:
         opened_root = open_owner_subdirectory_nofollow(
             journal_descriptor, "segments", label="journal segment root", missing_ok=True
@@ -174,6 +175,24 @@ def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
         if opened_segment is None:
             return False
         segment_descriptor = opened_segment
+        return _recover_prune_directory_at(segment_descriptor, peer_id)
+    finally:
+        if segment_descriptor >= 0:
+            os.close(segment_descriptor)
+        if segment_root_descriptor >= 0:
+            os.close(segment_root_descriptor)
+        os.close(journal_descriptor)
+
+
+def _recover_prune_directory_at(segment_descriptor: int, peer_id: str) -> bool:
+    """Recover a plan beneath one held peer directory without owning its handle.
+
+    Both the leased root traversal and native standalone entrypoint use this
+    same digest-bound transaction. Quarantine handles belong to this function;
+    the caller retains ownership of the supplied peer-directory descriptor.
+    """
+    quarantine_descriptor = -1
+    try:
         plan = load_prune_plan_at(segment_descriptor)
         opened_quarantine = open_owner_subdirectory_nofollow(
             segment_descriptor,
@@ -194,17 +213,12 @@ def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
         quarantined: set[str] = set()
         if quarantine_descriptor >= 0:
             try:
-                with os.scandir(quarantine_descriptor) as entries:
-                    for entry in entries:
-                        quarantined.add(entry.name)
-                        if len(quarantined) > MAX_PRUNE_PLAN_FILENAMES:
-                            raise JournalIntegrityError(
-                                "journal prune quarantine exceeds plan bound"
-                            )
-            except OSError as exc:
-                raise JournalIntegrityError(
-                    f"journal prune quarantine is unreadable: {exc}"
-                ) from exc
+                for name in names_at(quarantine_descriptor):
+                    quarantined.add(name)
+                    if len(quarantined) > MAX_PRUNE_PLAN_FILENAMES:
+                        raise JournalIntegrityError("journal prune quarantine exceeds plan bound")
+            except OSError:
+                raise JournalIntegrityError("journal prune quarantine is unreadable") from None
             extras = quarantined - set(plan.filenames)
             if extras:
                 raise JournalIntegrityError(
@@ -265,11 +279,6 @@ def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
     finally:
         if quarantine_descriptor >= 0:
             os.close(quarantine_descriptor)
-        if segment_descriptor >= 0:
-            os.close(segment_descriptor)
-        if segment_root_descriptor >= 0:
-            os.close(segment_root_descriptor)
-        os.close(journal_descriptor)
 
 
 def _quarantine_entries(path: Path, plan: PrunePlan) -> set[str]:
@@ -278,8 +287,8 @@ def _quarantine_entries(path: Path, plan: PrunePlan) -> set[str]:
         metadata = path.lstat()
     except FileNotFoundError:
         return set()
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal prune quarantine is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError("journal prune quarantine is unreadable") from None
     if not stat.S_ISDIR(metadata.st_mode):
         raise JournalIntegrityError("journal prune quarantine is not a directory")
     mode = stat.S_IMODE(metadata.st_mode)
@@ -287,8 +296,8 @@ def _quarantine_entries(path: Path, plan: PrunePlan) -> set[str]:
         raise JournalIntegrityError(f"journal prune quarantine mode must be 0700, got {mode:04o}")
     try:
         entries = list(path.iterdir())
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal prune quarantine is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError("journal prune quarantine is unreadable") from None
     names = {entry.name for entry in entries}
     extras = names - set(plan.filenames)
     if extras:
@@ -306,8 +315,19 @@ def recover_prune(segment_dir: Path, peer_id: str) -> bool:
     Returns ``True`` when a plan was rolled back or completed. With the source
     manifest current, every quarantined file is restored. With the target
     manifest current, quarantined files are deleted. Any third state fails
-    closed without guessing.
+    closed without guessing. Native standalone recovery retains the peer
+    directory and uses the same descriptor-relative transaction as a lease.
     """
+    if os.name == "nt":
+        descriptor = open_owner_directory_nofollow(
+            segment_dir, label=f"segment directory for {peer_id!r}", missing_ok=True
+        )
+        if descriptor is None:
+            return False
+        try:
+            return _recover_prune_directory_at(descriptor, peer_id)
+        finally:
+            os.close(descriptor)
     plan = load_prune_plan(segment_dir)
     quarantine = prune_quarantine_path(segment_dir)
     if plan is None:
@@ -315,8 +335,8 @@ def recover_prune(segment_dir: Path, peer_id: str) -> bool:
             quarantine.lstat()
         except FileNotFoundError:
             return False
-        except OSError as exc:
-            raise JournalIntegrityError(f"journal prune quarantine is unreadable: {exc}") from exc
+        except OSError:
+            raise JournalIntegrityError("journal prune quarantine is unreadable") from None
         raise JournalIntegrityError(f"orphaned journal prune quarantine for {peer_id!r}")
     if plan.peer_id != peer_id:
         raise JournalIntegrityError("journal prune plan peer does not match its directory")
@@ -543,7 +563,7 @@ def prune_before_checkpoint(
             "journal prune peers are not covered by the checkpoint: " + ", ".join(uncovered)
         )
 
-    if journal.has_writer_lease:
+    if journal.has_writer_lease or os.name == "nt":
         with journal.checkpoint_root() as state_descriptor:
             reports = [
                 _prune_peer_at(state_descriptor, peer_id, checkpoint.peers[peer_id])

@@ -37,7 +37,9 @@ from synapse_fleet.forward_backlog import (
     ForwardBacklogProber,
     forward_backlog_warnings,
 )
+from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.peer_probe_failure import ProbeFailureKind, classify_probe_failure
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import read_status
 from synapse_fleet.wire_compatibility import (
@@ -104,6 +106,9 @@ class PeerDiagnosis:
         Human-readable findings that need operator attention.
     error : str | None
         Bounded failure reason when the peer probe failed.
+    failure_kind : ProbeFailureKind | None
+        Transport-metadata classification independent of the safe error text;
+        None when the peer probe succeeded.
     """
 
     peer_id: str
@@ -120,6 +125,7 @@ class PeerDiagnosis:
     forward_backlog_state: str | None = None
     warnings: tuple[str, ...] = ()
     error: str | None = None
+    failure_kind: ProbeFailureKind | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +209,7 @@ class DoctorReport:
                     "forward_backlog_state": p.forward_backlog_state,
                     "warnings": list(p.warnings),
                     "error": p.error,
+                    "failure_kind": p.failure_kind,
                 }
                 for p in self.peers
             ],
@@ -376,7 +383,8 @@ async def diagnose(
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("doctor clock must be finite")
-    journal = PeerJournal(state_dir)
+    journal = PeerJournal(state_dir, create=False)
+    configured_links = tuple(links)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""
 
@@ -403,35 +411,48 @@ async def diagnose(
             status_warnings.append("daemon status timestamp unavailable")
         if snapshot.get("local_id") != local_id:
             status_warnings.append("daemon status local_id disagrees with diagnosis")
-    if not links:
+    if not configured_links:
         status_warnings.append("no peers configured for diagnosis")
     recorded_wire = recorded_wire_compatibilities(snapshot)
 
+    local_mirrors: dict[str, JournalReport] | None
+    try:
+        local_mirrors = journal.inspect_readonly_many(
+            tuple(link.peer_id for link in configured_links)
+        )
+    except JournalIntegrityError:
+        local_mirrors = None
+
     diagnoses: list[PeerDiagnosis] = []
-    for link in links:
+    for link in configured_links:
         warnings: list[str] = []
         error: str | None = None
+        failure_kind: ProbeFailureKind | None = None
 
         cursor = 0
-        journal_ok = True
-        try:
-            cursor = journal.cursor(link.peer_id)
-            journal.read_events(link.peer_id)
-        except JournalIntegrityError as exc:
-            journal_ok = False
-            warnings.append(f"local mirror corrupt: {exc}")
+        local_mirror = None if local_mirrors is None else local_mirrors[link.peer_id]
+        journal_ok = local_mirror is not None and local_mirror.healthy
+        if local_mirror is not None:
+            cursor = local_mirror.cursor or 0
+        if not journal_ok:
+            warnings.append("local mirror corrupt")
 
         reachable = False
         rtt_ms: float | None = None
         pending: int | None = None
         clock_skew_seconds: float | None = None
         wire_compatibility = recorded_wire.get(link.peer_id)
-        fetch = fetcher_factory(link)
         started = monotonic()
         try:
+            fetch = fetcher_factory(link)
             events = list(await fetch(cursor))
         except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"[:200]
+            failure_kind = classify_probe_failure(exc)
+            error = (
+                "Peer authentication failed."
+                if failure_kind == "authentication"
+                else "Peer probe failed."
+            )
             warnings.append("peer unreachable")
         else:
             reachable = True
@@ -459,8 +480,8 @@ async def diagnose(
         if parsed.scheme == "wss" and parsed.hostname:
             try:
                 tls_not_after = await prober(parsed.hostname, parsed.port or 443)
-            except Exception as exc:
-                warnings.append(f"{probe_label}tls probe failed: {type(exc).__name__}: {exc}"[:160])
+            except Exception:
+                warnings.append(f"{probe_label}tls probe failed")
             else:
                 if tls_not_after is not None:
                     days_left = (tls_not_after - now) / 86400.0
@@ -477,9 +498,9 @@ async def diagnose(
         if backlog_prober is not None:
             try:
                 forward_backlog = await backlog_prober()
-            except Exception as exc:
+            except Exception:
                 forward_backlog_state = "failed"
-                warnings.append(f"forward backlog unavailable: {exc}"[:200])
+                warnings.append("forward backlog unavailable")
             else:
                 if forward_backlog is None:
                     forward_backlog_state = "not-reported"
@@ -518,6 +539,7 @@ async def diagnose(
                 forward_backlog_state=forward_backlog_state,
                 warnings=tuple(warnings),
                 error=error,
+                failure_kind=failure_kind,
             )
         )
 

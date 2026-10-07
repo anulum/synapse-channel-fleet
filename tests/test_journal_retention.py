@@ -74,16 +74,16 @@ from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.journal_retention import prune_before_checkpoint
 prune_before_checkpoint(PeerJournal(sys.argv[1]))
 """
-    # strace delivers a real fatal signal before the second quarantine rename;
-    # it does not replace a syscall result or any production function.
+    # The plan commit precedes both quarantine renames on verified descriptors.
+    # Kill before the second quarantine move, without replacing a syscall result.
     process = subprocess.Popen(  # nosec B603
         [
             "strace",
             "-qq",
             "-e",
-            "trace=rename",
+            "trace=renameat",
             "-e",
-            "inject=rename:signal=SIGKILL:when=2",
+            "inject=renameat:signal=SIGKILL:when=3",
             sys.executable,
             "-c",
             child,
@@ -129,7 +129,7 @@ if sys.argv[2] == "leased":
 else:
     prune_before_checkpoint(journal)
 """
-    syscall = "unlinkat" if leased else "unlink"
+    syscall = "unlinkat"
     process = subprocess.Popen(
         [
             "strace",
@@ -289,6 +289,7 @@ finally:
 
 
 def test_prune_requires_a_verified_checkpoint(tmp_path: Path) -> None:
+    """Refuse segment deletion until a verified checkpoint covers the retained history."""
     journal = PeerJournal(
         tmp_path / "state",
         policy=JournalPolicy(segment_max_bytes=1, segment_max_events=1),
@@ -300,6 +301,7 @@ def test_prune_requires_a_verified_checkpoint(tmp_path: Path) -> None:
 
 
 def test_prune_removes_only_checkpoint_prefix_and_append_uses_compact_base(tmp_path: Path) -> None:
+    """Prune only covered segments and preserve suffix replay and subsequent appends."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     journal.append_events("hub-b", [_event(3)])
     before = segment_paths(state)
@@ -354,7 +356,7 @@ with journal.writer_lock("maintenance"):
         prune_before_checkpoint(journal)
     except JournalIntegrityError as exc:
         assert "cannot persist" in str(exc), str(exc)
-        assert "Permission denied" in str(exc), str(exc)
+        assert "Permission denied" not in str(exc), str(exc)
         print(exc)
     else:
         raise AssertionError("manifest creation unexpectedly succeeded")
@@ -392,7 +394,8 @@ with journal.writer_lock("maintenance"):
         stdout, stderr = process.communicate(timeout=15)
         assert process.returncode == 0, stderr
         assert not stderr, stderr
-        assert "Permission denied" in stdout
+        assert "cannot persist segment manifest" in stdout
+        assert "Permission denied" not in stdout
         assert "DELAYED" in trace.read_text()
     finally:
         peer_segments.chmod(0o700)
@@ -625,6 +628,7 @@ with journal.writer_lock("maintenance"):
 
 
 def test_leased_recovery_finishes_real_committed_prune_transaction(tmp_path: Path) -> None:
+    """Finish cleanup when the committed manifest already excludes quarantined segments."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     target, removed = journal.segment_state("hub-b").manifest.prune_through(
         checkpoint.peers["hub-b"].sealed_chain_sha256
@@ -658,6 +662,7 @@ def test_descriptor_recovery_accepts_absent_peer_or_segment_root(tmp_path: Path)
 
 
 def test_leased_recovery_finishes_partly_cleaned_committed_prune(tmp_path: Path) -> None:
+    """Resume committed cleanup after an earlier worker removed only some held segments."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     target, removed = journal.segment_state("hub-b").manifest.prune_through(
         checkpoint.peers["hub-b"].sealed_chain_sha256
@@ -677,6 +682,7 @@ def test_leased_recovery_finishes_partly_cleaned_committed_prune(tmp_path: Path)
 
 
 def test_leased_recovery_rolls_back_plan_before_quarantine(tmp_path: Path) -> None:
+    """Recover the source history from an intent written before quarantine creation."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
     with journal.writer_lock("recovery"):
@@ -685,6 +691,7 @@ def test_leased_recovery_rolls_back_plan_before_quarantine(tmp_path: Path) -> No
 
 
 def test_leased_recovery_refuses_quarantine_above_real_entry_bound(tmp_path: Path) -> None:
+    """Refuse an oversized quarantine while retaining its transaction evidence."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
     quarantine = prune_quarantine_path(peer_segments)
@@ -714,6 +721,7 @@ def test_leased_recovery_refuses_quarantine_above_real_entry_bound(tmp_path: Pat
 def test_leased_recovery_refuses_real_corrupt_transaction(
     tmp_path: Path, corruption: str, message: str
 ) -> None:
+    """Reject inconsistent prune transactions without silently consuming their evidence."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     target, _removed = journal.segment_state("hub-b").manifest.prune_through(
         checkpoint.peers["hub-b"].sealed_chain_sha256
@@ -835,6 +843,7 @@ with journal.writer_lock("prune"):
 
 @pytest.mark.parametrize("leased", [False, True])
 def test_prune_batches_a_large_checkpoint_prefix(tmp_path: Path, leased: bool) -> None:
+    """Prune a prefix larger than one transaction while preserving restart and append state."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     peer_segments = segment_dir(state)
@@ -884,6 +893,7 @@ def test_prune_batches_a_large_checkpoint_prefix(tmp_path: Path, leased: bool) -
 
 
 def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path: Path) -> None:
+    """Retain opaque future event payloads in the checkpoint after segment deletion."""
     state = tmp_path / "state"
     journal = PeerJournal(
         state,
@@ -908,6 +918,7 @@ def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path: P
 
 
 def test_prune_refuses_corrupt_checkpoint_and_uncovered_peer(tmp_path: Path) -> None:
+    """Reject uncovered peers and checksum-invalid checkpoints before pruning."""
     state, journal, _checkpoint = _segmented_journal(tmp_path)
     with pytest.raises(JournalIntegrityError, match="not covered"):
         prune_before_checkpoint(journal, ["hub-c"])
@@ -920,6 +931,7 @@ def test_prune_refuses_corrupt_checkpoint_and_uncovered_peer(tmp_path: Path) -> 
 
 
 def test_sigkill_during_prune_rolls_quarantined_segments_back(tmp_path: Path) -> None:
+    """Restore source segments and checkpoint replay after a worker dies during quarantine."""
     state, journal, checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
     assert recover_prune(peer_segments, "hub-b") is True
@@ -1006,7 +1018,7 @@ try:
             recover_prune(Path(sys.argv[1]) / "journal/segments/hub-b", "hub-b")
     except JournalIntegrityError as exc:
         assert "cannot remove pruned segment" in str(exc), str(exc)
-        assert "Permission denied" in str(exc), str(exc)
+        assert "Permission denied" not in str(exc), str(exc)
         print(exc)
     else:
         raise AssertionError("kernel-denied unlink succeeded")
@@ -1021,7 +1033,8 @@ finally:
         check=False,
     )
     assert denied.returncode == 0, denied.stderr
-    assert "Permission denied" in denied.stdout
+    assert "cannot remove pruned segment" in denied.stdout
+    assert "Permission denied" not in denied.stdout
     assert {entry.name: entry.read_bytes() for entry in quarantine.iterdir()} == before
     assert prune_plan_path(peer_segments).read_bytes() == plan
     with journal.writer_lock("permitted-recovery"):
@@ -1032,6 +1045,7 @@ finally:
 
 
 def test_orphaned_quarantine_fails_closed(tmp_path: Path) -> None:
+    """Reject quarantine data lacking a corresponding prune intent."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     peer_segments = segment_dir(state)
@@ -1114,6 +1128,7 @@ def test_orphaned_quarantine_metadata_failure_is_bounded(tmp_path: Path) -> None
 
 
 def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path: Path) -> None:
+    """Roll back an uncommitted intent without changing checkpoint-covered history."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
 
@@ -1135,6 +1150,7 @@ def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path:
     ],
 )
 def test_source_transaction_corruption_fails_closed(tmp_path: Path, fault: str, match: str) -> None:
+    """Refuse corrupt source-side transactions instead of guessing a recovery state."""
     state, _journal, _checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
     quarantine = prune_quarantine_path(peer_segments)
@@ -1189,6 +1205,7 @@ def test_target_transaction_refuses_a_removed_file_outside_quarantine(
 
 
 def test_recovery_refuses_manifest_outside_source_and_target_states(tmp_path: Path) -> None:
+    """Reject a manifest matching neither admitted side of the prune transaction."""
     state, _journal, _checkpoint = _leave_source_transaction(tmp_path)
     peer_segments = segment_dir(state)
     source, _raw = read_manifest(peer_segments, "hub-b")

@@ -5,14 +5,19 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for atomic journal metadata storage
-"""Real file modes, replacements, renames, removals, and injected failures."""
+"""Atomic metadata behavior and owning filesystem custody contracts."""
+
+from __future__ import annotations
 
 import os
 import stat
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
+from journal_kernel_support import kernel_refusal
+from journal_owner_support import foreign_owner_refusal
+from journal_process_support import run_delayed_operation
 from synapse_fleet import journal_atomic
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -20,9 +25,12 @@ from synapse_fleet.journal_atomic import (
     durable_rename,
     durable_rename_at,
     durable_rmdir,
+    durable_rmdir_at,
     durable_unlink,
+    durable_unlink_at,
     ensure_owner_directory,
     ensure_owner_subdirectory,
+    open_owner_directory_nofollow,
     open_owner_subdirectory_nofollow,
     seal_read_only,
     seal_read_only_at,
@@ -30,7 +38,79 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_codec import JournalIntegrityError
 
 
-def test_atomic_replace_is_owner_only_and_leaves_no_temporary(tmp_path):
+@pytest.mark.parametrize("kind", ["nul", "nested"])
+@pytest.mark.parametrize(
+    "operation", ["replace", "rename_source", "rename_target", "unlink", "rmdir", "seal"]
+)
+def test_public_atomic_mutations_refuse_invalid_leaves_and_preserve_recovery(
+    tmp_path: Path, kind: str, operation: str
+) -> None:
+    """Keep held-directory mutations bounded before publishing or removing data.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Fresh disposable directory containing independently retained leaves.
+    kind : str
+        Actual NUL-bearing name or existing nested path.
+    operation : str
+        Public atomic persistence, rename, removal, or sealing operation.
+    """
+    root = tmp_path / "atomic-name-boundary"
+    ensure_owner_directory(root, label="journal directory")
+    nested = root / "child"
+    ensure_owner_directory(nested, label="nested directory")
+    source = root / "source.dat"
+    target = root / "target.dat"
+    child = nested / "source.dat"
+    atomic_replace_bytes(source, b"source", label="source")
+    atomic_replace_bytes(target, b"target", label="target")
+    atomic_replace_bytes(child, b"nested", label="child")
+    name = "PRIVATE_NUL\x00.dat" if kind == "nul" else "child/source.dat"
+    parent = open_owner_directory_nofollow(root, label="journal directory")
+    assert parent is not None
+    before = source.stat()
+    action = {
+        "replace": "persist",
+        "rename_source": "rename",
+        "rename_target": "rename",
+        "unlink": "remove",
+        "rmdir": "remove",
+        "seal": "seal",
+    }[operation]
+    try:
+        with pytest.raises(JournalIntegrityError, match=f"^cannot {action} metadata$"):
+            if operation == "replace":
+                atomic_replace_bytes_at(parent, name, b"must-not-publish", label="metadata")
+            elif operation == "rename_source":
+                durable_rename_at(parent, name, parent, target.name, label="metadata")
+            elif operation == "rename_target":
+                durable_rename_at(parent, source.name, parent, name, label="metadata")
+            elif operation == "unlink":
+                durable_unlink_at(parent, name, label="metadata")
+            elif operation == "rmdir":
+                durable_rmdir_at(parent, name, label="metadata")
+            else:
+                seal_read_only_at(parent, name, label="metadata")
+        after = source.stat()
+        assert (after.st_dev, after.st_ino, after.st_mode, after.st_size) == (
+            before.st_dev,
+            before.st_ino,
+            before.st_mode,
+            before.st_size,
+        )
+        assert source.read_bytes() == b"source"
+        assert target.read_bytes() == b"target"
+        assert child.read_bytes() == b"nested"
+        assert sorted(path.name for path in root.iterdir()) == ["child", source.name, target.name]
+        atomic_replace_bytes_at(parent, target.name, b"recovered", label="metadata")
+        assert target.read_bytes() == b"recovered"
+    finally:
+        os.close(parent)
+
+
+def test_atomic_replace_is_owner_only_and_leaves_no_temporary(tmp_path: Path) -> None:
+    """Publish exact owner-only bytes and remove every completed temporary."""
     path = tmp_path / "manifest.json"
     path.write_bytes(b"old")
 
@@ -41,7 +121,8 @@ def test_atomic_replace_is_owner_only_and_leaves_no_temporary(tmp_path):
     assert list(tmp_path.glob(".manifest.json.*.tmp")) == []
 
 
-def test_directory_preparation_creates_owner_only_layout(tmp_path):
+def test_directory_preparation_creates_owner_only_layout(tmp_path: Path) -> None:
+    """Repeated preparation preserves a private final directory."""
     path = tmp_path / "segments" / "hub-b"
 
     ensure_owner_directory(path, label="segment directory")
@@ -50,7 +131,8 @@ def test_directory_preparation_creates_owner_only_layout(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o700
 
 
-def test_directory_preparation_refuses_redirected_components(tmp_path):
+def test_directory_preparation_refuses_redirected_components(tmp_path: Path) -> None:
+    """Reject a linked final directory without changing the target mode or contents."""
     target = tmp_path / "redirect-target"
     target.mkdir(mode=0o755)
     target.chmod(0o755)
@@ -64,7 +146,8 @@ def test_directory_preparation_refuses_redirected_components(tmp_path):
     assert list(target.iterdir()) == []
 
 
-def test_directory_preparation_refuses_redirected_parent(tmp_path):
+def test_directory_preparation_refuses_redirected_parent(tmp_path: Path) -> None:
+    """Reject a linked ancestor without creating a child in its target."""
     target = tmp_path / "redirect-target"
     target.mkdir(mode=0o755)
     redirected = tmp_path / "state"
@@ -76,19 +159,27 @@ def test_directory_preparation_refuses_redirected_parent(tmp_path):
     assert not (target / "journal").exists()
 
 
-def test_directory_preparation_refuses_anchor_and_missing_secure_primitives(tmp_path, monkeypatch):
-    with pytest.raises(JournalIntegrityError, match="filesystem anchor"):
-        ensure_owner_directory(tmp_path.anchor, label="Fleet state directory")
+def test_directory_preparation_refuses_anchor_and_missing_secure_primitives(tmp_path: Path) -> None:
+    """Refuse an actual anchor and a kernel profile denying secure directory traversal."""
+    anchor = Path(tmp_path.anchor)
+    before = anchor.stat().st_mode
+    with pytest.raises(JournalIntegrityError, match="^cannot prepare Fleet state directory$"):
+        ensure_owner_directory(anchor, label="Fleet state directory")
+    assert anchor.stat().st_mode == before
+    outcome = kernel_refusal(tmp_path / "state", "secure-ensure")
+    assert outcome["refusal"] == "cannot prepare peer-journal directory"
+    assert not (tmp_path / "state").exists()
+    ensure_owner_directory(tmp_path / "state", label="peer-journal directory")
+    assert stat.S_IMODE((tmp_path / "state").stat().st_mode) == 0o700
 
-    monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
-    with pytest.raises(JournalIntegrityError, match="secure directory traversal"):
-        ensure_owner_directory(tmp_path / "state", label="Fleet state directory")
 
-
-def test_owner_directory_open_distinguishes_anchor_missing_and_non_directory(tmp_path, monkeypatch):
-    with pytest.raises(JournalIntegrityError, match="filesystem anchor"):
+def test_owner_directory_open_distinguishes_anchor_missing_and_non_directory(
+    tmp_path: Path,
+) -> None:
+    """Reject an actual regular object without consuming or modifying its bytes."""
+    with pytest.raises(JournalIntegrityError, match="^cannot open Fleet state directory$"):
         journal_atomic.open_owner_directory_nofollow(
-            tmp_path.anchor,
+            Path(tmp_path.anchor),
             label="Fleet state directory",
         )
 
@@ -99,17 +190,17 @@ def test_owner_directory_open_distinguishes_anchor_missing_and_non_directory(tmp
         )
 
     target = tmp_path / "state"
-    target.mkdir(mode=0o700)
-    metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=os.geteuid())
-    monkeypatch.setattr(journal_atomic.os, "fstat", lambda _descriptor: metadata)
-    with pytest.raises(JournalIntegrityError, match="path component is not a directory"):
-        journal_atomic.open_owner_directory_nofollow(
-            target,
-            label="Fleet state directory",
-        )
+    target.write_bytes(b"protected object")
+    with pytest.raises(
+        JournalIntegrityError,
+        match="^cannot open Fleet state directory: path component is not a directory$",
+    ):
+        journal_atomic.open_owner_directory_nofollow(target, label="Fleet state directory")
+    assert target.read_bytes() == b"protected object"
 
 
-def test_owner_subdirectory_open_validates_relative_child(tmp_path, monkeypatch):
+def test_owner_subdirectory_open_validates_relative_child(tmp_path: Path) -> None:
+    """Validate relative names, absence, actual modes and a real non-directory child."""
     child = tmp_path / "child"
     child.mkdir(mode=0o700)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
@@ -137,7 +228,7 @@ def test_owner_subdirectory_open_validates_relative_child(tmp_path, monkeypatch)
                 "missing",
                 label="child directory",
             )
-        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+        with pytest.raises(JournalIntegrityError, match="^cannot open child directory$"):
             open_owner_subdirectory_nofollow(
                 parent_descriptor,
                 "nested/child",
@@ -153,94 +244,133 @@ def test_owner_subdirectory_open_validates_relative_child(tmp_path, monkeypatch)
             )
 
         child.chmod(0o700)
-        metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o700, st_uid=os.geteuid())
-        monkeypatch.setattr(journal_atomic.os, "fstat", lambda _descriptor: metadata)
-        with pytest.raises(JournalIntegrityError, match="not a directory"):
-            open_owner_subdirectory_nofollow(
-                parent_descriptor,
-                child.name,
-                label="child directory",
-            )
+        child.rmdir()
+        child.write_bytes(b"protected child")
+        with pytest.raises(
+            JournalIntegrityError,
+            match="^cannot open child directory: path component is not a directory$",
+        ):
+            open_owner_subdirectory_nofollow(parent_descriptor, child.name, label="child directory")
+        assert child.read_bytes() == b"protected child"
+
     finally:
         os.close(parent_descriptor)
 
 
-def test_owner_subdirectory_open_fails_closed_without_secure_capability(tmp_path, monkeypatch):
-    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
-    try:
-        with pytest.raises(JournalIntegrityError, match="secure directory traversal"):
-            open_owner_subdirectory_nofollow(
-                parent_descriptor,
-                "child",
-                label="child directory",
-            )
-    finally:
-        os.close(parent_descriptor)
-
-
-def test_owner_subdirectory_creation_handles_existing_race_and_maps_failure(
-    tmp_path,
-    monkeypatch,
-):
+def test_owner_subdirectory_open_fails_closed_without_secure_capability(tmp_path: Path) -> None:
+    """Reject an actual kernel-disabled no-follow directory open and recover without a fallback."""
     child = tmp_path / "child"
-    child.mkdir(mode=0o700)
-    parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    real_open = journal_atomic.open_owner_subdirectory_nofollow
-    calls = 0
-
-    def miss_once(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return None
-        return real_open(*args, **kwargs)
-
+    ensure_owner_directory(child, label="child directory")
+    atomic_replace_bytes(child / "sentinel", b"protected", label="sentinel")
+    outcome = kernel_refusal(child, "secure-subdirectory")
+    assert outcome["refusal"] == "cannot open child directory"
+    assert (child / "sentinel").read_bytes() == b"protected"
+    assert sorted(p.name for p in child.iterdir()) == ["sentinel"]
+    parent = journal_atomic.open_owner_directory_nofollow(tmp_path, label="parent directory")
+    assert parent is not None
     try:
-        with pytest.raises(JournalIntegrityError, match="relative leaf"):
-            ensure_owner_subdirectory(
-                parent_descriptor,
-                "nested/child",
-                label="child directory",
-            )
-        monkeypatch.setattr(journal_atomic, "open_owner_subdirectory_nofollow", miss_once)
-        descriptor = ensure_owner_subdirectory(
-            parent_descriptor,
-            child.name,
-            label="child directory",
-        )
-        os.close(descriptor)
-
-        monkeypatch.setattr(
-            journal_atomic,
-            "open_owner_subdirectory_nofollow",
-            lambda *_args, **_kwargs: None,
-        )
-        monkeypatch.setattr(
-            journal_atomic.os,
-            "mkdir",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("injected mkdir refusal")),
-        )
-        with pytest.raises(JournalIntegrityError, match="cannot prepare child directory"):
-            ensure_owner_subdirectory(
-                parent_descriptor,
-                "another",
-                label="child directory",
-            )
+        reopened = open_owner_subdirectory_nofollow(parent, child.name, label="child directory")
+        assert reopened is not None
+        os.close(reopened)
     finally:
-        os.close(parent_descriptor)
+        os.close(parent)
 
 
-def test_descriptor_relative_atomic_replace_and_rename_stay_bounded(tmp_path, monkeypatch):
-    tmp_path.chmod(0o700)
-    directory_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+@pytest.mark.parametrize("publication", ["directory", "symlink", "file"])
+def test_owner_subdirectory_creation_handles_existing_race_and_maps_failure(
+    tmp_path: Path, publication: str
+) -> None:
+    """Verify a real held-parent EEXIST race and a kernel-denied subsequent mkdir."""
+    parent = tmp_path / "state"
+    target = tmp_path / "protected"
+    ensure_owner_directory(parent, label="journal directory")
+    ensure_owner_directory(target, label="protected directory")
+    atomic_replace_bytes(target / "sentinel", b"protected", label="sentinel")
+    child = parent / "child"
+    worker = """
+import json, os, sys
+from pathlib import Path
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow, ensure_owner_subdirectory
+from synapse_fleet.journal_codec import JournalIntegrityError
+print(json.dumps({'pid': os.getpid(), 'parent_pid': os.getppid()}), flush=True)
+parent = open_owner_directory_nofollow(Path(sys.argv[1]), label='journal directory')
+assert parent is not None
+try:
     try:
-        atomic_replace_bytes_at(
-            directory_descriptor,
-            "manifest.json",
-            b"new\n",
-            label="manifest",
-        )
+        opened = ensure_owner_subdirectory(parent, 'child', label='child directory')
+    except JournalIntegrityError as exc:
+        assert sys.argv[2] != 'directory'
+        assert str(exc) == 'cannot open child directory: path component is not a directory'
+        print('refused', flush=True)
+    else:
+        os.close(opened)
+        assert sys.argv[2] == 'directory'
+        print('prepared', flush=True)
+finally:
+    os.close(parent)
+"""
+
+    def publish() -> None:
+        """Publish an actual competing filesystem generation at the held-parent boundary."""
+        if publication == "directory":
+            ensure_owner_directory(child, label="competing directory")
+        elif publication == "symlink":
+            child.symlink_to(target, target_is_directory=True)
+        else:
+            child.write_bytes(b"competing file")
+
+    output, trace = run_delayed_operation(
+        tmp_path,
+        worker=worker,
+        arguments=[str(parent), publication],
+        delay="mkdirat:delay_enter=3s:when=1",
+        observe=lambda calls: any(
+            '"child"' in line and "ENOENT" in line for line in calls.splitlines()
+        ),
+        compete=publish,
+        receipt_name="held-child-" + publication,
+    )
+    assert output.strip() == ("prepared" if publication == "directory" else "refused")
+    assert any(
+        line.startswith("mkdirat(") and '"child"' in line and "EEXIST" in line and "DELAYED" in line
+        for line in trace.splitlines()
+    )
+    assert (target / "sentinel").read_bytes() == b"protected"
+    assert sorted(p.name for p in target.iterdir()) == ["sentinel"]
+    assert stat.S_IMODE(target.stat().st_mode) == 0o700
+    if publication == "directory":
+        opened = journal_atomic.open_owner_directory_nofollow(child, label="child directory")
+        assert opened is not None
+        os.close(opened)
+        assert stat.S_IMODE(child.stat().st_mode) == 0o700
+    elif publication == "file":
+        assert child.read_bytes() == b"competing file"
+    else:
+        assert child.is_symlink()
+    outcome = kernel_refusal(parent / "another", "subdirectory")
+    assert outcome["refusal"] == "cannot prepare child directory"
+    assert not (parent / "another").exists()
+    held = journal_atomic.open_owner_directory_nofollow(parent, label="journal directory")
+    assert held is not None
+    try:
+        with pytest.raises(JournalIntegrityError, match="^cannot open child directory$"):
+            ensure_owner_subdirectory(held, "nested/child", label="child directory")
+        recovered = ensure_owner_subdirectory(held, "another", label="child directory")
+        os.close(recovered)
+        assert (parent / "another").is_dir()
+    finally:
+        os.close(held)
+
+
+def test_descriptor_relative_atomic_replace_and_rename_stay_bounded(tmp_path: Path) -> None:
+    """Keep the published source and occupied destination when the actual kernel rejects rename."""
+    ensure_owner_directory(tmp_path, label="journal directory")
+    directory_descriptor = journal_atomic.open_owner_directory_nofollow(
+        tmp_path, label="journal directory"
+    )
+    assert directory_descriptor is not None
+    try:
+        atomic_replace_bytes_at(directory_descriptor, "manifest.json", b"new\n", label="manifest")
         durable_rename_at(
             directory_descriptor,
             "manifest.json",
@@ -249,136 +379,144 @@ def test_descriptor_relative_atomic_replace_and_rename_stay_bounded(tmp_path, mo
             label="manifest",
         )
         assert (tmp_path / "renamed.json").read_bytes() == b"new\n"
-
-        monkeypatch.setattr(
-            journal_atomic,
-            "_replace",
-            lambda *_args: (_ for _ in ()).throw(OSError("injected rename refusal")),
-        )
-        with pytest.raises(JournalIntegrityError, match="cannot rename manifest"):
+        child = ensure_owner_subdirectory(directory_descriptor, "occupied", label="directory")
+        try:
+            atomic_replace_bytes_at(child, "sentinel", b"protected", label="sentinel")
+        finally:
+            os.close(child)
+        with pytest.raises(JournalIntegrityError, match="^cannot rename manifest$"):
             durable_rename_at(
                 directory_descriptor,
                 "renamed.json",
                 directory_descriptor,
-                "other.json",
+                "occupied",
                 label="manifest",
             )
+        assert (tmp_path / "renamed.json").read_bytes() == b"new\n"
+        assert (tmp_path / "occupied/sentinel").read_bytes() == b"protected"
+        durable_rename_at(
+            directory_descriptor,
+            "renamed.json",
+            directory_descriptor,
+            "recovered.json",
+            label="manifest",
+        )
+        assert (tmp_path / "recovered.json").read_bytes() == b"new\n"
     finally:
         os.close(directory_descriptor)
 
 
-def test_descriptor_relative_seal_validates_capability_type_link_and_owner(
-    tmp_path,
-    monkeypatch,
-):
+def test_descriptor_relative_seal_validates_capability_type_link_and_owner(tmp_path: Path) -> None:
+    """Refuse actual kernel-disabled opens, wrong types, hard links and a genuine foreign UID."""
     tmp_path.chmod(0o700)
     path = tmp_path / "segment.jsonl"
     path.write_bytes(b"event\n")
-    directory_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    directory_descriptor = journal_atomic.open_owner_directory_nofollow(tmp_path, label="directory")
+    assert directory_descriptor is not None
     try:
-        with monkeypatch.context() as patch:
-            patch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
-            with pytest.raises(JournalIntegrityError, match="secure segment sealing"):
-                seal_read_only_at(directory_descriptor, path.name, label="segment")
-
+        outcome = kernel_refusal(path, "secure-seal")
+        assert outcome["refusal"] == "cannot seal segment"
+        assert path.read_bytes() == b"event\n"
         path.unlink()
-        os.mkdir(path)
-        with pytest.raises(JournalIntegrityError, match="regular file"):
+        path.mkdir(mode=0o700)
+        with pytest.raises(JournalIntegrityError, match="^cannot seal segment$"):
             seal_read_only_at(directory_descriptor, path.name, label="segment")
         path.rmdir()
-
         path.write_bytes(b"event\n")
         link = tmp_path / "linked.jsonl"
         os.link(path, link)
-        with pytest.raises(JournalIntegrityError, match="exactly one link"):
+        with pytest.raises(JournalIntegrityError, match="^cannot seal segment$"):
             seal_read_only_at(directory_descriptor, path.name, label="segment")
+        assert path.read_bytes() == link.read_bytes() == b"event\n"
         link.unlink()
-
-        real_fstat = journal_atomic.os.fstat
-
-        def foreign_owner(descriptor):
-            metadata = real_fstat(descriptor)
-            return SimpleNamespace(
-                st_mode=metadata.st_mode,
-                st_nlink=metadata.st_nlink,
-                st_uid=os.geteuid() + 1,
-            )
-
-        with monkeypatch.context() as patch:
-            patch.setattr(journal_atomic.os, "fstat", foreign_owner)
-            with pytest.raises(JournalIntegrityError, match="not owned"):
-                seal_read_only_at(directory_descriptor, path.name, label="segment")
-
-        with monkeypatch.context() as patch:
-            patch.setattr(
-                journal_atomic,
-                "_sync_file",
-                lambda _descriptor: (_ for _ in ()).throw(OSError("injected fsync refusal")),
-            )
-            with pytest.raises(JournalIntegrityError, match="cannot seal segment"):
-                seal_read_only_at(directory_descriptor, path.name, label="segment")
+        ownership = foreign_owner_refusal("seal")
+        assert ownership["refusal"] == "cannot seal foreign segment"
+        assert ownership["original_metadata_preserved"] and ownership["public_recovery"]
+        flush = kernel_refusal(path, "seal")
+        assert flush["refusal"] == "cannot seal segment"
+        assert path.read_bytes() == b"event\n"
+        seal_read_only_at(directory_descriptor, path.name, label="segment")
+        assert stat.S_IMODE(path.stat().st_mode) == 0o400
     finally:
         os.close(directory_descriptor)
 
 
-@pytest.mark.parametrize(
-    ("metadata", "match"),
-    [
-        (SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=os.geteuid()), "not a directory"),
-        (SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid() + 1), "effective user"),
-    ],
-)
-def test_directory_preparation_validates_final_descriptor(tmp_path, monkeypatch, metadata, match):
-    target = tmp_path / "state"
-    target.mkdir()
-    monkeypatch.setattr(journal_atomic.os, "stat", lambda _descriptor: metadata)
+@pytest.mark.parametrize("object_kind", ["regular", "foreign-owner"])
+def test_directory_preparation_validates_final_descriptor(tmp_path: Path, object_kind: str) -> None:
+    """Preserve actual regular bytes and a real foreign directory's UID and mode."""
+    if object_kind == "regular":
+        target = tmp_path / "state"
+        target.write_bytes(b"protected")
+        with pytest.raises(JournalIntegrityError, match="^cannot prepare Fleet state directory$"):
+            ensure_owner_directory(target, label="Fleet state directory")
+        assert target.read_bytes() == b"protected"
+    else:
+        ownership = foreign_owner_refusal("prepare")
+        assert ownership["refusal"] == "cannot prepare foreign directory"
+        assert ownership["original_metadata_preserved"] and ownership["public_recovery"]
 
-    with pytest.raises(JournalIntegrityError, match=match):
-        ensure_owner_directory(target, label="Fleet state directory")
 
-
-def test_atomic_replace_failure_preserves_original_and_cleans_temporary(tmp_path, monkeypatch):
+def test_atomic_replace_failure_preserves_original_and_cleans_temporary(tmp_path: Path) -> None:
+    """Keep the prior generation and clean its temporary after a kernel-denied write."""
     path = tmp_path / "checkpoint.json"
     path.write_bytes(b"old")
 
-    def fail_write(_descriptor, _data):
-        raise OSError("injected write refusal")
+    outcome = kernel_refusal(path, "write")
 
-    monkeypatch.setattr(journal_atomic, "_write_all", fail_write)
-    with pytest.raises(JournalIntegrityError, match="cannot persist checkpoint"):
-        atomic_replace_bytes(path, b"new", label="checkpoint")
-
+    assert outcome["refusal"] == "cannot persist checkpoint"
     assert path.read_bytes() == b"old"
+    assert list(tmp_path.glob(".checkpoint.json.*.tmp")) == []
+    atomic_replace_bytes(path, b"recovered", label="checkpoint")
+    assert path.read_bytes() == b"recovered"
     assert list(tmp_path.glob(".checkpoint.json.*.tmp")) == []
 
 
-def test_atomic_replace_stays_bound_to_held_directory_during_path_swap(
-    tmp_path,
-    monkeypatch,
-):
+def test_atomic_replace_stays_bound_to_held_directory_during_path_swap(tmp_path: Path) -> None:
+    """Swap the actual lexical parent while the real temporary-file write is delayed."""
     state = tmp_path / "state"
-    state.mkdir(mode=0o700)
     original = tmp_path / "original"
     redirect = tmp_path / "redirect"
-    redirect.mkdir(mode=0o700)
-    path = state / "manifest.json"
-    real_write_all = journal_atomic._write_all
+    ensure_owner_directory(state, label="journal directory")
+    ensure_owner_directory(redirect, label="protected directory")
+    worker = """
+import json, os, sys
+from pathlib import Path
+from synapse_fleet.journal_atomic import atomic_replace_bytes
+print(json.dumps({'pid': os.getpid(), 'parent_pid': os.getppid()}), flush=True)
+atomic_replace_bytes(Path(sys.argv[1]) / 'manifest.json', b'new\\n', label='manifest')
+print('published', flush=True)
+"""
 
-    def swap_then_write(descriptor, data):
+    def swap() -> None:
+        """Move the actual parent and replace its lexical path with a real symlink."""
+        assert list(state.glob(".manifest.json.*.tmp"))
         state.rename(original)
         state.symlink_to(redirect, target_is_directory=True)
-        real_write_all(descriptor, data)
 
-    monkeypatch.setattr(journal_atomic, "_write_all", swap_then_write)
-
-    atomic_replace_bytes(path, b"new\n", label="manifest")
-
+    output, trace = run_delayed_operation(
+        tmp_path,
+        worker=worker,
+        arguments=[str(state)],
+        delay="write:delay_enter=3s:when=2",
+        observe=lambda calls: any(
+            ".manifest.json." in line and "O_EXCL" in line for line in calls.splitlines()
+        ),
+        compete=swap,
+        receipt_name="held-parent-write",
+    )
+    assert output.strip() == "published"
+    assert any(
+        line.startswith("write(") and '"new\\n", 4)' in line and "DELAYED" in line
+        for line in trace.splitlines()
+    )
     assert (original / "manifest.json").read_bytes() == b"new\n"
     assert list(original.glob(".manifest.json.*.tmp")) == []
+    assert state.is_symlink()
     assert list(redirect.iterdir()) == []
 
 
-def test_seal_rename_and_unlink_use_real_filesystem_boundaries(tmp_path):
+def test_seal_rename_and_unlink_use_real_filesystem_boundaries(tmp_path: Path) -> None:
+    """Rename, seal and remove actual file generations with idempotent cleanup."""
     source_dir = tmp_path / "active"
     destination_dir = tmp_path / "segments"
     source_dir.mkdir()
@@ -401,7 +539,8 @@ def test_seal_rename_and_unlink_use_real_filesystem_boundaries(tmp_path):
     durable_rmdir(destination_dir, label="segment directory", missing_ok=True)
 
 
-def test_same_directory_rename_and_missing_directory_refusal(tmp_path):
+def test_same_directory_rename_and_missing_directory_refusal(tmp_path: Path) -> None:
+    """Replace within one parent and report actual missing-directory removal."""
     source = tmp_path / "source"
     destination = tmp_path / "destination"
     source.write_bytes(b"event")
@@ -413,7 +552,8 @@ def test_same_directory_rename_and_missing_directory_refusal(tmp_path):
         durable_rmdir(tmp_path / "missing", label="segment directory")
 
 
-def test_descriptor_relative_removals_report_real_filesystem_outcomes(tmp_path):
+def test_descriptor_relative_removals_report_real_filesystem_outcomes(tmp_path: Path) -> None:
+    """Remove actual leaves and refuse missing or occupied objects through a held parent."""
     tmp_path.chmod(0o700)
     file_path = tmp_path / "segment.jsonl"
     file_path.write_bytes(b"event\n")
@@ -446,7 +586,8 @@ def test_descriptor_relative_removals_report_real_filesystem_outcomes(tmp_path):
         os.close(descriptor)
 
 
-def test_owner_directory_open_rejects_real_non_owner_mode(tmp_path):
+def test_owner_directory_open_rejects_real_non_owner_mode(tmp_path: Path) -> None:
+    """Reject a real nonprivate directory before returning custody."""
     state = tmp_path / "state"
     state.mkdir(mode=0o755)
     state.chmod(0o755)
@@ -455,75 +596,74 @@ def test_owner_directory_open_rejects_real_non_owner_mode(tmp_path):
         journal_atomic.open_owner_directory_nofollow(state, label="Fleet state directory")
 
 
-def test_directory_removal_reports_parent_fsync_failure(tmp_path, monkeypatch):
+def test_directory_removal_reports_parent_fsync_failure(tmp_path: Path) -> None:
+    """Refuse durability confirmation after actual deletion and a kernel-denied flush."""
     directory = tmp_path / "empty"
     directory.mkdir()
 
-    def fail_sync(_path):
-        raise OSError("injected parent fsync refusal")
+    outcome = kernel_refusal(directory, "rmdir")
 
-    monkeypatch.setattr(journal_atomic, "_sync_directory", fail_sync)
-    with pytest.raises(JournalIntegrityError, match="cannot persist removal"):
-        durable_rmdir(directory, label="segment directory")
-
+    assert outcome["refusal"] == "cannot remove segment directory"
+    assert not directory.exists()
+    durable_rmdir(directory, label="segment directory", missing_ok=True)
+    ensure_owner_directory(directory, label="segment directory")
+    durable_rmdir(directory, label="segment directory")
     assert not directory.exists()
 
 
 @pytest.mark.parametrize(
-    ("operation", "target", "match"),
+    ("operation", "match"),
     [
-        ("directory", "mkdir", "cannot prepare segment directory"),
-        ("rename", "replace", "cannot rename segment"),
-        ("seal", "chmod", "cannot seal segment"),
-        ("unlink", "unlink", "cannot remove segment"),
-        ("rmdir", "rmdir", "cannot remove segment directory"),
+        ("directory", "cannot prepare segment directory"),
+        ("rename", "cannot rename segment"),
+        ("chmod", "cannot seal segment"),
+        ("unlink", "cannot remove segment"),
+        ("remove-directory", "cannot remove segment directory"),
     ],
 )
-def test_metadata_operations_wrap_os_failures(tmp_path, monkeypatch, operation, target, match):
+def test_metadata_operations_wrap_os_failures(tmp_path: Path, operation: str, match: str) -> None:
+    """Map actual kernel-denied mutations to fixed refusals and preserve fixture custody."""
     source = tmp_path / "source"
-    destination = tmp_path / "destination"
-    source.write_bytes(b"event")
+    if operation == "remove-directory":
+        source.mkdir(mode=0o700)
+    elif operation != "directory":
+        source.write_bytes(b"event")
+        source.chmod(0o600)
+    before = sorted(entry.name for entry in tmp_path.iterdir())
 
-    def fail(*_args, **_kwargs):
-        raise OSError("injected refusal")
+    outcome = kernel_refusal(source, operation)
 
-    if target == "mkdir":
-        monkeypatch.setattr(journal_atomic.os, "mkdir", fail)
-    elif target in {"unlink", "rmdir"}:
-        monkeypatch.setattr(journal_atomic.Path, target, fail)
+    assert outcome["refusal"] == match
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == before
+    if operation == "directory":
+        ensure_owner_directory(source, label="segment directory")
+        assert source.is_dir()
+    elif operation == "remove-directory":
+        durable_rmdir(source, label="segment directory")
+        assert not source.exists()
     else:
-        monkeypatch.setattr(journal_atomic.os, target, fail)
-
-    with pytest.raises(JournalIntegrityError, match=match):
-        if operation == "directory":
-            ensure_owner_directory(tmp_path / "directory", label="segment directory")
-        elif operation == "rename":
-            durable_rename(source, destination, label="segment")
-        elif operation == "seal":
+        assert source.read_bytes() == b"event"
+        assert stat.S_IMODE(source.stat().st_mode) == 0o600
+        if operation == "rename":
+            durable_rename(source, tmp_path / "destination", label="segment")
+            assert (tmp_path / "destination").read_bytes() == b"event"
+        elif operation == "chmod":
             seal_read_only(source, label="segment")
-        elif operation == "unlink":
-            durable_unlink(source, label="segment")
+            assert stat.S_IMODE(source.stat().st_mode) == 0o400
         else:
-            durable_rmdir(tmp_path / "directory", label="segment directory")
+            durable_unlink(source, label="segment")
+            assert not source.exists()
 
 
-def test_seal_closes_descriptor_when_file_fsync_fails(tmp_path, monkeypatch):
+def test_seal_closes_descriptor_when_file_fsync_fails(tmp_path: Path) -> None:
+    """Close every acquired descriptor after the kernel refuses the actual file flush."""
     path = tmp_path / "segment"
     path.write_bytes(b"event")
-    closed = []
-    original_close = os.close
 
-    def fail_sync(_descriptor):
-        raise OSError("injected fsync refusal")
+    outcome = kernel_refusal(path, "seal")
 
-    def record_close(descriptor):
-        closed.append(descriptor)
-        original_close(descriptor)
-
-    monkeypatch.setattr(journal_atomic, "_sync_file", fail_sync)
-    monkeypatch.setattr(journal_atomic.os, "close", record_close)
-
-    with pytest.raises(JournalIntegrityError, match="cannot seal segment"):
-        seal_read_only(path, label="segment")
-
-    assert len(closed) == 1
+    assert outcome["refusal"] == "cannot seal segment"
+    assert path.read_bytes() == b"event"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o400
+    seal_read_only(path, label="segment")
+    assert path.read_bytes() == b"event"

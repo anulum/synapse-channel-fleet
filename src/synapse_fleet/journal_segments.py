@@ -30,6 +30,7 @@ from synapse_fleet.journal_atomic import (
     seal_read_only_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError, decode_journal
+from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_storage import (
@@ -102,15 +103,33 @@ def _read_owned_bytes(
 ) -> bytes:
     """Read one bounded single-link owner file through a held descriptor."""
     try:
+        if os.name == "nt":
+            directory = open_owner_directory_nofollow(path.parent, label=f"{label} directory")
+            if directory is None:
+                raise AssertionError("required segment directory was not opened")
+            try:
+                return read_owner_only_file_at(
+                    directory,
+                    path.name,
+                    label=label,
+                    max_bytes=max_bytes,
+                    require_single_link=True,
+                    require_read_only=expected_mode == 0o400,
+                )
+            finally:
+                os.close(directory)
         return read_owner_only_file_nofollow(
             path,
             label=label,
             max_bytes=max_bytes,
             expected_posix_mode=expected_mode,
             require_single_link=True,
+            require_read_only=expected_mode == 0o400,
         )
+    except OSError:
+        raise JournalIntegrityError(f"{label} is unreadable") from None
     except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"{label} is unreadable: {exc}") from exc
+        raise JournalIntegrityError(f"{label} is unreadable: {exc}") from None
 
 
 def _open_segment_directory(segment_dir: Path, *, peer_id: str) -> int | None:
@@ -128,7 +147,7 @@ def _read_manifest_at(
 ) -> tuple[SegmentManifest, bytes]:
     """Read one manifest beneath a held peer-segment directory."""
     try:
-        os.stat(MANIFEST_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        stat_at(directory_descriptor, MANIFEST_FILE_NAME)
         raw = read_owner_only_file_at(
             directory_descriptor,
             MANIFEST_FILE_NAME,
@@ -139,10 +158,12 @@ def _read_manifest_at(
         )
     except FileNotFoundError:
         return SegmentManifest(peer_id=peer_id), b""
-    except (OSError, UnsafeInputFileError) as exc:
+    except OSError:
+        raise JournalIntegrityError(f"segment manifest for {peer_id!r} is unreadable") from None
+    except UnsafeInputFileError as exc:
         raise JournalIntegrityError(
             f"segment manifest for {peer_id!r} is unreadable: {exc}"
-        ) from exc
+        ) from None
     return decode_manifest(raw, peer_id), raw
 
 
@@ -204,12 +225,12 @@ def _validate_segment_entries(
     if directory_descriptor is not None:
         try:
             actual_names = {
-                name for name in os.listdir(directory_descriptor) if name != MANIFEST_FILE_NAME
+                name for name in names_at(directory_descriptor) if name != MANIFEST_FILE_NAME
             }
-        except OSError as exc:
+        except OSError:
             raise JournalIntegrityError(
-                f"segment directory for {peer_id!r} is unreadable: {exc}"
-            ) from exc
+                f"segment directory for {peer_id!r} is unreadable"
+            ) from None
     else:
         actual_names = set()
     extras = actual_names - expected_names
@@ -356,6 +377,7 @@ def read_segment_state_at(state_descriptor: int, peer_id: str) -> SegmentState:
         _validate_segment_entries(held_segment_descriptor, manifest, peer_id)
 
         def read_segment(record: SegmentRecord) -> bytes:
+            """Read one sealed record through the held directory with read-only custody."""
             if held_segment_descriptor is None:  # pragma: no cover - manifest is empty
                 raise AssertionError("manifest record has no segment directory")
             try:
@@ -366,6 +388,7 @@ def read_segment_state_at(state_descriptor: int, peer_id: str) -> SegmentState:
                     max_bytes=MAX_SEALED_SEGMENT_BYTES,
                     expected_posix_mode=0o400,
                     require_single_link=True,
+                    require_read_only=True,
                 )
             except UnsafeInputFileError as exc:
                 raise JournalIntegrityError(
@@ -497,17 +520,13 @@ def seal_active_segment_at(
             label=f"segment directory for {peer_id!r}",
         )
         try:
-            os.stat(
-                record.filename,
-                dir_fd=segment_descriptor,
-                follow_symlinks=False,
-            )
+            stat_at(segment_descriptor, record.filename)
         except FileNotFoundError:
             pass
-        except OSError as exc:
+        except OSError:
             raise JournalIntegrityError(
-                f"cannot inspect segment destination {record.filename!r}: {exc}"
-            ) from exc
+                f"cannot inspect segment destination {record.filename!r}"
+            ) from None
         else:
             raise JournalIntegrityError(f"segment destination already exists: {record.filename!r}")
         durable_rename_at(

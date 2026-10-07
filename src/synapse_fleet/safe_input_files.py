@@ -44,14 +44,14 @@ def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
     try:
         module = import_module("synapse_channel.core.secure_path")
         validator = module.assert_owner_only_file_path
-    except (AttributeError, ModuleNotFoundError) as exc:
+    except (AttributeError, ModuleNotFoundError):
         raise UnsafeInputFileError(
             f"{label} owner validation is unavailable in the installed Core"
-        ) from exc
+        ) from None
     try:
         validator(path, purpose=label)
-    except Exception as exc:
-        raise UnsafeInputFileError(str(exc)) from exc
+    except Exception:
+        raise UnsafeInputFileError(f"{label} owner validation failed") from None
 
 
 def _validate_permissions(metadata: os.stat_result, *, label: str, owner_only: bool) -> None:
@@ -100,8 +100,24 @@ def _open_nofollow_descriptor(path: Path) -> int:
     return descriptor
 
 
-def _open_nofollow_leaf_descriptor(directory_descriptor: int, name: str) -> int:
-    """Open one leaf relative to an already-validated POSIX directory."""
+def _open_nofollow_leaf_descriptor(
+    directory_descriptor: int,
+    name: str,
+    *,
+    require_single_link: bool = True,
+    allow_replacement: bool = False,
+) -> int:
+    """Open one literal leaf with the caller's native link-count policy."""
+    if os.name == "nt":
+        from synapse_fleet.nt_file_ops import open_leaf_at
+
+        return open_leaf_at(
+            directory_descriptor,
+            name,
+            owner_only=False,
+            require_single_link=require_single_link,
+            allow_replacement=allow_replacement,
+        )
     if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
         raise OSError(errno.ENOTSUP, "descriptor-relative no-follow open is unavailable")
     if not name or name in {".", ".."} or Path(name).parts != (name,):
@@ -265,6 +281,23 @@ def _metadata_identity(metadata: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _snapshot_metadata_identity(metadata: os.stat_result) -> tuple[int, ...]:
+    """Bind native snapshot bytes and custody while permitting namespace unlink.
+
+    The read handle denies in-place writes. Replacement can change link count
+    or change time without changing its held bytes. Object identity, owner,
+    permissions, size and modification time must still agree.
+    """
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_uid,
+        stat.S_IMODE(metadata.st_mode),
+        metadata.st_size,
+        metadata.st_mtime_ns,
+    )
+
+
 def _read_regular_file(
     path: Path,
     *,
@@ -274,25 +307,40 @@ def _read_regular_file(
     require_nonempty: bool,
     expected_posix_mode: int | None,
     require_single_link: bool,
+    require_read_only: bool = False,
+    allow_replacement: bool = False,
     directory_descriptor: int | None = None,
 ) -> bytes:
     """Perform one bounded descriptor read under the selected input policy."""
     if max_bytes < 1:
         raise UnsafeInputFileError(f"{label} max_bytes must be >= 1")
+    if "\x00" in str(path):
+        raise UnsafeInputFileError(f"{label} is unavailable")
     try:
         if directory_descriptor is None:
             descriptor = _open_nofollow_descriptor(path)
         else:
-            descriptor = _open_nofollow_leaf_descriptor(directory_descriptor, str(path))
+            descriptor = _open_nofollow_leaf_descriptor(
+                directory_descriptor,
+                str(path),
+                require_single_link=require_single_link,
+                allow_replacement=allow_replacement,
+            )
     except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise UnsafeInputFileError(f"{label} is unavailable: {reason}") from None
+        if require_single_link and exc.errno == errno.EMLINK:
+            raise UnsafeInputFileError(f"{label} must have exactly one link") from None
+        raise UnsafeInputFileError(f"{label} is unavailable") from None
     try:
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise UnsafeInputFileError(f"{label} must be a regular file")
         if owner_only and os.name == "nt":
-            _assert_windows_owner_only_file_path(path, label=label)
+            if directory_descriptor is None:
+                _assert_windows_owner_only_file_path(path, label=label)
+            else:
+                from synapse_fleet.nt_file_security import assert_owner_only_descriptor
+
+                assert_owner_only_descriptor(descriptor)
         if expected_posix_mode is not None and os.name == "posix":
             mode = stat.S_IMODE(metadata.st_mode)
             if mode != expected_posix_mode:
@@ -300,6 +348,15 @@ def _read_regular_file(
                     f"{label} mode must be {expected_posix_mode:04o}, got {mode:04o}"
                 )
         _validate_permissions(metadata, label=label, owner_only=owner_only)
+        if require_read_only:
+            if os.name == "nt":
+                from synapse_fleet.nt_file_ops import attributes_at_descriptor
+
+                writable = not attributes_at_descriptor(descriptor) & 0x1
+            else:
+                writable = bool(metadata.st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+            if writable:
+                raise UnsafeInputFileError(f"{label} must be read-only")
         if require_single_link and metadata.st_nlink != 1:
             raise UnsafeInputFileError(
                 f"{label} must have exactly one link, found {metadata.st_nlink}"
@@ -318,16 +375,27 @@ def _read_regular_file(
         if len(raw) > max_bytes:
             raise UnsafeInputFileError(f"{label} exceeds {max_bytes} bytes")
         after = os.fstat(descriptor)
-        if _metadata_identity(metadata) != _metadata_identity(after):
+        identity = (
+            _snapshot_metadata_identity
+            if allow_replacement and os.name == "nt"
+            else _metadata_identity
+        )
+        if identity(metadata) != identity(after):
+            raise UnsafeInputFileError(f"{label} changed while it was being read")
+        if allow_replacement and os.name == "nt" and after.st_nlink not in {0, 1}:
+            raise UnsafeInputFileError(f"{label} changed while it was being read")
+        if require_read_only and os.name == "nt" and not attributes_at_descriptor(descriptor) & 0x1:
             raise UnsafeInputFileError(f"{label} changed while it was being read")
         if owner_only and os.name == "nt":
             try:
-                _assert_windows_owner_only_file_path(path, label=label)
-            except UnsafeInputFileError as exc:
-                raise UnsafeInputFileError(f"{label} changed while it was being read") from exc
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise UnsafeInputFileError(f"{label} could not be read: {reason}") from None
+                if directory_descriptor is None:
+                    _assert_windows_owner_only_file_path(path, label=label)
+                else:
+                    assert_owner_only_descriptor(descriptor)
+            except (UnsafeInputFileError, OSError):
+                raise UnsafeInputFileError(f"{label} changed while it was being read") from None
+    except OSError:
+        raise UnsafeInputFileError(f"{label} could not be read") from None
     finally:
         os.close(descriptor)
     if require_nonempty and not raw:
@@ -381,6 +449,7 @@ def read_owner_only_file_nofollow(
     max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
     expected_posix_mode: int | None = None,
     require_single_link: bool = False,
+    require_read_only: bool = False,
 ) -> bytes:
     """Read one owner-only regular credential file without following symlinks.
 
@@ -390,6 +459,10 @@ def read_owner_only_file_nofollow(
     Windows, Core's current-user SID/DACL proof supplies the equivalent owner
     check. ``expected_posix_mode`` can narrow the accepted POSIX mode, and
     ``require_single_link`` refuses aliased inodes on every platform.
+    ``require_read_only`` additionally requires no POSIX write bits or the
+    Windows read-only attribute on the opened descriptor, checked across the
+    read. It is a metadata policy; it does not make an owner unable to change
+    permissions later.
     Certificate and private-key contents never enter errors.
     """
     return _read_regular_file(
@@ -400,6 +473,7 @@ def read_owner_only_file_nofollow(
         require_nonempty=True,
         expected_posix_mode=expected_posix_mode,
         require_single_link=require_single_link,
+        require_read_only=require_read_only,
     )
 
 
@@ -411,6 +485,8 @@ def read_owner_only_file_at(
     max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
     expected_posix_mode: int | None = None,
     require_single_link: bool = False,
+    require_read_only: bool = False,
+    allow_replacement: bool = False,
 ) -> bytes:
     """Read one owner-only leaf relative to a held validated directory.
 
@@ -418,6 +494,12 @@ def read_owner_only_file_at(
     opened without following a symbolic link, then the same file descriptor is
     used for bounded content, owner, mode, link-count, and stable-metadata
     verification.
+    ``expected_posix_mode`` narrows POSIX modes only.
+    ``require_read_only`` requires no POSIX write bits or the native Windows
+    read-only attribute on that same descriptor before and after the read.
+    ``allow_replacement`` permits a native operator snapshot to be unlinked
+    while held. Native in-place writes remain excluded, and custody and byte
+    identity remain checked. Other platforms keep the full metadata checks.
     """
     return _read_regular_file(
         Path(name),
@@ -427,5 +509,7 @@ def read_owner_only_file_at(
         require_nonempty=True,
         expected_posix_mode=expected_posix_mode,
         require_single_link=require_single_link,
+        require_read_only=require_read_only,
+        allow_replacement=allow_replacement,
         directory_descriptor=directory_descriptor,
     )

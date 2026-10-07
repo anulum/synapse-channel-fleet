@@ -36,6 +36,7 @@ def _published(tmp_path: Path) -> Path:
 
 
 def test_new_only_writer_round_trips_exact_owner_only_receipt(tmp_path: Path) -> None:
+    """Publish a new receipt with exact POSIX owner permissions and verify its content."""
     receipt = sample_receipt(tmp_path / "state")
     path = tmp_path / "evidence" / "receipt.json"
     path.parent.mkdir()
@@ -62,12 +63,14 @@ def test_writer_remains_new_only_without_platform_nofollow_flag(
             return False
         return real_hasattr(value, name)
 
-    monkeypatch.setattr(builtins, "hasattr", without_nofollow)
-    assert write_export_receipt(path, receipt) == path
+    with monkeypatch.context() as writer_environment:
+        writer_environment.setattr(builtins, "hasattr", without_nofollow)
+        assert write_export_receipt(path, receipt) == path
     assert read_export_receipt(path) == receipt
 
 
 def test_preflight_and_writer_refuse_existing_or_symlink_targets(tmp_path: Path) -> None:
+    """Refuse occupied and symlink targets without overwriting retained evidence."""
     receipt = sample_receipt(tmp_path / "state")
     parent = tmp_path / "evidence"
     parent.mkdir()
@@ -87,6 +90,7 @@ def test_preflight_and_writer_refuse_existing_or_symlink_targets(tmp_path: Path)
 
 
 def test_receipt_parent_must_exist_and_not_be_a_symlink(tmp_path: Path) -> None:
+    """Require an existing real parent before attempting new publication."""
     receipt = sample_receipt(tmp_path / "state")
     with pytest.raises(OSError, match="directory is unavailable"):
         write_export_receipt(tmp_path / "missing" / "receipt.json", receipt)
@@ -102,6 +106,7 @@ def test_receipt_parent_must_exist_and_not_be_a_symlink(tmp_path: Path) -> None:
 def test_writer_removes_partial_target_when_file_fsync_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Remove this writer's partial target after a file flush failure."""
     receipt = sample_receipt(tmp_path / "state")
     target = tmp_path / "receipt.json"
 
@@ -115,18 +120,19 @@ def test_writer_removes_partial_target_when_file_fsync_fails(
 
 
 def test_reader_refuses_missing_directory_symlink_and_wrong_mode(tmp_path: Path) -> None:
+    """Refuse missing, nonregular, linked and improperly protected receipt inputs."""
     with pytest.raises(ReceiptIntegrityError, match="unavailable"):
         read_export_receipt(tmp_path / "missing.json")
 
     directory = tmp_path / "directory"
     directory.mkdir()
-    with pytest.raises(ReceiptIntegrityError, match="regular non-symlink"):
+    with pytest.raises(ReceiptIntegrityError, match="regular file"):
         read_export_receipt(directory)
 
     published = _published(tmp_path / "published")
     alias = tmp_path / "receipt-link.json"
     alias.symlink_to(published)
-    with pytest.raises(ReceiptIntegrityError, match="regular non-symlink"):
+    with pytest.raises(ReceiptIntegrityError, match="unavailable"):
         read_export_receipt(alias)
 
     published.chmod(0o644)
@@ -135,10 +141,11 @@ def test_reader_refuses_missing_directory_symlink_and_wrong_mode(tmp_path: Path)
 
 
 def test_reader_refuses_oversize_invalid_utf8_and_non_object_json(tmp_path: Path) -> None:
+    """Enforce byte, encoding and JSON-object bounds before schema verification."""
     oversized = tmp_path / "oversized.json"
     oversized.write_bytes(b"x" * (MAX_RECEIPT_BYTES + 1))
     oversized.chmod(0o600)
-    with pytest.raises(ReceiptIntegrityError, match="size bound"):
+    with pytest.raises(ReceiptIntegrityError, match="exceeds"):
         read_export_receipt(oversized)
 
     invalid_utf8 = tmp_path / "invalid-utf8.json"
@@ -161,6 +168,7 @@ def test_reader_refuses_oversize_invalid_utf8_and_non_object_json(tmp_path: Path
 
 
 def test_reader_detects_duplicate_fields_before_self_digest(tmp_path: Path) -> None:
+    """Reject repeated receipt keys before attempting self-digest validation."""
     published = _published(tmp_path / "published")
     text = published.read_text(encoding="utf-8")
     duplicated = text.replace(
@@ -176,6 +184,7 @@ def test_reader_detects_duplicate_fields_before_self_digest(tmp_path: Path) -> N
 
 
 def test_reader_detects_semantic_or_digest_tampering(tmp_path: Path) -> None:
+    """Reject changed graph counts and a changed committed service identity."""
     published = _published(tmp_path / "published")
     document = json.loads(published.read_text(encoding="utf-8"))
     document["span_count"] += 1
@@ -203,6 +212,7 @@ def test_reader_refuses_same_size_metadata_change(
     calls = 0
 
     def changing_fstat(descriptor: int) -> os.stat_result | SimpleNamespace:
+        """Change the second metadata observation without changing the file size."""
         nonlocal calls
         metadata = real_fstat(descriptor)
         calls += 1
@@ -212,13 +222,15 @@ def test_reader_refuses_same_size_metadata_change(
             st_mode=metadata.st_mode,
             st_dev=metadata.st_dev,
             st_ino=metadata.st_ino,
+            st_uid=metadata.st_uid,
+            st_nlink=metadata.st_nlink,
             st_size=metadata.st_size,
             st_mtime_ns=metadata.st_mtime_ns,
             st_ctime_ns=metadata.st_ctime_ns + 1,
         )
 
     monkeypatch.setattr(os, "fstat", changing_fstat)
-    with pytest.raises(ReceiptIntegrityError, match="changed while it was read"):
+    with pytest.raises(ReceiptIntegrityError, match="changed while it was being read"):
         read_export_receipt(published)
 
 
@@ -279,10 +291,13 @@ def test_reader_translates_open_race_and_read_failure(
     published = _published(tmp_path / "published")
     real_open = os.open
 
-    def fail_target_open(path: str | os.PathLike[str], flags: int, *args: int) -> int:
-        if Path(path) == published:
+    def fail_target_open(
+        path: str | os.PathLike[str], flags: int, *args: int, **kwargs: int
+    ) -> int:
+        """Raise the injected open race only for the selected receipt target."""
+        if Path(path).name == published.name:
             raise FileNotFoundError("injected replacement race")
-        return real_open(path, flags, *args)
+        return real_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", fail_target_open)
     with pytest.raises(ReceiptIntegrityError, match="receipt is unavailable"):
@@ -300,16 +315,16 @@ def test_reader_translates_open_race_and_read_failure(
         return real_fstat(descriptor)
 
     monkeypatch.setattr(os, "fstat", fail_second_fstat)
-    with pytest.raises(ReceiptIntegrityError, match="receipt is unreadable"):
+    with pytest.raises(ReceiptIntegrityError, match="receipt could not be read"):
         read_export_receipt(published)
 
 
 @pytest.mark.parametrize(
     ("failure", "match"),
     (
-        ("nonregular", "regular non-symlink"),
+        ("nonregular", "regular file"),
         ("mode", "mode must be 0600"),
-        ("size", "size bound"),
+        ("size", "exceeds"),
     ),
 )
 def test_reader_rechecks_descriptor_metadata_after_open(
@@ -323,6 +338,7 @@ def test_reader_rechecks_descriptor_metadata_after_open(
     real_fstat = os.fstat
 
     def changed_descriptor(descriptor: int) -> SimpleNamespace:
+        """Present the selected unsafe descriptor metadata to the receipt reader."""
         metadata = real_fstat(descriptor)
         mode = metadata.st_mode
         size = metadata.st_size
@@ -336,6 +352,8 @@ def test_reader_rechecks_descriptor_metadata_after_open(
             st_mode=mode,
             st_dev=metadata.st_dev,
             st_ino=metadata.st_ino,
+            st_uid=metadata.st_uid,
+            st_nlink=metadata.st_nlink,
             st_size=size,
             st_mtime_ns=metadata.st_mtime_ns,
             st_ctime_ns=metadata.st_ctime_ns,
@@ -352,29 +370,11 @@ def test_reader_rejects_an_oversized_descriptor_read(
 ) -> None:
     """Enforce the receipt byte bound on data returned after descriptor open."""
     published = _published(tmp_path / "published")
-    real_fdopen = os.fdopen
 
-    class OversizedReader:
-        """Wrap a real descriptor while injecting an over-limit read."""
+    def oversized_read(_descriptor: int, _size: int) -> bytes:
+        """Violate the syscall byte bound to verify the retained defensive check."""
+        return b"x" * (MAX_RECEIPT_BYTES + 1)
 
-        def __init__(self, descriptor: int) -> None:
-            self._handle = real_fdopen(descriptor, "rb", closefd=True)
-
-        def __enter__(self) -> OversizedReader:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            self._handle.close()
-
-        def read(self, _size: int) -> bytes:
-            return b"x" * (MAX_RECEIPT_BYTES + 1)
-
-        def fileno(self) -> int:
-            return self._handle.fileno()
-
-    def oversized_fdopen(descriptor: int, *_args: object, **_kwargs: object) -> OversizedReader:
-        return OversizedReader(descriptor)
-
-    monkeypatch.setattr(os, "fdopen", oversized_fdopen)
-    with pytest.raises(ReceiptIntegrityError, match="size bound"):
+    monkeypatch.setattr(os, "read", oversized_read)
+    with pytest.raises(ReceiptIntegrityError, match="exceeds"):
         read_export_receipt(published)

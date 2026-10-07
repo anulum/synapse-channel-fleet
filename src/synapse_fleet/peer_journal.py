@@ -13,11 +13,11 @@ import os
 import re
 import stat
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
-from typing import Literal
+from typing import Literal, cast
 
 from synapse_channel.core.persistence import StoredEvent
 
@@ -36,6 +36,7 @@ from synapse_fleet.journal_codec import (
     JournalIntegrityError,
     encode_event_batch,
 )
+from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_recovery import JournalReport, enrich_journal_report
@@ -92,17 +93,16 @@ def _bounded_directory_names(directory_descriptor: int, *, label: str) -> list[s
     """Enumerate one held directory without admitting an unbounded entry set."""
     names: list[str] = []
     try:
-        with os.scandir(directory_descriptor) as entries:
-            for entry in entries:
-                names.append(entry.name)
-                if len(names) > MAX_JOURNAL_DIRECTORY_ENTRIES:
-                    raise JournalIntegrityError(
-                        f"{label} exceeds the {MAX_JOURNAL_DIRECTORY_ENTRIES}-entry safety bound"
-                    )
+        for name in names_at(directory_descriptor):
+            names.append(name)
+            if len(names) > MAX_JOURNAL_DIRECTORY_ENTRIES:
+                raise JournalIntegrityError(
+                    f"{label} exceeds the {MAX_JOURNAL_DIRECTORY_ENTRIES}-entry safety bound"
+                )
     except JournalIntegrityError:
         raise
-    except OSError as exc:
-        raise JournalIntegrityError(f"{label} is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"{label} is unreadable") from None
     return names
 
 
@@ -120,13 +120,9 @@ def _peer_leaf_names(
         peer_id = name[: -len(suffix)]
         _validate_peer_id(peer_id)
         try:
-            metadata = os.stat(
-                name,
-                dir_fd=directory_descriptor,
-                follow_symlinks=False,
-            )
-        except OSError as exc:
-            raise JournalIntegrityError(f"{label} entry {name!r} is unreadable: {exc}") from exc
+            metadata = stat_at(directory_descriptor, name)
+        except OSError:
+            raise JournalIntegrityError(f"{label} entry {name!r} is unreadable") from None
         if not stat.S_ISREG(metadata.st_mode):
             raise JournalIntegrityError(f"{label} contains unexpected entry {name!r}")
         peers.add(peer_id)
@@ -180,8 +176,8 @@ class PeerJournal:
             ensure_owner_directory(self._journal_dir, label="peer-journal directory")
             ensure_owner_directory(self._cursor_dir, label="peer-cursor directory")
             ensure_owner_directory(self._segment_root, label="journal segment root")
-        except JournalIntegrityError as exc:
-            raise JournalIntegrityError(f"cannot create peer-journal layout: {exc}") from exc
+        except JournalIntegrityError:
+            raise JournalIntegrityError("cannot create peer-journal layout") from None
 
     @property
     def state_dir(self) -> Path:
@@ -276,9 +272,9 @@ class PeerJournal:
                 os.close(opened_descriptor)
 
     def _recover_prune(self, peer_id: str) -> None:
-        """Recover one peer within the active writer generation when leased."""
+        """Recover one peer through held native directories or an active lease."""
         self._segment_dir(peer_id)
-        if self._active_lease is None:
+        if self._active_lease is None and os.name != "nt":
             recover_prune(self._segment_dir(peer_id), peer_id)
             return
         with self._state_root() as root_descriptor:
@@ -387,15 +383,11 @@ class PeerJournal:
                 ):
                     _validate_peer_id(name)
                     try:
-                        metadata = os.stat(
-                            name,
-                            dir_fd=segment_root_descriptor,
-                            follow_symlinks=False,
-                        )
-                    except OSError as exc:
+                        metadata = stat_at(segment_root_descriptor, name)
+                    except OSError:
                         raise JournalIntegrityError(
-                            f"journal segment root entry {name!r} is unreadable: {exc}"
-                        ) from exc
+                            f"journal segment root entry {name!r} is unreadable"
+                        ) from None
                     if not stat.S_ISDIR(metadata.st_mode):
                         raise JournalIntegrityError(
                             f"journal segment root contains unexpected entry {name!r}"
@@ -442,6 +434,9 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer journal key.
+        recover : bool, default True
+            Reconcile an interrupted prune before reading. False leaves pending
+            intent untouched and still rejects an inconsistent segment layout.
 
         Returns
         -------
@@ -475,7 +470,7 @@ class PeerJournal:
         SegmentState
             Verified postcondition state.
         """
-        if self._active_lease is not None:
+        if self._active_lease is not None or os.name == "nt":
             with self._state_root() as root_descriptor:
                 if root_descriptor is None:  # pragma: no cover - missing_ok is false
                     raise AssertionError("required Fleet state directory was not opened")
@@ -696,6 +691,85 @@ class PeerJournal:
             if cursor_descriptor >= 0:  # pragma: no branch - open assigns or raises
                 os.close(cursor_descriptor)
 
+    def inspect_readonly(self, peer_id: str) -> JournalReport:
+        """Observe an existing mirror beneath one root without creating or recovering it.
+
+        Parameters
+        ----------
+        peer_id : str
+            Filesystem-safe peer identifier to inspect.
+
+        Returns
+        -------
+        JournalReport
+            Cursor and integrity from the same held root. A missing root or
+            layout without retained peers represents an empty mirror; unsafe
+            entries and incomplete layouts containing peer data still refuse.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If root custody or retained layout inspection cannot be established.
+        ValueError
+            If the peer identifier is invalid.
+        """
+        return self.inspect_readonly_many((peer_id,))[peer_id]
+
+    def inspect_readonly_many(self, peer_ids: Sequence[str]) -> dict[str, JournalReport]:
+        """Observe requested peers through one bounded inventory and one held root.
+
+        Parameters
+        ----------
+        peer_ids : Sequence[str]
+            Peer identifiers. Duplicate identifiers share the same report.
+
+        Returns
+        -------
+        dict[str, JournalReport]
+            Cursor and integrity reports without creation, repair or recovery.
+            An empty request performs no filesystem observation.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If retained inventory is invalid or secure inspection is unavailable.
+        ValueError
+            If a peer identifier is invalid or the request is one string.
+        """
+        if isinstance(peer_ids, str):
+            raise ValueError("peer_ids must be a sequence of peer identifiers, not one string")
+        requested = dict.fromkeys(peer_ids)
+        for peer_id in requested:
+            _validate_peer_id(peer_id)
+        if not requested:
+            return {}
+        with self._state_root(missing_ok=True) as root_descriptor:
+            try:
+                retained = [] if root_descriptor is None else self.peers_at(root_descriptor)
+            except ValueError:
+                raise JournalIntegrityError(
+                    "retained peer inventory has an invalid identifier"
+                ) from None
+            if not retained:
+                return {
+                    peer_id: JournalReport(
+                        peer_id=peer_id,
+                        status="healthy",
+                        cursor=0,
+                        tail=0,
+                        event_count=0,
+                        repairable=False,
+                        detail="local mirror not initialised",
+                    )
+                    for peer_id in requested
+                }
+            # A missing root produced an empty retained list and returned above.
+            retained_root = cast(int, root_descriptor)
+            return {
+                peer_id: self._inspect_with_events_open(retained_root, peer_id, None)[0]
+                for peer_id in requested
+            }
+
     def inspect(
         self,
         peer_id: str,
@@ -726,6 +800,9 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer identifier.
+        recover : bool, default True
+            Reconcile an interrupted prune before inspection. False preserves
+            pending intent while enforcing the same journal and cursor checks.
 
         Returns
         -------

@@ -18,6 +18,7 @@ import stat
 from pathlib import Path
 
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
@@ -56,23 +57,28 @@ def _sync_parent_descriptor(file_descriptor: int) -> None:
     os.fsync(file_descriptor)
 
 
-def _sync_directory(path: Path) -> None:
-    """Synchronise directory-entry updates."""
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    descriptor = os.open(path, flags)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def _replace(
     source: str,
     destination: str,
     source_dir_fd: int | None = None,
     destination_dir_fd: int | None = None,
+    *,
+    allow_open_readers: bool = False,
 ) -> None:
     """Replace one path atomically."""
+    if os.name == "nt":
+        from synapse_fleet.nt_file_ops import replace_leaf_at
+
+        if source_dir_fd is None or destination_dir_fd is None:
+            raise OSError(errno.EINVAL, "native replacement requires held directories")
+        replace_leaf_at(
+            source_dir_fd,
+            source,
+            destination_dir_fd,
+            destination,
+            allow_open_readers=allow_open_readers,
+        )
+        return
     os.replace(
         source,
         destination,
@@ -83,6 +89,10 @@ def _replace(
 
 def _open_owner_directory_descriptor(path: Path) -> int:
     """Open one owner-only directory through a complete no-follow traversal."""
+    if os.name == "nt":
+        from synapse_fleet.journal_windows import open_directory
+
+        return open_directory(path)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     directory = getattr(os, "O_DIRECTORY", 0)
     if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
@@ -122,7 +132,7 @@ def _open_owner_directory_descriptor(path: Path) -> int:
 def _owner_file_exists(parent_descriptor: int, filename: str) -> bool:
     """Return whether one leaf exists beneath a held directory descriptor."""
     try:
-        os.stat(filename, dir_fd=parent_descriptor, follow_symlinks=False)
+        stat_at(parent_descriptor, filename)
     except FileNotFoundError:
         return False
     return True
@@ -141,8 +151,8 @@ def read_journal_at(parent_descriptor: int, filename: str, peer_id: str) -> byte
             expected_posix_mode=0o600,
             require_single_link=True,
         )
-    except (OSError, UnsafeInputFileError) as exc:
-        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+    except (OSError, UnsafeInputFileError):
+        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable") from None
 
 
 def read_journal(path: Path, peer_id: str) -> bytes:
@@ -169,8 +179,8 @@ def read_journal(path: Path, peer_id: str) -> bytes:
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         return read_journal_at(parent_descriptor, path.name, peer_id)
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable") from None
     finally:
         if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
             os.close(parent_descriptor)
@@ -189,12 +199,12 @@ def read_cursor_at(parent_descriptor: int, filename: str, peer_id: str) -> int:
             expected_posix_mode=0o600,
             require_single_link=True,
         )
-    except (OSError, UnsafeInputFileError) as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    except (OSError, UnsafeInputFileError):
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
     try:
         raw = encoded.decode("ascii")
-    except UnicodeError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    except UnicodeError:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
     if _CURSOR_PATTERN.fullmatch(raw) is None:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is corrupt: {raw!r}")
     return int(raw)
@@ -204,8 +214,8 @@ def cursor_exists_at(parent_descriptor: int, filename: str, peer_id: str) -> boo
     """Return whether one cursor leaf exists beneath a held parent."""
     try:
         return _owner_file_exists(parent_descriptor, filename)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
 
 
 def read_cursor(path: Path, peer_id: str) -> int:
@@ -232,8 +242,8 @@ def read_cursor(path: Path, peer_id: str) -> int:
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         return read_cursor_at(parent_descriptor, path.name, peer_id)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
     finally:
         if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
             os.close(parent_descriptor)
@@ -270,11 +280,37 @@ def append_journal_at(
         )
     descriptor = -1
     try:
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import open_leaf_at
+
+            descriptor = open_leaf_at(
+                parent_descriptor,
+                filename,
+                access="write",
+                disposition="open_or_create",
+                exclusive=True,
+            )
+            if os.fstat(descriptor).st_size > MAX_ACTIVE_JOURNAL_BYTES - len(data):
+                raise OSError(errno.EFBIG, "native journal append exceeds its size bound")
+            os.lseek(descriptor, 0, os.SEEK_END)
+            _write_all(descriptor, data)
+            _sync_file(descriptor)
+            os.close(descriptor)
+            descriptor = -1
+            _sync_parent_descriptor(parent_descriptor)
+            return
         nofollow = getattr(os, "O_NOFOLLOW", 0)
         directory = getattr(os, "O_DIRECTORY", 0)
-        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+        if os.name != "nt" and (
+            os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid")
+        ):
             raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
-        if not filename or filename in {".", ".."} or Path(filename).parts != (filename,):
+        if (
+            not filename
+            or filename in {".", ".."}
+            or "\x00" in filename
+            or Path(filename).parts != (filename,)
+        ):
             raise OSError(errno.EINVAL, "journal name must be one relative leaf")
         file_flags = (
             os.O_WRONLY
@@ -306,8 +342,8 @@ def append_journal_at(
         os.close(descriptor)
         descriptor = -1
         _sync_parent_descriptor(parent_descriptor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -319,12 +355,14 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
     try:
         nofollow = getattr(os, "O_NOFOLLOW", 0)
         directory = getattr(os, "O_DIRECTORY", 0)
-        if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
+        if os.name != "nt" and (
+            os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid")
+        ):
             raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         append_journal_at(parent_descriptor, path.name, peer_id, data)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}") from None
     finally:
         if parent_descriptor >= 0:
             os.close(parent_descriptor)
@@ -347,18 +385,38 @@ def replace_cursor_at(
     peer_id : str
         Peer named in bounded errors.
     cursor : int
-        Verified journal tail to persist.
+        Exact non-negative integer whose decimal form fits ``MAX_CURSOR_BYTES``.
 
     Raises
     ------
     JournalIntegrityError
-        If temporary creation, write, file fsync, replace, or directory fsync
-        fails. Unique temporary files are removed on failure.
+        If the cursor is invalid or temporary creation, write, file fsync,
+        replace, or directory fsync fails. Invalid cursors are refused before
+        temporary-file creation. Unique temporary files are removed on failure.
     """
+    if type(cursor) is not int or not 0 <= cursor < 10**MAX_CURSOR_BYTES:
+        raise JournalIntegrityError(
+            f"cursor for {peer_id!r} must be a non-negative integer below {10**MAX_CURSOR_BYTES}"
+        )
     descriptor = -1
     temporary: str | None = None
     try:
-        if not filename or filename in {".", ".."} or Path(filename).parts != (filename,):
+        if os.name == "nt":
+            from synapse_fleet.journal_atomic import atomic_replace_bytes_at
+
+            atomic_replace_bytes_at(
+                parent_descriptor,
+                filename,
+                str(cursor).encode("ascii"),
+                label=f"cursor file for {peer_id!r}",
+            )
+            return
+        if (
+            not filename
+            or filename in {".", ".."}
+            or "\x00" in filename
+            or Path(filename).parts != (filename,)
+        ):
             raise OSError(errno.EINVAL, "cursor name must be one relative leaf")
         temporary = f".{filename}.{secrets.token_hex(16)}.tmp"
         descriptor = os.open(
@@ -379,8 +437,8 @@ def replace_cursor_at(
         _replace(temporary, filename, parent_descriptor, parent_descriptor)
         temporary = None
         _sync_parent_descriptor(parent_descriptor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}: {exc}") from exc
+    except (OSError, JournalIntegrityError):
+        raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -395,8 +453,8 @@ def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
         replace_cursor_at(parent_descriptor, path.name, peer_id, cursor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}") from None
     finally:
         if parent_descriptor >= 0:
             os.close(parent_descriptor)

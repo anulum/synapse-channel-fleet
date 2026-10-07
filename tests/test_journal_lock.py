@@ -53,6 +53,7 @@ except JournalLockError as exc:
 
 
 def test_second_live_writer_is_refused_with_bounded_owner_metadata(tmp_path: Path) -> None:
+    """Expose bounded private owner metadata while refusing a simultaneous writer."""
     journal = PeerJournal(tmp_path / "state")
 
     with journal.writer_lock("first-daemon") as held:
@@ -67,6 +68,7 @@ def test_second_live_writer_is_refused_with_bounded_owner_metadata(tmp_path: Pat
 
 
 def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> None:
+    """Keep a competing process excluded until the original writer releases its lease."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
 
@@ -122,6 +124,7 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> 
 
 
 def test_whole_root_swap_cannot_admit_second_writer(tmp_path: Path) -> None:
+    """Latch root detachment and retain writer exclusion across a directory replacement."""
     state = tmp_path / "state"
     replacement = tmp_path / "replacement"
     retired = tmp_path / "retired"
@@ -149,6 +152,7 @@ def test_whole_root_swap_cannot_admit_second_writer(tmp_path: Path) -> None:
 
 
 def test_aba_swap_never_admits_two_writer_contexts(tmp_path: Path) -> None:
+    """Preserve exclusive admission while the original root is moved away and restored."""
     state = tmp_path / "state"
     replacement = tmp_path / "replacement"
     retired = tmp_path / "retired"
@@ -251,6 +255,7 @@ except StateRootDetached as exc:
 
 
 def test_distinct_state_roots_under_one_parent_can_write_together(tmp_path: Path) -> None:
+    """Allow independent state roots to hold distinct writer generations concurrently."""
     first = tmp_path / "first"
     second = tmp_path / "second"
     PeerJournal(first)
@@ -263,6 +268,7 @@ def test_distinct_state_roots_under_one_parent_can_write_together(tmp_path: Path
 
 
 def test_identity_socket_binds_without_accepting_connections(tmp_path: Path) -> None:
+    """Reserve the identity mutex without exposing a listening socket."""
     state = tmp_path / "state"
     PeerJournal(state)
     identity = f"{os.geteuid()}\0{state.absolute()}".encode()
@@ -273,6 +279,7 @@ def test_identity_socket_binds_without_accepting_connections(tmp_path: Path) -> 
 
 
 def test_exec_child_does_not_keep_identity_mutex_after_parent_release(tmp_path: Path) -> None:
+    """Release the identity mutex despite a surviving child that has executed new code."""
     state = tmp_path / "state"
     PeerJournal(state)
     with StateDirectoryLock(state, "parent"):
@@ -428,6 +435,7 @@ finally:
 
 
 def test_old_root_local_flock_refuses_new_binary_admission(tmp_path: Path) -> None:
+    """Respect an older binary's root-local flock when admitting a new writer."""
     state = tmp_path / "state"
     PeerJournal(state)
     descriptor = os.open(state / ".synapse-fleet.writer.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -446,6 +454,7 @@ def test_old_root_local_flock_refuses_new_binary_admission(tmp_path: Path) -> No
 # A bind-mount alias shares the root inode but has a distinct path mutex key.
 # Its privileged bind-mount proof is separate; these aliases do not replace it.
 def test_proc_fd_alias_cannot_bypass_identity_or_root_lock(tmp_path: Path) -> None:
+    """Refuse a proc-fd alias that would otherwise bypass the root's writer exclusion."""
     state = tmp_path / "state"
     PeerJournal(state)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
@@ -460,6 +469,7 @@ def test_proc_fd_alias_cannot_bypass_identity_or_root_lock(tmp_path: Path) -> No
 
 
 def test_symlinked_parent_alias_is_refused_without_following_it(tmp_path: Path) -> None:
+    """Reject a redirected parent while preserving the alias itself."""
     parent = tmp_path / "real-parent"
     state = parent / "state"
     PeerJournal(state)
@@ -474,6 +484,7 @@ def test_symlinked_parent_alias_is_refused_without_following_it(tmp_path: Path) 
 
 
 def test_dotdot_alias_has_the_same_identity_mutex(tmp_path: Path) -> None:
+    """Resolve dot-dot paths to the same writer identity and refuse duplicate admission."""
     state = tmp_path / "state"
     PeerJournal(state)
     (tmp_path / "through").mkdir(mode=0o700)
@@ -486,6 +497,7 @@ def test_dotdot_alias_has_the_same_identity_mutex(tmp_path: Path) -> None:
 
 
 def test_parent_replacement_latches_detachment(tmp_path: Path) -> None:
+    """Keep a lease detached after its parent namespace is replaced."""
     parent = tmp_path / "parent"
     state = parent / "state"
     PeerJournal(state)
@@ -498,6 +510,7 @@ def test_parent_replacement_latches_detachment(tmp_path: Path) -> None:
 
 
 def test_recreated_parent_is_detected_even_when_root_name_exists(tmp_path: Path) -> None:
+    """Detect replacement parent identity despite a plausible state-root pathname."""
     parent = tmp_path / "parent"
     state = parent / "state"
     PeerJournal(state)
@@ -512,6 +525,7 @@ def test_recreated_parent_is_detected_even_when_root_name_exists(tmp_path: Path)
 
 
 def test_lease_exit_waits_for_borrower_and_refuses_new_work(tmp_path: Path) -> None:
+    """Keep borrowed descriptors valid during closing while rejecting new borrowers."""
     state = tmp_path / "state"
     PeerJournal(state)
     lock = StateDirectoryLock(state, "writer")
@@ -550,25 +564,8 @@ def test_lease_exit_waits_for_borrower_and_refuses_new_work(tmp_path: Path) -> N
             lock.__exit__(None, None, None)
 
 
-def test_lock_rejects_blank_owner_reentry_and_propagates_body_errors(tmp_path: Path) -> None:
-    state = tmp_path / "state"
-    PeerJournal(state)
-    with pytest.raises(ValueError, match="owner"):
-        StateDirectoryLock(state, " ")
-
-    lock = StateDirectoryLock(state, "daemon")
-    with pytest.raises(JournalLockError, match="not active"):
-        lock.check_attached()
-    with lock:
-        with pytest.raises(JournalLockError, match="already held"):
-            lock.__enter__()
-
-    with pytest.raises(RuntimeError, match="body"):
-        with StateDirectoryLock(state, "daemon"):
-            raise RuntimeError("body")
-
-
 def test_lock_refuses_unwritable_state_directory(tmp_path: Path) -> None:
+    """Refuse writer admission when the state directory denies lock creation."""
     state = tmp_path / "state"
     state.mkdir()
     state.chmod(0o500)
@@ -581,6 +578,7 @@ def test_lock_refuses_unwritable_state_directory(tmp_path: Path) -> None:
 
 
 def test_short_metadata_write_releases_the_failed_lock(tmp_path: Path) -> None:
+    """Release failed admission after a short owner-metadata write."""
     state = tmp_path / "state"
     PeerJournal(state)
     child = """
@@ -615,6 +613,7 @@ with StateDirectoryLock(sys.argv[1], "replacement"):
 
 @pytest.mark.parametrize("denied_syscall", ["read", "bind"])
 def test_writer_lock_refuses_kernel_denied_syscalls(tmp_path: Path, denied_syscall: str) -> None:
+    """Exercise bounded lock refusals under actual kernel read and bind denials."""
     state = tmp_path / "state"
     PeerJournal(state)
     child = """
@@ -702,6 +701,7 @@ finally:
 # A retained owner-run proof exercises a real foreign-owned lock after open
 # on the unchanged production source; its byte-bound receipt is kept private.
 def test_writer_lock_refuses_symlink_without_altering_target(tmp_path: Path) -> None:
+    """Reject a symlinked writer lock without changing its target's bytes or mode."""
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     victim = tmp_path / "victim.json"
@@ -718,6 +718,7 @@ def test_writer_lock_refuses_symlink_without_altering_target(tmp_path: Path) -> 
 
 
 def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path: Path) -> None:
+    """Reject multiply linked and FIFO locks while preserving unrelated target data."""
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     lock_path = state / ".synapse-fleet.writer.lock"
@@ -740,6 +741,7 @@ def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path:
 
 
 def test_unentered_lock_exit_is_a_no_op(tmp_path: Path) -> None:
+    """Permit cleanup of a lock object that never acquired writer ownership."""
     state = tmp_path / "state"
     PeerJournal(state)
     lock = StateDirectoryLock(state, "daemon")

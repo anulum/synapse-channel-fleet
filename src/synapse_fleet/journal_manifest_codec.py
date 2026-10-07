@@ -63,18 +63,45 @@ def canonical_json_bytes(value: object) -> bytes:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except (RecursionError, TypeError, ValueError) as exc:
-        raise JournalIntegrityError(f"segment manifest is not strict JSON: {exc}") from exc
+    except (RecursionError, TypeError, ValueError):
+        raise JournalIntegrityError("segment manifest is not strict JSON") from None
     return rendered.encode("ascii")
 
 
 def sha256_hex(data: bytes) -> str:
-    """Return one lowercase SHA-256 digest."""
+    """Return one lowercase SHA-256 digest.
+
+    Parameters
+    ----------
+    data : bytes
+        Exact representation to hash.
+
+    Returns
+    -------
+    str
+        Lowercase hexadecimal digest of the supplied bytes.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
 def encode_manifest_envelope(body: dict[str, object]) -> bytes:
-    """Return one checksummed canonical manifest envelope."""
+    """Return one checksummed canonical manifest envelope.
+
+    Parameters
+    ----------
+    body : dict[str, object]
+        JSON-compatible manifest fields; schema validation belongs to the model.
+
+    Returns
+    -------
+    bytes
+        Canonical manifest and its checksum, terminated by a newline.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the body is recursive, non-finite or not JSON-compatible.
+    """
     body_bytes = canonical_json_bytes(body)
     return canonical_json_bytes({"manifest": body, "sha256": sha256_hex(body_bytes)}) + b"\n"
 
@@ -106,8 +133,8 @@ def decode_manifest_envelope(raw: bytes) -> dict[str, object]:
         )
     except _DuplicateField as exc:
         raise JournalIntegrityError(f"segment manifest repeats field {exc.args[0]!r}") from None
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise JournalIntegrityError(f"segment manifest is invalid JSON: {exc}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+        raise JournalIntegrityError("segment manifest is invalid JSON") from None
     if not isinstance(decoded, dict) or set(decoded) != _ENVELOPE_FIELDS:
         raise JournalIntegrityError("segment manifest envelope fields are invalid")
     envelope = cast("dict[str, object]", decoded)

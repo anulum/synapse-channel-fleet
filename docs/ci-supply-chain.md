@@ -26,7 +26,7 @@ access it needs.
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. |
 
-The quality job applies strict MyPy to the package, all three CI tools, and
+The quality job applies strict MyPy to the package, all seven CI tools, and
 their dedicated tests. The supply-chain job creates a fresh virtual
 environment from the hash-locked tools graph before it builds. The build uses
 `--no-isolation` inside that environment so PEP 517 cannot resolve a second,
@@ -46,6 +46,46 @@ handles Python 3.10 transport finalizers that can otherwise report a resource
 warning after peer shutdown. Real TLS tests exercise both file and snapshot
 connectors. Strict MyPy covers the proxy, journal durability, forward backlog
 and pinned transport lifecycle acceptance files.
+
+The CLI regression contract also checks complete test docstrings and strict types
+for real process workflows. Native Windows runs the same offline advisory,
+configuration-binding and doctor refusal cases as the package suite. Doctor
+cases use an exclusively reserved, nonlistening loopback endpoint and real
+owned files; they cover unavailable peers, TLS and backlog failures, and
+corrupt mirrors without starting another hub.
+
+Receipt custody tests exercise both the public preflight and the native
+exclusive creator against an occupied Windows target, preserving its original
+bytes. The permanent storage-pressure case uses an isolated 64 MiB NTFS VHD
+on Windows and a disposable child with a file-size limit on Linux. Both must
+observe the actual kernel refusal, remove unpublished evidence and complete a
+new receipt round trip on the same path. The Windows case requires an
+administrator account and native Storage cmdlets; its exact image must map to
+a new non-system disk before formatting and be detached after the test. The
+original disk inventory must match afterward. This case is included in strict
+types, full test docstrings and native Windows execution, and the workflow
+contract rejects removal of its command. Flush-failure qualification remains
+distinct from a failed write.
+
+The parent-reader custody case holds a real Windows directory handle with
+read sharing only and observes native sharing violation 32 through the public
+receipt writer. It preserves existing evidence, verifies handle release and
+retries publication. Its Linux counterpart verifies that an actual shared
+advisory directory lock permits publication. Both platform behaviors and the
+fixture helper are covered by strict types, complete docstrings and the
+existing native receipt test command.
+
+Writer lifecycle tests exercise public shutdown while a directory descriptor
+is borrowed. They verify contention and new-work refusal during draining,
+actual invalid-descriptor cleanup, lease release and journal recovery.
+Diagnostic lock admission also refuses directory, hard-link and symbolic-link
+leaves while preserving existing events and independent target bytes. The
+same permanent suite runs on Linux and native Windows; the workflow contract
+requires the Windows command and its helper's strict typing and docstrings.
+
+Source distributions include the public tools directly under `tools/` and the
+six maintained workflow files so the workflow-contract tests can run from an
+unpacked source archive. Internal planning and private tools are excluded.
 
 ## Hash-locked environments
 
@@ -125,6 +165,48 @@ permission.
 
 ## Focused maintenance checks
 
+The native Windows custody job also exercises protected token replacements,
+malformed-content and access-policy refusals, symlink and parent-junction
+refusals, and four real configured `doctor` invocations. The same permanent
+tests run on Linux. They use owned temporary files and an exclusively reserved
+nonlistening loopback endpoint, with no standing service or hub changes.
+Token-file permissions are checked by the platform's effective-owner policy;
+Windows acceptance never depends on a POSIX mode projection.
+
+Live diagnostic regressions start one owned loopback Core hub per case with a
+pinned TLS certificate, a required client certificate and an explicit read
+grant. Actual `sync run --once` and `doctor` children verify healthy daemon
+status, stale and future snapshots, bounded cursor lag and recovery. Public
+diagnosis also checks current peering expiry and revocation through the real
+transport gate. Every child is joined under a deadline, and the server and
+in-memory event store close on every outcome. These component tests supplement
+the physical multi-machine federation qualification.
+
+The paired TLS diagnostics also read a real certificate through the default
+SSL context with a process-local CA override. Invalid limits and clocks refuse
+before state creation. A real pinned mTLS pull measures the transport clock
+offset, while certificate warnings use the caller's diagnostic clock. A future
+diagnostic clock does not make the certificate cryptographically expired during
+the actual handshake.
+
+The maintenance PID cases exercise the same permanent tests on Linux and
+Windows. An owned worker remains alive through public preview and a registered
+CLI invocation, then exits and is joined before both entry points classify its
+PID as inactive. Invalid PID controls refuse before process observation. These
+tests reserve a nonlistening endpoint and change no standing service or hub.
+Explicitly empty service and tunnel unit names are also exercised through
+both public preview and the registered CLI. They remain invalid references,
+preserve the supplied configuration and never invoke a service controller.
+
+Peer refusal cases exercise a real token-authenticated pinned mTLS Core hub,
+public diagnosis and maintenance preview, and four registered CLI calls through
+rejected-token and credential-recovery states. Actual HTTP upgrade refusals and
+WebSocket closes verify that metadata survives both live token wrappers and
+that unrelated peer text or a superseded connection cannot invent an
+authentication finding. A missing token at the real transport constructor also
+produces a safe per-peer finding before connecting. The same nine permanent
+cases run on Linux and Windows.
+
 Run only the checks for this CI contract on a loaded workstation:
 
 ```bash
@@ -141,3 +223,27 @@ pytest -q \
 
 Hosted repository CI owns the exhaustive package suite and multi-version
 execution.
+
+
+### Registered advisory workflows on each operating system
+
+The permanent platform cases invoke the installed executable to persist and read
+claim-forward counters, add and deduplicate signed owner revocations, and export
+a real cross-hub journal projection over OTLP/HTTP. The OTel case decodes the
+actual protobuf request, checks its span/trace/link counts against the durable
+receipt, verifies that receipt offline and refuses a second publication before
+another collector push. It needs the Fleet `otel` extra. The synthetic signed
+revocation remains an isolated offline store; no live pool authority changes.
+These component cases do not prove physical host separation or collector UI.
+
+Run `tests/test_claim_forward_cli_platforms.py`,
+`tests/test_spend_cli_platforms.py` and `tests/test_otel_cli_platforms.py` through
+pytest on both Linux and Windows. CI includes them in strict types/docstrings and
+the native runtime job.
+
+The native maintenance jobs also exercise malformed input refusal before state
+creation, missing user/system units, and a supervised tunnel that actually exits.
+Live pinned mTLS cases require real healthy readiness, deny actual replication
+lag and cursor corruption, and verify recovery plus owned endpoint closure.
+Replay and clock-horizon cases remain explicit API input checks; they do not
+stand in for physical cross-machine federation acceptance.

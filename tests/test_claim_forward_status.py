@@ -11,16 +11,18 @@ import json
 import os
 import stat
 import sys
-from types import SimpleNamespace
+from collections.abc import Mapping
+from pathlib import Path
+from typing import NoReturn, cast
 
 import pytest
 
+from forward_kernel_support import counter_kernel_refusal
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
     MAX_FORWARD_COUNTER,
     MAX_FORWARD_STATUS_BYTES,
-    ForwardStatusCommitAmbiguousError,
     ForwardStatusError,
     read_forward_status,
     record_forward_metrics,
@@ -36,12 +38,14 @@ ZERO = {
 }
 
 
-def test_status_is_absent_before_first_forward(tmp_path):
+def test_status_is_absent_before_first_forward(tmp_path: Path) -> None:
+    """Treat an absent snapshot or state directory as an empty forwarding history."""
     assert read_forward_status(tmp_path) is None
     assert read_forward_status(tmp_path / "missing") is None
 
 
-def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path):
+def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path: Path) -> None:
+    """Accumulate deltas without leaving temporary files or exposing status and lock bytes."""
     first_delta = {**ZERO, "forwarded": 1, "granted": 1, "retries": 2}
     second_delta = {**ZERO, "forwarded": 1, "denied": 1, "deduplicated": 3}
 
@@ -68,7 +72,8 @@ def test_metrics_accumulate_atomically_in_owner_only_status(tmp_path):
     assert stat.S_IMODE((tmp_path / ".claim-forward-status.lock").stat().st_mode) == 0o600
 
 
-def test_existing_state_directory_is_tightened_to_owner_only(tmp_path):
+def test_existing_state_directory_is_tightened_to_owner_only(tmp_path: Path) -> None:
+    """Restrict an existing POSIX state directory before persisting forwarding counters."""
     tmp_path.chmod(0o755)
 
     record_forward_metrics(tmp_path, ZERO)
@@ -76,7 +81,8 @@ def test_existing_state_directory_is_tightened_to_owner_only(tmp_path):
     assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o700
 
 
-def test_reader_refuses_symlink_duplicate_fields_and_oversized_status(tmp_path):
+def test_reader_refuses_symlink_duplicate_fields_and_oversized_status(tmp_path: Path) -> None:
+    """Reject redirected, multiply linked, ambiguous, and oversized counter snapshots."""
     target = tmp_path / "target.json"
     target.write_text(
         json.dumps({"version": 1, "written_at": 1.0, "counters": ZERO}),
@@ -107,7 +113,8 @@ def test_reader_refuses_symlink_duplicate_fields_and_oversized_status(tmp_path):
         read_forward_status(tmp_path)
 
 
-def test_lock_symlink_is_refused_without_changing_its_target(tmp_path):
+def test_lock_symlink_is_refused_without_changing_its_target(tmp_path: Path) -> None:
+    """Refuse a redirected lock while preserving the target's contents and permissions."""
     victim = tmp_path / "victim.txt"
     victim.write_text("preserve", encoding="utf-8")
     victim.chmod(0o644)
@@ -135,7 +142,8 @@ def test_lock_symlink_is_refused_without_changing_its_target(tmp_path):
         {"version": 1, "written_at": 1.0, "counters": {**ZERO, "failed": -1}},
     ],
 )
-def test_corrupt_or_unknown_status_schema_fails_closed(tmp_path, document):
+def test_corrupt_or_unknown_status_schema_fails_closed(tmp_path: Path, document: object) -> None:
+    """Reject counter documents outside the supported schema instead of reporting metrics."""
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_text(json.dumps(document), encoding="utf-8")
     path.chmod(0o600)
@@ -144,7 +152,8 @@ def test_corrupt_or_unknown_status_schema_fails_closed(tmp_path, document):
 
 
 @pytest.mark.parametrize("raw", [b"{", b"\xff"])
-def test_invalid_status_json_fails_closed(tmp_path, raw):
+def test_invalid_status_json_fails_closed(tmp_path: Path, raw: bytes) -> None:
+    """Report invalid JSON or UTF-8 as a bounded forwarding-status refusal."""
     path = tmp_path / FORWARD_STATUS_NAME
     path.write_bytes(raw)
     path.chmod(0o600)
@@ -152,301 +161,289 @@ def test_invalid_status_json_fails_closed(tmp_path, raw):
         read_forward_status(tmp_path)
 
 
-def test_unreadable_status_path_fails_closed(tmp_path):
+def test_unreadable_status_path_fails_closed(tmp_path: Path) -> None:
+    """Reject a directory occupying the status filename before attempting JSON decoding."""
     (tmp_path / FORWARD_STATUS_NAME).mkdir()
     with pytest.raises(ForwardStatusError, match="regular file"):
         read_forward_status(tmp_path)
 
 
-def test_reader_requires_platform_nofollow_support(tmp_path, monkeypatch):
+def test_reader_requires_platform_nofollow_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse snapshot reads when the host cannot guarantee a no-follow lock open."""
     record_forward_metrics(tmp_path, ZERO)
-    monkeypatch.delattr(claim_forward_status.os, "O_NOFOLLOW")
+    monkeypatch.delattr(os, "O_NOFOLLOW")
 
-    with pytest.raises(ForwardStatusError, match="status no-follow open is unavailable"):
+    with pytest.raises(ForwardStatusError, match="status lock no-follow open is unavailable"):
         read_forward_status(tmp_path)
 
 
-def test_lock_requires_platform_nofollow_support(tmp_path, monkeypatch):
-    monkeypatch.delattr(claim_forward_status.os, "O_NOFOLLOW")
+def test_lock_requires_platform_nofollow_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse writes when no-follow locking is unavailable on the host."""
+    monkeypatch.delattr(os, "O_NOFOLLOW")
 
     with pytest.raises(ForwardStatusError, match="no-follow open is unavailable"):
         record_forward_metrics(tmp_path, ZERO)
 
 
-def test_lock_acquisition_failure_is_a_stable_precommit_error(tmp_path, monkeypatch):
-    def refuse_lock(_descriptor, operation):
-        if operation == claim_forward_status.fcntl.LOCK_EX:
-            raise PermissionError("lock acquisition refused")
-        raise AssertionError("unlock attempted without acquisition")
+@pytest.mark.parametrize("existing_status", [False, True])
+def test_lock_acquisition_failure_is_a_stable_precommit_error(
+    tmp_path: Path, existing_status: bool
+) -> None:
+    """Real kernel lock refusal preserves either initial absence or existing counters.
 
-    monkeypatch.setattr(claim_forward_status.fcntl, "flock", refuse_lock)
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable counter state for the denied public writer.
+    existing_status : bool
+        Qualify the first invocation and an existing counter generation.
+    """
+    from forward_kernel_support import counter_kernel_refusal
 
-    with pytest.raises(ForwardStatusError, match="lock is unavailable"):
-        record_forward_metrics(tmp_path, ZERO)
-
-    assert not (tmp_path / FORWARD_STATUS_NAME).exists()
-
-
-def test_unlock_failure_uses_descriptor_close_and_does_not_false_fail(tmp_path, monkeypatch):
-    real_flock = claim_forward_status.fcntl.flock
-
-    def refuse_explicit_unlock(descriptor, operation):
-        if operation == claim_forward_status.fcntl.LOCK_UN:
-            raise PermissionError("lock release refused")
-        return real_flock(descriptor, operation)
-
-    monkeypatch.setattr(claim_forward_status.fcntl, "flock", refuse_explicit_unlock)
-
-    first = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
-    second = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 2.0)
-
-    assert first["counters"]["forwarded"] == 1
-    assert second["counters"]["forwarded"] == 2
-    assert read_forward_status(tmp_path) == second
-
-
-def test_lock_close_failure_is_stable_and_commit_ambiguous(tmp_path, monkeypatch):
-    real_open_lock = claim_forward_status._open_lock
-    real_close = claim_forward_status.os.close
-    lock_descriptor = -1
-    injected = False
-
-    def remember_lock(root):
-        nonlocal lock_descriptor
-        lock_descriptor = real_open_lock(root)
-        return lock_descriptor
-
-    def fail_lock_close(descriptor):
-        nonlocal injected
-        real_close(descriptor)
-        if descriptor == lock_descriptor and not injected:
-            injected = True
-            raise OSError("lock close refused")
-
-    monkeypatch.setattr(claim_forward_status, "_open_lock", remember_lock)
-    monkeypatch.setattr(claim_forward_status.os, "close", fail_lock_close)
-
-    with pytest.raises(ForwardStatusError, match="status may already be committed"):
-        record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
-
-    assert read_forward_status(tmp_path)["counters"]["forwarded"] == 1
-
-
-def test_status_file_close_failure_is_stable_after_completed_read(tmp_path, monkeypatch):
-    record_forward_metrics(tmp_path, ZERO)
-    real_close = os.close
-    injected = False
-
-    def fail_status_close(descriptor):
-        nonlocal injected
-        target = os.readlink(f"/proc/self/fd/{descriptor}")
-        real_close(descriptor)
-        if target.endswith(FORWARD_STATUS_NAME) and not injected:
-            injected = True
-            raise OSError("status close refused")
-
-    monkeypatch.setattr(claim_forward_status.os, "close", fail_status_close)
-
-    with pytest.raises(ForwardStatusError, match="status could not be closed"):
-        read_forward_status(tmp_path)
-
-
-def test_directory_close_failure_is_stable_after_completed_read(tmp_path, monkeypatch):
-    record_forward_metrics(tmp_path, ZERO)
-    real_open = claim_forward_status.open_owner_directory_nofollow
-    real_close = os.close
-    box = {"descriptor": -1, "injected": False}
-
-    def remember_directory(*args, **kwargs):
-        descriptor = real_open(*args, **kwargs)
-        if descriptor is not None:
-            box["descriptor"] = descriptor
-        return descriptor
-
-    def fail_directory_close(descriptor):
-        real_close(descriptor)
-        if descriptor == box["descriptor"] and not box["injected"]:
-            box["injected"] = True
-            raise OSError("directory close refused")
-
-    monkeypatch.setattr(
-        claim_forward_status,
-        "open_owner_directory_nofollow",
-        remember_directory,
+    expected = (
+        record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+        if existing_status
+        else None
     )
-    monkeypatch.setattr(claim_forward_status.os, "close", fail_directory_close)
+    proof = counter_kernel_refusal(tmp_path, "writer-lock")
+    assert proof["refusal"] == "claim-forward status lock is unavailable"
+    assert proof["descriptor_custody_preserved"] is True
+    assert read_forward_status(tmp_path) == expected
+    if not existing_status:
+        assert not (tmp_path / FORWARD_STATUS_NAME).exists()
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 3.0)
+    assert recovered["counters"]["forwarded"] == (4 if existing_status else 1)
 
-    with pytest.raises(ForwardStatusError, match="directory could not be closed"):
-        read_forward_status(tmp_path)
+
+@pytest.mark.parametrize("phase", ["reader-lock-open", "reader-lock"])
+def test_snapshot_lock_failures_keep_counters_and_recover(tmp_path: Path, phase: str) -> None:
+    """A real lock-open or shared-lock syscall denial preserves the saved generation.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable owner-only counter state with an existing generation.
+    phase : str
+        Actual snapshot lock-open or shared-lock kernel refusal.
+    """
+    from forward_kernel_support import counter_kernel_refusal
+
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    proof = counter_kernel_refusal(tmp_path, phase)
+    assert proof["descriptor_custody_preserved"] is True
+    assert proof["visible_status"] == expected
+    assert read_forward_status(tmp_path) == expected
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 2}, clock=lambda: 3.0)
+    assert recovered["counters"]["forwarded"] == 5
 
 
-def test_directory_close_failure_after_write_is_commit_ambiguous(tmp_path, monkeypatch):
+def test_unlock_failure_uses_descriptor_close_and_does_not_false_fail(tmp_path: Path) -> None:
+    """An actual denied unlock still releases custody through successful close.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable state for two updates and live-process close fallback proof.
+    """
+    from forward_kernel_support import counter_kernel_refusal
+
+    proof = counter_kernel_refusal(tmp_path, "unlock")
+    assert proof["refusal"] is None
+    assert proof["close_released_lock_in_live_process"] is True
+    assert proof["descriptor_custody_preserved"] is True
+    assert read_forward_status(tmp_path) == proof["visible_status"]
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 3.0)
+    assert recovered["counters"]["forwarded"] == 3
+
+
+def test_lock_close_failure_is_stable_and_commit_ambiguous(tmp_path: Path) -> None:
+    """A real failed lock close after replacement reports typed ambiguity."""
+    from forward_close_support import counter_close_refusal
+
     record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
-    real_open = claim_forward_status.open_owner_directory_nofollow
-    real_close = os.close
-    box = {"descriptor": -1, "injected": False}
-
-    def remember_directory(*args, **kwargs):
-        descriptor = real_open(*args, **kwargs)
-        if descriptor is not None:
-            box["descriptor"] = descriptor
-        return descriptor
-
-    def fail_directory_close(descriptor):
-        real_close(descriptor)
-        if descriptor == box["descriptor"] and not box["injected"]:
-            box["injected"] = True
-            raise OSError("directory close refused")
-
-    monkeypatch.setattr(
-        claim_forward_status,
-        "open_owner_directory_nofollow",
-        remember_directory,
-    )
-    monkeypatch.setattr(claim_forward_status.os, "close", fail_directory_close)
-
-    with pytest.raises(ForwardStatusCommitAmbiguousError, match="status may already be committed"):
-        record_forward_metrics(
-            tmp_path,
-            {**ZERO, "forwarded": 1},
-            clock=lambda: 2.0,
-        )
-
-    assert read_forward_status(tmp_path)["counters"]["forwarded"] == 2
+    proof = counter_close_refusal(tmp_path, "lock-write")
+    assert proof["error_type"] == "ForwardStatusCommitAmbiguousError"
+    assert "status may already be committed" in str(proof["refusal"])
+    assert read_forward_status(tmp_path) == proof["visible_status"]
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 3
 
 
-def test_status_metadata_failure_is_bounded(tmp_path, monkeypatch):
-    path = tmp_path / FORWARD_STATUS_NAME
-    path.write_text("{}", encoding="utf-8")
-    path.chmod(0o600)
-    original_fstat = os.fstat
+def test_status_file_close_failure_is_stable_after_completed_read(tmp_path: Path) -> None:
+    """A real failed status close preserves bytes, metadata and cumulative counts."""
+    from forward_close_support import counter_close_refusal
 
-    def refuse_metadata(descriptor):
-        target = os.readlink(f"/proc/self/fd/{descriptor}")
-        if target.endswith(FORWARD_STATUS_NAME):
-            raise PermissionError("metadata denied")
-        return original_fstat(descriptor)
+    expected = record_forward_metrics(tmp_path, ZERO)
+    proof = counter_close_refusal(tmp_path, "status-read")
+    assert proof["refusal"] == "claim-forward status could not be closed"
+    assert proof["error_type"] == "ForwardStatusError"
+    assert proof["read_bytes_and_metadata_preserved"] is True
+    assert read_forward_status(tmp_path) == expected
 
-    monkeypatch.setattr(claim_forward_status.os, "fstat", refuse_metadata)
-    with pytest.raises(ForwardStatusError, match="unreadable"):
+
+def test_directory_close_failure_is_stable_after_completed_read(tmp_path: Path) -> None:
+    """A read-only directory close failure never reports a committed write."""
+    from forward_close_support import counter_close_refusal
+
+    expected = record_forward_metrics(tmp_path, ZERO)
+    proof = counter_close_refusal(tmp_path, "directory-read")
+    assert proof["refusal"] == "claim-forward status directory could not be closed"
+    assert proof["error_type"] == "ForwardStatusError"
+    assert proof["read_bytes_and_metadata_preserved"] is True
+    assert read_forward_status(tmp_path) == expected
+
+
+def test_directory_close_failure_after_write_is_commit_ambiguous(tmp_path: Path) -> None:
+    """A real post-write directory close failure keeps the committed increment."""
+    from forward_close_support import counter_close_refusal
+
+    record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 1.0)
+    proof = counter_close_refusal(tmp_path, "directory-write")
+    assert proof["error_type"] == "ForwardStatusCommitAmbiguousError"
+    assert "status may already be committed" in str(proof["refusal"])
+    assert read_forward_status(tmp_path) == proof["visible_status"]
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 3
+
+
+def test_status_metadata_failure_is_bounded(tmp_path: Path) -> None:
+    """An actual denied metadata syscall leaves the readable counter generation intact."""
+    from forward_read_support import counter_read_refusal
+
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    proof = counter_read_refusal(tmp_path, "metadata-error")
+    assert proof["refusal"] == "claim-forward status is unreadable"
+    assert proof["descriptor_closed"] is True
+    assert read_forward_status(tmp_path) == expected
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 4
+
+
+@pytest.mark.parametrize("object_kind", ["foreign-owner", "mode"])
+def test_status_reader_refuses_unsafe_descriptor_metadata(tmp_path: Path, object_kind: str) -> None:
+    """Real foreign ownership or unsafe mode is refused without rewriting the status.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable owned counter state for the POSIX mode profile.
+    object_kind : str
+        Actual nonroot foreign-owner fixture or unsafe mode on the saved generation.
+    """
+    if object_kind == "foreign-owner":
+        from journal_owner_support import foreign_owner_refusal
+
+        proof = foreign_owner_refusal("status")
+        assert proof["original_metadata_preserved"] is True
+        assert proof["public_recovery"] is True
+        return
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    status = tmp_path / FORWARD_STATUS_NAME
+    original = status.read_bytes()
+    status.chmod(0o640)
+    metadata = status.stat()
+    with pytest.raises(ForwardStatusError, match="mode must be 0600"):
         read_forward_status(tmp_path)
+    assert status.read_bytes() == original and status.stat() == metadata
+    status.chmod(0o600)
+    assert read_forward_status(tmp_path) == expected
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 4
 
 
-@pytest.mark.parametrize(
-    "replacement, message",
-    [
-        ({"st_uid": -1}, "wrong owner"),
-        ({"st_mode": stat.S_IFREG | 0o640}, "mode must be 0600"),
-    ],
-)
-def test_status_reader_refuses_unsafe_descriptor_metadata(
-    tmp_path, monkeypatch, replacement, message
-):
-    record_forward_metrics(tmp_path, ZERO)
-    real_fstat = os.fstat
-
-    def invalid_status_metadata(descriptor):
-        metadata = real_fstat(descriptor)
-        target = os.readlink(f"/proc/self/fd/{descriptor}")
-        if not target.endswith(FORWARD_STATUS_NAME):
-            return metadata
-        fields = {
-            name: getattr(metadata, name)
-            for name in (
-                "st_mode",
-                "st_nlink",
-                "st_uid",
-                "st_dev",
-                "st_ino",
-                "st_size",
-                "st_mtime_ns",
-                "st_ctime_ns",
-            )
-        }
-        fields.update(replacement)
-        return SimpleNamespace(**fields)
-
-    monkeypatch.setattr(claim_forward_status.os, "fstat", invalid_status_metadata)
-
-    with pytest.raises(ForwardStatusError, match=message):
+def test_snapshot_lock_mode_is_refused_without_repairing_on_read(tmp_path: Path) -> None:
+    """A public snapshot refuses an unsafe sibling mode; only the writer repairs it."""
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    status = tmp_path / FORWARD_STATUS_NAME
+    lock = tmp_path / ".claim-forward-status.lock"
+    original = status.read_bytes()
+    lock.chmod(0o640)
+    lock_metadata = lock.stat()
+    with pytest.raises(ForwardStatusError, match="lock mode must be 0600"):
         read_forward_status(tmp_path)
+    assert lock.stat() == lock_metadata and status.read_bytes() == original
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 2.0)
+    assert recovered["counters"]["forwarded"] == expected["counters"]["forwarded"] + 1
+    assert stat.S_IMODE(lock.stat().st_mode) == 0o600
+    assert read_forward_status(tmp_path) == recovered
 
 
-def test_status_reader_detects_growth_beyond_metadata_bound(tmp_path, monkeypatch):
-    record_forward_metrics(tmp_path, ZERO)
-    real_read = os.read
-    reads = 0
+def test_status_reader_detects_growth_beyond_metadata_bound(tmp_path: Path) -> None:
+    """Actual same-inode growth after metadata capture trips the raw byte bound."""
+    from forward_read_support import counter_read_refusal
 
-    def growing_read(descriptor, amount):
-        nonlocal reads
-        target = os.readlink(f"/proc/self/fd/{descriptor}")
-        if not target.endswith(FORWARD_STATUS_NAME):
-            return real_read(descriptor, amount)
-        reads += 1
-        return b"x" * amount if reads == 1 else b"x"
-
-    monkeypatch.setattr(claim_forward_status.os, "read", growing_read)
-
-    with pytest.raises(ForwardStatusError, match="exceeds"):
-        read_forward_status(tmp_path)
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    proof = counter_read_refusal(tmp_path, "growth")
+    assert proof["refusal"] == f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
+    assert proof["mutated_size"] == MAX_FORWARD_STATUS_BYTES + 1
+    assert proof["custody_identity_preserved"] is True
+    assert read_forward_status(tmp_path) == expected
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 4
 
 
-def test_status_reader_detects_metadata_change_during_read(tmp_path, monkeypatch):
-    record_forward_metrics(tmp_path, ZERO)
-    real_identity = claim_forward_status._status_identity
-    calls = 0
+def test_status_reader_detects_metadata_change_during_read(tmp_path: Path) -> None:
+    """A real timestamp change on the retained inode is refused without a counter reset."""
+    from forward_read_support import counter_read_refusal
 
-    def changing_identity(metadata):
-        nonlocal calls
-        calls += 1
-        identity = real_identity(metadata)
-        return identity if calls == 1 else (*identity[:-1], identity[-1] + 1)
-
-    monkeypatch.setattr(claim_forward_status, "_status_identity", changing_identity)
-
-    with pytest.raises(ForwardStatusError, match="changed while it was being read"):
-        read_forward_status(tmp_path)
+    expected = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 3}, clock=lambda: 1.0)
+    proof = counter_read_refusal(tmp_path, "metadata-change")
+    assert proof["refusal"] == "claim-forward status changed while it was being read"
+    assert proof["mutated_mtime_ns"] != proof["original_mtime_ns"]
+    assert proof["custody_identity_preserved"] is True
+    assert read_forward_status(tmp_path) == expected
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 4
 
 
-def test_status_reader_refuses_redirected_empty_parent(tmp_path):
+def test_status_reader_refuses_redirected_empty_parent(tmp_path: Path) -> None:
+    """Reject a symlinked parent even when it contains no forwarding snapshot."""
     target = tmp_path / "target"
     target.mkdir(mode=0o700)
     redirected = tmp_path / "redirected"
     redirected.symlink_to(target, target_is_directory=True)
 
-    with pytest.raises(ForwardStatusError, match="not a directory"):
+    with pytest.raises(ForwardStatusError, match="^claim-forward status directory is unavailable$"):
         read_forward_status(redirected)
 
 
-@pytest.mark.parametrize(
-    "replacement, message",
-    [
-        ({"st_mode": stat.S_IFDIR | 0o700}, "regular file"),
-        ({"st_nlink": 2}, "one link"),
-        ({"st_uid": -1}, "wrong owner"),
-    ],
-)
+@pytest.mark.parametrize("object_kind", ["fifo", "hardlink", "foreign-owner"])
 def test_public_writer_refuses_invalid_lock_descriptor_metadata(
-    tmp_path, monkeypatch, replacement, message
-):
-    real_fstat = claim_forward_status.os.fstat
+    tmp_path: Path, object_kind: str
+) -> None:
+    """Actual lock custody violations refuse first-use or preserve existing counters.
 
-    def invalid_metadata(descriptor):
-        metadata = real_fstat(descriptor)
-        target = os.readlink(f"/proc/self/fd/{descriptor}")
-        if not target.endswith(".claim-forward-status.lock"):
-            return metadata
-        fields = {
-            "st_mode": metadata.st_mode,
-            "st_nlink": metadata.st_nlink,
-            "st_uid": metadata.st_uid,
-        }
-        fields.update(replacement)
-        return SimpleNamespace(**fields)
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable state with no status before the unsafe first-use lock profiles.
+    object_kind : str
+        Real FIFO, multiply linked lock or genuine foreign UID fixture.
+    """
+    if object_kind == "foreign-owner":
+        from journal_owner_support import foreign_owner_refusal
 
-    monkeypatch.setattr(claim_forward_status.os, "fstat", invalid_metadata)
+        proof = foreign_owner_refusal("status-lock")
+        assert proof["original_metadata_preserved"] is True
+        assert proof["public_recovery"] is True
+        return
+    lock = tmp_path / ".claim-forward-status.lock"
+    victim = tmp_path / "owned-lock-target"
+    if object_kind == "fifo":
+        os.mkfifo(lock, 0o600)
+        message = "regular file"
+    else:
+        victim.write_bytes(b"preserve")
+        victim.chmod(0o600)
+        os.link(victim, lock)
+        message = "one link"
+    metadata = lock.stat()
     with pytest.raises(ForwardStatusError, match=message):
-        record_forward_metrics(tmp_path, ZERO)
+        record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})
+    assert lock.stat() == metadata
+    assert not (tmp_path / FORWARD_STATUS_NAME).exists()
+    if object_kind == "hardlink":
+        assert victim.read_bytes() == b"preserve"
+    lock.unlink()
+    assert record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})["counters"]["forwarded"] == 1
 
 
 @pytest.mark.parametrize(
@@ -459,25 +456,33 @@ def test_public_writer_refuses_invalid_lock_descriptor_metadata(
         {**ZERO, "failed": 1.5},
     ],
 )
-def test_counter_delta_is_exact_and_nonnegative(tmp_path, delta):
+def test_counter_delta_is_exact_and_nonnegative(tmp_path: Path, delta: dict[str, object]) -> None:
+    """Reject malformed deltas before any invalid counter can enter persisted state."""
     with pytest.raises(ForwardStatusError, match="counter delta"):
         record_forward_metrics(tmp_path, delta)
 
 
-def test_json_encoding_failure_is_bounded_before_state_creation(tmp_path, monkeypatch):
+def test_json_encoding_failure_is_bounded_before_state_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Translate an encoding failure into a fixed refusal without creating state."""
     state = tmp_path / "state"
 
-    def refuse_encoding(*_args, **_kwargs):
+    def refuse_encoding(*_args: object, **_kwargs: object) -> NoReturn:
+        """Exercise the public update boundary when JSON encoding refuses an integer."""
         raise ValueError("integer conversion refused")
 
-    monkeypatch.setattr(claim_forward_status.json, "dumps", refuse_encoding)
+    monkeypatch.setattr(json, "dumps", refuse_encoding)
     with pytest.raises(ForwardStatusError, match="cannot be encoded as JSON"):
         record_forward_metrics(state, ZERO)
 
     assert not state.exists()
 
 
-def test_oversized_delta_is_refused_before_state_creation(tmp_path, monkeypatch):
+def test_oversized_delta_is_refused_before_state_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Enforce the encoded snapshot byte limit before creating a state directory."""
     state = tmp_path / "state"
     monkeypatch.setattr(claim_forward_status, "MAX_FORWARD_STATUS_BYTES", 128)
 
@@ -490,7 +495,10 @@ def test_oversized_delta_is_refused_before_state_creation(tmp_path, monkeypatch)
     assert not state.exists()
 
 
-def test_accumulated_overflow_preserves_readable_status(tmp_path, monkeypatch):
+def test_accumulated_overflow_preserves_readable_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preserve the previous snapshot when an accumulated delta exceeds its byte budget."""
     current = {
         "version": 1,
         "written_at": 1.0,
@@ -513,14 +521,18 @@ def test_accumulated_overflow_preserves_readable_status(tmp_path, monkeypatch):
     assert read_forward_status(tmp_path) == current
 
 
-def test_json_safe_counter_maximum_round_trips(tmp_path):
+def test_json_safe_counter_maximum_round_trips(tmp_path: Path) -> None:
+    """Persist and reload the largest counter that JSON consumers can represent exactly."""
     maximum = {**ZERO, "forwarded": MAX_FORWARD_COUNTER}
 
     assert record_forward_metrics(tmp_path, maximum, clock=lambda: 1.0)["counters"] == maximum
-    assert read_forward_status(tmp_path)["counters"] == maximum
+    status = read_forward_status(tmp_path)
+    assert status is not None
+    assert status["counters"] == maximum
 
 
-def test_over_safe_integer_delta_is_refused_across_runtime_digit_policies(tmp_path):
+def test_over_safe_integer_delta_is_refused_across_runtime_digit_policies(tmp_path: Path) -> None:
+    """Enforce the counter limit even with Python's integer conversion limit disabled."""
     state = tmp_path / "state"
     prior_limit = sys.get_int_max_str_digits()
     sys.set_int_max_str_digits(0)
@@ -534,7 +546,8 @@ def test_over_safe_integer_delta_is_refused_across_runtime_digit_policies(tmp_pa
     assert not state.exists()
 
 
-def test_reader_refuses_counter_above_json_safe_maximum(tmp_path):
+def test_reader_refuses_counter_above_json_safe_maximum(tmp_path: Path) -> None:
+    """Reject persisted counters that exceed the exact JSON integer range."""
     document = {
         "version": 1,
         "written_at": 1.0,
@@ -548,7 +561,8 @@ def test_reader_refuses_counter_above_json_safe_maximum(tmp_path):
         read_forward_status(tmp_path)
 
 
-def test_counter_sum_over_safe_maximum_preserves_status(tmp_path):
+def test_counter_sum_over_safe_maximum_preserves_status(tmp_path: Path) -> None:
+    """Leave the original snapshot intact when individually valid counters overflow in sum."""
     current = {
         "version": 1,
         "written_at": 1.0,
@@ -571,12 +585,14 @@ def test_counter_sum_over_safe_maximum_preserves_status(tmp_path):
 
 
 @pytest.mark.parametrize("reading", [float("nan"), float("inf"), True, "now"])
-def test_status_clock_must_be_finite_numeric(tmp_path, reading):
+def test_status_clock_must_be_finite_numeric(tmp_path: Path, reading: object) -> None:
+    """Reject clock readings that cannot form a finite numeric snapshot timestamp."""
     with pytest.raises(ForwardStatusError, match="clock"):
-        record_forward_metrics(tmp_path, ZERO, clock=lambda: reading)
+        record_forward_metrics(tmp_path, ZERO, clock=lambda: cast(float, reading))
 
 
-def test_status_clock_overflow_is_bounded_before_state_creation(tmp_path):
+def test_status_clock_overflow_is_bounded_before_state_creation(tmp_path: Path) -> None:
+    """Bound an unrepresentable clock reading without creating forwarding state."""
     state = tmp_path / "state"
 
     with pytest.raises(ForwardStatusError, match="clock"):
@@ -585,80 +601,74 @@ def test_status_clock_overflow_is_bounded_before_state_creation(tmp_path):
     assert not state.exists()
 
 
-def test_unavailable_state_directory_fails_safely(tmp_path):
+def test_unavailable_state_directory_fails_safely(tmp_path: Path) -> None:
+    """Return a fixed refusal when an ordinary file blocks state-directory creation."""
     blocker = tmp_path / "file"
     blocker.write_text("not a directory", encoding="utf-8")
     with pytest.raises(ForwardStatusError, match="directory is unavailable"):
         record_forward_metrics(blocker / "child", ZERO)
 
 
-def test_pre_replace_file_sync_failure_preserves_prior_status(tmp_path, monkeypatch):
+def test_pre_replace_file_sync_failure_preserves_prior_status(tmp_path: Path) -> None:
+    """An actual kernel file-flush refusal retains the prior counters and recovers."""
     prior = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
     status = tmp_path / FORWARD_STATUS_NAME
     prior_bytes = status.read_bytes()
 
-    real_fsync = claim_forward_status.os.fsync
-
-    def fail_file_sync(descriptor):
-        if stat.S_ISREG(claim_forward_status.os.fstat(descriptor).st_mode):
-            raise OSError("storage refused sync")
-        return real_fsync(descriptor)
-
-    monkeypatch.setattr(claim_forward_status.os, "fsync", fail_file_sync)
-    with pytest.raises(ForwardStatusError, match="unwritable"):
-        record_forward_metrics(
-            tmp_path,
-            {**ZERO, "forwarded": 1},
-            clock=lambda: 2.0,
-        )
+    proof = counter_kernel_refusal(tmp_path, "file-sync")
+    assert proof["refusal"] == "claim-forward status is unwritable"
+    assert proof["ambiguous"] is False
 
     assert status.read_bytes() == prior_bytes
     assert read_forward_status(tmp_path) == prior
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 3.0)
+    assert recovered["counters"]["forwarded"] == 1
+    assert read_forward_status(tmp_path) == recovered
 
 
-def test_temporary_open_failure_is_bounded_and_cleans_by_descriptor(tmp_path, monkeypatch):
+def test_temporary_open_failure_is_bounded_and_cleans_by_descriptor(tmp_path: Path) -> None:
+    """A kernel-denied exclusive open leaves no temporary and allows the next update."""
     prior = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
-    real_open = os.open
-
-    def refuse_temporary(path, flags, mode=0o777, *, dir_fd=None):
-        if isinstance(path, str) and path.startswith(f".{FORWARD_STATUS_NAME}."):
-            raise PermissionError("temporary open refused")
-        return real_open(path, flags, mode, dir_fd=dir_fd)
-
-    monkeypatch.setattr(claim_forward_status.os, "open", refuse_temporary)
-
-    with pytest.raises(ForwardStatusError, match="unwritable"):
-        record_forward_metrics(
-            tmp_path,
-            {**ZERO, "forwarded": 1},
-            clock=lambda: 2.0,
-        )
+    proof = counter_kernel_refusal(tmp_path, "temporary-open")
+    assert proof["refusal"] == "claim-forward status is unwritable"
+    assert proof["ambiguous"] is False
 
     assert read_forward_status(tmp_path) == prior
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})
+    assert recovered["counters"]["forwarded"] == 1
+    assert read_forward_status(tmp_path) == recovered
 
 
-def test_failed_directory_sync_reports_visible_commit_ambiguity(tmp_path, monkeypatch):
-    def fail_sync(_path):
-        raise OSError("storage refused sync")
-
-    monkeypatch.setattr(claim_forward_status, "_sync_directory_descriptor", fail_sync)
-    with pytest.raises(ForwardStatusCommitAmbiguousError, match="do not retry blindly"):
-        record_forward_metrics(tmp_path, ZERO)
+def test_failed_directory_sync_reports_visible_commit_ambiguity(tmp_path: Path) -> None:
+    """A real post-replacement flush failure exposes committed counters without a retry."""
+    record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
+    proof = counter_kernel_refusal(tmp_path, "directory-sync")
+    assert proof["ambiguous"] is True
+    assert "do not retry blindly" in str(proof["refusal"])
 
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
-    assert read_forward_status(tmp_path)["counters"] == ZERO
+    status = read_forward_status(tmp_path)
+    assert status is not None
+    assert status["counters"] == {**ZERO, "forwarded": 1}
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})
+    assert recovered["counters"]["forwarded"] == 2
+    assert read_forward_status(tmp_path) == recovered
 
 
-def test_path_swap_cannot_separate_status_write_from_locked_directory(tmp_path, monkeypatch):
+def test_path_swap_cannot_separate_status_write_from_locked_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep writes attached to the locked original after its pathname is redirected."""
     root = tmp_path / "state"
     redirected = tmp_path / "redirected"
     redirected.mkdir(mode=0o700)
     moved = tmp_path / "locked-original"
     real_write = claim_forward_status._write_unlocked
 
-    def swap_then_write(directory_descriptor, document):
+    def swap_then_write(directory_descriptor: int, document: Mapping[str, object]) -> None:
+        """Swap the path while the status writer retains its original locked directory."""
         root.rename(moved)
         root.symlink_to(redirected, target_is_directory=True)
         return real_write(directory_descriptor, document)

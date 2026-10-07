@@ -24,6 +24,7 @@ from synapse_fleet.journal_atomic import (
     open_owner_directory_nofollow,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -86,8 +87,8 @@ def _canonical_bytes(value: object) -> bytes:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except (RecursionError, TypeError, ValueError) as exc:
-        raise JournalIntegrityError(f"journal prune plan is not strict JSON: {exc}") from exc
+    except (RecursionError, TypeError, ValueError):
+        raise JournalIntegrityError("journal prune plan is not strict JSON") from None
     return rendered.encode("ascii")
 
 
@@ -126,15 +127,15 @@ class PrunePlan:
             raise JournalIntegrityError(
                 f"journal prune filenames must contain at most {MAX_PRUNE_PLAN_FILENAMES} entries"
             )
-        if len(set(self.filenames)) != len(self.filenames):
-            raise JournalIntegrityError("journal prune filenames must be unique")
-        if self.filenames != tuple(sorted(self.filenames)):
-            raise JournalIntegrityError("journal prune filenames must be in canonical order")
         if any(
             not isinstance(filename, str) or _SEGMENT_NAME_PATTERN.fullmatch(filename) is None
             for filename in self.filenames
         ):
             raise JournalIntegrityError("journal prune filename is not canonical")
+        if len(set(self.filenames)) != len(self.filenames):
+            raise JournalIntegrityError("journal prune filenames must be unique")
+        if self.filenames != tuple(sorted(self.filenames)):
+            raise JournalIntegrityError("journal prune filenames must be in canonical order")
 
     @classmethod
     def create(
@@ -179,8 +180,8 @@ def decode_prune_plan(raw: bytes) -> PrunePlan:
         )
     except _DuplicateField as exc:
         raise JournalIntegrityError(f"journal prune plan repeats field {exc.args[0]!r}") from None
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise JournalIntegrityError(f"journal prune plan is invalid JSON: {exc}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+        raise JournalIntegrityError("journal prune plan is invalid JSON") from None
     if not isinstance(decoded, dict) or set(decoded) != _ENVELOPE_FIELDS:
         raise JournalIntegrityError("journal prune plan envelope fields are invalid")
     envelope = cast("dict[str, object]", decoded)
@@ -192,7 +193,7 @@ def decode_prune_plan(raw: bytes) -> PrunePlan:
     plan = cast("dict[str, object]", body)
     version = plan["version"]
     if isinstance(version, bool) or not isinstance(version, int) or version != _PLAN_VERSION:
-        raise JournalIntegrityError(f"unsupported journal prune plan version {version!r}")
+        raise JournalIntegrityError("unsupported journal prune plan version")
     filenames = plan["filenames"]
     if not isinstance(filenames, list):
         raise JournalIntegrityError("journal prune plan filenames must be a list")
@@ -232,7 +233,7 @@ def load_prune_plan(segment_dir: Path) -> PrunePlan | None:
 def load_prune_plan_at(directory_descriptor: int) -> PrunePlan | None:
     """Read one prune plan beneath an already validated segment directory."""
     try:
-        os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        stat_at(directory_descriptor, PRUNE_PLAN_FILE_NAME)
         raw = read_owner_only_file_at(
             directory_descriptor,
             PRUNE_PLAN_FILE_NAME,
@@ -245,8 +246,8 @@ def load_prune_plan_at(directory_descriptor: int) -> PrunePlan | None:
         return None
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal prune plan is unreadable: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError("journal prune plan is unreadable") from None
     return decode_prune_plan(raw)
 
 
@@ -263,7 +264,7 @@ def write_prune_plan(segment_dir: Path, plan: PrunePlan) -> Path:
 def write_prune_plan_at(directory_descriptor: int, plan: PrunePlan) -> None:
     """Persist one new prune plan beneath a held owner segment directory."""
     try:
-        os.stat(PRUNE_PLAN_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        stat_at(directory_descriptor, PRUNE_PLAN_FILE_NAME)
     except FileNotFoundError:
         pass
     else:

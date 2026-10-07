@@ -160,13 +160,28 @@ signed format, file modes, key rotation, and failure behaviour.
 
 An ordinary absolute path is accepted. A relative path resolves beside the
 JSON file. Before daemon startup and again before every poll, Fleet opens the
-final path without following a symlink and requires:
+complete path without traversing symlinks or Windows junctions and requires:
 
 - a regular file;
-- exact mode `0400` or `0600`;
+- ownership by the effective service user and exact mode `0400` or `0600`
+  on POSIX, or the current Windows user's SID and an owner-only DACL on Windows;
 - at most 65,536 bytes;
 - non-empty UTF-8 text with only trailing CR/LF removed;
 - no embedded control character.
+
+Windows admission checks native ownership and access rights rather than the
+POSIX mode returned by `stat`. SYSTEM and Administrators entries are permitted
+by the Core credential policy; an ordinary-user or Everyone access grant is
+refused. The same held file is bounded and its metadata rechecked across the
+read. Token contents and operating-system exception text never enter file-read
+refusals.
+
+Names containing a NUL character are refused before opening the input on both
+Linux and Windows. Fleet does not read a truncated filename or include the
+rejected name in a file-read error. A malformed configured token path makes
+`doctor --json` refuse the configuration before connecting, with exit code 2
+and a fixed file-read error. Restoring the original protected path permits
+the next probe to recover.
 
 The token is excluded from link/material representations. A changed token
 fingerprint rebuilds that peer's transport before its next request. If a peer
@@ -177,7 +192,9 @@ attempt and enter its normal backoff; no other peer receives or reuses the
 credential.
 
 For a direct owner-only file, atomically replace it to rotate without a daemon
-restart. Keep the same safe mode on the replacement.
+restart. Keep the same owner protections on the replacement. A newly unsafe
+replacement is refused on the next read; restoring a protected file permits
+the next attempt to proceed.
 
 ## systemd credentials
 
@@ -289,6 +306,15 @@ after rotating its credential sources because systemd snapshots them at start.
 For a proposed change, use the live [maintenance preview and recovery
 checks](maintenance.md) as well as configured health. Health alone does not
 prove that a replacement licence, certificate or rollback copy is usable.
+
+Configured `doctor --json` peer entries expose `failure_kind` as
+`authentication`, `transport`, or `null` after a successful probe. HTTP 401/403
+represent authentication or access refusals; they do not identify which
+credential or handshake restriction caused the refusal. Core authentication
+close reasons are retained as typed metadata even after credential-bearing
+exception chains are removed. Human-readable `error` remains a fixed safe
+sentence, without peer exception text. Maintenance consumes the category
+directly so a rejected token remains distinguishable from an unavailable peer.
 
 Run `synapse-fleet health --state-dir STATE --json` against retained peer
 journals. The command is offline and read-only. It aggregates Core's local

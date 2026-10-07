@@ -20,8 +20,9 @@ from synapse_fleet.journal_manifest_codec import (
 )
 
 
-def test_manifest_envelope_round_trip_is_canonical_and_checksummed():
-    body = {"z": [2, 1], "a": "value"}
+def test_manifest_envelope_round_trip_is_canonical_and_checksummed() -> None:
+    """Verify literal canonical bytes, integrity and a public envelope round trip."""
+    body: dict[str, object] = {"z": [2, 1], "a": "value"}
 
     encoded = encode_manifest_envelope(body)
 
@@ -33,7 +34,8 @@ def test_manifest_envelope_round_trip_is_canonical_and_checksummed():
     )
 
 
-def test_manifest_envelope_rejects_checksum_and_shape_tampering():
+def test_manifest_envelope_rejects_checksum_and_shape_tampering() -> None:
+    """Refuse changed content and malformed envelope fields before returning a body."""
     document = json.loads(encode_manifest_envelope({"version": 1}))
     document["manifest"]["version"] = 2
     with pytest.raises(JournalIntegrityError, match="checksum"):
@@ -48,16 +50,40 @@ def test_manifest_envelope_rejects_checksum_and_shape_tampering():
 @pytest.mark.parametrize(
     ("raw", "match"),
     [
-        (b"{", "invalid JSON"),
+        (b"{PRIVATE_MANIFEST_MARKER", "invalid JSON"),
+        (b"\xffPRIVATE_MANIFEST_MARKER", "invalid JSON"),
+        (
+            b"[" * 16_384 + b"0" + b"]" * 16_384,
+            "invalid JSON",
+        ),
         (b'{"manifest":{},"manifest":{},"sha256":"0"}', "repeats field"),
         (b'{"manifest":NaN,"sha256":"0"}', "invalid JSON"),
     ],
+    ids=["invalid-json", "invalid-utf8", "nested-json", "duplicate", "nonfinite"],
 )
-def test_manifest_envelope_rejects_malformed_duplicate_and_nonfinite_json(raw, match):
-    with pytest.raises(JournalIntegrityError, match=match):
+def test_manifest_envelope_rejects_malformed_duplicate_and_nonfinite_json(
+    raw: bytes, match: str
+) -> None:
+    """Actual parser errors expose authored refusals without echoing their input."""
+    with pytest.raises(JournalIntegrityError, match=match) as refusal:
         decode_manifest_envelope(raw)
+    if match == "invalid JSON":
+        assert str(refusal.value) == "segment manifest is invalid JSON"
 
 
-def test_canonical_encoder_rejects_non_json_values():
-    with pytest.raises(JournalIntegrityError, match="not strict JSON"):
-        canonical_json_bytes({"unsupported": {1, 2}})
+@pytest.mark.parametrize("kind", ["unsupported", "nonfinite", "cyclic", "nested"])
+def test_canonical_encoder_rejects_non_json_values(kind: str) -> None:
+    """Refuse actual caller values through the public encoder with a fixed message."""
+    body: dict[str, object] = (
+        {"unsupported": {1, 2}} if kind == "unsupported" else {"value": float("nan")}
+    )
+    if kind == "cyclic":
+        body["value"] = body
+    elif kind == "nested":
+        value: object = 0
+        for _ in range(16_384):
+            value = [value]
+        body["value"] = value
+    with pytest.raises(JournalIntegrityError) as refusal:
+        encode_manifest_envelope(body)
+    assert str(refusal.value) == "segment manifest is not strict JSON"

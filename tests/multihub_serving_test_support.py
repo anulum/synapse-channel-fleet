@@ -29,6 +29,8 @@ from synapse_channel.core.multihub_serving import MultiHubServingPolicy
 from synapse_channel.core.multihub_serving_config import load_multihub_serving_config
 from synapse_channel.core.tls import certificate_sha256_pin
 
+from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+
 NAMESPACE = "SYNAPSE-CHANNEL"
 SIGNING_KEY_ID = "fleet-test-signing-key"
 CLIENT_DOMAIN = "fleet-test-client"
@@ -51,6 +53,7 @@ class MultiHubTestMaterial:
 
 
 def _name(common_name: str) -> x509.Name:
+    """Build the explicit subject name for one owned test certificate."""
     return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
 
 
@@ -63,6 +66,7 @@ def _certificate(
     usage: ObjectIdentifier,
     validity_days: int = 1,
 ) -> x509.Certificate:
+    """Issue a bounded client or server certificate under the test authority."""
     now = datetime.now(timezone.utc)
     builder = (
         x509.CertificateBuilder()
@@ -137,11 +141,12 @@ def _self_signed_server_certificate(
 
 
 def _write_private(path: Path, payload: bytes) -> None:
-    path.write_bytes(payload)
-    path.chmod(0o600)
+    """Publish owner-protected fixture bytes through the qualified native filesystem."""
+    atomic_replace_bytes(path, payload, label="owned multihub test material")
 
 
 def _record(domain_id: str, certificate: Path) -> FederationRecord:
+    """Bind a test domain and its certificate pin to an explicit read grant."""
     return FederationRecord(
         FederationPeer(
             domain_id=domain_id,
@@ -170,7 +175,9 @@ def write_multihub_test_material(
     if validity_days <= 0:
         raise ValueError("test certificate validity must be positive")
     root = tmp_path / f"multihub-{hub_id}"
-    root.mkdir(mode=0o700)
+    if root.exists():
+        raise FileExistsError("owned multihub fixture already exists")
+    ensure_owner_directory(root, label="owned multihub fixture")
 
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = datetime.now(timezone.utc)
@@ -231,8 +238,10 @@ def write_multihub_test_material(
 
     serving_store = root / "serving-federation.json"
     save_store(serving_store, [_record(CLIENT_DOMAIN, client_certificate_path)])
+    _write_private(serving_store, serving_store.read_bytes())
     serving_policy = root / "serving-policy.json"
-    serving_policy.write_text(
+    _write_private(
+        serving_policy,
         json.dumps(
             {
                 "version": 1,
@@ -249,15 +258,15 @@ def write_multihub_test_material(
                     for sender in senders
                 ],
             }
-        ),
-        encoding="utf-8",
+        ).encode("utf-8"),
     )
-    serving_policy.chmod(0o600)
 
     fleet_store = root / "fleet-federation.json"
     save_store(fleet_store, [_record(hub_id, server_certificate_path)])
+    _write_private(fleet_store, fleet_store.read_bytes())
     fleet_trust_config = root / "fleet-trust.json"
-    fleet_trust_config.write_text(
+    _write_private(
+        fleet_trust_config,
         json.dumps(
             {
                 "version": 1,
@@ -270,10 +279,8 @@ def write_multihub_test_material(
                     }
                 },
             }
-        ),
-        encoding="utf-8",
+        ).encode("utf-8"),
     )
-    fleet_trust_config.chmod(0o600)
 
     return MultiHubTestMaterial(
         hub_id=hub_id,

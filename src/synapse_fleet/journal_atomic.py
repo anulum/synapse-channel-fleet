@@ -14,12 +14,12 @@ import errno
 import os
 import secrets
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_storage import (
     _replace,
-    _sync_directory,
     _sync_file,
     _sync_parent_descriptor,
     _write_all,
@@ -31,7 +31,7 @@ _DIRECTORY_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 def _validate_relative_leaf(name: str) -> None:
     """Require one non-special relative filesystem leaf."""
-    if not name or name in {".", ".."} or Path(name).parts != (name,):
+    if not name or name in {".", ".."} or "\x00" in name or Path(name).parts != (name,):
         raise OSError(errno.EINVAL, "name must be one relative leaf")
 
 
@@ -67,6 +67,10 @@ def open_owner_directory_nofollow(
     """
     descriptor = -1
     try:
+        if os.name == "nt":
+            from synapse_fleet.journal_windows import open_directory
+
+            return open_directory(path)
         nofollow = _DIRECTORY_NOFOLLOW
         directory = getattr(os, "O_DIRECTORY", 0)
         if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
@@ -92,9 +96,8 @@ def open_owner_directory_nofollow(
         if not stat.S_ISDIR(metadata.st_mode):
             raise OSError(errno.ENOTDIR, "owned state path is not a directory")
         if metadata.st_uid != os.geteuid() or mode != 0o700:
-            raise OSError(
-                errno.EPERM,
-                f"owned state directory must be effective-user-owned mode 0700, got {mode:04o}",
+            raise JournalIntegrityError(
+                f"cannot open {label}: directory must be effective-user-owned mode 0700"
             )
         result = descriptor
         descriptor = -1
@@ -107,8 +110,8 @@ def open_owner_directory_nofollow(
         if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
             raise JournalIntegrityError(
                 f"cannot open {label}: path component is not a directory"
-            ) from exc
-        raise JournalIntegrityError(f"cannot open {label}: {exc}") from exc
+            ) from None
+        raise JournalIntegrityError(f"cannot open {label}") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -124,6 +127,10 @@ def open_owner_subdirectory_nofollow(
     """Open one owner-only child directory relative to a held parent."""
     descriptor = -1
     try:
+        if os.name == "nt":
+            from synapse_fleet.journal_windows import open_subdirectory
+
+            return open_subdirectory(parent_descriptor, name)
         nofollow = _DIRECTORY_NOFOLLOW
         directory = getattr(os, "O_DIRECTORY", 0)
         if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
@@ -142,9 +149,8 @@ def open_owner_subdirectory_nofollow(
         if not stat.S_ISDIR(metadata.st_mode):
             raise OSError(errno.ENOTDIR, "owned state path is not a directory")
         if metadata.st_uid != os.geteuid() or mode != 0o700:
-            raise OSError(
-                errno.EPERM,
-                f"owned state directory must be effective-user-owned mode 0700, got {mode:04o}",
+            raise JournalIntegrityError(
+                f"cannot open {label}: directory must be effective-user-owned mode 0700"
             )
         result = descriptor
         descriptor = -1
@@ -157,8 +163,8 @@ def open_owner_subdirectory_nofollow(
         if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
             raise JournalIntegrityError(
                 f"cannot open {label}: path component is not a directory"
-            ) from exc
-        raise JournalIntegrityError(f"cannot open {label}: {exc}") from exc
+            ) from None
+        raise JournalIntegrityError(f"cannot open {label}") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -166,6 +172,10 @@ def open_owner_subdirectory_nofollow(
 
 def ensure_owner_directory(path: Path, *, label: str) -> None:
     """Create an owner-only directory and fsync it plus its parent.
+
+    Concurrent creators may publish a missing component before this caller's
+    mkdir. Reopen that component without following links and verify its owner
+    before preparing or traversing it.
 
     Parameters
     ----------
@@ -181,6 +191,11 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
     """
     descriptor = -1
     try:
+        if os.name == "nt":
+            from synapse_fleet.journal_windows import open_directory
+
+            descriptor = open_directory(path, create=True)
+            return
         nofollow = _DIRECTORY_NOFOLLOW
         directory = getattr(os, "O_DIRECTORY", 0)
         if os.name != "posix" or not nofollow or not directory or not hasattr(os, "geteuid"):
@@ -204,7 +219,10 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
                 try:
                     child = os.open(component, flags, dir_fd=descriptor)
                 except FileNotFoundError:
-                    os.mkdir(component, 0o700, dir_fd=descriptor)
+                    try:
+                        os.mkdir(component, 0o700, dir_fd=descriptor)
+                    except FileExistsError:
+                        pass
                     os.fsync(descriptor)
                     child = os.open(component, flags, dir_fd=descriptor)
                     created = True
@@ -228,8 +246,8 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
                 raise
             os.close(descriptor)
             descriptor = child
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot prepare {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot prepare {label}") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -247,6 +265,10 @@ def ensure_owner_subdirectory(
     entry are synchronised before the child is returned.
     """
     try:
+        if os.name == "nt":
+            from synapse_fleet.journal_windows import open_subdirectory
+
+            return open_subdirectory(parent_descriptor, name, create=True)
         opened = open_owner_subdirectory_nofollow(
             parent_descriptor,
             name,
@@ -271,8 +293,8 @@ def ensure_owner_subdirectory(
         return opened
     except JournalIntegrityError:
         raise
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot prepare {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot prepare {label}") from None
 
 
 def atomic_replace_bytes_at(
@@ -281,8 +303,13 @@ def atomic_replace_bytes_at(
     data: bytes,
     *,
     label: str,
+    allow_open_readers: bool = False,
 ) -> None:
-    """Atomically replace metadata beneath one already-held directory."""
+    """Atomically replace metadata beneath one already-held directory.
+
+    ``allow_open_readers`` selects native snapshot publication with retained
+    reader handles. Other metadata keeps its existing replacement semantics.
+    """
     file_descriptor = -1
     temporary: str | None = None
     try:
@@ -291,13 +318,19 @@ def atomic_replace_bytes_at(
         flags = (
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | _DIRECTORY_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
         )
-        file_descriptor = os.open(
-            temporary,
-            flags,
-            0o600,
-            dir_fd=directory_descriptor,
-        )
-        os.fchmod(file_descriptor, 0o600)
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import open_leaf_at
+
+            file_descriptor = open_leaf_at(
+                directory_descriptor,
+                temporary,
+                access="write",
+                disposition="create",
+                exclusive=True,
+            )
+        else:
+            file_descriptor = os.open(temporary, flags, 0o600, dir_fd=directory_descriptor)
+            os.fchmod(file_descriptor, 0o600)
         _write_all(file_descriptor, data)
         _sync_file(file_descriptor)
         os.close(file_descriptor)
@@ -307,21 +340,33 @@ def atomic_replace_bytes_at(
             filename,
             directory_descriptor,
             directory_descriptor,
+            allow_open_readers=allow_open_readers,
         )
         temporary = None
         _sync_parent_descriptor(directory_descriptor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot persist {label}") from None
     finally:
         if file_descriptor >= 0:
             with contextlib.suppress(OSError):
                 os.close(file_descriptor)
         if temporary is not None:
             with contextlib.suppress(OSError):
-                os.unlink(temporary, dir_fd=directory_descriptor)
+                if os.name == "nt":
+                    from synapse_fleet.nt_file_ops import remove_leaf_at
+
+                    remove_leaf_at(directory_descriptor, temporary)
+                else:
+                    os.unlink(temporary, dir_fd=directory_descriptor)
 
 
-def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
+def atomic_replace_bytes(
+    path: Path,
+    data: bytes,
+    *,
+    label: str,
+    allow_open_readers: bool = False,
+) -> None:
     """Atomically replace metadata through one held owner-directory descriptor.
 
     Parameters
@@ -332,6 +377,8 @@ def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
         Complete prevalidated bytes.
     label : str
         Bounded operator-facing object name used only in errors.
+    allow_open_readers : bool, optional
+        Permit native snapshot replacement while its old generation is held.
 
     Raises
     ------
@@ -348,7 +395,13 @@ def atomic_replace_bytes(path: Path, data: bytes, *, label: str) -> None:
         if opened_directory is None:  # pragma: no cover - missing_ok is false
             raise AssertionError("required metadata directory was not opened")
         directory_descriptor = opened_directory
-        atomic_replace_bytes_at(directory_descriptor, path.name, data, label=label)
+        atomic_replace_bytes_at(
+            directory_descriptor,
+            path.name,
+            data,
+            label=label,
+            allow_open_readers=allow_open_readers,
+        )
     finally:
         if directory_descriptor >= 0:  # pragma: no branch - open assigns or raises
             with contextlib.suppress(OSError):
@@ -376,8 +429,8 @@ def durable_rename_at(
         _sync_parent_descriptor(destination_directory_descriptor)
         if source_directory_descriptor != destination_directory_descriptor:
             _sync_parent_descriptor(source_directory_descriptor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot rename {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot rename {label}") from None
 
 
 def durable_rename(source: Path, destination: Path, *, label: str) -> None:
@@ -395,13 +448,20 @@ def durable_rename(source: Path, destination: Path, *, label: str) -> None:
     JournalIntegrityError
         If replacement or directory fsync fails.
     """
-    try:
-        os.replace(source, destination)
-        _sync_directory(destination.parent)
-        if source.parent != destination.parent:
-            _sync_directory(source.parent)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot rename {label}: {exc}") from exc
+    with _held_owner_parent(source, label=label) as source_parent:
+        if source.parent == destination.parent:
+            durable_rename_at(
+                source_parent, source.name, source_parent, destination.name, label=label
+            )
+        else:
+            with _held_owner_parent(destination, label=label) as destination_parent:
+                durable_rename_at(
+                    source_parent,
+                    source.name,
+                    destination_parent,
+                    destination.name,
+                    label=label,
+                )
 
 
 def durable_unlink_at(
@@ -414,13 +474,18 @@ def durable_unlink_at(
     """Remove one leaf beneath a held directory and sync its directory entry."""
     try:
         _validate_relative_leaf(filename)
-        os.unlink(filename, dir_fd=directory_descriptor)
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import remove_leaf_at
+
+            remove_leaf_at(directory_descriptor, filename)
+        else:
+            os.unlink(filename, dir_fd=directory_descriptor)
         _sync_parent_descriptor(directory_descriptor)
     except FileNotFoundError:
         if not missing_ok:
             raise JournalIntegrityError(f"cannot remove {label}: path is missing") from None
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot remove {label}") from None
 
 
 def durable_rmdir_at(
@@ -433,13 +498,18 @@ def durable_rmdir_at(
     """Remove one empty child beneath a held directory and sync its entry."""
     try:
         _validate_relative_leaf(name)
-        os.rmdir(name, dir_fd=parent_descriptor)
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import remove_leaf_at
+
+            remove_leaf_at(parent_descriptor, name, directory=True)
+        else:
+            os.rmdir(name, dir_fd=parent_descriptor)
         _sync_parent_descriptor(parent_descriptor)
     except FileNotFoundError:
         if not missing_ok:
             raise JournalIntegrityError(f"cannot remove {label}: path is missing") from None
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot remove {label}") from None
 
 
 def durable_unlink(path: Path, *, label: str, missing_ok: bool = False) -> None:
@@ -459,11 +529,18 @@ def durable_unlink(path: Path, *, label: str, missing_ok: bool = False) -> None:
     JournalIntegrityError
         If removal or directory fsync fails.
     """
+    parent = open_owner_directory_nofollow(
+        path.parent, label=f"{label} directory", missing_ok=missing_ok
+    )
+    if parent is None:
+        return
     try:
-        path.unlink(missing_ok=missing_ok)
-        _sync_directory(path.parent)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
+        durable_unlink_at(parent, path.name, label=label, missing_ok=missing_ok)
+    finally:
+        try:
+            os.close(parent)
+        except OSError:
+            raise JournalIntegrityError(f"cannot close {label} directory") from None
 
 
 def durable_rmdir(path: Path, *, label: str, missing_ok: bool = False) -> None:
@@ -483,18 +560,18 @@ def durable_rmdir(path: Path, *, label: str, missing_ok: bool = False) -> None:
     JournalIntegrityError
         If removal or parent-directory fsync fails.
     """
+    parent = open_owner_directory_nofollow(
+        path.parent, label=f"{label} directory", missing_ok=missing_ok
+    )
+    if parent is None:
+        return
     try:
-        path.rmdir()
-    except FileNotFoundError:
-        if missing_ok:
-            return
-        raise JournalIntegrityError(f"cannot remove {label}: path is missing") from None
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot remove {label}: {exc}") from exc
-    try:
-        _sync_directory(path.parent)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot persist removal of {label}: {exc}") from exc
+        durable_rmdir_at(parent, path.name, label=label, missing_ok=missing_ok)
+    finally:
+        try:
+            os.close(parent)
+        except OSError:
+            raise JournalIntegrityError(f"cannot close {label} directory") from None
 
 
 def seal_read_only(path: Path, *, label: str) -> None:
@@ -512,19 +589,8 @@ def seal_read_only(path: Path, *, label: str) -> None:
     JournalIntegrityError
         If chmod, file fsync, or directory fsync fails.
     """
-    descriptor = -1
-    try:
-        os.chmod(path, 0o400)
-        descriptor = os.open(path, os.O_RDONLY)
-        _sync_file(descriptor)
-        os.close(descriptor)
-        descriptor = -1
-        _sync_directory(path.parent)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot seal {label}: {exc}") from exc
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
+    with _held_owner_parent(path, label=label) as parent:
+        seal_read_only_at(parent, path.name, label=label)
 
 
 def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -> None:
@@ -532,6 +598,12 @@ def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -
     descriptor = -1
     try:
         _validate_relative_leaf(filename)
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import seal_leaf_at
+
+            seal_leaf_at(directory_descriptor, filename)
+            _sync_parent_descriptor(directory_descriptor)
+            return
         nofollow = _DIRECTORY_NOFOLLOW
         if os.name != "posix" or not nofollow or not hasattr(os, "geteuid"):
             raise OSError(errno.ENOTSUP, "secure segment sealing is unavailable")
@@ -555,9 +627,24 @@ def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -
         os.close(descriptor)
         descriptor = -1
         _sync_parent_descriptor(directory_descriptor)
-    except OSError as exc:
-        raise JournalIntegrityError(f"cannot seal {label}: {exc}") from exc
+    except OSError:
+        raise JournalIntegrityError(f"cannot seal {label}") from None
     finally:
         if descriptor >= 0:
             with contextlib.suppress(OSError):
                 os.close(descriptor)
+
+
+@contextlib.contextmanager
+def _held_owner_parent(path: Path, *, label: str) -> Iterator[int]:
+    """Retain an owner-only parent throughout one path-based metadata mutation."""
+    descriptor = open_owner_directory_nofollow(path.parent, label=f"{label} directory")
+    if descriptor is None:
+        raise JournalIntegrityError("required metadata directory was not opened")
+    try:
+        yield descriptor
+    finally:
+        try:
+            os.close(descriptor)
+        except OSError:
+            raise JournalIntegrityError(f"cannot close {label} directory") from None

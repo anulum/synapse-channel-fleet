@@ -31,7 +31,7 @@ flowchart TD
     ROOT --> JOURNAL["journal/&lt;peer&gt;.jsonl<br/>mutable active suffix"]
     ROOT --> SEGROOT["journal/segments/&lt;peer&gt;/"]
     SEGROOT --> MANIFEST["manifest.json<br/>checksummed ordered chain"]
-    SEGROOT --> SEALED["&lt;range&gt;.jsonl<br/>immutable mode-0400 segments"]
+    SEGROOT --> SEALED["&lt;range&gt;.jsonl<br/>owner-only read-only segments"]
     SEGROOT --> PRUNE["prune-plan-v1.json + .prune-quarantine-v1<br/>explicit retention only"]
     ROOT --> CHECKPOINT["checkpoint/observed-v2.json<br/>checksummed causal fold basis and chain proofs"]
 ```
@@ -41,7 +41,178 @@ every retained segment, the manifest chain, any checkpoint ancestry, and the
 cursor to agree. `status.json` and claim-forward counters are replaceable
 operator projections; they never repair or override the evidence chain.
 
+Writer shutdown rejects new operations and waits for already borrowed roots
+to leave their scopes before releasing writer exclusion. A kernel error while
+closing a borrowed descriptor still releases its operation accounting and
+propagates the error. It cannot leave shutdown waiting on a completed operation.
+Platform tests exercise concurrent draining, competing-writer refusal and
+recovery after an actual invalid-descriptor close without replacing OS calls.
+
+Writer admission refuses a diagnostic lock leaf that is a directory, has
+multiple hard links or redirects through a symbolic link. Refusal preserves
+the existing journal and the independent target's bytes. Remove the unsafe
+leaf before acquiring a replacement writer; the replacement retains and
+extends the original event history.
+
+`PeerJournal.inspect_readonly(peer_id)` observes cursor and journal integrity
+under one held state root without creating layout, repairing cursors or
+recovering prune intent. A missing root or layout without retained peers is
+an empty mirror with cursor and tail zero. An incomplete layout containing
+peer data remains an integrity failure. Unlike `inspect`, this observation
+never performs recovery; `doctor` uses it for read-only diagnostics.
+`inspect_readonly_many(peer_ids)` shares one held root and one bounded inventory
+across the requested peers; duplicate identifiers share one report. An empty
+request performs no filesystem observation. Invalid caller identifiers remain
+input errors, while malformed names in retained inventory are integrity errors.
+The doctor uses this batch observation for all configured peers.
+
+### Native Windows state
+
+The native backend uses local drive directories, protected current-user/SYSTEM
+ACLs, descriptor-relative file operations, and kernel writer exclusion. It
+refuses junctions, symbolic links, and other reparse objects in the state path.
+UNC and device paths require a separately qualified storage profile.
+
+Receipt publication is new-only. A failed storage write removes the unpublished
+file through its retained native handle; an existing receipt is preserved.
+The permanent storage-pressure test uses an isolated 64 MiB NTFS virtual disk
+on Windows and a child-local file-size limit on Linux. It verifies the actual
+OS refusal, absence of partial evidence and a successful subsequent receipt
+round trip on the same path. The Windows fixture maps its exact image to a new
+non-system disk before formatting, then detaches it and checks the original
+disk inventory. Running that Windows test requires an administrator account
+and the native Storage cmdlets; it never changes capacity on an existing disk.
+Write refusal does not establish flush-failure or physical-federation readiness.
+
+A Windows parent handle opened with read sharing only prevents publication
+that requires a writable view of that same directory. Receipt preflight can
+still succeed: it checks path safety and occupancy, not future write access.
+The writer reports the native sharing refusal without publishing a partial
+receipt or changing existing evidence. After the reader releases its handle,
+publication can be retried. A POSIX shared advisory directory lock does not
+deny this publication; the permanent platform test verifies both behaviors
+and the release of the fixture's actual handle.
+
+New native owner directories pass their current-user/SYSTEM grants to child
+files and directories. This keeps files created by Core and SQLite private
+from creation, including row-authentication keys and database sidecars.
+Files created through Fleet retain their own explicit protected ACLs.
+Existing directories keep their recorded ACLs; this does not repair previously
+created keys or databases. Qualify an existing root before introducing another
+file creator, and preserve failed recovery evidence when preparing a new root.
+
+Native operator snapshots permit atomic publication while a reader retains
+an older complete generation. The reader shares deletion while denying in-place
+writes. The snapshot publisher uses [Windows replacement semantics for open
+files](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information).
+Both the path-based and held-directory writers preserve that boundary. The
+reader still verifies object identity, owner access, permissions, size and
+modification time; replacement may remove the old filename without changing
+its held bytes. A dashboard can therefore finish reading the old generation
+while the daemon publishes the next one. Use its recorded timestamp and writer
+generation when assessing freshness. Configuration inputs and durable journals
+retain their existing file-sharing and integrity policies.
+
+Daemon startup and operator status reads use the same retained root for
+`status.json` metadata and data on both platforms. An absent snapshot means
+the first cycle has not published one; it does not create files or reset peer
+cursors. Existing snapshots must still satisfy owner custody, single-link,
+byte-bound and schema checks before they can restore observations or appear
+in the dashboard.
+
+For deployment readiness, use `synapse-fleet health --config FLEET_JSON --json`.
+It checks the configured peers and the current status snapshot. The
+`health --state-dir` report counts retained local mirror state; an empty
+mirror can be green while a configured peer is failing. Dashboard readiness
+must use the configured report, including missing journals and stale status.
+
+Native sealing, checkpoint pruning and transaction recovery use held directories
+with or without an active writer lease. Standalone `recover_prune` also validates
+and retains its peer directory. A held directory does not grant a writer lease.
+Sealed files are read relative to their validated parent, so a deep local state
+path does not require an absolute Win32 file lookup. Both prune profiles retain
+the same manifest, checkpoint and custody checks.
+
+Creation prepares the owned directory namespace to keep case-distinct peer
+identities separate. Reading an existing directory never enables this Windows
+attribute. An uninitialised native directory is refused; explicitly initialise
+an empty state directory before reading it.
+Windows [requires an empty directory for this attribute change](https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity).
+Preserve its
+contents and migrate them deliberately to a prepared state root; Fleet does
+not rename or move existing evidence automatically.
+
+Concurrent directory creators reopen a published component and verify its
+custody. A competing link or file is refused before traversal or mutation of
+its target. Operator interfaces, including the dashboard, should show these
+custody and migration errors instead of reporting an empty or healthy fleet.
+
+Path-based configuration and trust-input reads on Windows allow concurrent
+readers while withholding write and delete sharing. A competing writer or
+rename must wait until the input reader releases its handle. These temporary
+file exclusions grant no journal writer lease. On POSIX, the kernel permits
+write access and renaming an open file; Fleet rechecks the held descriptor's
+metadata before accepting its bytes. Operators should finish configuration
+updates before starting a read and retry an unavailable input after the
+competing operation has finished.
+
+Owner-only path reads repeat the native SID/DACL proof before accepting the
+input bytes. A permission change after the file metadata check is still
+refused. Restore owner-only access and finish the update before retrying the
+configuration or trust-input read.
+
+Windows input paths must retain their exact case when compared with the path
+resolved from the held file handle. Equivalent local paths, including an
+existing `directory/../file` traversal and the extended DOS prefix, can identify
+the same file. A symbolic-link leaf, junction parent, or differently cased
+resolved path is refused before returning bytes. Use the canonical path in
+configuration and surface the refusal in operator interfaces.
+
+For owner-only inputs, use a fully normalised path with the extended DOS
+prefix. Combining that prefix with `..` traversal can fail the native owner
+proof even when a regular-file read resolves the file. The owner-only reader
+keeps the refusal; retry with the canonical path.
+
+UNC configuration and trust-input reads also require an accessible share and
+the same native owner proof. Fleet leaves share configuration to the operator.
+Journal storage retains its separate local-drive capability requirements.
+
+Owner-directory creation prepares the requested final directory. If a parent
+will also be opened independently as an owned directory, initialise that parent
+explicitly while it is empty; creating a deeper child does not prepare every
+intermediate directory for independent owner-directory access.
+
+On both POSIX and Windows, path-based segment rename, removal and read-only
+sealing retain validated owner-directory descriptors through the mutation and
+directory flush. A redirected parent is refused before changing its target;
+sealing also refuses a linked leaf or a multiply linked file. Explicit
+`missing_ok` removal treats an absent parent as complete without creating it.
+
 ## Persistence order
+
+Held-directory storage calls accept one literal leaf name. Empty or special
+names, absolute paths, nested paths, parent traversal, and NUL characters are
+refused before metadata lookup or mutation. Atomic replacement, rename,
+removal, and sealing use the same literal-name requirement. An invalid cursor name is an error, including
+when it would point to a missing file; it is never reported as a zero cursor.
+Metadata reads also verify that the retained parent descriptor names a
+directory. A regular-file parent is an error, never an absent journal or
+zero cursor, on both POSIX and Windows.
+
+Cursor replacement accepts an exact non-negative integer with at most 32
+decimal digits. Booleans, negative values and larger integers are refused before
+creating a temporary file, preserving the previous cursor and journal. Both
+path-based and held-directory writers enforce the same boundary.
+
+Appending to a full active journal refuses before writing another byte and
+leaves its cursor unchanged. Preserve the journal for inspection and use the
+documented retention or recovery procedure before retrying; increasing a
+cursor does not repair a full or unreadable journal.
+
+Append also refuses a journal owned by another UID or SID, even when its file
+permissions otherwise allow the process to write. The refused append preserves
+the file's bytes and ownership. Restore the intended owner before retrying;
+the dashboard should report a custody error while retaining the existing journal.
 
 For every fetched page, the daemon:
 
@@ -57,11 +228,27 @@ the active file into the peer's segment directory, changes it to owner-read-only
 mode, and atomically replaces the checksummed manifest. Checkpoint creation
 force seals a non-empty suffix before recording its chain proof.
 
+Sealed segment reads require POSIX mode `0400`, or an owner-protected
+Windows file with its native read-only attribute set. Both public segment
+readers validate protection on the opened file descriptor; Windows attributes
+are checked before and after reading. Removing that attribute causes a refusal
+even when the checksum still matches. An owner can change protection later,
+so the checksum and manifest chain remain required integrity checks.
+
 Shared metadata replacements for manifests, checkpoints, prune plans, and
 operator status hold one no-follow, owner-validated parent-directory descriptor
 from temporary-file creation through replacement, cleanup, and directory fsync.
 A concurrent rename or symlink substitution of the configured state path cannot
 redirect those writes into a different directory.
+
+A mutation can become visible before its final directory flush fails. A refusal
+therefore does not guarantee that the previous namespace or metadata generation
+is still present. For example, a native read-only directory view can permit a
+replacement, rename, removal, or seal and then refuse its directory flush.
+Operators should revalidate the journal's actual state through its owning
+recovery interface before continuing. The dashboard should distinguish this
+unconfirmed durability from a custody refusal before mutation, and must not
+report either state as a successful durable commit.
 
 Their readers retain the same validated parent-directory descriptor through the
 bounded owner-only leaf read and stable metadata recheck. Replacing a configured
@@ -91,6 +278,23 @@ owner state root as well. Journal leaves, cursor leaves, and peer segment
 directories therefore contribute identities from one root generation. Matching
 journal or cursor names must be regular leaves, peer segment entries must be
 owner-only directories, and each directory refuses more than 4,097 entries.
+The limit includes every enumerated entry, including names that do not match a
+journal or cursor suffix. Exactly 4,097 entries are accepted; the next entry
+produces an integrity error. A matching entry that disappears before metadata
+lookup also stops discovery instead of silently omitting that peer. These
+discovery refusals preserve existing event and cursor bytes. After the invalid
+layout or transient race is resolved, enumerate and verify again before
+resuming writes. Dashboard inventory must report this refusal as unavailable
+data rather than an empty, healthy peer list.
+
+Windows discovery also refuses an NTFS name containing an unpaired UTF-16
+code unit. The native enumerator reports a fixed OS refusal; peer discovery
+reports the affected directory as unreadable. It preserves the held directory,
+existing events and cursors, and the offending leaf. It never returns a
+partial or healthy empty inventory. Resolve the invalid owned filename and
+verify discovery again before resuming inventory-based operations. POSIX scans
+retain native byte names; unrelated names without a journal or cursor suffix
+remain ignored, subject to the same directory-entry bound.
 
 Checkpoint verification, creation, and replay-plan derivation each retain one
 state-root descriptor for their complete transaction. Checkpoint bytes, peer
@@ -98,6 +302,20 @@ selection, raw segment/cursor proofs, forced suffix sealing, checkpoint
 replacement, and final read-back all resolve beneath that root. Retention
 recovery runs before root acquisition; after acquisition, configured-path
 replacement or ABA restoration cannot redirect the checkpoint result.
+
+Encoded checkpoints are bounded to 8 MiB. A larger valid fold is refused before
+replacement, preserving the previous checkpoint. Retain the full journal and
+resolve the reviewed checkpoint-size policy before pruning. Missing checkpoint
+directories and leaves return absence without creating files or directories;
+the public writer can subsequently create and persist the first checkpoint.
+A directory in place of the leaf or an OS metadata
+access denial produces an integrity error. Neither result proves a usable
+checkpoint for retention.
+
+The public diagnostic read option `recover=False` still enforces segment
+integrity. It refuses a pending prune-plan entry without executing or removing
+the plan. Normal recovery additionally validates that plan's content. Preserve
+pending intent when investigating either refusal.
 
 Any failure stops the operation. The cursor never advances before journal data
 is durable. A crash after the journal fsync but before cursor replacement can
@@ -208,6 +426,16 @@ healthy cursor is a no-op.
 
 ## Refused states
 
+Journal and checkpoint refusals use authored messages. Verification retains the
+peer and journal line where useful, while filesystem paths, parser diagnostics
+and underlying exception text stay out of command errors and JSON reports.
+Non-finite JSON numbers remain an explicit refusal. JSON nesting beyond the
+runtime parser limit is also refused without a traceback. This applies to
+journal events, manifests, checkpoints, prune plans and daemon status snapshots;
+refusal preserves the original document for investigation. A failed directory setup
+reports `cannot create peer-journal layout`; preserve the original state and
+inspect its ownership, permissions and directory layout before retrying.
+
 Do not hand-edit a behind cursor forward. The daemon cannot prove from the two
 files alone which higher-level processing completed before the crash. Preserve
 the state directory and either restore a known-consistent backup or retain the
@@ -221,6 +449,11 @@ invent-event operation. The separate explicit retention command removes only
 immutable files proven by a verified checkpoint. Follow
 [Bounded journal segments and explicit retention](journal-retention.md) for
 its backup, checkpoint, prune, telemetry, and interrupted-transaction contract.
+
+Cursor repair verifies consistency again after the cursor write. If another
+write leaves the readback inconsistent, repair reports an integrity error;
+successful file I/O alone is insufficient. A dashboard must present repair as
+successful only after the authoritative consistency check succeeds.
 
 After a healthy verification, restart the daemon and inspect its status:
 

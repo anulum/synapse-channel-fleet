@@ -1,0 +1,268 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — child-local kernel denial for atomic journal contracts
+"""Exercise public metadata operations under an actual Linux syscall policy."""
+
+from __future__ import annotations
+
+import ctypes
+import errno
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes,
+    durable_rename,
+    durable_rmdir,
+    durable_unlink,
+    ensure_owner_directory,
+    ensure_owner_subdirectory,
+    open_owner_directory_nofollow,
+    open_owner_subdirectory_nofollow,
+    seal_read_only,
+    seal_read_only_at,
+)
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_storage import replace_cursor
+
+
+class _ArgumentComparison(ctypes.Structure):
+    """Describe one libseccomp comparison against a syscall argument."""
+
+    _fields_ = [
+        ("argument", ctypes.c_uint),
+        ("comparison", ctypes.c_uint),
+        ("first", ctypes.c_uint64),
+        ("second", ctypes.c_uint64),
+    ]
+
+
+def _deny(operation: str) -> None:
+    """Install a kernel refusal only in the disposable calling process."""
+    native = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+    native.seccomp_init.argtypes = [ctypes.c_uint32]
+    native.seccomp_init.restype = ctypes.c_void_p
+    native.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    native.seccomp_syscall_resolve_name.restype = ctypes.c_int
+    native.seccomp_rule_add_array.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.c_uint,
+        ctypes.POINTER(_ArgumentComparison),
+    ]
+    native.seccomp_rule_add_array.restype = ctypes.c_int
+    native.seccomp_load.argtypes = [ctypes.c_void_p]
+    native.seccomp_load.restype = ctypes.c_int
+    native.seccomp_release.argtypes = [ctypes.c_void_p]
+    native.seccomp_release.restype = None
+    context = native.seccomp_init(0x7FFF0000)
+    if not context:
+        raise RuntimeError("kernel policy context unavailable")
+    try:
+        names = {
+            "secure-ensure": (b"openat",),
+            "secure-open": (b"openat",),
+            "secure-subdirectory": (b"openat",),
+            "secure-seal": (b"openat",),
+            "write": (b"write",),
+            "rmdir": (b"fsync",),
+            "seal": (b"fsync",),
+            "directory": (b"mkdir", b"mkdirat"),
+            "subdirectory": (b"mkdirat",),
+            "rename": (b"renameat", b"renameat2"),
+            "chmod": (b"fchmod",),
+            "unlink": (b"unlinkat",),
+            "remove-directory": (b"rmdir", b"unlinkat"),
+        }
+        comparisons = (_ArgumentComparison * 2)(
+            _ArgumentComparison(0, 6, 2, 0),
+            _ArgumentComparison(2, 4, 3, 0),
+        )
+        guarded = operation.startswith("secure-")
+        if guarded:
+            flags = (
+                os.O_NONBLOCK if operation == "secure-seal" else os.O_DIRECTORY
+            ) | os.O_NOFOLLOW
+            comparisons = (_ArgumentComparison * 2)(
+                _ArgumentComparison(2, 7, flags, flags),
+                _ArgumentComparison(0, 6, 2, 0),
+            )
+        for name in names[operation]:
+            syscall = native.seccomp_syscall_resolve_name(name)
+            if syscall < 0:
+                raise RuntimeError("kernel syscall unavailable")
+            result = native.seccomp_rule_add_array(
+                context,
+                0x00050000 | errno.EIO,
+                syscall,
+                1 if guarded else (2 if operation == "write" else 0),
+                comparisons if guarded or operation == "write" else None,
+            )
+            if result != 0:
+                raise RuntimeError("kernel policy rule failed")
+        if native.seccomp_load(context) != 0:
+            raise RuntimeError("kernel policy admission failed")
+    finally:
+        native.seccomp_release(context)
+
+
+def kernel_refusal(path: Path, operation: str) -> dict[str, object]:
+    """Run a public operation in a disposable process under a real kernel denial.
+
+    Parameters
+    ----------
+    path : Path
+        Disposable fixture object beneath a private existing directory.
+    operation : str
+        Selected public operation and its corresponding syscall policy.
+
+    Returns
+    -------
+    dict[str, object]
+        Actual authored refusal, verified kernel errno and remaining descriptors.
+    """
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).with_name("journal_kernel_support.py")),
+            operation,
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "Exception ignored" not in result.stderr, result.stderr
+    receipts = os.environ.get("FLEET_KERNEL_RECEIPT_DIR")
+    if receipts is not None:
+        identity = hashlib.sha256(os.fsencode(path)).hexdigest()[:16]
+        with (Path(receipts) / f"{operation}-{identity}.json").open("x") as record:
+            json.dump(
+                {"exit_code": result.returncode, "stdout": result.stdout, "stderr": result.stderr},
+                record,
+            )
+    outcome: dict[str, object] = json.loads(result.stdout)
+    assert outcome["kernel_errno"] == 5
+    return outcome
+
+
+def main() -> None:
+    """Report refusal and live descriptor custody after the real public operation."""
+    operation, argument = sys.argv[1:]
+    path = Path(argument)
+    if operation not in {
+        "secure-ensure",
+        "secure-open",
+        "secure-subdirectory",
+        "secure-seal",
+        "write",
+        "rmdir",
+        "seal",
+        "directory",
+        "subdirectory",
+        "rename",
+        "chmod",
+        "unlink",
+        "remove-directory",
+        "cursor-write",
+    }:
+        raise ValueError("unsupported kernel qualification operation")
+    probe = open_owner_directory_nofollow(path.parent, label="kernel fixture directory")
+    assert probe is not None
+    descriptors = sorted(entry.name for entry in Path("/proc/self/fd").iterdir())
+    policy = "write" if operation == "cursor-write" else operation
+    _deny(policy)
+    try:
+        if policy == "write":
+            sink = os.open(os.devnull, os.O_WRONLY)
+            try:
+                try:
+                    os.write(sink, b"new")
+                except OSError as exc:
+                    assert exc.errno == errno.EIO
+                else:
+                    raise AssertionError("kernel write refusal was not installed")
+            finally:
+                os.close(sink)
+        else:
+            try:
+                if operation.startswith("secure-"):
+                    flags = os.O_RDONLY | os.O_NOFOLLOW
+                    flags |= os.O_NONBLOCK if operation == "secure-seal" else os.O_DIRECTORY
+                    descriptor = os.open(path if operation == "secure-seal" else path.parent, flags)
+                    os.close(descriptor)
+                elif operation in {"rmdir", "seal"}:
+                    os.fsync(probe)
+                elif operation == "directory":
+                    os.mkdir(path)
+                elif operation == "subdirectory":
+                    os.mkdir(path.name, dir_fd=probe)
+                elif operation == "rename":
+                    os.replace(path.name, "destination", src_dir_fd=probe, dst_dir_fd=probe)
+                elif operation == "chmod":
+                    os.fchmod(probe, 0o700)
+                elif operation == "unlink":
+                    os.unlink(path.name, dir_fd=probe)
+                else:
+                    os.rmdir(path)
+            except OSError as exc:
+                assert exc.errno == errno.EIO
+            else:
+                raise AssertionError("kernel metadata refusal was not installed")
+        try:
+            if operation == "cursor-write":
+                replace_cursor(path, "peer", 123)
+            elif operation == "secure-seal":
+                seal_read_only_at(probe, path.name, label="segment")
+            elif operation == "secure-ensure":
+                ensure_owner_directory(path, label="peer-journal directory")
+            elif operation == "secure-open":
+                opened = open_owner_directory_nofollow(path, label="peer-journal directory")
+                if opened is not None:
+                    os.close(opened)
+            elif operation == "secure-subdirectory":
+                opened = open_owner_subdirectory_nofollow(probe, path.name, label="child directory")
+                if opened is not None:
+                    os.close(opened)
+            elif operation == "write":
+                atomic_replace_bytes(path, b"new", label="checkpoint")
+            elif operation == "rmdir":
+                durable_rmdir(path, label="segment directory")
+            elif operation in {"seal", "chmod"}:
+                seal_read_only(path, label="segment")
+            elif operation == "directory":
+                ensure_owner_directory(path, label="segment directory")
+            elif operation == "subdirectory":
+                opened = ensure_owner_subdirectory(probe, path.name, label="child directory")
+                os.close(opened)
+            elif operation == "rename":
+                durable_rename(path, path.with_name("destination"), label="segment")
+            elif operation == "unlink":
+                durable_unlink(path, label="segment")
+            else:
+                durable_rmdir(path, label="segment directory")
+        except JournalIntegrityError as exc:
+            refusal = str(exc)
+        else:
+            raise AssertionError("kernel-denied metadata operation succeeded")
+        after = sorted(entry.name for entry in Path("/proc/self/fd").iterdir())
+        assert after == descriptors, (descriptors, after)
+        print(json.dumps({"refusal": refusal, "kernel_errno": errno.EIO, "fds": after}))
+    finally:
+        os.close(probe)
+
+
+if __name__ == "__main__":
+    main()

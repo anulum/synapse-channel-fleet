@@ -109,6 +109,10 @@ class StateDirectoryLock:
     @staticmethod
     def _open_parent(path: Path) -> int:
         """Traverse every configured parent component without following links."""
+        if os.name == "nt":
+            from synapse_fleet.journal_windows import open_directory
+
+            return open_directory(path, owner_only=False)
         flags = (
             os.O_RDONLY
             | os.O_DIRECTORY
@@ -151,7 +155,7 @@ class StateDirectoryLock:
             self._detached = True
             if isinstance(exc, StateRootDetached):
                 raise
-            raise StateRootDetached(f"state root is detached: {exc}") from exc
+            raise StateRootDetached("state root is detached") from None
         finally:
             if root >= 0:
                 os.close(root)
@@ -179,10 +183,12 @@ class StateDirectoryLock:
         try:
             yield descriptor
         finally:
-            os.close(descriptor)
-            with self._condition:
-                self._borrowed -= 1
-                self._condition.notify_all()
+            try:
+                os.close(descriptor)
+            finally:
+                with self._condition:
+                    self._borrowed -= 1
+                    self._condition.notify_all()
 
     @property
     def path(self) -> Path:
@@ -208,6 +214,32 @@ class StateDirectoryLock:
         JournalLockError
             If the lock file is inaccessible or another process owns it.
         """
+        if os.name == "nt":
+            from synapse_fleet.journal_lock_windows import acquire_native_writer
+
+            if self._descriptor is not None:
+                raise JournalLockError("state-directory lock is already held")
+            try:
+                descriptors = acquire_native_writer(self._root, self._owner)
+            except OSError:
+                raise JournalLockError(
+                    "cannot acquire native state-directory writer lock"
+                ) from None
+            try:
+                parent_identity = self._identity(descriptors.parent)
+                root_identity = self._identity(descriptors.root)
+                generation = secrets.token_hex(16)
+            except BaseException:
+                for descriptor in (descriptors.lock, descriptors.root, descriptors.parent):
+                    os.close(descriptor)
+                raise
+            self._parent_descriptor = descriptors.parent
+            self._root_descriptor = descriptors.root
+            self._descriptor = descriptors.lock
+            self._parent_identity = parent_identity
+            self._root_identity = root_identity
+            self._generation = generation
+            return self
         if fcntl is None:
             raise JournalLockError("state-directory locking is unavailable on this platform")
         if self._descriptor is not None:
@@ -310,10 +342,10 @@ class StateDirectoryLock:
             if descriptor >= 0:
                 os.close(descriptor)
             raise
-        except (OSError, JournalIntegrityError) as exc:
+        except (OSError, JournalIntegrityError):
             if descriptor >= 0:
                 os.close(descriptor)
-            raise JournalLockError(f"cannot acquire state-directory writer lock: {exc}") from exc
+            raise JournalLockError("cannot acquire state-directory writer lock") from None
         finally:
             if root >= 0:
                 os.close(root)
@@ -364,9 +396,10 @@ class StateDirectoryLock:
         self._descriptor = None
         try:
             if descriptor is not None:
-                locking = cast(ModuleType, fcntl)
                 try:
-                    locking.flock(descriptor, locking.LOCK_UN)
+                    if os.name != "nt":
+                        locking = cast(ModuleType, fcntl)
+                        locking.flock(descriptor, locking.LOCK_UN)
                 finally:
                     os.close(descriptor)
         finally:

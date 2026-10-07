@@ -47,7 +47,7 @@ class ForwardStatusError(RuntimeError):
 
 
 class ForwardStatusCommitAmbiguousError(ForwardStatusError):
-    """Status replacement succeeded but directory durability is unconfirmed."""
+    """Status may have committed before durability or descriptor cleanup failed."""
 
 
 class _DuplicateStatusField(ValueError):
@@ -63,13 +63,12 @@ def _close_descriptor(
     """Close one descriptor with stable post-commit ambiguity semantics."""
     try:
         os.close(descriptor)
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
+    except OSError:
         if status_may_be_committed:
             raise ForwardStatusCommitAmbiguousError(
-                f"{label} could not be closed: {reason}; status may already be committed"
+                f"{label} could not be closed; status may already be committed"
             ) from None
-        raise ForwardStatusError(f"{label} could not be closed: {reason}") from None
+        raise ForwardStatusError(f"{label} could not be closed") from None
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -88,7 +87,7 @@ def _reject_constant(value: str) -> None:
 
 
 def _validate_counters(value: object, label: str) -> dict[str, int]:
-    """Return an exact non-negative counter mapping."""
+    """Normalize actual integer values before validating the exact counter mapping."""
     if not isinstance(value, dict):
         raise ForwardStatusError(f"{label} must be an object")
     counters = cast("dict[str, object]", value)
@@ -97,17 +96,17 @@ def _validate_counters(value: object, label: str) -> dict[str, int]:
     result: dict[str, int] = {}
     for name in _COUNTERS:
         raw = counters[name]
-        if (
-            isinstance(raw, bool)
-            or not isinstance(raw, int)
-            or raw < 0
-            or raw > MAX_FORWARD_COUNTER
-        ):
+        integer = (
+            int.__int__(cast(int, raw))
+            if issubclass(type(raw), int) and type(raw) is not bool
+            else None
+        )
+        if integer is None or integer < 0 or integer > MAX_FORWARD_COUNTER:
             raise ForwardStatusError(
                 f"{label}.{name} must be a non-negative integer no greater than "
                 f"{MAX_FORWARD_COUNTER}"
             )
-        result[name] = raw
+        result[name] = integer
     return result
 
 
@@ -163,6 +162,16 @@ def _status_identity(metadata: os.stat_result) -> tuple[int, ...]:
 
 def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
     """Read strict status relative to one held owner-directory descriptor."""
+    if os.name == "nt":
+        from synapse_fleet.claim_forward_status_windows import read_status_bytes
+
+        try:
+            raw = read_status_bytes(
+                directory_descriptor, FORWARD_STATUS_NAME, max_bytes=MAX_FORWARD_STATUS_BYTES
+            )
+        except OSError:
+            raise ForwardStatusError("native claim-forward status is unreadable") from None
+        return None if raw is None else _decode_status(raw)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     if not nofollow:
         raise ForwardStatusError("claim-forward status no-follow open is unavailable")
@@ -172,9 +181,8 @@ def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
         descriptor = os.open(FORWARD_STATUS_NAME, flags, dir_fd=directory_descriptor)
     except FileNotFoundError:
         return None
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise ForwardStatusError(f"claim-forward status is unavailable: {reason}") from None
+    except OSError:
+        raise ForwardStatusError("claim-forward status is unavailable") from None
     try:
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
@@ -209,28 +217,58 @@ def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
             raise ForwardStatusError("claim-forward status changed while it was being read")
     except ForwardStatusError:
         raise
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise ForwardStatusError(f"claim-forward status is unreadable: {reason}") from None
+    except OSError:
+        raise ForwardStatusError("claim-forward status is unreadable") from None
     finally:
         _close_descriptor(descriptor, label="claim-forward status")
     return _decode_status(raw)
 
 
-def _read_unlocked(path: Path) -> dict[str, Any] | None:
-    """Read strict status without acquiring its sibling lock."""
+def _read_snapshot(path: Path) -> dict[str, Any] | None:
+    """Read strict status with shared writer exclusion during descriptor custody."""
     try:
         directory_descriptor = open_owner_directory_nofollow(
             path.parent,
             label="claim-forward status directory",
             missing_ok=True,
         )
-    except JournalIntegrityError as exc:
-        raise ForwardStatusError(str(exc)) from None
+    except JournalIntegrityError:
+        raise ForwardStatusError("claim-forward status directory is unavailable") from None
     if directory_descriptor is None:
         return None
     try:
-        return _read_from_directory(directory_descriptor)
+        if os.name == "nt":
+            from synapse_fleet.claim_forward_status_windows import read_status_snapshot_bytes
+
+            try:
+                raw = read_status_snapshot_bytes(
+                    directory_descriptor,
+                    FORWARD_STATUS_NAME,
+                    lock_name=_LOCK_NAME,
+                    max_bytes=MAX_FORWARD_STATUS_BYTES,
+                )
+            except OSError:
+                raise ForwardStatusError(
+                    "native claim-forward status snapshot is unavailable"
+                ) from None
+            return None if raw is None else _decode_status(raw)
+        try:
+            lock_descriptor = _open_lock(directory_descriptor, create=False)
+        except FileNotFoundError:
+            return _read_from_directory(directory_descriptor)
+        except OSError:
+            raise ForwardStatusError("claim-forward status snapshot lock is unavailable") from None
+        acquired = False
+        try:
+            if fcntl is None:
+                raise ForwardStatusError("claim-forward status snapshot locking is unavailable")
+            fcntl.flock(lock_descriptor, fcntl.LOCK_SH)
+            acquired = True
+            return _read_from_directory(directory_descriptor)
+        except OSError:
+            raise ForwardStatusError("claim-forward status snapshot is unavailable") from None
+        finally:
+            _close_lock(lock_descriptor, acquired=acquired)
     finally:
         _close_descriptor(
             directory_descriptor,
@@ -238,9 +276,15 @@ def _read_unlocked(path: Path) -> dict[str, Any] | None:
         )
 
 
-def _open_lock(directory_descriptor: int) -> int:
+def _open_lock(directory_descriptor: int, *, create: bool = True) -> int:
     """Open and verify the owner-only regular status lock without following links."""
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
+    if os.name == "nt":
+        from synapse_fleet.claim_forward_status_windows import open_status_lock
+
+        return open_status_lock(directory_descriptor, _LOCK_NAME, create=create)
+    flags = os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+    if create:
+        flags |= os.O_CREAT
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     if not nofollow:
         raise ForwardStatusError("claim-forward status lock no-follow open is unavailable")
@@ -259,7 +303,10 @@ def _open_lock(directory_descriptor: int) -> int:
             raise ForwardStatusError("claim-forward status lock must have one link")
         if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
             raise ForwardStatusError("claim-forward status lock has the wrong owner")
-        os.fchmod(descriptor, 0o600)
+        if create:
+            os.fchmod(descriptor, 0o600)
+        elif stat.S_IMODE(metadata.st_mode) != 0o600:
+            raise ForwardStatusError("claim-forward status lock mode must be 0600")
         return descriptor
     except BaseException:
         if descriptor >= 0:
@@ -267,22 +314,24 @@ def _open_lock(directory_descriptor: int) -> int:
         raise
 
 
-def _close_lock(descriptor: int, *, acquired: bool) -> None:
-    """Release one lock, using successful descriptor close as the fallback."""
+def _close_lock(descriptor: int, *, acquired: bool, status_may_be_committed: bool = False) -> None:
+    """Release custody while reporting ambiguity only after a possible commit."""
     if acquired:
-        locking = cast(ModuleType, fcntl)
         try:
-            locking.flock(descriptor, locking.LOCK_UN)
+            if os.name == "nt":
+                from synapse_fleet.claim_forward_status_windows import release_status_lock
+
+                release_status_lock(descriptor)
+            else:
+                locking = cast(ModuleType, fcntl)
+                locking.flock(descriptor, locking.LOCK_UN)
         except OSError:
             pass
-    try:
-        os.close(descriptor)
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        ambiguity = "; status may already be committed" if acquired else ""
-        raise ForwardStatusError(
-            f"claim-forward status lock could not be closed: {reason}{ambiguity}"
-        ) from None
+    _close_descriptor(
+        descriptor,
+        label="claim-forward status lock",
+        status_may_be_committed=status_may_be_committed,
+    )
 
 
 def _sync_directory_descriptor(directory_descriptor: int) -> None:
@@ -309,6 +358,20 @@ def _write_unlocked(
 ) -> None:
     """Replace status relative to one held directory and sync that directory."""
     encoded = _encode_status(document)
+    if os.name == "nt":
+        from synapse_fleet.claim_forward_status_windows import (
+            NativeStatusCommitAmbiguousError,
+            replace_status_bytes,
+        )
+
+        try:
+            replace_status_bytes(directory_descriptor, FORWARD_STATUS_NAME, encoded)
+        except NativeStatusCommitAmbiguousError:
+            raise ForwardStatusCommitAmbiguousError(
+                "claim-forward status was replaced but directory durability is unconfirmed; "
+                "do not retry blindly"
+            ) from None
+        return
     temporary = f".{FORWARD_STATUS_NAME}.{secrets.token_hex(16)}.tmp"
     descriptor = -1
     try:
@@ -348,17 +411,36 @@ def _write_unlocked(
         raise
     try:
         _sync_directory_descriptor(directory_descriptor)
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
+    except OSError:
         raise ForwardStatusCommitAmbiguousError(
-            "claim-forward status was replaced but directory durability is unconfirmed: "
-            f"{reason}; do not retry blindly"
+            "claim-forward status was replaced but directory durability is unconfirmed; "
+            "do not retry blindly"
         ) from None
 
 
 def read_forward_status(state_dir: str | Path) -> dict[str, Any] | None:
-    """Return the latest strict counter status, or ``None`` before first use."""
-    return _read_unlocked(Path(state_dir) / FORWARD_STATUS_NAME)
+    """Read one strict counter snapshot without creating state or a lock.
+
+    Parameters
+    ----------
+    state_dir : str or pathlib.Path
+        Local owner-controlled directory containing counter status.
+
+    Returns
+    -------
+    dict or None
+        Version, timestamp and six cumulative counters, or ``None`` before
+        first use. Shared locking prevents a cooperating writer from replacing
+        the file while the reader holds its validated descriptor.
+
+    Raises
+    ------
+    ForwardStatusError
+        Directory, lock or status custody fails, locking is unavailable, or
+        encoded status is corrupt. Native status without its sibling lock
+        is refused; existing standalone POSIX status remains readable.
+    """
+    return _read_snapshot(Path(state_dir) / FORWARD_STATUS_NAME)
 
 
 def record_forward_metrics(
@@ -386,20 +468,24 @@ def record_forward_metrics(
     Raises
     ------
     ForwardStatusCommitAmbiguousError
-        Atomic replacement succeeded but directory synchronization failed. The
-        visible counters may already include the delta and must not be retried
-        without reading the status.
+        Atomic replacement may have committed before synchronization or
+        descriptor cleanup failed. The visible counters may already include
+        the delta and must not be retried without reading the status.
     ForwardStatusError
         Input, state, locking, encoding, or pre-replacement persistence failed.
     """
-    if fcntl is None:
+    if fcntl is None and os.name != "nt":
         raise ForwardStatusError("claim-forward status locking is unavailable on this platform")
     increment = _validate_counters(dict(delta), "counter delta")
     written_at = clock()
-    if isinstance(written_at, bool) or not isinstance(written_at, (int, float)):
+    if type(written_at) is bool or not issubclass(type(written_at), (int, float)):
         raise ForwardStatusError("claim-forward status clock must be finite")
     try:
-        timestamp = float(written_at)
+        timestamp = (
+            float.__float__(written_at)
+            if issubclass(type(written_at), float)
+            else int.__float__(cast(int, written_at))
+        )
     except (ValueError, OverflowError):
         raise ForwardStatusError("claim-forward status clock must be finite") from None
     if not math.isfinite(timestamp):
@@ -430,26 +516,26 @@ def record_forward_metrics(
             label="claim-forward status directory",
         )
         raise
-    except (JournalIntegrityError, OSError) as exc:
+    except (JournalIntegrityError, OSError):
         if directory_descriptor >= 0:
             _close_descriptor(
                 directory_descriptor,
                 label="claim-forward status directory",
             )
-        reason = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
-        raise ForwardStatusError(
-            f"claim-forward status directory is unavailable: {reason}"
-        ) from None
+        raise ForwardStatusError("claim-forward status directory is unavailable") from None
     lock_acquired = False
     status_may_be_committed = False
     try:
         try:
-            fcntl.flock(lock_descriptor, fcntl.LOCK_EX)
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise ForwardStatusError(
-                f"claim-forward status lock is unavailable: {reason}"
-            ) from None
+            if os.name == "nt":
+                from synapse_fleet.claim_forward_status_windows import acquire_status_lock
+
+                acquire_status_lock(lock_descriptor)
+            else:
+                locking = cast(ModuleType, fcntl)
+                locking.flock(lock_descriptor, locking.LOCK_EX)
+        except OSError:
+            raise ForwardStatusError("claim-forward status lock is unavailable") from None
         lock_acquired = True
         existing = _read_from_directory(directory_descriptor)
         current = (
@@ -471,14 +557,17 @@ def record_forward_metrics(
         except ForwardStatusCommitAmbiguousError:
             status_may_be_committed = True
             raise
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise ForwardStatusError(f"claim-forward status is unwritable: {reason}") from None
+        except OSError:
+            raise ForwardStatusError("claim-forward status is unwritable") from None
         status_may_be_committed = True
         return document
     finally:
         try:
-            _close_lock(lock_descriptor, acquired=lock_acquired)
+            _close_lock(
+                lock_descriptor,
+                acquired=lock_acquired,
+                status_may_be_committed=status_may_be_committed,
+            )
         finally:
             _close_descriptor(
                 directory_descriptor,

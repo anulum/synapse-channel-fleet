@@ -29,6 +29,7 @@ from synapse_fleet.journal_atomic import (
     open_owner_directory_nofollow,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -273,8 +274,8 @@ def _encode_status(status: SyncStatus) -> bytes:
         payload = (
             json.dumps(status.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
         ).encode()
-    except (TypeError, ValueError) as exc:
-        raise JournalIntegrityError(f"cannot encode sync status snapshot: {exc}") from exc
+    except (RecursionError, TypeError, ValueError):
+        raise JournalIntegrityError("cannot encode sync status snapshot") from None
     if len(payload) > MAX_STATUS_BYTES:
         raise JournalIntegrityError(
             f"sync status snapshot exceeds the {MAX_STATUS_BYTES}-byte safety bound"
@@ -285,7 +286,11 @@ def _encode_status(status: SyncStatus) -> bytes:
 def write_status_at(state_descriptor: int, status: SyncStatus) -> None:
     """Write daemon status inside one already retained state-root generation."""
     atomic_replace_bytes_at(
-        state_descriptor, STATUS_FILE_NAME, _encode_status(status), label="sync status snapshot"
+        state_descriptor,
+        STATUS_FILE_NAME,
+        _encode_status(status),
+        label="sync status snapshot",
+        allow_open_readers=True,
     )
 
 
@@ -308,7 +313,7 @@ def write_status(state_dir: str | Path, status: SyncStatus) -> Path:
     path = root / STATUS_FILE_NAME
     payload = _encode_status(status)
     ensure_owner_directory(root, label="Fleet status directory")
-    atomic_replace_bytes(path, payload, label="sync status snapshot")
+    atomic_replace_bytes(path, payload, label="sync status snapshot", allow_open_readers=True)
     return path
 
 
@@ -340,9 +345,28 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
 
 
 def read_status_at(state_descriptor: int) -> dict[str, object] | None:
-    """Read daemon status from a held, validated state-root descriptor."""
+    """Read daemon status from a held, validated state-root descriptor.
+
+    Metadata and data reads stay relative to the same retained root on POSIX
+    and Windows. Initial absence does not create state or a snapshot.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Caller-owned descriptor for the validated state-root generation.
+
+    Returns
+    -------
+    dict[str, object] | None
+        Validated status document, or ``None`` before the first snapshot.
+
+    Raises
+    ------
+    JournalIntegrityError
+        Metadata, owner custody, data bounds or the status schema are invalid.
+    """
     try:
-        os.stat(STATUS_FILE_NAME, dir_fd=state_descriptor, follow_symlinks=False)
+        stat_at(state_descriptor, STATUS_FILE_NAME, allow_replacement=True)
         raw = read_owner_only_file_at(
             state_descriptor,
             STATUS_FILE_NAME,
@@ -350,11 +374,12 @@ def read_status_at(state_descriptor: int) -> dict[str, object] | None:
             max_bytes=MAX_STATUS_BYTES,
             expected_posix_mode=0o600,
             require_single_link=True,
+            allow_replacement=True,
         )
     except FileNotFoundError:
         return None
-    except OSError as exc:
-        raise JournalIntegrityError(f"sync status snapshot is unavailable: {exc}") from None
+    except OSError:
+        raise JournalIntegrityError("sync status snapshot is unavailable") from None
     except UnsafeInputFileError as exc:
         raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
     try:
@@ -365,6 +390,6 @@ def read_status_at(state_descriptor: int) -> dict[str, object] | None:
         )
     except _DuplicateStatusField as exc:
         raise JournalIntegrityError(f"sync status snapshot repeats field {str(exc)!r}") from None
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+        raise JournalIntegrityError("sync status snapshot is invalid") from None
     return _validate_status_document(document)

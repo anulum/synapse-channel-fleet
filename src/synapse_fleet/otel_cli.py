@@ -25,6 +25,7 @@ from synapse_channel.otel_export import DEFAULT_EXPORT_TIMEOUT, push_projection
 from synapse_fleet.federated_otel import build_federated_otel_projection
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import JournalLockError
+from synapse_fleet.otel_export_logs import safe_export_logs
 from synapse_fleet.otel_journal import (
     DEFAULT_MAX_CLOCK_SKEW_SECONDS,
     DEFAULT_MAX_STATUS_AGE_SECONDS,
@@ -57,6 +58,10 @@ class ProjectionPusher(Protocol):
         timeout: float,
     ) -> int:
         """Push ``projection`` and return its exported span count."""
+
+
+class OtelExportRefusal(RuntimeError):
+    """Carry an explicitly authored OTel command refusal to the operator."""
 
 
 def configure_otel_parser(
@@ -98,7 +103,7 @@ def configure_otel_parser(
     export.add_argument("--json", action="store_true", help="render the complete receipt JSON")
 
     verify = actions.add_parser("verify", help="verify a receipt offline without a collector")
-    verify.add_argument("--receipt", required=True, help="mode-0600 export receipt")
+    verify.add_argument("--receipt", required=True, help="owner-only export receipt")
     verify.add_argument(
         "--expect-hub",
         action="append",
@@ -135,8 +140,8 @@ def collector_trace_endpoint(base: str) -> tuple[str, str]:
         raise ValueError("collector endpoint must be an absolute http(s) base URL")
     try:
         _ = parsed.port
-    except ValueError as exc:
-        raise ValueError(f"collector endpoint port is invalid: {exc}") from None
+    except ValueError:
+        raise ValueError("collector endpoint port is invalid") from None
     if parsed.username is not None or parsed.password is not None:
         raise ValueError("collector endpoint must not embed credentials")
     if parsed.query or parsed.fragment:
@@ -174,18 +179,21 @@ def run_otel_command(
         return _run_verify(args)
     try:
         return _run_export(args, clock=clock, pusher=pusher)
-    except (
-        JournalIntegrityError,
-        JournalLockError,
-        ReceiptIntegrityError,
-        RuntimeError,
-        OSError,
-    ) as exc:
+    except OtelExportRefusal as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except FileExistsError:
+        print("error: receipt target already exists", file=sys.stderr)
+        return 1
+    except (JournalIntegrityError, JournalLockError, ReceiptIntegrityError):
+        print("error: federated OTel evidence is invalid or unavailable", file=sys.stderr)
+        return 1
+    except ValueError:
+        print("error: invalid OTel export configuration", file=sys.stderr)
         return 2
+    except Exception:
+        print("error: federated OTel export could not be completed", file=sys.stderr)
+        return 1
 
 
 def _run_export(
@@ -215,10 +223,11 @@ def _run_export(
         attribute_profile=attribute_profile,
     )
     if args.require_federation_link and batch.federation_link_count == 0:
-        raise ReceiptIntegrityError("no recorded cross-hub edge became an OTel span link")
-    exported = pusher(batch.projection, trace_endpoint, timeout=timeout)
+        raise OtelExportRefusal("no recorded cross-hub edge became an OTel span link")
+    with safe_export_logs():
+        exported = pusher(batch.projection, trace_endpoint, timeout=timeout)
     if exported != len(batch.projection.spans):
-        raise RuntimeError("Core OTLP exporter returned an inconsistent span count")
+        raise OtelExportRefusal("Core OTLP exporter returned an inconsistent span count")
     receipt = build_export_receipt(
         snapshot,
         batch,
@@ -246,14 +255,17 @@ def _run_verify(args: argparse.Namespace) -> int:
         expected = args.expect_hub
         if expected is not None:
             if len(expected) != len(set(expected)):
-                raise ReceiptIntegrityError("--expect-hub may name each hub only once")
+                raise OtelExportRefusal("--expect-hub may name each hub only once")
             actual = tuple(hub.hub_id for hub in receipt.hubs)
             if tuple(sorted(expected)) != actual:
-                raise ReceiptIntegrityError("receipt hubs do not match the exact expected set")
+                raise OtelExportRefusal("receipt hubs do not match the exact expected set")
         if args.require_federation_link and receipt.federation_link_count == 0:
-            raise ReceiptIntegrityError("receipt proves no cross-hub OTel span link")
-    except ReceiptIntegrityError as exc:
+            raise OtelExportRefusal("receipt proves no cross-hub OTel span link")
+    except OtelExportRefusal as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except Exception:
+        print("error: OTel receipt verification failed", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(receipt.to_dict(), sort_keys=True))
@@ -270,7 +282,10 @@ def _positive_finite(value: object, label: str) -> float:
     """Return one positive, finite, non-boolean number."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{label} must be a positive finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{label} must be a positive finite number") from None
     if not math.isfinite(number) or number <= 0:
         raise ValueError(f"{label} must be a positive finite number")
     return number

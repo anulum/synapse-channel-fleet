@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 import pytest
@@ -26,7 +27,7 @@ def test_systemd_state_requires_active_unit_and_running_main_pid(
         commands.append(command)
         return subprocess.CompletedProcess(command, 0, "ActiveState=active\nMainPID=42\n", "")
 
-    monkeypatch.setattr(dependencies.subprocess, "run", show)
+    monkeypatch.setattr(subprocess, "run", show)
     finding = dependencies._dependency_finding(
         "service", pid=None, unit="synapse-fleet.service", scope="user", now=1.0
     )
@@ -45,7 +46,7 @@ def test_systemd_state_requires_active_unit_and_running_main_pid(
     def inactive(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 0, "ActiveState=inactive\nMainPID=0\n", "")
 
-    monkeypatch.setattr(dependencies.subprocess, "run", inactive)
+    monkeypatch.setattr(subprocess, "run", inactive)
     disconnected = dependencies._dependency_finding(
         "tunnel", pid=None, unit="fleet-tunnel.service", scope="system", now=1.0
     )
@@ -68,7 +69,7 @@ def test_systemd_and_process_failures_remain_unavailable_or_blocked(
             return subprocess.CompletedProcess(command, _code, _output, "")
 
         monkeypatch.setattr(
-            dependencies.subprocess,
+            subprocess,
             "run",
             reply,
         )
@@ -80,7 +81,7 @@ def test_systemd_and_process_failures_remain_unavailable_or_blocked(
     def timeout(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(command, 5)
 
-    monkeypatch.setattr(dependencies.subprocess, "run", timeout)
+    monkeypatch.setattr(subprocess, "run", timeout)
     timed_out = dependencies._dependency_finding(
         "service", pid=None, unit="fleet.service", scope="system", now=1.0
     )
@@ -95,8 +96,12 @@ def test_systemd_and_process_failures_remain_unavailable_or_blocked(
     def forbidden(_pid: int, _signal: int) -> None:
         raise PermissionError
 
-    monkeypatch.setattr(dependencies.os, "kill", forbidden)
-    permission_limited = dependencies._dependency_finding(
-        "service", pid=123, unit=None, scope="system", now=1.0
-    )
-    assert permission_limited.reason == "service_active"
+    if os.name != "nt":
+        monkeypatch.setattr(os, "kill", forbidden)
+        permission_limited = dependencies._dependency_finding(
+            "service", pid=123, unit=None, scope="system", now=1.0
+        )
+        assert (permission_limited.state, permission_limited.reason) == (
+            "unknown",
+            "service_state_unavailable",
+        )

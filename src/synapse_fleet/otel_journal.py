@@ -35,6 +35,7 @@ from synapse_channel.core.merkle import build_root
 from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import STATUS_FILE_NAME
 
@@ -236,9 +237,9 @@ def load_federated_journal(
 def _load_status_at(state_descriptor: int) -> Mapping[str, object]:
     """Read strict status beneath the writer's pinned state root."""
     try:
-        metadata = os.stat(STATUS_FILE_NAME, dir_fd=state_descriptor, follow_symlinks=False)
-    except OSError as exc:
-        raise JournalIntegrityError(f"OTel export status snapshot is unavailable: {exc}") from None
+        metadata = stat_at(state_descriptor, STATUS_FILE_NAME)
+    except OSError:
+        raise JournalIntegrityError("OTel export status snapshot is unavailable") from None
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
         raise JournalIntegrityError(
             "OTel export status snapshot must be a regular non-symlink file"
@@ -256,26 +257,25 @@ def _decode_status(raw: bytes) -> Mapping[str, object]:
         document: object = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except _DuplicateStatusField as exc:
         raise JournalIntegrityError(f"OTel export status repeats field {str(exc)!r}") from None
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise JournalIntegrityError(
-            f"OTel export status is unreadable strict JSON: {exc}"
-        ) from None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise JournalIntegrityError("OTel export status is unreadable strict JSON") from None
     if not isinstance(document, Mapping):
         raise JournalIntegrityError("OTel export status must contain a JSON object")
     return cast("Mapping[str, object]", document)
 
 
-def _read_stable_status(path: Path, *, state_descriptor: int | None = None) -> bytes:
+def _read_stable_status(path: Path, *, state_descriptor: int) -> bytes:
     """Read one bounded status snapshot through a non-following descriptor."""
     try:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = (
-            os.open(path, flags)
-            if state_descriptor is None
-            else os.open(path.name, flags, dir_fd=state_descriptor)
-        )
-    except OSError as exc:
-        raise JournalIntegrityError(f"OTel export status snapshot is unavailable: {exc}") from None
+        if os.name == "nt":
+            from synapse_fleet.nt_file_ops import open_leaf_at
+
+            descriptor = open_leaf_at(state_descriptor, path.name)
+        else:
+            descriptor = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=state_descriptor)
+    except OSError:
+        raise JournalIntegrityError("OTel export status snapshot is unavailable") from None
     try:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
@@ -295,8 +295,8 @@ def _read_stable_status(path: Path, *, state_descriptor: int | None = None) -> b
         ):
             raise JournalIntegrityError("OTel export status snapshot changed while it was read")
         return raw
-    except OSError as exc:
-        raise JournalIntegrityError(f"OTel export status snapshot is unreadable: {exc}") from None
+    except OSError:
+        raise JournalIntegrityError("OTel export status snapshot is unreadable") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -408,7 +408,10 @@ def _finite_number(value: object, label: str) -> float:
     """Return a finite non-boolean numeric value or raise ``ValueError``."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{label} must be a finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{label} must be a finite number") from None
     if not math.isfinite(number):
         raise ValueError(f"{label} must be a finite number")
     return number

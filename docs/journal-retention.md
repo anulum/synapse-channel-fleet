@@ -22,7 +22,7 @@ Each peer uses these surfaces below the daemon state directory:
 ```text
 journal/<peer>.jsonl                         mutable active suffix
 journal/segments/<peer>/manifest.json       checksummed ordered chain
-journal/segments/<peer>/<range>.jsonl       immutable mode-0400 segment
+journal/segments/<peer>/<range>.jsonl       owner-only read-only segment
 cursor/<peer>.cursor                        exact durable tail
 checkpoint/observed-v2.json                 checksummed causal global fold basis
 ```
@@ -147,6 +147,20 @@ Prune is a per-peer filesystem transaction:
 4. delete the quarantined files, directory, and plan with directory fsyncs.
 
 Each durable plan names at most 4,096 segment files and occupies at most 1 MiB.
+Filename entries must be canonical strings before duplicate and ordering
+checks. Malformed entries and unsupported versions produce fixed domain
+refusals through journal readers and the CLI, preserving the damaged plan
+and retained journal files for recovery.
+Duplicate JSON fields, nonfinite constants, malformed UTF-8, truncated JSON,
+and invalid envelope or plan fields also refuse without rewriting the damaged
+intent or retained data. A valid envelope whose checksum disagrees with its
+plan also refuses. Plans must have exactly one filesystem link: an additional
+hardlink refuses through both readers and the CLI without changing either
+name's bytes. Restoring the original checksummed bytes or removing the extra
+owned link permits normal verified recovery. Both public writer forms refuse to overwrite an
+unfinished plan. Reading a missing plan directory creates no journal state.
+Native Windows and Linux regression cases exercise actual stored corruption,
+registered CLI refusal, and recovery after restoring the original plan bytes.
 When a checkpoint covers a larger prefix, Fleet completes multiple ordered
 transactions and returns their aggregate removal count. This preserves bounded
 recovery metadata without imposing an operator-visible history ceiling.

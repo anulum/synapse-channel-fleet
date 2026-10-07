@@ -58,6 +58,8 @@ jobs:
         run: |
           mypy
           mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py
+          mypy --strict tests/test_journal_retention_plan_platforms.py
+          mypy --strict tests/test_safe_input_name_platforms.py
           mypy --strict tests/test_proxy_deployment.py
           mypy --strict tests/test_licence_portable_inputs.py
           mypy --strict tests/test_cli_without_posix_locks.py
@@ -66,8 +68,73 @@ jobs:
           mypy --strict tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
+      - name: CLI lifecycle regression contracts
+        shell: bash
+        run: |
+          cli_test_paths=(
+            tests/cli_legacy_support.py
+            tests/cli_signal_process_support.py
+            tests/native_console_support.py
+            tests/cli_offline_{runtime,views,federation,process}_support.py
+            tests/test_cli_offline_platforms.py
+            tests/cli_doctor_process_support.py
+            tests/test_cli_doctor_platforms.py
+            tests/test_doctor.py
+            src/synapse_fleet/token_source.py
+            tests/test_token_source.py
+            tests/test_token_source_platforms.py
+            tests/multihub_serving_test_support.py
+            tests/doctor_live_process_support.py
+            tests/test_doctor_live_platforms.py
+            tests/test_doctor_tls_platforms.py
+            src/synapse_fleet/maintenance_dependencies.py
+            src/synapse_fleet/maintenance_process_windows.py
+            tests/maintenance_process_support.py
+            tests/test_maintenance_process_platforms.py
+            tests/maintenance_live_support.py
+            tests/test_maintenance_preview_platforms.py
+            tests/test_maintenance_live_platforms.py
+            tests/test_maintenance_dependencies.py
+            src/synapse_fleet/peer_probe_failure.py
+            src/synapse_fleet/maintenance_preflight.py
+            tests/peer_refusal_process_support.py
+            tests/test_peer_probe_failure_platforms.py
+            tests/test_claim_forward_cli_platforms.py
+            tests/test_spend_cli_platforms.py
+            tests/test_otel_cli_platforms.py
+            src/synapse_fleet/otel_journal.py
+            src/synapse_fleet/otel_receipt_io.py
+            src/synapse_fleet/otel_receipt_windows.py
+            src/synapse_fleet/otel_cli.py
+            src/synapse_fleet/otel_export_logs.py
+            src/synapse_fleet/otel_receipt.py
+            tests/test_otel_export_logs.py
+            tests/test_otel_cli.py
+            tests/otel_platform_fixture_support.py
+            tests/test_otel_status_platforms.py
+            tests/test_otel_receipt_platforms.py
+            tests/receipt_pressure_support.py
+            tests/receipt_volume_support.py
+            tests/receipt_sharing_support.py
+            tests/lock_lifecycle_support.py
+            tests/test_journal_retention_plan_platforms.py
+            tests/test_journal_checkpoint_platforms.py
+            tests/checkpoint_permission_support.py
+            tests/test_safe_input_name_platforms.py
+            tests/test_journal_lock_platforms.py
+            tests/test_otel_receipt_pressure_platforms.py
+            tests/test_otel_receipt_envelopes_platforms.py
+            tests/test_otel_receipt_semantics_platforms.py
+            tests/test_otel_refusal_cli_platforms.py
+            tests/test_otel_receipt_io.py
+            tests/test_cli{,_daemon_wiring,_sync,_diagnostics,_health,_federation,_pinned_transport,_configuration,_export,_signal_platforms}.py
+          )
+          ruff check --config 'lint.per-file-ignores = {}' "${cli_test_paths[@]}"
+          mypy --strict "${cli_test_paths[@]}"
+          mypy --strict tests/test_journal_checkpoint_platforms.py tests/checkpoint_permission_support.py
       - name: CI tool tests with complete line and branch coverage
         run: |
+          export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage"
           pytest -q \
             tests/test_build_provenance_input.py \
             tests/test_check_action_pins.py \
@@ -122,6 +189,26 @@ jobs:
         run: |
           python -m pytest -q tests/test_licence_portable_inputs.py
           python -m pytest -q tests/test_cli_without_posix_locks.py
+          python -m pytest -q tests/test_cli_signal_platforms.py
+          python -m pytest -q tests/test_cli_offline_platforms.py
+          python -m pytest -q tests/test_cli_doctor_platforms.py
+          python -m pytest -q tests/test_token_source_platforms.py
+          python -m pytest -q tests/test_doctor_live_platforms.py
+          python -m pytest -q tests/test_doctor_tls_platforms.py
+          python -m pytest -q tests/test_maintenance_process_platforms.py tests/test_maintenance_dependencies.py
+          python -m pytest -q tests/test_maintenance_preview_platforms.py tests/test_maintenance_live_platforms.py
+          python -m pytest -q tests/test_peer_probe_failure_platforms.py
+          python -m pytest -q tests/test_claim_forward_cli_platforms.py tests/test_spend_cli_platforms.py tests/test_otel_cli_platforms.py
+          python -m pytest -q tests/test_otel_status_platforms.py
+          python -m pytest -q tests/test_otel_receipt_platforms.py
+          python -m pytest -q tests/test_journal_lock_platforms.py
+          python -m pytest -q tests/test_journal_retention_plan_platforms.py
+          python -m pytest -q tests/test_journal_checkpoint_platforms.py
+          python -m pytest -q tests/test_safe_input_name_platforms.py
+          python -m pytest -q tests/test_otel_receipt_pressure_platforms.py
+          python -m pytest -q tests/test_otel_receipt_envelopes_platforms.py tests/test_otel_receipt_semantics_platforms.py
+          python -m pytest -q tests/test_otel_refusal_cli_platforms.py
+          python -m pytest -q tests/test_otel_export_logs.py
           python -m pytest -q \
             tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks \
             tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed

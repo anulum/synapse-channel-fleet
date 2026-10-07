@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import signal
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -44,6 +43,7 @@ from synapse_fleet.cert_lifecycle import (
     set_revoked,
 )
 from synapse_fleet.claim_forward_cli import run_forward_command
+from synapse_fleet.daemon_lifecycle import run_daemon as _drive_daemon
 from synapse_fleet.doctor import (
     DoctorReport,
     TlsProber,
@@ -96,6 +96,8 @@ from synapse_fleet.token_source import (
 )
 from synapse_fleet.wire_compatibility import render_wire_compatibility
 
+_run_daemon = _drive_daemon
+
 
 def _default_fetcher_factory(
     local_id: str,
@@ -134,6 +136,7 @@ def _default_fetcher_factory(
     """
 
     def factory(link: PeerLink) -> EventFetcher:
+        """Build the link's pull session with its live token, trust and signer boundaries."""
         token_source = link.token_source
         if token_source is None and link.token is not None:
             token_source = StaticTokenSource(link.token)
@@ -156,46 +159,6 @@ def _default_fetcher_factory(
         )
 
     return factory
-
-
-async def _run_daemon(
-    daemon: SyncDaemon,
-    state_dir: str,
-    once: bool,
-    export_file: str | None = None,
-    source_id: str | None = None,
-) -> None:
-    """Drive the daemon until stopped.
-
-    Parameters
-    ----------
-    daemon : SyncDaemon
-        Wired daemon.
-    state_dir : str
-        Status snapshot location.
-    once : bool
-        Run a single replay+cycle instead of looping.
-    export_file, source_id : str or None
-        Optional paired Studio export destination and stable source label.
-    """
-    stopping = {"flag": once}
-
-    def _request_stop() -> None:
-        stopping["flag"] = True
-
-    loop = asyncio.get_running_loop()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(signum, _request_stop)
-        except NotImplementedError:  # non-POSIX event loop
-            break
-    await daemon.run(
-        state_dir=state_dir,
-        stop=lambda: stopping["flag"],
-        sleeper=asyncio.sleep,
-        observed_export_file=export_file,
-        observed_source_id=source_id,
-    )
 
 
 def _trust_dispatching_prober(
@@ -244,6 +207,7 @@ def _trust_dispatching_prober(
         )
 
     async def _probe(host: str, port: int) -> float | None:
+        """Probe the selected snapshot pin or the default transport for this endpoint."""
         prober = pinned.get((host, port))
         if prober is None:
             return await default_tls_prober(host, port)

@@ -45,6 +45,7 @@ def _export_args(state: Path, receipt: Path, *extra: str) -> argparse.Namespace:
 def test_export_pushes_exact_projection_then_publishes_receipt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Bind the accepted projection to a verifiable owner-only receipt."""
     state = tmp_path / "state"
     write_federated_state(state)
     receipt_path = tmp_path / "receipt.json"
@@ -108,6 +109,7 @@ def test_diagnostic_profile_is_explicit_and_receipt_bound(
 def test_json_export_prints_the_same_published_receipt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Compare the JSON command result with the persisted receipt."""
     state = tmp_path / "state"
     write_federated_state(state)
     receipt_path = tmp_path / "receipt.json"
@@ -134,6 +136,7 @@ def test_json_export_prints_the_same_published_receipt(
 def test_known_receipt_collision_fails_before_remote_push(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Keep an occupied receipt intact without contacting the collector."""
     state = tmp_path / "state"
     write_federated_state(state)
     receipt_path = tmp_path / "receipt.json"
@@ -156,6 +159,7 @@ def test_known_receipt_collision_fails_before_remote_push(
 def test_export_refuses_no_federation_link_before_pusher(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Refuse a graph without cross-hub links before its network export."""
     logs = {
         HUB_A: (stored(1, NOW - 4, EventKind.CLAIM, task_id="a", status="claimed"),),
         HUB_B: (stored(1, NOW - 3, EventKind.CLAIM, task_id="b", status="claimed"),),
@@ -190,6 +194,7 @@ def test_export_refuses_no_federation_link_before_pusher(
     ],
 )
 def test_collector_endpoint_validation_is_fail_closed(endpoint: str, match: str) -> None:
+    """Reject credentials, malformed ports and signal-specific collector URLs."""
     with pytest.raises(ValueError, match=match):
         collector_trace_endpoint(endpoint)
 
@@ -202,20 +207,20 @@ def test_positive_finite_refuses_non_numeric_values(value: object) -> None:
 
 
 @pytest.mark.parametrize(
-    ("extra", "message"),
+    "extra",
     [
-        (("--timeout", "0"), "timeout"),
-        (("--timeout", "nan"), "timeout"),
-        (("--service-name", " "), "service name"),
-        (("--max-nodes", "-1"), "maximum OTel graph nodes"),
+        ("--timeout", "0"),
+        ("--timeout", "nan"),
+        ("--service-name", " "),
+        ("--max-nodes", "-1"),
     ],
 )
 def test_invalid_export_configuration_returns_two_before_push(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     extra: tuple[str, str],
-    message: str,
 ) -> None:
+    """Refuse invalid operator bounds without a network request or raw error text."""
     state = tmp_path / "state"
     write_federated_state(state)
 
@@ -229,32 +234,39 @@ def test_invalid_export_configuration_returns_two_before_push(
         pusher=must_not_push,
     )
     assert code == 2
-    assert message in capsys.readouterr().err
+    assert capsys.readouterr().err == "error: invalid OTel export configuration\n"
 
 
 @pytest.mark.parametrize("mode", ["failure", "wrong-count"])
 def test_exporter_failure_or_count_mismatch_leaves_no_receipt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
+    """Keep failed exports unpublished and hide untyped collector exceptions."""
     state = tmp_path / "state"
     write_federated_state(state)
     target = tmp_path / "receipt.json"
 
     def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        """Return a short span count or a collector failure for the CLI refusal contract."""
         assert endpoint.endswith("/v1/traces")
         assert timeout > 0
         if mode == "failure":
-            raise RuntimeError("collector refused")
+            raise RuntimeError("PRIVATE_COLLECTOR_FAILURE")
         return len(projection.spans) - 1
 
     assert run_otel_command(_export_args(state, target), clock=lambda: NOW, pusher=push) == 1
     assert not target.exists()
-    assert ("collector refused" if mode == "failure" else "inconsistent") in capsys.readouterr().err
+    error = capsys.readouterr().err
+    if mode == "failure":
+        assert error == "error: federated OTel export could not be completed\n"
+    else:
+        assert error == "error: Core OTLP exporter returned an inconsistent span count\n"
 
 
 def test_offline_verify_enforces_exact_hubs_and_federation_link(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Verify exact hub membership and refuse duplicate hub expectations."""
     state = tmp_path / "state"
     write_federated_state(state)
     export = tmp_path / "receipt.json"
@@ -309,6 +321,7 @@ def test_offline_verify_enforces_exact_hubs_and_federation_link(
 def test_offline_verify_json_and_zero_link_refusal(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Render the verified receipt and enforce an explicitly requested link."""
     from otel_test_support import sample_receipt
 
     receipt = replace(sample_receipt(tmp_path / "state"), federation_link_count=0)

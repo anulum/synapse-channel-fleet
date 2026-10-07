@@ -57,6 +57,7 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
 
 
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
+    """Bind the packaged contract to installed versions and supported wire formats."""
     contract = validate_installed_core_compatibility()
 
     assert contract.product_requirement == "synapse-channel==0.99.37"
@@ -79,10 +80,12 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
 
 
 def test_manifest_exactly_covers_production_core_imports() -> None:
+    """Require the declared Core symbol inventory to equal production imports."""
     assert load_core_compatibility().consumed_symbol_map() == _production_core_imports()
 
 
 def test_capability_contract_binds_promotions_to_released_core() -> None:
+    """Bind promoted capabilities to released Core symbols and explicit Fleet ownership."""
     capabilities = {
         item.capability_id: item for item in load_core_compatibility().capability_support
     }
@@ -112,7 +115,13 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.secure_path",
-            ("SecurePathError", "assert_owner_only_file_path"),
+            (
+                "SecurePathError",
+                "WindowsAce",
+                "assert_owner_only_file_path",
+                "current_user_key",
+                "evaluate_windows_owner_only_policy",
+            ),
         ),
     )
     assert capabilities["multihub-serving-policy"].status == "supported"
@@ -146,6 +155,7 @@ def test_hub_features_from_core_0_99_27_onwards_are_admitted_as_core_owned() -> 
 
 
 def test_supported_capability_requires_exact_product_release() -> None:
+    """Reject a promoted capability lacking the exact required product Core release."""
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -161,6 +171,7 @@ def test_supported_capability_requires_exact_product_release() -> None:
 
 
 def test_promoted_capability_symbols_must_exist_in_the_installed_product_core() -> None:
+    """Refuse promotion when its declared symbol is absent from installed Core."""
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -179,6 +190,7 @@ def test_promoted_capability_symbols_must_exist_in_the_installed_product_core() 
 
 
 def test_promoted_capability_module_must_exist_in_the_installed_product_core() -> None:
+    """Refuse promotion when its required module is absent from installed Core."""
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -220,6 +232,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
     mutate: object,
     message: str,
 ) -> None:
+    """Reject promotion metadata inconsistent with the capability's release gate."""
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -281,6 +294,7 @@ def test_parser_rejects_every_capability_boundary_mismatch(
     updates: dict[str, object],
     message: str,
 ) -> None:
+    """Reject mutations that contradict a capability's declared ownership or support mode."""
     payload = _payload()
     capabilities = payload["capability_support"]
     assert isinstance(capabilities, list)
@@ -296,6 +310,7 @@ def test_parser_rejects_every_capability_boundary_mismatch(
 
 
 def test_parser_rejects_empty_and_noncanonical_capability_collections() -> None:
+    """Require a nonempty capability inventory in unique canonical order."""
     payload = _payload()
     payload["capability_support"] = []
     with pytest.raises(CoreCompatibilityError, match="non-empty array"):
@@ -310,6 +325,7 @@ def test_parser_rejects_empty_and_noncanonical_capability_collections() -> None:
 
 
 def test_diagnostic_validator_refuses_the_product_environment() -> None:
+    """Prevent the diagnostic N-1 validator from qualifying the product installation."""
     with pytest.raises(CoreCompatibilityError, match="not the diagnostic N-1 release"):
         validate_diagnostic_core_compatibility()
 
@@ -317,6 +333,7 @@ def test_diagnostic_validator_refuses_the_product_environment() -> None:
 def test_diagnostic_validator_excludes_product_only_imports(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Keep product-only symbol requirements outside the diagnostic N-1 contract."""
     contract = replace(
         load_core_compatibility(),
         consumed_modules=(ConsumedModule("synapse_channel.core.product_only", ("Future",)),),
@@ -328,6 +345,7 @@ def test_diagnostic_validator_excludes_product_only_imports(
 
 
 def test_historical_evidence_profiles_remain_exact() -> None:
+    """Preserve the original version, commit, and wheel identities of historical evidence."""
     profiles = {item.profile_id: item for item in load_core_compatibility().evidence_profiles}
 
     assert {
@@ -358,6 +376,7 @@ def test_historical_evidence_profiles_remain_exact() -> None:
 
 
 def test_parser_rejects_duplicate_and_unknown_fields() -> None:
+    """Reject ambiguous duplicate fields and additions outside the compatibility schema."""
     text = MANIFEST.read_text(encoding="utf-8")
     duplicated = text.replace(
         '  "fleet_version": "0.8.1",',
@@ -385,6 +404,7 @@ def test_parser_rejects_duplicate_and_unknown_fields() -> None:
 def test_parser_rejects_invalid_schema_types_and_order(
     field: str, value: object, message: str
 ) -> None:
+    """Reject schema values with invalid types or noncanonical ordering."""
     payload = _payload()
     payload[field] = value
 
@@ -393,6 +413,7 @@ def test_parser_rejects_invalid_schema_types_and_order(
 
 
 def test_parser_rejects_non_finite_json_and_malformed_evidence() -> None:
+    """Reject nonfinite wire versions and invalid evidence hashes during parsing."""
     text = MANIFEST.read_text(encoding="utf-8").replace('"hub_protocol": 6', '"hub_protocol": NaN')
     with pytest.raises(CoreCompatibilityError, match="non-finite JSON"):
         parse_core_compatibility(text)
@@ -414,11 +435,13 @@ def test_parser_rejects_non_finite_json_and_malformed_evidence() -> None:
     ],
 )
 def test_parser_rejects_invalid_root_objects(payload: object, message: str) -> None:
+    """Require a compatibility document object before validating its fields."""
     with pytest.raises(CoreCompatibilityError, match=message):
         parse_core_compatibility(json.dumps(payload))
 
 
 def test_parser_rejects_invalid_json_and_empty_scalar() -> None:
+    """Reject malformed JSON and empty required scalar identifiers."""
     with pytest.raises(CoreCompatibilityError, match="not valid JSON"):
         parse_core_compatibility("{")
 
@@ -437,6 +460,7 @@ def test_parser_rejects_invalid_json_and_empty_scalar() -> None:
     ],
 )
 def test_parser_rejects_invalid_feature_collections(features: object, message: str) -> None:
+    """Require feature declarations to satisfy the contract's collection constraints."""
     payload = _payload()
     payload["required_features"] = features
 
@@ -456,6 +480,7 @@ def test_parser_rejects_invalid_feature_collections(features: object, message: s
     ],
 )
 def test_parser_rejects_invalid_consumed_symbols(symbols: object, message: str) -> None:
+    """Reject malformed module and symbol inventories before runtime validation."""
     payload = _payload()
     payload["consumed_symbols"] = symbols
 
@@ -464,6 +489,7 @@ def test_parser_rejects_invalid_consumed_symbols(symbols: object, message: str) 
 
 
 def test_parser_rejects_cross_field_and_evidence_drift() -> None:
+    """Keep version pins, test windows, and historical evidence mutually consistent."""
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
@@ -502,6 +528,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
 def test_runtime_validator_rejects_metadata_and_core_drift(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Refuse missing installation metadata and mismatched Fleet or Core version pins."""
     contract = load_core_compatibility()
 
     with monkeypatch.context() as patch:
@@ -526,6 +553,8 @@ def test_runtime_validator_rejects_metadata_and_core_drift(
 def test_runtime_validator_rejects_imported_core_version_drift(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Reject an imported Core package whose version differs from installed metadata."""
+
     def import_shadow(name: str) -> object:
         if name == "synapse_channel":
             return SimpleNamespace(__version__="0.99.14", __file__=__file__)
@@ -541,6 +570,8 @@ def test_runtime_validator_rejects_unverifiable_core_provenance(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    """Refuse imported Core sources with absent or unreadable provenance paths."""
+
     def import_without_file(_name: str) -> object:
         return SimpleNamespace(__version__="0.99.37", __file__=None)
 
@@ -574,6 +605,7 @@ def test_runtime_validators_reject_core_source_shadowing(
     validator: Callable[[], object],
     metadata_version: str,
 ) -> None:
+    """Reject a matching-version source shadow outside the installed distribution."""
     shadow_init = tmp_path / "synapse_channel" / "__init__.py"
     shadow_init.parent.mkdir()
     shadow_init.write_text("# source-shadow probe\n", encoding="utf-8")
@@ -591,6 +623,7 @@ def test_runtime_validators_reject_core_source_shadowing(
 
 
 def test_runtime_validator_rejects_wire_store_and_symbol_drift() -> None:
+    """Require installed Core to match wire versions, store versions, and consumed symbols."""
     contract = load_core_compatibility()
 
     with pytest.raises(CoreCompatibilityError, match="hub wire version"):
@@ -635,6 +668,7 @@ def test_diagnostic_validator_accepts_an_older_wire_but_never_a_newer_one(
 def test_diagnostic_validator_accepts_only_the_explicit_n_minus_1_boundary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Admit the declared prior Core release through the diagnostic validator."""
     contract = load_core_compatibility()
 
     with monkeypatch.context() as patch:

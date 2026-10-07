@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+from synapse_fleet.peer_probe_failure import PeerProbeError, classify_probe_failure
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+)
 
 MAX_TOKEN_BYTES = 65_536
 """Maximum accepted peer-token file size."""
@@ -25,7 +29,7 @@ class TokenSourceError(RuntimeError):
     """A peer token source is missing, unsafe, unreadable, or malformed."""
 
 
-class RedactedPeerError(RuntimeError):
+class RedactedPeerError(PeerProbeError):
     """A peer operation failed after reflected credential text was removed."""
 
 
@@ -118,52 +122,19 @@ class TokenFileSource:
     peer_id: str
 
     def _read_bytes(self) -> bytes:
-        """Open without following the final symlink and read a bounded value."""
-        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        """Read a bounded token through the platform's effective-owner proof."""
         try:
-            descriptor = os.open(self.path, flags)
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise TokenSourceError(
-                f"token file for peer {self.peer_id!r} is unavailable: {reason}"
-            ) from None
-        try:
-            metadata = os.fstat(descriptor)
-            if not stat.S_ISREG(metadata.st_mode):
-                raise TokenSourceError(
-                    f"token file for peer {self.peer_id!r} must be a regular file"
-                )
-            permissions = stat.S_IMODE(metadata.st_mode)
-            if permissions not in {0o400, 0o600}:
-                raise TokenSourceError(
-                    f"token file for peer {self.peer_id!r} must use mode 0400 or 0600, "
-                    f"not {permissions:04o}"
-                )
-            if metadata.st_size > MAX_TOKEN_BYTES:
-                raise TokenSourceError(
-                    f"token file for peer {self.peer_id!r} exceeds {MAX_TOKEN_BYTES} bytes"
-                )
-            chunks: list[bytes] = []
-            total = 0
-            while total <= MAX_TOKEN_BYTES:
-                chunk = os.read(descriptor, MAX_TOKEN_BYTES + 1 - total)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-            raw = b"".join(chunks)
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise TokenSourceError(
-                f"token file for peer {self.peer_id!r} could not be read: {reason}"
-            ) from None
-        finally:
-            os.close(descriptor)
-        if len(raw) > MAX_TOKEN_BYTES:
-            raise TokenSourceError(
-                f"token file for peer {self.peer_id!r} exceeds {MAX_TOKEN_BYTES} bytes"
+            return read_owner_only_file_nofollow(
+                self.path,
+                label=f"token file for peer {self.peer_id!r}",
+                max_bytes=MAX_TOKEN_BYTES,
             )
-        return raw
+        except UnsafeInputFileError as exc:
+            raise TokenSourceError(str(exc)) from None
+        except OSError:
+            raise TokenSourceError(
+                f"token file for peer {self.peer_id!r} could not be read"
+            ) from None
 
     def read(self) -> TokenMaterial:
         """Read, validate, and fingerprint the current token.
@@ -233,10 +204,14 @@ def redacted_peer_error(exc: Exception, secret: str | None) -> Exception:
     Returns
     -------
     Exception
-        ``exc`` for an open peer, otherwise a cause-free redacted wrapper.
+        ``exc`` for an open peer, otherwise a cause-free redacted wrapper
+        retaining only the typed transport failure category.
     """
     if secret is None:
         return exc
     message = str(exc)
     safe_message = redact_secret(message, secret)
-    return RedactedPeerError(f"{type(exc).__name__}: {safe_message}")
+    return RedactedPeerError(
+        f"{type(exc).__name__}: {safe_message}",
+        failure_kind=classify_probe_failure(exc),
+    )

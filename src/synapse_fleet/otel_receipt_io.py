@@ -9,8 +9,9 @@
 
 Semantic schema and digest validation stay in :mod:`synapse_fleet.otel_receipt`.
 This module owns only the filesystem boundary: bounded strict JSON reads,
-duplicate-key refusal, non-symlink checks, exact mode ``0600``, new-only create,
-file fsync, and parent-directory fsync.
+duplicate-key refusal, non-symlink checks, owner-only permissions, new-only
+create, file fsync, and parent-directory fsync. Windows uses protected owner
+DACLs and retained native handles in place of POSIX mode and directory calls.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ class _DuplicateReceiptField(ValueError):
 
 
 def write_export_receipt(path: str | Path, receipt: OtelExportReceipt) -> Path:
-    """Publish ``receipt`` new-only with exact mode ``0600`` and fsync.
+    """Publish ``receipt`` new-only with owner-only permissions and fsync.
 
     Parameters
     ----------
@@ -61,6 +62,12 @@ def write_export_receipt(path: str | Path, receipt: OtelExportReceipt) -> Path:
     """
     validate_export_receipt(receipt)
     target = preflight_export_receipt(path)
+    if os.name == "nt":
+        from synapse_fleet.otel_receipt_windows import write_receipt
+
+        payload = json.dumps(receipt.to_dict(), indent=2, sort_keys=True).encode("utf-8") + b"\n"
+        write_receipt(target, payload)
+        return target
     parent = target.parent
 
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -117,16 +124,20 @@ def preflight_export_receipt(path: str | Path) -> Path:
     parent = target.parent
     try:
         parent_metadata = parent.lstat()
-    except OSError as exc:
-        raise OSError(f"receipt directory is unavailable: {exc}") from None
+    except OSError:
+        raise OSError("receipt directory is unavailable") from None
     if parent.is_symlink() or not stat.S_ISDIR(parent_metadata.st_mode):
         raise OSError("receipt directory must be a real directory")
     try:
         target.lstat()
     except FileNotFoundError:
+        if os.name == "nt":
+            from synapse_fleet.otel_receipt_windows import preflight_receipt
+
+            preflight_receipt(target)
         return target
-    except OSError as exc:
-        raise OSError(f"receipt target cannot be inspected: {exc}") from None
+    except OSError:
+        raise OSError("receipt target cannot be inspected") from None
     raise FileExistsError(f"receipt target already exists: {target}")
 
 
@@ -153,63 +164,30 @@ def read_export_receipt(path: str | Path) -> OtelExportReceipt:
         document: object = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except _DuplicateReceiptField as exc:
         raise ReceiptIntegrityError(f"receipt repeats field {str(exc)!r}") from None
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ReceiptIntegrityError(f"receipt is unreadable strict JSON: {exc}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ReceiptIntegrityError("receipt is unreadable strict JSON") from None
     if not isinstance(document, Mapping):
         raise ReceiptIntegrityError("receipt must contain a JSON object")
     return decode_export_receipt(cast("Mapping[str, object]", document))
 
 
 def _read_owner_receipt(target: Path) -> bytes:
-    """Read one stable bounded receipt through a non-following descriptor."""
-    try:
-        metadata = target.lstat()
-    except OSError as exc:
-        raise ReceiptIntegrityError(f"receipt is unavailable: {exc}") from None
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-        raise ReceiptIntegrityError("receipt must be a regular non-symlink file")
-    if stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise ReceiptIntegrityError("receipt mode must be 0600")
-    if metadata.st_size > MAX_RECEIPT_BYTES:
-        raise ReceiptIntegrityError("receipt exceeds the size bound")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        descriptor = os.open(target, flags)
-    except OSError as exc:
-        raise ReceiptIntegrityError(f"receipt is unavailable: {exc}") from None
-    try:
-        before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode):
-            raise ReceiptIntegrityError("receipt must be a regular non-symlink file")
-        if stat.S_IMODE(before.st_mode) != 0o600:
-            raise ReceiptIntegrityError("receipt mode must be 0600")
-        if before.st_size > MAX_RECEIPT_BYTES:
-            raise ReceiptIntegrityError("receipt exceeds the size bound")
-        with os.fdopen(descriptor, "rb", closefd=True) as handle:
-            descriptor = -1
-            raw = handle.read(MAX_RECEIPT_BYTES + 1)
-            after = os.fstat(handle.fileno())
-        if len(raw) > MAX_RECEIPT_BYTES:
-            raise ReceiptIntegrityError("receipt exceeds the size bound")
-        if len(raw) != before.st_size or _file_identity(before) != _file_identity(after):
-            raise ReceiptIntegrityError("receipt changed while it was read")
-        return raw
-    except OSError as exc:
-        raise ReceiptIntegrityError(f"receipt is unreadable: {exc}") from None
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-
-
-def _file_identity(metadata: os.stat_result) -> tuple[int, int, int, int, int]:
-    """Return fields that expose replacement or same-size mutation."""
-    return (
-        metadata.st_dev,
-        metadata.st_ino,
-        metadata.st_size,
-        metadata.st_mtime_ns,
-        metadata.st_ctime_ns,
+    """Read a stable bounded owner-only receipt without following any path component."""
+    from synapse_fleet.safe_input_files import (
+        UnsafeInputFileError,
+        read_owner_only_file_nofollow,
     )
+
+    try:
+        return read_owner_only_file_nofollow(
+            target,
+            label="receipt",
+            max_bytes=MAX_RECEIPT_BYTES,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except UnsafeInputFileError as exc:
+        raise ReceiptIntegrityError(str(exc)) from None
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

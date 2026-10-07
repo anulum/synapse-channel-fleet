@@ -8,7 +8,9 @@
 """Prove owner-only reads, live rotation, bounds, and redaction."""
 
 import os
-from types import SimpleNamespace
+import stat
+from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -25,14 +27,16 @@ from synapse_fleet.token_source import (
 )
 
 
-def _token_file(tmp_path, value="token-one\n", mode=0o600):
+def _token_file(tmp_path: Path, value: str = "token-one\n", mode: int = 0o600) -> Path:
+    """Create a real POSIX token file with the requested admission mode."""
     path = tmp_path / "peer.token"
     path.write_text(value, encoding="utf-8")
     path.chmod(mode)
     return path
 
 
-def test_static_and_open_material_hide_values_from_representations():
+def test_static_and_open_material_hide_values_from_representations() -> None:
+    """Hide the retained inline credential and distinguish unauthenticated material."""
     source = StaticTokenSource("inline-secret")
     material = source.read()
 
@@ -43,7 +47,8 @@ def test_static_and_open_material_hide_values_from_representations():
     assert no_token_material().value is None
 
 
-def test_peer_link_hides_inline_and_file_sources_and_forbids_both(tmp_path):
+def test_peer_link_hides_inline_and_file_sources_and_forbids_both(tmp_path: Path) -> None:
+    """Reject ambiguous credential sources without exposing their values."""
     inline = PeerLink(peer_id="hub-b", uri="ws://peer:8876", token="INLINE-SECRET")
     source = TokenFileSource(tmp_path / "peer.token", "hub-b")
     file_backed = PeerLink(peer_id="hub-b", uri="ws://peer:8876", token_source=source)
@@ -62,13 +67,17 @@ def test_peer_link_hides_inline_and_file_sources_and_forbids_both(tmp_path):
 
 
 @pytest.mark.parametrize("value", ["", None, 7])
-def test_static_source_rejects_empty_or_non_string_values(value):
+def test_static_source_rejects_empty_or_non_string_values(value: object) -> None:
+    """Validate malformed values at the public constructor boundary."""
     with pytest.raises(ValueError, match="non-empty string"):
-        StaticTokenSource(value)
+        StaticTokenSource(cast(str, value))
 
 
 @pytest.mark.parametrize("mode", [0o400, 0o600])
-def test_file_source_accepts_only_owner_read_modes_and_tracks_rotation(tmp_path, mode):
+def test_file_source_accepts_only_owner_read_modes_and_tracks_rotation(
+    tmp_path: Path, mode: int
+) -> None:
+    """Revalidate owner modes and refresh the fingerprint after a real file rotation."""
     path = _token_file(tmp_path, mode=mode)
     source = TokenFileSource(path=path, peer_id="hub-b")
 
@@ -86,7 +95,8 @@ def test_file_source_accepts_only_owner_read_modes_and_tracks_rotation(tmp_path,
 
 
 @pytest.mark.parametrize("mode", [0o000, 0o200, 0o440, 0o640, 0o700, 0o644])
-def test_unsafe_token_file_modes_fail_without_reading_content(tmp_path, mode):
+def test_unsafe_token_file_modes_fail_without_reading_content(tmp_path: Path, mode: int) -> None:
+    """Refuse group, world and non-readable credential modes without content diagnostics."""
     secret = "MODE-MUST-NOT-LEAK"
     source = TokenFileSource(_token_file(tmp_path, secret, mode), "hub-b")
 
@@ -97,7 +107,8 @@ def test_unsafe_token_file_modes_fail_without_reading_content(tmp_path, mode):
     assert secret not in str(failure.value)
 
 
-def test_missing_symlink_and_directory_sources_fail_safely(tmp_path):
+def test_missing_symlink_and_directory_sources_fail_safely(tmp_path: Path) -> None:
+    """Refuse unavailable paths, symbolic links and non-regular token sources."""
     missing = TokenFileSource(tmp_path / "missing", "hub-b")
     with pytest.raises(TokenSourceError, match="unavailable"):
         missing.read()
@@ -114,7 +125,8 @@ def test_missing_symlink_and_directory_sources_fail_safely(tmp_path):
         TokenFileSource(directory, "hub-b").read()
 
 
-def test_oversized_token_file_is_refused_before_content_decode(tmp_path):
+def test_oversized_token_file_is_refused_before_content_decode(tmp_path: Path) -> None:
+    """Enforce the byte ceiling before decoding a real token file."""
     path = tmp_path / "large.token"
     path.write_bytes(b"x" * (MAX_TOKEN_BYTES + 1))
     path.chmod(0o600)
@@ -134,7 +146,10 @@ def test_oversized_token_file_is_refused_before_content_decode(tmp_path):
         (b"token\x7fsuffix", "control characters"),
     ],
 )
-def test_malformed_token_contents_fail_without_echoing_content(tmp_path, raw, match):
+def test_malformed_token_contents_fail_without_echoing_content(
+    tmp_path: Path, raw: bytes, match: str
+) -> None:
+    """Reject empty, malformed UTF-8 and embedded controls without reflecting content."""
     path = tmp_path / "bad.token"
     path.write_bytes(raw)
     path.chmod(0o600)
@@ -147,33 +162,44 @@ def test_malformed_token_contents_fail_without_echoing_content(tmp_path, raw, ma
         assert decoded not in str(failure.value)
 
 
-def test_read_oserror_is_bounded_and_file_descriptor_is_closed(tmp_path, monkeypatch):
+def test_read_oserror_is_bounded_and_file_descriptor_is_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep injected read faults caller-safe and close the actual file descriptor."""
     path = _token_file(tmp_path)
     real_close = os.close
-    closed = []
+    closed: list[int] = []
 
-    def failed_read(_descriptor, _size):
-        raise OSError()
+    def failed_read(_descriptor: int, _size: int) -> bytes:
+        """Inject a low-level I/O fault into the public reader path."""
+        raise OSError("PRIVATE_READ_FAULT")
 
-    def tracked_close(descriptor):
-        closed.append(descriptor)
+    def tracked_close(descriptor: int) -> None:
+        """Observe regular-file closure separately from traversal-directory handles."""
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            closed.append(descriptor)
         real_close(descriptor)
 
     monkeypatch.setattr(os, "read", failed_read)
     monkeypatch.setattr(os, "close", tracked_close)
 
-    with pytest.raises(TokenSourceError, match="could not be read: OSError"):
+    with pytest.raises(TokenSourceError, match="could not be read") as failure:
         TokenFileSource(path, "hub-b").read()
     assert len(closed) == 1
+    assert "PRIVATE_READ_FAULT" not in str(failure.value)
 
 
-def test_growth_after_fstat_is_still_bounded(tmp_path, monkeypatch):
+def test_growth_after_fstat_is_still_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bound content that grows beyond the size observed on the actual descriptor."""
     path = _token_file(tmp_path)
     real_fstat = os.fstat
 
-    def stale_size(descriptor):
+    def stale_size(descriptor: int) -> os.stat_result:
+        """Retain genuine metadata while the injected read grows past the limit."""
         metadata = real_fstat(descriptor)
-        return SimpleNamespace(st_mode=metadata.st_mode, st_size=0)
+        return metadata
 
     monkeypatch.setattr(os, "fstat", stale_size)
     monkeypatch.setattr(os, "read", lambda _descriptor, _size: b"x" * (MAX_TOKEN_BYTES + 1))
@@ -182,7 +208,28 @@ def test_growth_after_fstat_is_still_bounded(tmp_path, monkeypatch):
         TokenFileSource(path, "hub-b").read()
 
 
-def test_redaction_removes_plain_repr_and_json_forms():
+def test_descriptor_close_fault_keeps_token_diagnostics_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Close the real token descriptor before mapping a disposal fault to a fixed refusal."""
+    path = _token_file(tmp_path)
+    real_close = os.close
+
+    def failed_close(descriptor: int) -> None:
+        """Raise a diagnostic-bearing disposal fault after the regular file is closed."""
+        regular = stat.S_ISREG(os.fstat(descriptor).st_mode)
+        real_close(descriptor)
+        if regular:
+            raise OSError("PRIVATE_CLOSE_FAULT")
+
+    monkeypatch.setattr(os, "close", failed_close)
+    with pytest.raises(TokenSourceError) as failure:
+        TokenFileSource(path, "hub-b").read()
+    assert str(failure.value) == "token file for peer 'hub-b' could not be read"
+
+
+def test_redaction_removes_plain_repr_and_json_forms() -> None:
+    """Remove exact plain and encoded credential representations."""
     secret = 'tok"en'
     text = f'plain={secret} repr={secret!r} json="tok\\"en"'
     redacted = redact_secret(text, secret)
@@ -194,7 +241,8 @@ def test_redaction_removes_plain_repr_and_json_forms():
     assert redact_secret("safe", "") == "safe"
 
 
-def test_peer_errors_drop_chains_whenever_a_secret_was_in_scope():
+def test_peer_errors_drop_chains_whenever_a_secret_was_in_scope() -> None:
+    """Drop credential-bearing chains and preserve open-peer exception identity."""
     safe = ConnectionError("peer unavailable")
     assert redacted_peer_error(safe, None) is safe
 

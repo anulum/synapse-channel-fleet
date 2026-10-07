@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — source distribution regression support
+recursive-include tests *.py
+include tools/*.py
+include .github/workflows/*.yml
+
+# Version-bound public operating contracts for the Windows/Linux backend.
+include docs/ci-supply-chain.md
+include docs/claim-forwarding.md
+include docs/d3-otel-federated-trace.md
+include docs/fleet-configuration.md
+include docs/journal-recovery.md
+include docs/journal-retention.md
+include docs/maintenance.md
+include docs/sync-scheduling.md

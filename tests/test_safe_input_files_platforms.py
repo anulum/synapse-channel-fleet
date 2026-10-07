@@ -14,17 +14,228 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import FrameType, SimpleNamespace
+from typing import Protocol, cast
 
 import pytest
 
 import synapse_fleet.safe_input_files as safe_input_files
+from synapse_fleet.journal_atomic import (
+    atomic_replace_bytes,
+    ensure_owner_directory,
+    open_owner_directory_nofollow,
+    seal_read_only,
+)
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
     read_owner_only_file_nofollow,
     read_regular_file_nofollow,
 )
+
+
+@pytest.mark.parametrize("held_directory", [False, True])
+def test_owner_reader_refuses_removed_read_only_protection_and_recovers(
+    tmp_path: Path, held_directory: bool
+) -> None:
+    """Actual host protection is required and restored without changing private bytes."""
+    root = tmp_path / "read-only-inputs"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "sealed.bin"
+    payload = b"PRIVATE_SEALED_INPUT"
+    atomic_replace_bytes(path, payload, label="sealed input")
+    descriptor = open_owner_directory_nofollow(root, label="input directory")
+    assert descriptor is not None
+
+    def read() -> bytes:
+        """Read the sealed file through the selected public custody entry point."""
+        if held_directory:
+            return read_owner_only_file_at(
+                descriptor, path.name, label="sealed input", require_read_only=True
+            )
+        return read_owner_only_file_nofollow(path, label="sealed input", require_read_only=True)
+
+    try:
+        with pytest.raises(UnsafeInputFileError, match="^sealed input must be read-only$"):
+            read()
+        assert path.read_bytes() == payload
+        seal_read_only(path, label="sealed input")
+        assert read() == payload
+        path.chmod(0o600)
+        with pytest.raises(UnsafeInputFileError, match="^sealed input must be read-only$"):
+            read()
+        assert path.read_bytes() == payload
+        seal_read_only(path, label="sealed input")
+        assert read() == payload
+    finally:
+        os.close(descriptor)
+
+
+@pytest.mark.parametrize("held_directory", [False, True])
+def test_sealed_reader_refuses_protection_removed_at_post_read_metadata(
+    tmp_path: Path, held_directory: bool
+) -> None:
+    """Remove real file protection at the final metadata boundary and recover safely.
+
+    Native attribute validation follows the descriptor metadata read. POSIX
+    captures protection in that read. Both public entry points must refuse
+    the real transition while retaining the original private bytes.
+    """
+    root = tmp_path / "sealed-metadata-race"
+    ensure_owner_directory(root, label="sealed input fixture")
+    path = root / "sealed.bin"
+    payload = b"private-sealed-metadata"
+    atomic_replace_bytes(path, payload, label="sealed input")
+    seal_read_only(path, label="sealed input")
+    directory = open_owner_directory_nofollow(root, label="sealed input fixture")
+    assert directory is not None
+    changed = False
+
+    def observe(frame: FrameType, event: str, operation: object) -> None:
+        """Remove actual protection once at the real final descriptor metadata read."""
+        nonlocal changed
+        if (
+            not changed
+            and event == ("c_return" if os.name == "nt" else "c_call")
+            and operation is os.fstat
+            and frame.f_globals.get("__name__") == "synapse_fleet.safe_input_files"
+            and frame.f_code.co_name == "_read_regular_file"
+            and "raw" in frame.f_locals
+        ):
+            changed = True
+            path.chmod(0o600)
+
+    def read() -> bytes:
+        """Consume the sealed fixture through the requested public entry point."""
+        if held_directory:
+            return read_owner_only_file_at(
+                directory, path.name, label="sealed input", require_read_only=True
+            )
+        return read_owner_only_file_nofollow(path, label="sealed input", require_read_only=True)
+
+    previous = sys.getprofile()
+    assert previous is None
+    try:
+        sys.setprofile(observe)
+        try:
+            with pytest.raises(UnsafeInputFileError, match="changed while it was being read"):
+                read()
+        finally:
+            sys.setprofile(previous)
+        assert changed and path.read_bytes() == payload
+        with pytest.raises(UnsafeInputFileError, match="must be read-only"):
+            read()
+        seal_read_only(path, label="sealed input")
+        assert read() == payload
+    finally:
+        os.close(directory)
+
+
+@pytest.mark.parametrize("require_single_link", [False, True])
+def test_descriptor_reader_applies_single_link_policy_on_actual_host(
+    tmp_path: Path, require_single_link: bool
+) -> None:
+    """Enforce the selected hardlink policy through a held directory on the actual host."""
+    root = tmp_path / "held-owner-inputs"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "input.bin"
+    atomic_replace_bytes(path, b"owned-linked-input", label="input")
+    os.link(path, root / "alias.bin")
+    assert path.stat().st_nlink == 2
+    descriptor = open_owner_directory_nofollow(root, label="input directory")
+    assert descriptor is not None
+    try:
+        if require_single_link:
+            with pytest.raises(UnsafeInputFileError, match="exactly one link"):
+                read_owner_only_file_at(
+                    descriptor, "input.bin", label="input", require_single_link=True
+                )
+        else:
+            assert read_owner_only_file_at(descriptor, "input.bin", label="input") == (
+                b"owned-linked-input"
+            )
+        assert (root / "alias.bin").read_bytes() == b"owned-linked-input"
+    finally:
+        os.close(descriptor)
+
+
+def test_public_path_readers_preserve_private_bytes_across_policy_refusals(
+    tmp_path: Path,
+) -> None:
+    """Read a real owned file and preserve it when size, type and link policies refuse."""
+    root = tmp_path / "private-input-custody"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential-λ.pem"
+    payload = b"private-material\n"
+    atomic_replace_bytes(path, payload, label="client key")
+    assert read_regular_file_nofollow(path, label="input") == payload
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    with pytest.raises(UnsafeInputFileError, match="^input exceeds 2 bytes$"):
+        read_regular_file_nofollow(path, label="input", max_bytes=2)
+    with pytest.raises(UnsafeInputFileError, match="^input must be a regular file$"):
+        read_regular_file_nofollow(root, label="input")
+    with pytest.raises(UnsafeInputFileError, match="^input is unavailable$"):
+        read_regular_file_nofollow(root / "PRIVATE_ABSENT_MARKER", label="input")
+    alias = root / "credential-alias.pem"
+    os.link(path, alias)
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    with pytest.raises(UnsafeInputFileError, match="^client key must have exactly one link"):
+        read_owner_only_file_nofollow(path, label="client key", require_single_link=True)
+    assert path.read_bytes() == alias.read_bytes() == payload
+    alias.unlink()
+    assert (
+        read_owner_only_file_nofollow(path, label="client key", require_single_link=True) == payload
+    )
+    empty = root / "empty.pem"
+    atomic_replace_bytes(empty, b"", label="empty key")
+    assert read_regular_file_nofollow(empty, label="input") == b""
+    with pytest.raises(UnsafeInputFileError, match="^client key is empty$"):
+        read_owner_only_file_nofollow(empty, label="client key")
+    assert path.read_bytes() == payload
+    assert empty.read_bytes() == b""
+
+
+def test_public_path_readers_refuse_real_redirects_without_echoing_lexical_paths(
+    tmp_path: Path,
+) -> None:
+    """Leaf and parent links refuse through the real host API and preserve their target."""
+    root = tmp_path / "private-redirect-target"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    payload = b"must-not-cross-link\n"
+    atomic_replace_bytes(path, payload, label="client key")
+    leaf = tmp_path / "PRIVATE_LEAF_MARKER"
+    parent = tmp_path / "PRIVATE_PARENT_MARKER"
+    leaf.symlink_to(path)
+    parent.symlink_to(root, target_is_directory=True)
+    for candidate in (leaf, parent / path.name):
+        with pytest.raises(UnsafeInputFileError) as regular:
+            read_regular_file_nofollow(candidate, label="input")
+        assert str(regular.value) == "input is unavailable"
+        with pytest.raises(UnsafeInputFileError) as private:
+            read_owner_only_file_nofollow(candidate, label="client key")
+        assert str(private.value) == "client key is unavailable"
+        assert path.read_bytes() == payload
+    assert leaf.is_symlink() and parent.is_symlink()
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+
+
+class _AttributeTagResult(Protocol):
+    """Type the attribute field populated by the legacy Windows API fixture."""
+
+    FileAttributes: int
+
+
+class _InformationArgument(Protocol):
+    """Type the ctypes output argument used by the attribute API fixture."""
+
+    _obj: _AttributeTagResult
+
+
+class _WideStringResult(Protocol):
+    """Type the resolved path field written by the Windows API fixture."""
+
+    value: str
 
 
 class _FakeWindowsFunction:
@@ -43,6 +254,7 @@ def _install_fake_windows_file_api(
     transfer: Callable[[int, int], int],
     failure: str | None = None,
 ) -> tuple[list[tuple[object, ...]], list[int]]:
+    """Install the legacy foreign-function fault fixture and track handle ownership."""
     resolved_path = r"\\?\C:\Fleet\input.json"
     create_calls: list[tuple[object, ...]] = []
     closed_handles: list[int] = []
@@ -59,9 +271,10 @@ def _install_fake_windows_file_api(
         information: object,
         _size: object,
     ) -> int:
+        """Populate normal attributes unless the selected metadata query fails."""
         if failure == "information":
             return 0
-        information._obj.FileAttributes = 0x80  # type: ignore[attr-defined]
+        cast(_InformationArgument, information)._obj.FileAttributes = 0x80
         return 1
 
     def get_final_path(
@@ -70,6 +283,7 @@ def _install_fake_windows_file_api(
         _size: object,
         _flags: object,
     ) -> int:
+        """Supply the fixture path or the selected bounded name-resolution refusal."""
         if buffer is None:
             if failure == "size":
                 return 0
@@ -78,11 +292,13 @@ def _install_fake_windows_file_api(
             return 0
         if failure == "grown":
             return len(resolved_path) + 1
-        buffer.value = resolved_path  # type: ignore[attr-defined]
+        cast(_WideStringResult, buffer).value = resolved_path
         return len(resolved_path)
 
     def close_handle(handle: object) -> int:
-        closed_handles.append(int(handle))
+        """Record release of the exact fixture handle returned to the caller."""
+        assert isinstance(handle, int)
+        closed_handles.append(handle)
         return 1
 
     kernel32 = SimpleNamespace(
@@ -114,59 +330,94 @@ def _install_fake_windows_file_api(
 
 def test_windows_owner_validator_resolves_product_core_capability(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    path = tmp_path / "credential.pem"
-    calls: list[tuple[Path, str]] = []
+    """The installed host custody proof admits an actual private credential.
 
-    def _validate(candidate: Path, *, purpose: str) -> None:
-        calls.append((candidate, purpose))
-
-    monkeypatch.setattr(
-        safe_input_files,
-        "import_module",
-        lambda _name: SimpleNamespace(assert_owner_only_file_path=_validate),
-    )
-
-    safe_input_files._assert_windows_owner_only_file_path(path, label="client key")
-
-    assert calls == [(path, "client key")]
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable namespace containing the public owner-only fixture.
+    """
+    root = tmp_path / "installed-core-owner-proof"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    atomic_replace_bytes(path, b"private-material", label="client key")
+    assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
+    assert path.read_bytes() == b"private-material"
 
 
 def test_windows_owner_validator_fails_closed_when_capability_is_absent(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def _missing(_name: str) -> object:
-        raise ModuleNotFoundError("secure_path")
+    """An isolated interpreter proves actual missing-Core refusal on Windows.
 
-    monkeypatch.setattr(safe_input_files, "import_module", _missing)
+    Parameters
+    ----------
+    tmp_path : Path
+        Private fixture preserved across the isolated capability profile.
+    """
+    from input_process_support import run_input_profile
 
-    with pytest.raises(UnsafeInputFileError, match="unavailable in the installed Core"):
-        safe_input_files._assert_windows_owner_only_file_path(
-            tmp_path / "credential.pem",
-            label="client key",
+    root = tmp_path / "absent-core-owner-proof"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    atomic_replace_bytes(path, b"private-material", label="client key")
+    proof = run_input_profile(path, "missing-core")
+    assert proof["core_resolvable"] is False
+    if os.name == "nt":
+        assert proof["refusal"] == (
+            "client key owner validation is unavailable in the installed Core"
         )
+    else:
+        assert proof["posix_owner_proof_independent_of_core"] is True
+    assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
 
 
 def test_windows_owner_validator_maps_core_rejection(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def _refuse(_path: Path, *, purpose: str) -> None:
-        raise ValueError(f"{purpose}: restrictive DACL required")
+    """Real broad grants refuse credential consumption and restore public reading.
 
-    monkeypatch.setattr(
-        safe_input_files,
-        "import_module",
-        lambda _name: SimpleNamespace(assert_owner_only_file_path=_refuse),
-    )
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable owner-only file whose broad grant is restored in finally.
+    """
+    import subprocess
 
-    with pytest.raises(UnsafeInputFileError, match="restrictive DACL required"):
-        safe_input_files._assert_windows_owner_only_file_path(
-            tmp_path / "credential.pem",
-            label="client key",
+    root = tmp_path / "refused-core-owner-proof"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    atomic_replace_bytes(path, b"private-material", label="client key")
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            path.chmod(0o640)
+        expected = (
+            "^client key owner validation failed$"
+            if os.name == "nt"
+            else "^client key must use mode 0400 or 0600, not 0640$"
         )
+        with pytest.raises(UnsafeInputFileError, match=expected):
+            read_owner_only_file_nofollow(path, label="client key")
+        assert path.read_bytes() == b"private-material"
+    finally:
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            path.chmod(0o600)
+    assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
 
 
 def test_unsupported_platform_refuses_owner_and_nofollow_proofs(
@@ -184,127 +435,313 @@ def test_unsupported_platform_refuses_owner_and_nofollow_proofs(
         safe_input_files._open_nofollow_descriptor(path)
 
 
-def test_windows_path_branch_refuses_symlink_leaf(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The portable Windows branch refuses a reparse-like symlink leaf."""
-    target = tmp_path / "target.bin"
-    target.write_bytes(b"payload")
-    link = tmp_path / "link.bin"
+def test_windows_path_branch_refuses_symlink_leaf(tmp_path: Path) -> None:
+    """Real leaf redirects refuse public regular and owner-only reads.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Private input target and disposable link whose namespace is preserved.
+    """
+    root = tmp_path / "native-leaf-redirect"
+    ensure_owner_directory(root, label="input directory")
+    target = root / "input.bin"
+    atomic_replace_bytes(target, b"must-not-cross-redirect", label="input")
+    link = tmp_path / "PRIVATE_REDIRECT_MARKER"
     link.symlink_to(target)
-
-    def _refuse(candidate: Path) -> int:
-        raise OSError(None, "reparse-point input refused", str(candidate))
-
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(safe_input_files, "_open_windows_nofollow_descriptor", _refuse)
-
-    with pytest.raises(UnsafeInputFileError, match="reparse-point input refused"):
+    with pytest.raises(UnsafeInputFileError, match="^input is unavailable$"):
         read_regular_file_nofollow(link, label="input")
+    with pytest.raises(UnsafeInputFileError, match="^client key is unavailable$"):
+        read_owner_only_file_nofollow(link, label="client key")
+    assert link.is_symlink()
+    assert target.read_bytes() == b"must-not-cross-redirect"
+    assert read_owner_only_file_nofollow(target, label="client key") == (b"must-not-cross-redirect")
 
 
-@pytest.mark.parametrize(
-    ("raw", "normalised"),
-    [
-        (r"\\?\C:\Fleet\state\..\input.json", r"C:\Fleet\input.json"),
-        (r"\\?\UNC\Server\Share\Fleet\input.json", r"\\Server\Share\Fleet\input.json"),
-        (r"C:/Fleet/input.json", r"C:\Fleet\input.json"),
-    ],
-)
-def test_windows_final_path_normalisation(raw: str, normalised: str) -> None:
-    assert safe_input_files._normalise_windows_path(raw) == normalised
+@pytest.mark.parametrize("profile", ["extended_parent", "unc", "forward_slashes"])
+def test_windows_final_path_normalisation(tmp_path: Path, profile: str) -> None:
+    """Public reads accept identity aliases and refuse unprovable owner paths.
 
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable input namespace distinct from the native journal directory.
+    profile : str
+        Extended DOS traversal, actual Windows UNC, or slash spelling.
+    """
+    import hashlib
+    import json
+    import uuid
 
-def test_windows_held_handle_path_accepts_exact_normalised_identity() -> None:
-    safe_input_files._validate_windows_handle_path(
-        lexical_path=r"C:\Fleet\state\input.json",
-        resolved_path=r"\\?\C:\Fleet\state\input.json",
-        file_attributes=0x80,
-    )
+    from synapse_channel.core.secure_path import apply_owner_only_dir, apply_owner_only_file
 
-
-def test_windows_held_handle_path_refuses_leaf_reparse_and_resolved_parent() -> None:
-    with pytest.raises(OSError, match="reparse-point input refused"):
-        safe_input_files._validate_windows_handle_path(
-            lexical_path=r"C:\Fleet\state\input.json",
-            resolved_path=r"\\?\C:\Fleet\state\input.json",
-            file_attributes=safe_input_files._WINDOWS_REPARSE_ATTRIBUTE,
+    root = tmp_path / ("input-normalisation-" + profile)
+    root.mkdir()
+    apply_owner_only_dir(root)
+    (root / "state").mkdir()
+    path = root / "credential-λ.bin"
+    payload = b"actual-normalised-private\x00\xff\n"
+    path.write_bytes(payload)
+    apply_owner_only_file(path)
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    if profile == "unc":
+        if os.name == "nt":
+            relative = "\\".join(path.parts[1:])
+            unc = Path("\\\\localhost\\" + path.drive.rstrip(":") + "$\\" + relative)
+            candidates = [unc, Path("\\\\?\\UNC\\" + str(unc)[2:])]
+        else:
+            candidates = [Path("//" + str(path).lstrip("/"))]
+    elif profile == "extended_parent":
+        candidate = root / "state" / ".." / path.name
+        candidates = [Path("\\\\?\\" + str(candidate))] if os.name == "nt" else [candidate]
+    else:
+        candidates = [Path(path.as_posix())]
+    observations: list[dict[str, object]] = []
+    for candidate in candidates:
+        actual = read_regular_file_nofollow(candidate, label="input", max_bytes=len(payload))
+        assert actual == payload
+        if os.name == "nt" and profile == "extended_parent":
+            with pytest.raises(UnsafeInputFileError, match="^client key owner validation failed$"):
+                read_owner_only_file_nofollow(candidate, label="client key")
+            owner_result = "fixed_owner_proof_refusal"
+        else:
+            assert read_owner_only_file_nofollow(candidate, label="client key") == payload
+            owner_result = "accepted"
+        observations.append(
+            {
+                "lexical": str(candidate),
+                "sha256": hashlib.sha256(actual).hexdigest(),
+                "owner_result": owner_result,
+            }
         )
-    with pytest.raises(OSError, match="reparse-point parent input refused"):
-        safe_input_files._validate_windows_handle_path(
-            lexical_path=r"C:\Fleet\alias\input.json",
-            resolved_path=r"\\?\D:\custody\input.json",
-            file_attributes=0x80,
+    assert path.read_bytes() == payload
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    receipts = os.environ.get("FLEET_INPUT_RECEIPT_DIR")
+    if receipts is not None:
+        with (Path(receipts) / ("final-path-" + uuid.uuid4().hex + ".json")).open("x") as stream:
+            json.dump(
+                {
+                    "kind": "input_identity_observation",
+                    "profile": "final_path_" + profile,
+                    "os_name": os.name,
+                    "actual_windows_unc": os.name == "nt" and profile == "unc",
+                    "observations": observations,
+                    "public_recovery": True,
+                },
+                stream,
+            )
+
+
+def test_windows_held_handle_path_accepts_exact_normalised_identity(tmp_path: Path) -> None:
+    """Public reads accept real normalized paths with the same held-file identity.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Private Unicode input and real parent for equivalent lexical paths.
+    """
+    import hashlib
+    import json
+    import uuid
+
+    root = tmp_path / "native-normalised-identity"
+    ensure_owner_directory(root, label="input directory")
+    ensure_owner_directory(root / "state", label="input directory")
+    path = root / "credential-λ.bin"
+    payload = b"\x00normalised-private\xff-input\n"
+    atomic_replace_bytes(path, payload, label="client key")
+    identities = [path, root / "state" / ".." / path.name, Path(path.as_posix())]
+    if os.name == "nt":
+        identities.append(Path("\\\\?\\" + str(path)))
+    observations: list[dict[str, object]] = []
+    for candidate in identities:
+        raw = read_regular_file_nofollow(candidate, label="input", max_bytes=len(payload))
+        assert raw == payload
+        assert read_owner_only_file_nofollow(candidate, label="client key") == payload
+        observations.append(
+            {
+                "lexical": str(candidate),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "bytes": len(raw),
+            }
         )
-    with pytest.raises(OSError, match="reparse-point parent input refused"):
-        safe_input_files._validate_windows_handle_path(
-            lexical_path=r"C:\Fleet\Alias\input.json",
-            resolved_path=r"\\?\C:\Fleet\alias\input.json",
-            file_attributes=0x80,
+    assert path.read_bytes() == payload
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    receipts = os.environ.get("FLEET_INPUT_RECEIPT_DIR")
+    if receipts is not None:
+        with (Path(receipts) / ("normalised-identity-" + uuid.uuid4().hex + ".json")).open(
+            "x"
+        ) as stream:
+            json.dump(
+                {
+                    "kind": "input_identity_observation",
+                    "profile": "normalised_paths",
+                    "os_name": os.name,
+                    "observations": observations,
+                    "public_recovery": True,
+                },
+                stream,
+            )
+
+
+def test_windows_held_handle_path_refuses_leaf_reparse_and_resolved_parent(tmp_path: Path) -> None:
+    """Public no-follow reads refuse actual leaf, parent and case redirects.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Owned target protected across real link and Windows junction refusals.
+    """
+    import hashlib
+    import json
+    import subprocess
+    import uuid
+
+    root = tmp_path / "IdentityParent"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "input.bin"
+    payload = b"must-not-cross-real-identity\x00\xff"
+    atomic_replace_bytes(path, payload, label="input")
+    leaf = tmp_path / "PRIVATE_LEAF_REDIRECT"
+    parent = tmp_path / "PRIVATE_PARENT_REDIRECT"
+    leaf.symlink_to(path)
+    creation: dict[str, object] = {"kind": "directory_symlink"}
+    if os.name == "nt":
+        argv = ["cmd.exe", "/d", "/c", "mklink", "/J", str(parent), str(root)]
+        child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            stdout, stderr = child.communicate(timeout=5)
+            creation = {
+                "kind": "nt_junction",
+                "argv": argv,
+                "owned_pid": child.pid,
+                "exit_code": child.returncode,
+                "stdout": stdout,
+                "stderr": stderr,
+            }
+            assert child.returncode == 0, creation
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.communicate(timeout=5)
+    else:
+        parent.symlink_to(root, target_is_directory=True)
+    wrong_case = root.with_name("identityparent") / path.name
+    try:
+        if os.name == "nt":
+            assert getattr(parent.lstat(), "st_file_attributes", 0) & 0x400
+            assert wrong_case.exists()
+            assert wrong_case.read_bytes() == payload
+        for candidate in (leaf, parent / path.name, wrong_case):
+            with pytest.raises(UnsafeInputFileError, match="^input is unavailable$"):
+                read_regular_file_nofollow(candidate, label="input")
+            with pytest.raises(UnsafeInputFileError, match="^client key is unavailable$"):
+                read_owner_only_file_nofollow(candidate, label="client key")
+            assert path.read_bytes() == payload
+            assert read_owner_only_file_nofollow(path, label="client key") == payload
+    finally:
+        if os.name == "nt":
+            parent.rmdir()
+        else:
+            parent.unlink()
+    assert leaf.is_symlink()
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    receipts = os.environ.get("FLEET_INPUT_RECEIPT_DIR")
+    if receipts is not None:
+        with (Path(receipts) / ("refused-identity-" + uuid.uuid4().hex + ".json")).open(
+            "x"
+        ) as stream:
+            json.dump(
+                {
+                    "kind": "input_identity_observation",
+                    "profile": "refused_redirects",
+                    "os_name": os.name,
+                    "creation": creation,
+                    "refused_paths": [str(leaf), str(parent / path.name), str(wrong_case)],
+                    "target_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "public_recovery": True,
+                    "owned_parent_redirect_removed": True,
+                },
+                stream,
+            )
+
+
+def test_windows_branch_delegates_to_native_held_handle_open(tmp_path: Path) -> None:
+    """Public path and held-directory readers return identical native file bytes.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Real Unicode namespace opened through the host's production backend.
+    """
+    root = tmp_path / "native input-λ-目录"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential-λ.bin"
+    payload = b"\x00private\xff-material\n"
+    atomic_replace_bytes(path, payload, label="input")
+    assert read_regular_file_nofollow(path, label="input", max_bytes=len(payload)) == payload
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
+    parent = open_owner_directory_nofollow(root, label="input directory")
+    assert parent is not None
+    try:
+        assert (
+            read_owner_only_file_at(parent, path.name, label="client key", require_single_link=True)
+            == payload
         )
+    finally:
+        os.close(parent)
+    assert path.read_bytes() == payload
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
 
 
-def test_windows_branch_delegates_to_native_held_handle_open(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    path = tmp_path / "input.bin"
-    calls: list[Path] = []
+def test_windows_native_open_uses_read_only_nondelete_sharing(tmp_path: Path) -> None:
+    """Real native sharing refuses concurrent mutation and releases it after reading.
 
-    def _open(candidate: Path) -> int:
-        calls.append(candidate)
-        return 73
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable bounded input read by a supervised isolated child.
+    """
+    from input_sharing_support import run_input_sharing_profile
 
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(safe_input_files, "_open_windows_nofollow_descriptor", _open)
-
-    assert safe_input_files._open_nofollow_descriptor(path) == 73
-    assert calls == [path]
-
-
-def test_windows_native_open_uses_read_only_nondelete_sharing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    transfers: list[tuple[int, int]] = []
-
-    def transfer(handle: int, flags: int) -> int:
-        transfers.append((handle, flags))
-        return 41
-
-    create_calls, closed_handles = _install_fake_windows_file_api(
-        monkeypatch,
-        transfer=transfer,
-    )
-
-    descriptor = safe_input_files._open_windows_nofollow_descriptor(Path(r"C:\Fleet\input.json"))
-
-    assert descriptor == 41
-    assert len(create_calls) == 1
-    create = create_calls[0]
-    assert create[1] == 0x80000000  # GENERIC_READ
-    assert create[2] == 0x00000001  # FILE_SHARE_READ; write/delete are withheld
-    assert int(create[5]) & 0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT
-    assert int(create[5]) & 0x02000000  # FILE_FLAG_BACKUP_SEMANTICS
-    assert transfers == [(97, os.O_RDONLY | getattr(os, "O_BINARY", 0))]
-    assert closed_handles == []  # CRT descriptor owns the transferred handle
+    proof = run_input_sharing_profile(tmp_path / "actual-input-sharing")
+    assert proof["namespace_bytes_preserved"] is True
+    assert proof["public_recovery"] is True
+    attempts = proof["attempts"]
+    assert isinstance(attempts, list) and attempts
+    final = attempts[-1]
+    if os.name == "nt":
+        assert final["write_refused"] is True
+        assert final["rename_refused"] is True
+    else:
+        assert final["held_posix_input_observed"] is True
+        assert final["rename_allowed"] is True
 
 
 def test_windows_native_open_closes_handle_when_crt_transfer_fails(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    def reject_transfer(_handle: int, _flags: int) -> int:
-        raise OSError("injected CRT transfer refusal")
+    """Actual descriptor exhaustion refuses public reads without leaked NT handles.
 
-    _create_calls, closed_handles = _install_fake_windows_file_api(
-        monkeypatch,
-        transfer=reject_transfer,
-    )
+    Parameters
+    ----------
+    tmp_path : Path
+        Private input bytes preserved during child-local descriptor pressure.
+    """
+    import errno
 
-    with pytest.raises(OSError, match="injected CRT transfer refusal"):
-        safe_input_files._open_windows_nofollow_descriptor(Path(r"C:\Fleet\input.json"))
+    from input_process_support import run_input_profile
 
-    assert closed_handles == [97]
+    root = tmp_path / "input-descriptor-pressure"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "input.json"
+    atomic_replace_bytes(path, b"protected-input", label="input")
+    proof = run_input_profile(path, "pressure")
+    assert proof["quota_errno"] == errno.EMFILE
+    assert proof["refused_reads"] == 3
+    if os.name == "nt":
+        assert proof["handles_before"] == proof["handles_after"]
+    assert read_regular_file_nofollow(path, label="input") == b"protected-input"
 
 
 @pytest.mark.parametrize(
@@ -322,6 +759,7 @@ def test_windows_native_open_failure_paths_close_untransferred_handle(
     failure: str,
     expected_closed: list[int],
 ) -> None:
+    """Close owned native handles exactly once when descriptor transfer cannot complete."""
     _create_calls, closed_handles = _install_fake_windows_file_api(
         monkeypatch,
         transfer=lambda _handle, _flags: 41,
@@ -335,15 +773,24 @@ def test_windows_native_open_failure_paths_close_untransferred_handle(
 
 
 def test_owner_only_reader_enforces_exact_mode_and_single_link(tmp_path: Path) -> None:
-    path = tmp_path / "credential.pem"
-    path.write_bytes(b"private-material")
-    path.chmod(0o600)
+    """Exact POSIX mode and native owner proofs retain the same link-count policy.
 
-    with pytest.raises(UnsafeInputFileError, match="mode must be 0400"):
-        read_owner_only_file_nofollow(
-            path,
-            label="client key",
-            expected_posix_mode=0o400,
+    Parameters
+    ----------
+    tmp_path : Path
+        Private fixture whose actual hardlink is removed before recovery.
+    """
+    root = tmp_path / "exact-owner-policy"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    atomic_replace_bytes(path, b"private-material", label="client key")
+    if os.name == "posix":
+        with pytest.raises(UnsafeInputFileError, match="mode must be 0400"):
+            read_owner_only_file_nofollow(path, label="client key", expected_posix_mode=0o400)
+    else:
+        assert (
+            read_owner_only_file_nofollow(path, label="client key", expected_posix_mode=0o400)
+            == b"private-material"
         )
     assert (
         read_owner_only_file_nofollow(
@@ -354,7 +801,7 @@ def test_owner_only_reader_enforces_exact_mode_and_single_link(tmp_path: Path) -
         == b"private-material"
     )
 
-    alias = tmp_path / "credential-alias.pem"
+    alias = root / "credential-alias.pem"
     os.link(path, alias)
     with pytest.raises(UnsafeInputFileError, match="exactly one link"):
         read_owner_only_file_nofollow(
@@ -362,10 +809,22 @@ def test_owner_only_reader_enforces_exact_mode_and_single_link(tmp_path: Path) -
             label="client key",
             require_single_link=True,
         )
+    assert path.read_bytes() == alias.read_bytes() == b"private-material"
+    alias.unlink()
+    assert (
+        read_owner_only_file_nofollow(path, label="client key", require_single_link=True)
+        == b"private-material"
+    )
 
 
-@pytest.mark.skipif(os.name != "nt", reason="requires native Windows reparse-point support")
 def test_windows_native_reader_refuses_leaf_and_parent_symlinks(tmp_path: Path) -> None:
+    """Both native kernels refuse real redirects with fixed caller-safe labels.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Actual file and directory symlinks with protected target bytes.
+    """
     real_parent = tmp_path / "real-parent"
     real_parent.mkdir()
     target = real_parent / "input.bin"
@@ -376,68 +835,106 @@ def test_windows_native_reader_refuses_leaf_and_parent_symlinks(tmp_path: Path) 
     leaf.symlink_to(target)
     parent.symlink_to(real_parent, target_is_directory=True)
 
-    with pytest.raises(UnsafeInputFileError, match="reparse-point"):
+    with pytest.raises(UnsafeInputFileError, match="^input is unavailable$"):
         read_regular_file_nofollow(leaf, label="input")
-    with pytest.raises(UnsafeInputFileError, match="reparse-point"):
+    with pytest.raises(UnsafeInputFileError, match="^input is unavailable$"):
         read_regular_file_nofollow(parent / "input.bin", label="input")
+    assert target.read_bytes() == b"must-not-cross-link"
+    assert read_regular_file_nofollow(target, label="input") == b"must-not-cross-link"
 
 
-@pytest.mark.skipif(os.name != "nt", reason="requires native Windows descriptor behavior")
-def test_windows_native_descriptor_relative_reader_fails_closed() -> None:
-    with pytest.raises(UnsafeInputFileError, match="unavailable"):
-        read_owner_only_file_at(0, "metadata.json", label="metadata")
+def test_windows_native_descriptor_relative_reader_fails_closed(tmp_path: Path) -> None:
+    """A held real file cannot be used as a directory; the valid parent recovers.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Private owning namespace with an actual file used as an invalid parent.
+    """
+    root = tmp_path / "invalid-held-parent"
+    ensure_owner_directory(root, label="input directory")
+    target = root / "metadata.json"
+    atomic_replace_bytes(target, b"protected-metadata", label="metadata")
+    invalid_parent = os.open(target, os.O_RDONLY)
+    try:
+        with pytest.raises(UnsafeInputFileError, match="^metadata is unavailable$"):
+            read_owner_only_file_at(invalid_parent, target.name, label="metadata")
+        assert target.read_bytes() == b"protected-metadata"
+    finally:
+        os.close(invalid_parent)
+    parent = open_owner_directory_nofollow(root, label="input directory")
+    assert parent is not None
+    try:
+        assert read_owner_only_file_at(parent, target.name, label="metadata") == (
+            b"protected-metadata"
+        )
+    finally:
+        os.close(parent)
 
 
-def test_windows_owner_proof_failure_is_refused_before_read(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A failed Windows SID/DACL proof prevents credential consumption."""
-    path = tmp_path / "credential.pem"
-    path.write_bytes(b"private-material")
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(
-        safe_input_files,
-        "_open_windows_nofollow_descriptor",
-        lambda candidate: os.open(candidate, os.O_RDONLY),
-    )
+def test_windows_owner_proof_failure_is_refused_before_read(tmp_path: Path) -> None:
+    """Actual broad custody refuses before the bounded-content policy can admit input.
 
-    def _refuse_owner(_path: Path, *, label: str) -> None:
-        del label
-        raise UnsafeInputFileError("client key: Windows owner/DACL proof failed")
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable private credential whose real permissions are restored.
+    """
+    import subprocess
 
-    monkeypatch.setattr(safe_input_files, "_assert_windows_owner_only_file_path", _refuse_owner)
-    with pytest.raises(UnsafeInputFileError, match="owner/DACL proof failed"):
-        read_owner_only_file_nofollow(path, label="client key")
+    root = tmp_path / "owner-policy-before-content"
+    ensure_owner_directory(root, label="input directory")
+    path = root / "credential.pem"
+    payload = b"private-material"
+    atomic_replace_bytes(path, payload, label="client key")
+    with pytest.raises(UnsafeInputFileError, match="^input exceeds 1 bytes$"):
+        read_regular_file_nofollow(path, label="input", max_bytes=1)
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            path.chmod(0o640)
+        expected = (
+            "^client key owner validation failed$"
+            if os.name == "nt"
+            else "^client key must use mode 0400 or 0600, not 0640$"
+        )
+        with pytest.raises(UnsafeInputFileError, match=expected):
+            read_owner_only_file_nofollow(path, label="client key", max_bytes=1)
+        assert path.read_bytes() == payload
+    finally:
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            path.chmod(0o600)
+    with pytest.raises(UnsafeInputFileError, match="^client key exceeds 1 bytes$"):
+        read_owner_only_file_nofollow(path, label="client key", max_bytes=1)
+    assert read_owner_only_file_nofollow(path, label="client key") == payload
 
 
 def test_windows_owner_proof_is_rechecked_after_read(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A path replacement between Windows custody proofs fails closed."""
-    path = tmp_path / "credential.pem"
-    path.write_bytes(b"private-material")
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(
-        safe_input_files,
-        "_open_windows_nofollow_descriptor",
-        lambda candidate: os.open(candidate, os.O_RDONLY),
-    )
-    calls = 0
+    """Actual permission mutation after a real read refuses and restores safely.
 
-    def _replace_after_first_proof(_path: Path, *, label: str) -> None:
-        nonlocal calls
-        del label
-        calls += 1
-        if calls == 2:
-            raise UnsafeInputFileError("replacement path")
+    Parameters
+    ----------
+    tmp_path : Path
+        Private input whose permissions change only during the owned read.
+    """
+    from input_owner_race_support import run_input_owner_race_profile
 
-    monkeypatch.setattr(
-        safe_input_files,
-        "_assert_windows_owner_only_file_path",
-        _replace_after_first_proof,
-    )
-    with pytest.raises(UnsafeInputFileError, match="changed while"):
-        read_owner_only_file_nofollow(path, label="client key")
-    assert calls == 2
+    proof = run_input_owner_race_profile(tmp_path / "actual-owner-after-read")
+    assert proof["bytes_preserved"] is True
+    assert proof["permissions_restored"] is True
+    assert proof["public_recovery"] is True

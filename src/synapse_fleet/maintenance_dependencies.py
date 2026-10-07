@@ -20,16 +20,24 @@ from typing import Literal
 from synapse_fleet.maintenance_report import MaintenanceFinding
 
 
-def _process_state(pid: int) -> bool:
+def _process_state(pid: int) -> bool | None:
     """Check whether the kernel still has one exact positive process id."""
-    if pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         raise ValueError("process id must be positive")
     try:
+        if os.name == "nt":
+            from synapse_fleet.maintenance_process_windows import process_alive
+
+            return process_alive(pid)
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        return None
+    except OverflowError:
+        raise ValueError("process id exceeds the operating system range") from None
+    except OSError:
+        return None
     return True
 
 
@@ -70,7 +78,11 @@ def _dependency_finding(
     """Distinguish live, unknown, and explicitly bounded inactive service states."""
     try:
         alive = (
-            _process_state(pid) if pid is not None else _unit_state(unit, scope) if unit else None
+            _process_state(pid)
+            if pid is not None
+            else _unit_state(unit, scope)
+            if unit is not None
+            else None
         )
     except ValueError:
         return MaintenanceFinding(kind, "blocked", "invalid_process_reference")

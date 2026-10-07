@@ -143,23 +143,49 @@ synapse-fleet forward status \
   --json
 ```
 
-The status writer tightens the state directory to `0700`, opens a verified
-owner-only regular lock without following links, uses an owner-only temporary
-file, performs file `fsync`, atomic replacement, and directory `fsync`.
+On POSIX, the status writer tightens the state directory to `0700`. On native
+Windows, newly created state uses a protected current-owner/SYSTEM DACL;
+incompatible existing custody is refused. Both backends open a verified
+owner-only regular lock without following links, use an owner-only temporary
+file, perform file `fsync`, atomic replacement, and directory `fsync`.
+Native creation also prepares case-sensitive directory names. Snapshot readers
+do not change that attribute: an uninitialised native directory requires
+explicit preparation, and existing populated state requires deliberate
+migration as described in [journal recovery](journal-recovery.md#native-windows-state).
+When a snapshot overlaps the first directory creation, it rechecks the case
+flag on the same retained object for up to one second. Only the creator may
+configure it. If creation remains incomplete, the snapshot refuses; a dashboard
+poll never prepares state or substitutes an empty status for that refusal.
 One held no-follow owner-directory descriptor binds the lock, status read,
 temporary creation, replacement, cleanup, and directory sync to the same inode;
 replacing the configured path cannot redirect the write away from its lock.
 Status-file and directory-descriptor close failures use stable library errors.
-If the directory close fails after replacement, the error remains explicitly
-commit-ambiguous rather than appearing safely retryable.
+If the directory or writer lock close fails after replacement,
+`ForwardStatusCommitAmbiguousError` reports that the counters may already be
+committed. Read-only cleanup failures use `ForwardStatusError` without claiming
+that a write occurred. A dashboard must retain its last known counters and
+show the read refusal; it must not reset them or retry a committed increment.
 Lock acquisition failures use the stable status-error boundary. If explicit
 unlock fails, successful descriptor close remains the POSIX release operation;
-a close failure reports that the status may already have committed.
+a close failure follows the same actual commit boundary, independently of
+whether the process acquired a lock.
 Failures before atomic replacement remain hard status-write errors. A directory
 sync failure after replacement raises a commit-ambiguous library error naming
 the visible-state boundary. The CLI prints that condition as a warning and
 keeps the claim verdict's exit status, so it does not invite a blind retry and
 double-count of replaceable operator telemetry.
+An interruption before replacement preserves the previous counter snapshot
+and closes the writer's owned descriptors and lock. `KeyboardInterrupt`
+propagates to the caller. After an interrupted invocation, read the saved
+status before deciding whether to retry: interruption alone does not prove
+that replacement had not already happened. A dashboard retains its last
+verified snapshot while that reconciliation is pending.
+Accepted Python integer subclasses are normalized to their underlying integer
+value before range checks and accumulation. Custom comparison, conversion or
+addition methods cannot bypass the JSON-safe limit or replace the saved sum.
+The clock uses the actual numeric value of genuine integer or float subclasses;
+custom conversions cannot turn a non-finite timestamp into an accepted value.
+Objects that merely report a numeric `__class__` are refused as invalid input.
 Counter deltas are JSON-encoded and bounded before state construction; the
 exact accumulated document is bounded again before replacement. Status reads
 use the same 65,536-byte bound, are stable and no-follow, and reject duplicate
@@ -167,6 +193,27 @@ or non-finite JSON fields. Every counter is also bounded to JSON's exact
 interoperable integer range, `0` through `2**53 - 1`, on input, accumulation,
 and read. A byte or counter overflow preserves the prior readable snapshot.
 Corrupt status fails closed; it is never silently reset.
+Both readers and writers refuse a multiply linked status file or a directory
+at the status path, preserving the existing object and counters. Restore a
+single owned regular status file before retrying. The dashboard should show
+this custody error alongside the retained snapshot, without resetting counters.
+
+The sibling status lock must also be a single-link regular file with the
+expected owner. An aliased or nonregular lock is refused before counters change.
+An actual foreign UID or SID on either the status or its lock is refused even
+when filesystem permissions allow access. Restore the expected ownership and
+lock custody before retrying; readers retain the prior counter generation.
+
+Public status readers acquire a shared lock while writers acquire an exclusive
+lock. POSIX uses `flock`; native Windows uses synchronous `LockFileEx` on byte
+zero of the same sibling lock file. This prevents a dashboard poll from
+blocking native replacement through its open file handle, or observing a
+POSIX status inode just unlinked by replacement. Independent readers can
+overlap, and readers wait for an active writer before reading a snapshot.
+Missing state returns `null` without creating directories or lock files.
+Native status without its required sibling lock is refused. Existing
+standalone POSIX status remains readable without creating a lock. A UI must
+report custody or corruption errors instead of treating them as zero counters.
 
 ## Acceptance boundary
 

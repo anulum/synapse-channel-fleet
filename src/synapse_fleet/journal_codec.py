@@ -38,6 +38,10 @@ class JournalIntegrityError(RuntimeError):
     """The on-disk mirror or proposed event batch violates its contract."""
 
 
+class _NonFiniteJsonConstant(ValueError):
+    """Mark an authored refusal of JSON constants outside the finite-number contract."""
+
+
 def is_known_kind(kind: str) -> bool:
     """Return whether ``kind`` is a kind this pinned core interprets.
 
@@ -76,7 +80,7 @@ def unknown_kinds(events: Sequence[StoredEvent]) -> frozenset[str]:
 
 def _reject_json_constant(value: str) -> NoReturn:
     """Reject non-standard JSON constants such as NaN and Infinity."""
-    raise ValueError(f"non-finite JSON constant {value!r}")
+    raise _NonFiniteJsonConstant("non-finite JSON constant")
 
 
 def _validate_json_payload(payload: dict[object, object], *, peer_id: str, location: str) -> None:
@@ -214,10 +218,10 @@ def encode_event_batch(
                 sort_keys=True,
                 separators=(",", ":"),
             )
-        except (RecursionError, TypeError, ValueError) as exc:
+        except (RecursionError, TypeError, ValueError):
             raise JournalIntegrityError(
-                f"batch event {index} for {peer_id!r} is not strict JSON: {exc}"
-            ) from exc
+                f"batch event {index} for {peer_id!r} is not strict JSON"
+            ) from None
         lines.append(line + "\n")
         last = validated.seq
     return "".join(lines).encode("utf-8"), last
@@ -246,8 +250,8 @@ def decode_journal(peer_id: str, raw: bytes) -> list[StoredEvent]:
     """
     try:
         text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise JournalIntegrityError(f"journal for {peer_id!r} is not UTF-8: {exc}") from exc
+    except UnicodeDecodeError:
+        raise JournalIntegrityError(f"journal for {peer_id!r} is not UTF-8") from None
     events: list[StoredEvent] = []
     last = 0
     for line_number, line in enumerate(text.splitlines(), start=1):
@@ -255,10 +259,14 @@ def decode_journal(peer_id: str, raw: bytes) -> list[StoredEvent]:
             continue
         try:
             decoded: object = json.loads(line, parse_constant=_reject_json_constant)
-        except (json.JSONDecodeError, ValueError) as exc:
+        except _NonFiniteJsonConstant:
             raise JournalIntegrityError(
-                f"journal for {peer_id!r} corrupt at line {line_number}: {exc}"
-            ) from exc
+                f"journal for {peer_id!r} corrupt at line {line_number}: non-finite JSON constant"
+            ) from None
+        except (json.JSONDecodeError, RecursionError, ValueError):
+            raise JournalIntegrityError(
+                f"journal for {peer_id!r} corrupt at line {line_number}"
+            ) from None
         if not isinstance(decoded, dict) or set(decoded) != _EVENT_FIELDS:
             raise JournalIntegrityError(
                 f"journal for {peer_id!r} line {line_number} must contain only "

@@ -20,6 +20,12 @@ diagnostic blocked the preview; exit 2 means invalid input. An `unknown` or
 including licence expiry, certificate expiry, authentication failure, clock
 skew, replication lag, inactive capped test and disconnected tunnel.
 
+Authentication findings use the diagnostic report's typed `failure_kind`,
+retained across credential redaction. HTTP 401/403 and Core authentication close
+frames are distinguished from transport failures; the same 4010 code used for
+connection supersession does not imply rejected credentials. Error strings and
+arbitrary peer text do not determine the category or enter the report.
+
 Capture a complete, access-controlled state-directory backup with the daemon
 quiesced according to the deployment's backup procedure. Resume the healthy
 daemon, then compare that separate copy before the planned change. The preview
@@ -41,8 +47,34 @@ synapse-fleet maintenance preview \
 ```
 
 For an explicitly supervised local process, use `--service-pid` and optionally
-`--tunnel-pid` instead of the unit names. Use `--unit-scope user` for user
-systemd units. `--capped-until` records the end of a bounded test; an inactive
+`--tunnel-pid` instead of the unit names. PID probes require an exact positive
+integer. Linux uses a signal-zero existence check; Windows opens the PID with
+synchronization rights and reads its completion state without sending a signal
+or requesting termination rights. A joined process is inactive. An access denial
+or unavailable observation produces `unknown` and blocks readiness. PID reuse
+can race any snapshot: the check does not establish executable identity or
+ownership. Operators must verify those independently before changing a process.
+A readable system process can therefore be reported as active even though the
+operator does not own it; a denied Linux signal-zero probe remains unknown.
+For systemd dependencies, an active target without `MainPID` is also unknown:
+target activation does not establish that a service process is running.
+Diagnostics leave a missing state directory absent. An existing owner-private
+directory with no retained peer mirror is reported with cursor zero, even when
+it already contains status files or empty journal/cursor directories. Diagnosis
+leaves its files and directory layout unchanged. Retained peer data in an
+incomplete layout still fails integrity checks. Cursor and integrity are read
+from one held state root across the configured peers, with one bounded peer
+inventory scan for the whole pass. Malformed retained peer names produce the
+same integrity warning and preserve the stored evidence.
+The bounded `local mirror corrupt` warning omits
+untrusted filesystem detail; preserve the state before explicit recovery.
+A pending prune
+intent is reported as invalid retained evidence and preserved for explicit
+writer recovery; diagnostic reads never finish or remove it.
+An explicitly empty `--service-unit` or `--tunnel-unit` is an invalid process
+reference and produces a blocked finding. Omit an unavailable dependency
+reference instead; an omitted service remains unknown and blocks readiness.
+Use `--unit-scope user` for user systemd units. `--capped-until` records the end of a bounded test; an inactive
 test remains blocked. Protect the saved preview as operator evidence. A
 preview is advisory: an operator separately authorises and executes any
 upgrade, rollback, restart, renewal or remote change. Re-run it if config,
@@ -67,3 +99,27 @@ Emit or wait for a new permitted peer event if a healthy idle system has no
 cursor progress. Do not manufacture an event solely to clear this gate in
 production. A failed verify calls for operator investigation and, if needed,
 the separately authorised rollback procedure; the CLI never rolls back.
+
+The public preview API rejects nonfinite or boolean observation clocks, ambiguous
+PID/unit references and unsupported unit scopes before reading configuration or
+creating retained state. The CLI rejects conflicting dependency arguments and
+unsupported scopes during argument parsing. A malformed current or replacement
+configuration remains a blocked finding; its original bytes are preserved.
+
+Live maintenance regression tests use a pinned mTLS peer and actual sync cursors.
+They require readiness to be denied for pending events or a corrupt local cursor,
+and restored only after a real drain or exact restoration of the owned cursor.
+A stale, wrong-scope, duplicate or incomplete diagnosis cannot prove readiness.
+Revoked or expired federation policy also blocks readiness, even when the local
+mirror is healthy and caught up. Preview preserves the policy bytes and reports
+`peering_not_active` separately. Readiness must be rechecked after an authorised
+policy restoration; restoring a policy file alone does not prove a live peer.
+Clock-skew and certificate-horizon tests use the supported observation-clock
+arguments; they never change the host clock or a standing service.
+
+On Windows, rollback custody includes the effective user SID, restrictive DACL
+and case-sensitive directory namespace for every nested object. A generic file
+copy can assign an elevated token's default owner, so equal file contents alone
+do not prove an admissible rollback tree. The regression fixture creates each
+copied directory and file through the journal's protected creation API and
+preserves sealed-file attributes before verifying the snapshot.

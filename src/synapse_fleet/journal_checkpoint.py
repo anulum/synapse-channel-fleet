@@ -40,6 +40,7 @@ from synapse_fleet.journal_codec import (
     encode_event_batch,
     is_known_kind,
 )
+from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -134,8 +135,8 @@ def _canonical_bytes(value: object) -> bytes:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except (RecursionError, TypeError, ValueError) as exc:
-        raise JournalIntegrityError(f"journal checkpoint is not strict JSON: {exc}") from exc
+    except (RecursionError, TypeError, ValueError):
+        raise JournalIntegrityError("journal checkpoint is not strict JSON") from None
     return rendered.encode("ascii")
 
 
@@ -513,8 +514,8 @@ def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
         )
     except _DuplicateField as exc:
         raise JournalIntegrityError(f"journal checkpoint repeats field {exc.args[0]!r}") from None
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise JournalIntegrityError(f"journal checkpoint is invalid JSON: {exc}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+        raise JournalIntegrityError("journal checkpoint is invalid JSON") from None
     if not isinstance(decoded, dict) or set(decoded) != _ENVELOPE_FIELDS:
         raise JournalIntegrityError("journal checkpoint envelope fields are invalid")
     envelope = cast("dict[str, object]", decoded)
@@ -560,7 +561,7 @@ def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
     if directory_descriptor is None:
         return None
     try:
-        os.stat(CHECKPOINT_FILE_NAME, dir_fd=directory_descriptor, follow_symlinks=False)
+        stat_at(directory_descriptor, CHECKPOINT_FILE_NAME)
         raw = read_owner_only_file_at(
             directory_descriptor,
             CHECKPOINT_FILE_NAME,
@@ -571,8 +572,10 @@ def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
         )
     except FileNotFoundError:
         return None
-    except (OSError, UnsafeInputFileError) as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from None
+    except OSError:
+        raise JournalIntegrityError("journal checkpoint is unreadable") from None
     finally:
         os.close(directory_descriptor)
     return decode_checkpoint(raw)
@@ -607,7 +610,7 @@ def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
     if directory_descriptor is None:
         return None
     try:
-        os.stat(path.name, dir_fd=directory_descriptor, follow_symlinks=False)
+        stat_at(directory_descriptor, path.name)
         raw = read_owner_only_file_at(
             directory_descriptor,
             path.name,
@@ -619,9 +622,9 @@ def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
     except FileNotFoundError:
         return None
     except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
-    except OSError as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from exc
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from None
+    except OSError:
+        raise JournalIntegrityError("journal checkpoint is unreadable") from None
     finally:
         os.close(directory_descriptor)
     return decode_checkpoint(raw)

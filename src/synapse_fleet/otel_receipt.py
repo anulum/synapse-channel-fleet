@@ -10,8 +10,8 @@
 The receipt is an integrity and custody artifact, not a remote attestation. It
 commits the exact SDK-independent projection, per-hub RFC 6962 roots, cursors,
 clock evidence, collector endpoint, and exported counts. It is created new-only
-with mode ``0600`` after Core reports OTLP success and verifies its own canonical
-SHA-256 when read offline.
+with POSIX mode ``0600`` or a protected owner DACL on Windows after Core reports
+OTLP success, and verifies its own canonical SHA-256 when read offline.
 """
 
 from __future__ import annotations
@@ -364,7 +364,11 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
     ReceiptIntegrityError
         If any field or relation is invalid.
     """
-    if receipt.schema_version not in _SUPPORTED_RECEIPT_SCHEMAS:
+    if (
+        isinstance(receipt.schema_version, bool)
+        or not isinstance(receipt.schema_version, int)
+        or receipt.schema_version not in _SUPPORTED_RECEIPT_SCHEMAS
+    ):
         raise ReceiptIntegrityError("receipt schema version is invalid")
     if not isinstance(receipt.attribute_profile, OtelAttributeProfile):
         raise ReceiptIntegrityError("receipt attribute profile is invalid")
@@ -403,11 +407,10 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
         raise ReceiptIntegrityError("receipt requires at least two hubs")
     if any(not isinstance(hub, HubExportEvidence) for hub in receipt.hubs):
         raise ReceiptIntegrityError("receipt hubs must contain HubExportEvidence rows")
-    hub_ids = [hub.hub_id for hub in receipt.hubs]
+    hub_ids = [_text(hub.hub_id, "receipt hub id") for hub in receipt.hubs]
     if hub_ids != sorted(hub_ids) or len(hub_ids) != len(set(hub_ids)):
         raise ReceiptIntegrityError("receipt hub ids must be unique and sorted")
     for hub in receipt.hubs:
-        _text(hub.hub_id, "receipt hub id")
         _integer(hub.cursor, f"cursor for {hub.hub_id!r}")
         _integer(hub.event_count, f"event count for {hub.hub_id!r}")
         _integer(hub.first_seq, f"first sequence for {hub.hub_id!r}")
@@ -454,7 +457,10 @@ def _finite(value: object, label: str) -> float:
     """Return one finite non-boolean number."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ReceiptIntegrityError(f"{label} must be a finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ReceiptIntegrityError(f"{label} must be a finite number") from None
     if not math.isfinite(number):
         raise ReceiptIntegrityError(f"{label} must be a finite number")
     return number
@@ -486,8 +492,8 @@ def _validate_collector_urls(base: str, traces_endpoint: str) -> None:
         parsed = urlsplit(base)
         hostname = parsed.hostname
         _ = parsed.port
-    except ValueError as exc:
-        raise ReceiptIntegrityError(f"receipt collector URL is malformed: {exc}") from None
+    except ValueError:
+        raise ReceiptIntegrityError("receipt collector URL is malformed") from None
     if (
         base != base.strip()
         or any(character in base for character in ("\r", "\n", "\x00"))

@@ -52,21 +52,9 @@ def _peer_findings(
             )
             continue
         if not diagnosis.reachable:
-            failure = (diagnosis.error or "").lower()
             reason = (
                 "authentication_failed"
-                if any(
-                    marker in failure
-                    for marker in (
-                        "unauthor",
-                        "forbidden",
-                        "authentication",
-                        "auth denied",
-                        "permission",
-                        "4010",
-                        "403",
-                    )
-                )
+                if diagnosis.failure_kind == "authentication"
                 else "peer_unreachable"
             )
             findings.append(MaintenanceFinding("peer_probe", "blocked", reason, peer.peer_id))
