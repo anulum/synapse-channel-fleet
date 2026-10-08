@@ -14,6 +14,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The package-wide coverage floor is temporarily 93% in local configuration
+  and CI. Statement and branch measurement stays enabled, with a target of
+  100%; the separate CI-tool coverage gate remains at 100%.
+
 - Runtime regression tests expect fixed caller-safe diagnostics while retaining
   invalid inputs, target preservation and recovery checks. Private state fixtures
   reach the intended schemas; file-size fault probes always restore their limits

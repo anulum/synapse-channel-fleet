@@ -104,6 +104,18 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "pytest --cov --cov-fail-under=93",
+            "pytest --cov --cov-fail-under=92",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "--cov=tools --cov-branch --cov-fail-under=100",
+            "--cov=tools --cov-branch --cov-fail-under=99",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "mypy --strict tests/test_proxy_deployment.py",
             "true",
             "missing required command",

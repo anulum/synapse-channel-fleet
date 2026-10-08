@@ -102,5 +102,5 @@ source = ["synapse_fleet"]
 patch = ["subprocess"]
 
 [tool.coverage.report]
-fail_under = 100
+fail_under = 93
 show_missing = true

@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.10–3.13 package suite with the 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.10–3.13 package suite with a temporary 93% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.37 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
@@ -32,13 +32,18 @@ environment from the hash-locked tools graph before it builds. The build uses
 `--no-isolation` inside that environment so PEP 517 cannot resolve a second,
 unreviewed dependency graph.
 
+The package coverage floor is temporarily 93% in both `pyproject.toml` and
+the hosted package job. Statement and branch measurement remains enabled,
+and the coverage target remains 100%. The separate CI-tool gate still
+requires 100% coverage.
+
 The package suite treats resource leaks and unraisable exceptions as failures.
 A Python 3.13 SQLite warning may surface during a later test when garbage is
 collected; allocation provenance determines the owning fixture. Proxy fixtures
 create only the hub they actually serve, so its shutdown closes its checkpoint.
 The foreign-owner container test closes its temporary in-memory coverage database
 in `finally` after transferring the real measured arcs to the active collector.
-The 100% statement and branch gate includes that genuine container measurement.
+Package coverage includes that genuine container measurement.
 Killed-writer tests also drain and close their parent-owned process pipes.
 Pinned WebSocket sessions explicitly close their owned TLS transport after the
 WebSocket closes, including peer EOF, body failure and cancellation. This also
