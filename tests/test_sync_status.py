@@ -10,12 +10,15 @@
 import json
 import os
 import stat
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from synapse_fleet import sync_status as sync_status_module
+from synapse_fleet.journal_atomic import atomic_replace_bytes
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.safe_input_files import DEFAULT_MAX_INPUT_FILE_BYTES, read_owner_only_file_at
 from synapse_fleet.sync_status import (
     MAX_STATUS_BYTES,
     MAX_STATUS_PEERS,
@@ -28,7 +31,8 @@ from synapse_fleet.sync_status import (
 from synapse_fleet.wire_compatibility import WireCompatibility
 
 
-def _snapshot():
+def _snapshot() -> SyncStatus:
+    """Provide actual peer progress, wire and failure fields for persisted round trips."""
     return SyncStatus(
         local_id="fleet-a",
         written_at=12345.0,
@@ -62,7 +66,8 @@ def _snapshot():
     )
 
 
-def test_round_trip_preserves_every_field(tmp_path):
+def test_round_trip_preserves_every_field(tmp_path: Path) -> None:
+    """Round-trip all persisted status, peer progress and wire observation fields."""
     write_status(tmp_path, _snapshot())
     snapshot = read_status(tmp_path)
     assert snapshot == {
@@ -109,15 +114,20 @@ def test_round_trip_preserves_every_field(tmp_path):
     }
 
 
-def test_rewrite_replaces_previous_snapshot(tmp_path):
+def test_rewrite_replaces_previous_snapshot(tmp_path: Path) -> None:
+    """Replace the previous status document with the new timestamp and peer set."""
     write_status(tmp_path, _snapshot())
     write_status(tmp_path, SyncStatus(local_id="fleet-a", written_at=99.0))
     snapshot = read_status(tmp_path)
+    assert snapshot is not None
     assert snapshot["written_at"] == 99.0
     assert snapshot["peers"] == []
 
 
-def test_writer_is_owner_only_and_replaces_a_temporary_symlink_without_following_it(tmp_path):
+def test_writer_is_owner_only_and_replaces_a_temporary_symlink_without_following_it(
+    tmp_path: Path,
+) -> None:
+    """Publish privately without modifying a target reached by a temporary symlink."""
     victim = tmp_path / "victim.txt"
     victim.write_text("preserve", encoding="utf-8")
     (tmp_path / "status.json.new").symlink_to(victim)
@@ -133,21 +143,27 @@ def test_writer_is_owner_only_and_replaces_a_temporary_symlink_without_following
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
-def test_writer_refuses_state_directory_swap_before_shared_replace(tmp_path, monkeypatch):
+def test_writer_refuses_state_directory_swap_before_shared_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse a redirected state directory before publishing into its target."""
     state = tmp_path / "state"
     original = tmp_path / "original"
     redirect = tmp_path / "redirect"
     redirect.mkdir(mode=0o700)
-    real_atomic_replace = sync_status_module.atomic_replace_bytes
+    real_atomic_replace = atomic_replace_bytes
 
-    def swap_then_replace(path, data, *, label):
+    def swap_then_replace(
+        path: Path, data: bytes, *, label: str, allow_open_readers: bool = False
+    ) -> None:
+        """Redirect the state pathname before publication without dropping sharing options."""
         state.rename(original)
         state.symlink_to(redirect, target_is_directory=True)
-        real_atomic_replace(path, data, label=label)
+        real_atomic_replace(path, data, label=label, allow_open_readers=allow_open_readers)
 
     monkeypatch.setattr(sync_status_module, "atomic_replace_bytes", swap_then_replace)
 
-    with pytest.raises(JournalIntegrityError, match="path component is not a directory"):
+    with pytest.raises(JournalIntegrityError, match="cannot open sync status snapshot directory"):
         write_status(state, _snapshot())
 
     assert list(original.iterdir()) == []
@@ -155,20 +171,41 @@ def test_writer_refuses_state_directory_swap_before_shared_replace(tmp_path, mon
 
 
 def test_reader_stays_bound_to_validated_directory_during_ordinary_swap(
-    tmp_path,
-    monkeypatch,
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read the admitted status descriptor after its directory pathname changes."""
     state = tmp_path / "state"
     replacement = tmp_path / "replacement"
     original = tmp_path / "original"
     write_status(state, SyncStatus(local_id="validated-original", written_at=1.0))
     write_status(replacement, SyncStatus(local_id="replacement-other", written_at=2.0))
-    real_read = sync_status_module.read_owner_only_file_at
+    real_read = read_owner_only_file_at
 
-    def swap_then_read(directory_descriptor, name, **kwargs):
+    def swap_then_read(
+        directory_descriptor: int,
+        name: str,
+        *,
+        label: str,
+        max_bytes: int = DEFAULT_MAX_INPUT_FILE_BYTES,
+        expected_posix_mode: int | None = None,
+        require_single_link: bool = False,
+        require_read_only: bool = False,
+        allow_replacement: bool = False,
+    ) -> bytes:
+        """Swap the real pathname while the public reader retains its validated descriptor."""
         state.rename(original)
         replacement.rename(state)
-        return real_read(directory_descriptor, name, **kwargs)
+        return real_read(
+            directory_descriptor,
+            name,
+            label=label,
+            max_bytes=max_bytes,
+            expected_posix_mode=expected_posix_mode,
+            require_single_link=require_single_link,
+            require_read_only=require_read_only,
+            allow_replacement=allow_replacement,
+        )
 
     monkeypatch.setattr(sync_status_module, "read_owner_only_file_at", swap_then_read)
 
@@ -191,7 +228,10 @@ def test_reader_stays_bound_to_validated_directory_during_ordinary_swap(
         (b'{"local_id":"a","written_at":NaN,"peers":[]}', "invalid"),
     ],
 )
-def test_reader_refuses_malformed_or_ambiguous_status(tmp_path, raw, message):
+def test_reader_refuses_malformed_or_ambiguous_status(
+    tmp_path: Path, raw: bytes, message: str
+) -> None:
+    """Refuse malformed, duplicate-key and non-finite persisted status documents."""
     path = tmp_path / "status.json"
     path.write_bytes(raw)
     path.chmod(0o600)
@@ -199,7 +239,8 @@ def test_reader_refuses_malformed_or_ambiguous_status(tmp_path, raw, message):
         read_status(tmp_path)
 
 
-def test_reader_refuses_symlink_and_oversized_status(tmp_path):
+def test_reader_refuses_symlink_and_oversized_status(tmp_path: Path) -> None:
+    """Refuse redirected, writable-by-others and oversized status files."""
     target = tmp_path / "target.json"
     target.write_text(json.dumps(_snapshot().to_dict()), encoding="utf-8")
     status = tmp_path / "status.json"
@@ -220,7 +261,8 @@ def test_reader_refuses_symlink_and_oversized_status(tmp_path):
         read_status(tmp_path)
 
 
-def test_writer_refuses_non_finite_and_oversized_snapshots(tmp_path):
+def test_writer_refuses_non_finite_and_oversized_snapshots(tmp_path: Path) -> None:
+    """Refuse non-finite timestamps and excessive encoded snapshots before writing."""
     with pytest.raises(JournalIntegrityError, match="cannot encode"):
         write_status(tmp_path, SyncStatus(local_id="fleet-a", written_at=float("nan")))
 
@@ -239,23 +281,33 @@ def test_writer_refuses_non_finite_and_oversized_snapshots(tmp_path):
         write_status(tmp_path, oversized)
 
 
-def test_reader_maps_status_metadata_failure_to_integrity_error(tmp_path, monkeypatch):
+def test_reader_maps_status_metadata_failure_to_integrity_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Expose a bounded integrity error when status metadata cannot be read."""
     status = tmp_path / "status.json"
     status.write_text("{}", encoding="utf-8")
     status.chmod(0o600)
     original_stat = os.stat
 
-    def refuse_metadata(path, **kwargs):
+    def refuse_metadata(
+        path: int | str | os.PathLike[str],
+        *,
+        dir_fd: int | None = None,
+        follow_symlinks: bool = True,
+    ) -> os.stat_result:
+        """Refuse exactly the status metadata operation and preserve other host reads."""
         if path == STATUS_FILE_NAME:
             raise PermissionError("metadata denied")
-        return original_stat(path, **kwargs)
+        return original_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(sync_status_module.os, "stat", refuse_metadata)
+    monkeypatch.setattr(os, "stat", refuse_metadata)
     with pytest.raises(JournalIntegrityError, match="unavailable"):
         read_status(tmp_path)
 
 
-def test_reader_refuses_redirected_empty_state_directory(tmp_path):
+def test_reader_refuses_redirected_empty_state_directory(tmp_path: Path) -> None:
+    """Refuse a redirected directory even when it contains no status snapshot."""
     target = tmp_path / "target"
     target.mkdir(mode=0o700)
     redirected = tmp_path / "redirected"
@@ -265,12 +317,14 @@ def test_reader_refuses_redirected_empty_state_directory(tmp_path):
         read_status(redirected)
 
 
-def test_read_without_snapshot_returns_none(tmp_path):
+def test_read_without_snapshot_returns_none(tmp_path: Path) -> None:
+    """Return absence for an empty state directory and a missing state directory."""
     assert read_status(tmp_path) is None
     assert read_status(tmp_path / "missing") is None
 
 
-def test_clock_skew_round_trips_through_the_snapshot(tmp_path):
+def test_clock_skew_round_trips_through_the_snapshot(tmp_path: Path) -> None:
+    """Persist signed clock skew and preserve a peer with no skew observation."""
     status = SyncStatus(
         local_id="fleet-a",
         written_at=1000.0,
@@ -283,11 +337,13 @@ def test_clock_skew_round_trips_through_the_snapshot(tmp_path):
     snapshot = read_status(tmp_path)
     assert snapshot is not None
     peers = snapshot["peers"]
+    assert isinstance(peers, list)
     assert peers[0]["clock_skew_seconds"] == -1.25
     assert peers[1]["clock_skew_seconds"] is None
 
 
-def test_versioned_writer_generation_round_trip_and_invalid_field_refusal(tmp_path):
+def test_versioned_writer_generation_round_trip_and_invalid_field_refusal(tmp_path: Path) -> None:
+    """Persist writer identity and refuse an invalid generation before publication."""
     status = SyncStatus(
         local_id="fleet-a",
         written_at=1000.0,
@@ -324,7 +380,10 @@ def test_versioned_writer_generation_round_trip_and_invalid_field_refusal(tmp_pa
         {"version": 1, "device": 12, "inode": 34, "marker": 123},
     ],
 )
-def test_reader_refuses_forged_writer_generation_on_disk(tmp_path, generation):
+def test_reader_refuses_forged_writer_generation_on_disk(
+    tmp_path: Path, generation: object
+) -> None:
+    """Refuse persisted writer-generation objects that violate the identity schema."""
     document = _snapshot().to_dict()
     document["writer_generation"] = generation
     path = tmp_path / STATUS_FILE_NAME
@@ -360,7 +419,10 @@ def test_reader_refuses_forged_writer_generation_on_disk(tmp_path, generation):
         ),
     ],
 )
-def test_reader_refuses_invalid_status_fields_on_disk(tmp_path, mutation, message):
+def test_reader_refuses_invalid_status_fields_on_disk(
+    tmp_path: Path, mutation: dict[str, object], message: str
+) -> None:
+    """Refuse invalid persisted status fields before exposing a decoded snapshot."""
     document = {"local_id": "fleet-a", "written_at": 1.0, "peers": []}
     document.update(mutation)
     path = tmp_path / STATUS_FILE_NAME
@@ -371,7 +433,8 @@ def test_reader_refuses_invalid_status_fields_on_disk(tmp_path, mutation, messag
         read_status(tmp_path)
 
 
-def test_reader_refuses_status_with_too_many_real_peer_rows(tmp_path):
+def test_reader_refuses_status_with_too_many_real_peer_rows(tmp_path: Path) -> None:
+    """Refuse an on-disk snapshot whose peer list exceeds the declared bound."""
     document = {
         "local_id": "fleet-a",
         "written_at": 1.0,
@@ -388,7 +451,8 @@ def test_reader_refuses_status_with_too_many_real_peer_rows(tmp_path):
         read_status(tmp_path)
 
 
-def test_writer_refuses_invalid_python_caller_value_before_publication(tmp_path):
+def test_writer_refuses_invalid_python_caller_value_before_publication(tmp_path: Path) -> None:
+    """Refuse a non-string error value before creating the status file."""
     invalid_error: Any = tmp_path / "error.txt"
     status = SyncStatus(
         local_id="fleet-a",

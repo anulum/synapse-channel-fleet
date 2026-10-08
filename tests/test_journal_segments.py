@@ -414,7 +414,7 @@ def test_manifest_metadata_failure_is_bounded(
 
     monkeypatch.setattr(os, "stat", refuse_target)
 
-    with pytest.raises(JournalIntegrityError, match="metadata refusal"):
+    with pytest.raises(JournalIntegrityError, match="segment manifest for 'hub-b' is unreadable"):
         read_manifest(manifest.parent, "hub-b")
 
 
@@ -449,7 +449,7 @@ def test_segment_directory_without_secure_traversal_fails_closed(
     directory.mkdir(parents=True, mode=0o700)
     monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
 
-    with pytest.raises(JournalIntegrityError, match="secure directory traversal is unavailable"):
+    with pytest.raises(JournalIntegrityError, match="cannot open segment directory for 'hub-b'"):
         read_manifest(directory, "hub-b")
 
 

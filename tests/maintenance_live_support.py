@@ -14,11 +14,14 @@ import os
 import socket
 import stat
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
 from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.multihub_transport import network_fetcher, pinned_connector
+from synapse_channel.core.multihub_transport import network_fetcher
+from websockets.asyncio.client import ClientConnection
 
 from cli_offline_runtime_support import object_map, receipt
 from doctor_live_process_support import LOCAL_ID, PEER_ID, LiveDiagnostic
@@ -32,7 +35,7 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
 from synapse_fleet.maintenance_report import MaintenanceReport
-from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
+from synapse_fleet.pinned_transport import pinned_connector_from_pem, pinned_tls_prober_from_pem
 from synapse_fleet.sync_daemon import PeerLink
 
 
@@ -118,18 +121,26 @@ async def observed_report(
         client_key_file=material.client_key,
     )
     snapshot = trust.snapshot_for(PEER_ID)
-    connector = pinned_connector(
-        min(snapshot.certificate_pins),
-        client_certificate_file=material.client_certificate,
-        client_key_file=material.client_key,
+    connector = pinned_connector_from_pem(
+        snapshot.certificate_pem,
+        source="owned live maintenance pin",
+        client_certificate_pem=snapshot.client_certificate_pem,
+        client_key_pem=snapshot.client_key_pem,
     )
+
+    @asynccontextmanager
+    async def owned_connector(uri: str) -> AsyncIterator[ClientConnection]:
+        """Narrow the actual public Fleet transport while retaining its owned cleanup."""
+        async with connector(uri) as connection:
+            assert isinstance(connection, ClientConnection)
+            yield connection
 
     def fetcher(link: PeerLink) -> EventFetcher:
         """Use a real authorized pinned transport, including its observed welcome clock."""
         return network_fetcher(
             link.uri,
             local_id=LOCAL_ID,
-            connector=connector,
+            connector=owned_connector,
             authoriser=snapshot.authoriser(time.time),
             clock=lambda: time.time() + peer_clock_offset,
         )

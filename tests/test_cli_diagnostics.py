@@ -55,7 +55,7 @@ def test_doctor_warns_and_exits_one(
 ) -> None:
     """Report the exact remote cursor lag when local state is absent."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     code = cli.main(
         [
             "doctor",
@@ -102,7 +102,7 @@ def test_doctor_invalid_status_exits_one_without_traceback(
 ) -> None:
     """Bound malformed snapshot diagnosis to a stable CLI error."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     status_path = state / "status.json"
     status_path.write_text(
         '{"local_id":"fleet-a","written_at":1,"peers":{}}',
@@ -152,7 +152,7 @@ def test_doctor_unreachable_reports_and_exits_one(
 
     monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     code = cli.main(
         [
             "doctor",
@@ -299,7 +299,7 @@ def test_doctor_renders_stored_wire_warning_without_unreachable_label(
 
     fake_transport["events"] = []
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     warning = "peer did not advertise a wire protocol version; using compatibility version 1"
     write_status(
         state,

@@ -95,13 +95,14 @@ def test_journal_and_cursor_are_owner_only_and_unique_temps_are_removed(tmp_path
 
 
 def test_read_only_journal_refuses_without_advancing_cursor(tmp_path: Path) -> None:
+    """Preserve the last durable event and cursor when the journal is read-only."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
     path = journal_path(state)
     path.chmod(0o400)
     try:
-        with pytest.raises(JournalIntegrityError, match="mode must be 0600"):
+        with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
             journal.append_events("hub-b", [event(2)])
     finally:
         path.chmod(0o600)
@@ -125,6 +126,7 @@ def test_invalid_batch_is_refused_before_any_write(tmp_path: Path) -> None:
 
 
 def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path: Path) -> None:
+    """Refuse a journal symlink without changing the target bytes or permissions."""
     state = tmp_path / "state"
     journal_dir = state / "journal"
     journal_dir.mkdir(parents=True, mode=0o700)
@@ -136,7 +138,7 @@ def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path: Pat
 
     with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
         journal_storage.append_journal(path, "hub-b", b"event\n")
-    with pytest.raises(JournalIntegrityError, match="unavailable"):
+    with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
         journal_storage.read_journal(path, "hub-b")
 
     assert victim.read_bytes() == b"victim"
@@ -144,6 +146,7 @@ def test_active_journal_refuses_unsafe_paths_and_preserves_targets(tmp_path: Pat
 
 
 def test_active_journal_refuses_redirected_parent(tmp_path: Path) -> None:
+    """Refuse journal access through a symlinked parent and preserve its target."""
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     target_dir = tmp_path / "target"
@@ -156,7 +159,7 @@ def test_active_journal_refuses_redirected_parent(tmp_path: Path) -> None:
 
     with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
         journal_storage.append_journal(path, "hub-b", b"event\n")
-    with pytest.raises(JournalIntegrityError, match="Not a directory"):
+    with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
         journal_storage.read_journal(path, "hub-b")
 
     assert target.read_bytes() == b"original\n"
@@ -205,12 +208,13 @@ def test_active_journal_read_stays_bound_to_validated_parent_during_swap(
 
 
 def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path: Path) -> None:
+    """Refuse FIFO, linked and oversized journals without modifying retained data."""
     state = tmp_path / "state"
     journal_dir = state / "journal"
     journal_dir.mkdir(parents=True, mode=0o700)
     path = journal_dir / "hub-b.jsonl"
     os.mkfifo(path)
-    with pytest.raises(JournalIntegrityError, match="regular file"):
+    with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
         journal_storage.read_journal(path, "hub-b")
     with pytest.raises(JournalIntegrityError, match="cannot persist journal"):
         journal_storage.append_journal(path, "hub-b", b"event\n")
@@ -219,7 +223,7 @@ def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path
     victim = tmp_path / "victim"
     victim.write_bytes(b"victim")
     os.link(victim, path)
-    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal_storage.append_journal(path, "hub-b", b"event\n")
     assert victim.read_bytes() == b"victim"
 
@@ -227,13 +231,13 @@ def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path
     path.write_bytes(b"")
     path.chmod(0o600)
     os.truncate(path, MAX_ACTIVE_JOURNAL_BYTES + 1)
-    with pytest.raises(JournalIntegrityError, match="exceeds"):
+    with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
         journal_storage.read_journal(path, "hub-b")
     with pytest.raises(JournalIntegrityError, match="exceeds"):
         journal_storage.append_journal(path, "hub-b", b"x" * (MAX_JOURNAL_APPEND_BYTES + 1))
 
     os.truncate(path, MAX_ACTIVE_JOURNAL_BYTES)
-    with pytest.raises(JournalIntegrityError, match="append would exceed"):
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal_storage.append_journal(path, "hub-b", b"x")
     assert path.stat().st_size == MAX_ACTIVE_JOURNAL_BYTES
 
@@ -241,6 +245,7 @@ def test_active_journal_refuses_special_hardlinked_and_oversized_inputs(tmp_path
 def test_active_journal_maps_metadata_read_failure_to_integrity_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Map a journal metadata failure to the fixed caller-safe refusal."""
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     path = journal_dir / "hub-b.jsonl"
@@ -255,35 +260,37 @@ def test_active_journal_maps_metadata_read_failure_to_integrity_error(
 
     monkeypatch.setattr(os, "stat", fail_target_stat)
 
-    with pytest.raises(JournalIntegrityError, match="metadata unavailable"):
+    with pytest.raises(JournalIntegrityError, match="journal for 'hub-b' is unreadable"):
         journal_storage.read_journal(path, "hub-b")
 
 
 def test_active_journal_refuses_without_secure_append_capability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Refuse journal publication when the host lacks no-follow open support."""
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     monkeypatch.setattr(os, "O_NOFOLLOW", 0)
 
-    with pytest.raises(JournalIntegrityError, match="secure journal append is unavailable"):
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
 def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Refuse nested names and bound a cursor metadata failure to its public error."""
     tmp_path.chmod(0o700)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+        with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
             journal_storage.append_journal_at(
                 parent_descriptor,
                 "nested/hub-b.jsonl",
                 "hub-b",
                 b"event\n",
             )
-        with pytest.raises(JournalIntegrityError, match="relative leaf"):
+        with pytest.raises(JournalIntegrityError, match="cannot persist cursor for 'hub-b'"):
             replace_cursor_at(
                 parent_descriptor,
                 "nested/hub-b.cursor",
@@ -295,7 +302,7 @@ def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failu
             "_owner_file_exists",
             lambda *_args: (_ for _ in ()).throw(OSError("injected stat refusal")),
         )
-        with pytest.raises(JournalIntegrityError, match="injected stat refusal"):
+        with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
             cursor_exists_at(parent_descriptor, "hub-b.cursor", "hub-b")
     finally:
         os.close(parent_descriptor)
@@ -304,11 +311,12 @@ def test_descriptor_relative_storage_rejects_invalid_names_and_maps_exists_failu
 def test_descriptor_relative_append_refuses_without_secure_capability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Refuse descriptor-relative appends when no-follow protection is unavailable."""
     tmp_path.chmod(0o700)
     parent_descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         monkeypatch.setattr(os, "O_NOFOLLOW", 0)
-        with pytest.raises(JournalIntegrityError, match="secure journal append"):
+        with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
             journal_storage.append_journal_at(
                 parent_descriptor,
                 "hub-b.jsonl",
@@ -320,30 +328,33 @@ def test_descriptor_relative_append_refuses_without_secure_capability(
 
 
 def test_active_journal_refuses_filesystem_anchor() -> None:
-    with pytest.raises(JournalIntegrityError, match="anchor is not an owned state directory"):
+    """Refuse the filesystem root as an appendable journal file."""
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal_storage.append_journal(Path("/"), "hub-b", b"event\n")
 
 
 def test_active_journal_requires_owner_only_parent(tmp_path: Path) -> None:
+    """Refuse publication into a journal directory accessible to other users."""
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     journal_dir.chmod(0o755)
 
     with pytest.raises(
         JournalIntegrityError,
-        match="state directory must be effective-user-owned mode 0700",
+        match="cannot persist journal for 'hub-b'",
     ):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
 def test_active_journal_rejects_open_nonregular_descriptor(tmp_path: Path) -> None:
+    """Refuse a FIFO journal while retaining the independently opened reader."""
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     path = journal_dir / "hub-b.jsonl"
     os.mkfifo(path)
     reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
-        with pytest.raises(JournalIntegrityError, match="journal must be a regular file"):
+        with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
             journal_storage.append_journal(path, "hub-b", b"event\n")
     finally:
         os.close(reader)
@@ -352,6 +363,7 @@ def test_active_journal_rejects_open_nonregular_descriptor(tmp_path: Path) -> No
 def test_active_journal_rejects_foreign_owner_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Refuse an append when file ownership differs from the effective caller."""
     journal_dir = tmp_path / "journal"
     journal_dir.mkdir(mode=0o700)
     effective_user = os.geteuid()
@@ -364,13 +376,14 @@ def test_active_journal_rejects_foreign_owner_metadata(
 
     monkeypatch.setattr(os, "geteuid", change_effective_user_after_parent_check)
 
-    with pytest.raises(JournalIntegrityError, match="journal is not owned"):
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal_storage.append_journal(journal_dir / "hub-b.jsonl", "hub-b", b"event\n")
 
 
 def test_zero_progress_write_refuses_without_advancing_cursor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Retain the previous event and cursor when an append writes no bytes."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [event(1)])
@@ -386,7 +399,7 @@ def test_zero_progress_write_refuses_without_advancing_cursor(
 
     monkeypatch.setattr(os, "write", stop_first_write)
 
-    with pytest.raises(JournalIntegrityError, match="write returned no progress"):
+    with pytest.raises(JournalIntegrityError, match="cannot persist journal for 'hub-b'"):
         journal.append_events("hub-b", [event(2)])
 
     assert journal.cursor("hub-b") == 1
@@ -453,6 +466,7 @@ PeerJournal(state).append_events(
 
 
 def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path: Path) -> None:
+    """Refuse unsafe cursor leaves and parents before trusting their contents."""
     cursor_dir = tmp_path / "cursor"
     cursor_dir.mkdir(mode=0o700)
     path = cursor_dir / "hub-b.cursor"
@@ -460,18 +474,18 @@ def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path: Path) -> 
     victim.write_text("7", encoding="ascii")
     victim.chmod(0o600)
     path.symlink_to(victim)
-    with pytest.raises(JournalIntegrityError, match="unavailable"):
+    with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
         read_cursor(path, "hub-b")
 
     path.unlink()
     os.link(victim, path)
-    with pytest.raises(JournalIntegrityError, match="exactly one link"):
+    with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
         read_cursor(path, "hub-b")
 
     path.unlink()
     path.write_bytes(b"1" * (MAX_CURSOR_BYTES + 1))
     path.chmod(0o600)
-    with pytest.raises(JournalIntegrityError, match="exceeds"):
+    with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
         read_cursor(path, "hub-b")
 
     path.write_bytes(b"\xff")
@@ -484,7 +498,7 @@ def test_cursor_refuses_links_oversize_and_redirected_parent(tmp_path: Path) -> 
     redirected = tmp_path / "redirected"
     redirected.mkdir(mode=0o700)
     cursor_dir.symlink_to(redirected, target_is_directory=True)
-    with pytest.raises(JournalIntegrityError, match="Not a directory"):
+    with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
         read_cursor(path, "hub-b")
     with pytest.raises(JournalIntegrityError, match="cannot persist cursor"):
         replace_cursor(path, "hub-b", 8)

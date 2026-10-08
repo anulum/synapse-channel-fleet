@@ -34,7 +34,7 @@ sys.path.insert(0, packages)
 from coverage import Coverage
 sys.path.remove(packages)
 sys.path.insert(0, str(source))
-data_file = os.environ.get('COVERAGE_FILE') or str(path.parent/'.coverage.input-sharing')
+data_file = os.environ.get('COVERAGE_FILE') or str(path.parent.parent/'.coverage.input-sharing')
 coverage = Coverage(data_file=data_file, data_suffix=True, branch=True,
                     source=['synapse_fleet.safe_input_files'])
 coverage.start()

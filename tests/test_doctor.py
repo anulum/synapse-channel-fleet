@@ -140,7 +140,7 @@ async def test_corrupt_mirror_is_flagged(tmp_path: Path) -> None:
 async def test_status_age_reported(tmp_path: Path) -> None:
     """Measure diagnosis age from the original persisted status timestamp."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     write_status(
         state,
         SyncStatus(
@@ -177,7 +177,7 @@ async def test_status_snapshot_without_numeric_written_at_has_no_age(
 async def test_malformed_status_written_at_is_refused(tmp_path: Path) -> None:
     """Refuse a persisted nonnumeric status timestamp before diagnosis proceeds."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     status_path = state / "status.json"
     status_path.write_text('{"local_id": "fleet-a", "written_at": "soon", "peers": []}')
     status_path.chmod(0o600)
@@ -208,7 +208,7 @@ async def test_malformed_status_written_at_is_refused(tmp_path: Path) -> None:
 async def test_malformed_recorded_wire_status_is_refused(tmp_path: Path, peers: object) -> None:
     """Reject malformed peer arrays and wire observations in durable status."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     status_path = state / "status.json"
     status_path.write_text(json.dumps({"local_id": "fleet-a", "written_at": NOW, "peers": peers}))
     status_path.chmod(0o600)
@@ -589,7 +589,7 @@ async def test_doctor_reports_wire_compatibility_without_transport_failure(
 async def test_unreachable_doctor_probe_retains_status_wire_observation(tmp_path: Path) -> None:
     """Retain the last negotiated wire observation during a later connection failure."""
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     observation = WireCompatibility(
         local_version=2,
         peer_version=1,

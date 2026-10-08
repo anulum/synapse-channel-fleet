@@ -373,9 +373,7 @@ def test_storage_refuses_when_secure_directory_traversal_is_unavailable(
     PeerJournal(state)
     monkeypatch.setattr(os, "O_DIRECTORY", 0)
 
-    with pytest.raises(
-        JournalIntegrityError, match="secure state-directory traversal is unavailable"
-    ):
+    with pytest.raises(JournalIntegrityError, match="cursor file for 'hub-b' is unreadable"):
         journal_storage.read_cursor(state / "cursor" / "hub-b.cursor", "hub-b")
 
 
@@ -452,7 +450,7 @@ def test_peer_enumeration_maps_listing_and_matching_leaf_stat_failures(
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "scandir", fail_scandir)
-        with pytest.raises(JournalIntegrityError, match="injected listing refusal"):
+        with pytest.raises(JournalIntegrityError, match="peer-journal directory is unreadable"):
             journal.peers()
 
     real_stat = os.stat
@@ -470,7 +468,9 @@ def test_peer_enumeration_maps_listing_and_matching_leaf_stat_failures(
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "stat", fail_cursor_stat)
-        with pytest.raises(JournalIntegrityError, match="injected leaf stat refusal"):
+        with pytest.raises(
+            JournalIntegrityError, match="peer-cursor directory entry 'hub-b.cursor' is unreadable"
+        ):
             journal.peers()
 
 
@@ -512,7 +512,9 @@ def test_peer_enumeration_maps_segment_entry_stat_failure(
         return real_stat(candidate, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
     monkeypatch.setattr(os, "stat", fail_segment_stat)
-    with pytest.raises(JournalIntegrityError, match="injected segment stat refusal"):
+    with pytest.raises(
+        JournalIntegrityError, match="journal segment root entry 'hub-b' is unreadable"
+    ):
         journal.peers()
 
 

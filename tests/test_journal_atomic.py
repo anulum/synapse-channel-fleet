@@ -519,8 +519,8 @@ def test_seal_rename_and_unlink_use_real_filesystem_boundaries(tmp_path: Path) -
     """Rename, seal and remove actual file generations with idempotent cleanup."""
     source_dir = tmp_path / "active"
     destination_dir = tmp_path / "segments"
-    source_dir.mkdir()
-    destination_dir.mkdir()
+    source_dir.mkdir(mode=0o700)
+    destination_dir.mkdir(mode=0o700)
     source = source_dir / "hub-b.jsonl"
     destination = destination_dir / "segment.jsonl"
     source.write_bytes(b"event\n")

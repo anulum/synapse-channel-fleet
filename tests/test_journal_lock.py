@@ -589,12 +589,19 @@ from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 original_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
 resource.setrlimit(resource.RLIMIT_FSIZE, (1, original_limit[1]))
 try:
-    with StateDirectoryLock(sys.argv[1], "first"):
-        raise AssertionError("short metadata write acquired the lock")
-except JournalLockError as exc:
-    assert "short lock metadata write: 1/" in str(exc), str(exc)
-    print(exc)
-resource.setrlimit(resource.RLIMIT_FSIZE, original_limit)
+    try:
+        with StateDirectoryLock(sys.argv[1], "first"):
+            raise AssertionError("short metadata write acquired the lock")
+    except JournalLockError as exc:
+        message = str(exc)
+        cause = str(exc.__context__)
+finally:
+    # Restore the owning process's real limit even if a contract assertion fails,
+    # so its independent coverage writer can still preserve the original result.
+    resource.setrlimit(resource.RLIMIT_FSIZE, original_limit)
+assert message == "cannot acquire state-directory writer lock", message
+assert "short lock metadata write: 1/" in cause, cause
+print(message)
 with StateDirectoryLock(sys.argv[1], "replacement"):
     pass
 """
@@ -606,7 +613,7 @@ with StateDirectoryLock(sys.argv[1], "replacement"):
         timeout=10.0,
     )
     assert failed.returncode == 0, failed.stderr
-    assert "short lock metadata write: 1/" in failed.stdout
+    assert failed.stdout.strip() == "cannot acquire state-directory writer lock"
     with StateDirectoryLock(state, "parent-replacement"):
         pass
 
@@ -669,7 +676,9 @@ try:
             if denied_syscall == "read":
                 assert str(exc) == "state directory already has a live writer", str(exc)
             else:
-                assert "cannot acquire" in str(exc) and "Permission denied" in str(exc), str(exc)
+                assert str(exc) == "cannot acquire state-directory writer lock", str(exc)
+                assert isinstance(exc.__context__, OSError)
+                assert exc.__context__.errno == errno.EACCES
         fcntl.flock(descriptor, fcntl.LOCK_UN)
     finally:
         os.close(descriptor)
@@ -727,7 +736,7 @@ def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path:
     victim.chmod(0o644)
     os.link(victim, lock_path)
 
-    with pytest.raises(JournalLockError, match="exactly one link"):
+    with pytest.raises(JournalLockError, match="cannot acquire state-directory writer lock"):
         with StateDirectoryLock(state, "daemon"):
             pytest.fail("writer lock accepted a hard link")
     assert victim.read_text(encoding="utf-8") == "victim-content"
@@ -735,7 +744,7 @@ def test_writer_lock_refuses_hardlink_and_fifo_without_altering_target(tmp_path:
 
     lock_path.unlink()
     os.mkfifo(lock_path)
-    with pytest.raises(JournalLockError, match="regular file"):
+    with pytest.raises(JournalLockError, match="cannot acquire state-directory writer lock"):
         with StateDirectoryLock(state, "daemon"):
             pytest.fail("writer lock accepted a FIFO")
 
@@ -759,6 +768,7 @@ def test_public_writer_lock_refuses_real_foreign_owner_in_private_container() ->
     name = "fleet-journal-foreign-" + uuid.uuid4().hex
     script = r"""
 import base64
+import errno
 import hashlib
 import importlib
 import json
@@ -791,7 +801,8 @@ try:
     with journal.writer_lock("real-foreign-owner"):
         raise AssertionError("foreign owner admitted")
 except JournalLockError as exc:
-    assert "not owned by the effective user" in str(exc), str(exc)
+    assert str(exc) == "cannot acquire state-directory writer lock", str(exc)
+    assert isinstance(exc.__context__, OSError) and exc.__context__.errno == errno.EPERM
 assert lock.read_bytes() == b"foreign owner sentinel"
 assert lock.stat().st_uid == 0
 assert stat.S_IMODE(lock.stat().st_mode) == 0o666

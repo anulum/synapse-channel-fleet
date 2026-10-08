@@ -75,6 +75,8 @@ jobs:
             tests/cli_legacy_support.py
             tests/cli_signal_process_support.py
             tests/native_console_support.py
+            tests/native_console_process_support.py
+            tests/test_native_console_process_platforms.py
             tests/cli_offline_{runtime,views,federation,process}_support.py
             tests/test_cli_offline_platforms.py
             tests/cli_doctor_process_support.py
@@ -190,6 +192,7 @@ jobs:
           python -m pytest -q tests/test_licence_portable_inputs.py
           python -m pytest -q tests/test_cli_without_posix_locks.py
           python -m pytest -q tests/test_cli_signal_platforms.py
+          python -m pytest -q tests/test_native_console_process_platforms.py
           python -m pytest -q tests/test_cli_offline_platforms.py
           python -m pytest -q tests/test_cli_doctor_platforms.py
           python -m pytest -q tests/test_token_source_platforms.py

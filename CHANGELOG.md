@@ -14,6 +14,18 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Runtime regression tests expect fixed caller-safe diagnostics while retaining
+  invalid inputs, target preservation and recovery checks. Private state fixtures
+  reach the intended schemas; file-size fault probes always restore their limits
+  and retain subprocess coverage outside disposable input directories.
+
+- Live maintenance tests use Fleet's owned pinned TLS connector so failed and
+  completed probes close their transports.
+
+- Native console signal tests inspect held Win32 process identities directly,
+  including parentage and creation times, instead of launching PowerShell/CIM.
+  The native Windows CI job includes the dedicated process identity tests.
+
 - Maintenance preview classifies explicitly empty service and tunnel unit
   names as invalid references through both the public API and CLI.
 

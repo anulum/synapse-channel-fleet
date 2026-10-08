@@ -10,16 +10,11 @@
 from __future__ import annotations
 
 import ctypes
-import json
 import os
 import subprocess
-from typing import Any, cast
+from typing import Any
 
-
-def object_map(value: object) -> dict[str, object]:
-    """Validate the string-key identity rows returned by native process inspection."""
-    assert isinstance(value, dict) and all(isinstance(key, str) for key in value)
-    return cast(dict[str, object], value)
+from native_console_process_support import hold_process_identities
 
 
 class OwnedConsole:
@@ -92,60 +87,30 @@ class OwnedConsole:
         audience = self.members()
         assert os.getpid() in audience and child.pid in audience
         targets = [pid for pid in audience if pid != os.getpid()]
-        dollar = chr(36)
-        script = (
-            dollar + "ErrorActionPreference='Stop';" + dollar + "rows=@();"
-            "foreach("
-            + dollar
-            + "id0 in @("
-            + ",".join(map(str, targets))
-            + ")){"
-            + dollar
-            + "p=Get-CimInstance Win32_Process -Filter ('ProcessId='+"
-            + dollar
-            + "id0);"
-            "if(-not "
-            + dollar
-            + "p){throw 'console audience disappeared'};"
-            + dollar
-            + "rows+=[ordered]@{pid="
-            + dollar
-            + "p.ProcessId;parent="
-            + dollar
-            + "p.ParentProcessId;birth="
-            + dollar
-            + "p.CreationDate.ToUniversalTime().ToString('o')};};"
-            "ConvertTo-Json -InputObject @(" + dollar + "rows) -Compress"
-        )
-        inspected = subprocess.run(
-            ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-            text=True,
-            capture_output=True,
-            timeout=8,
-            check=False,
-            creationflags=0x08000000,
-        )
-        assert inspected.returncode == 0, inspected.stderr
-        decoded: object = json.loads(inspected.stdout)
-        assert isinstance(decoded, list)
-        rows = [object_map(row) for row in decoded]
-        by_pid: dict[int, dict[str, object]] = {}
-        for row in rows:
-            pid, parent, birth = row["pid"], row["parent"], row["birth"]
-            assert isinstance(pid, int) and isinstance(parent, int)
-            assert isinstance(birth, str) and birth
-            by_pid[pid] = row
-        assert set(by_pid) == set(targets)
-        for pid in targets:
-            visited: set[int] = set()
-            while pid != child.pid:
-                assert pid not in visited and pid in by_pid
-                visited.add(pid)
-                parent = by_pid[pid]["parent"]
-                assert isinstance(parent, int)
-                pid = parent
-        assert child.poll() is None and self.members() == audience
-        self._call("GenerateConsoleCtrlEvent", 0 if event == "INT" else 1, 0)
+        with hold_process_identities(targets) as rows:
+            by_pid: dict[int, dict[str, object]] = {}
+            for row in rows:
+                pid, parent, birth = row["pid"], row["parent"], row["birth"]
+                assert isinstance(pid, int) and isinstance(parent, int)
+                assert isinstance(birth, str) and birth
+                by_pid[pid] = row
+            assert set(by_pid) == set(targets)
+            for pid in targets:
+                visited: set[int] = set()
+                while pid != child.pid:
+                    assert pid not in visited and pid in by_pid
+                    visited.add(pid)
+                    parent = by_pid[pid]["parent"]
+                    assert isinstance(parent, int) and parent in by_pid
+                    current_birth, parent_birth = (
+                        by_pid[pid]["birth_ticks"],
+                        by_pid[parent]["birth_ticks"],
+                    )
+                    assert isinstance(current_birth, int) and isinstance(parent_birth, int)
+                    assert parent_birth <= current_birth
+                    pid = parent
+            assert child.poll() is None and self.members() == audience
+            self._call("GenerateConsoleCtrlEvent", 0 if event == "INT" else 1, 0)
         return {
             "api": "GenerateConsoleCtrlEvent",
             "event": "CTRL_C_EVENT" if event == "INT" else "CTRL_BREAK_EVENT",
