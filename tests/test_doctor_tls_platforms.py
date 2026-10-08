@@ -10,21 +10,25 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import ssl
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
 from cryptography import x509
 from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.multihub_transport import network_fetcher, pinned_connector
+from synapse_channel.core.multihub_transport import network_fetcher
+from websockets.asyncio.client import ClientConnection
 
 from doctor_live_process_support import LOCAL_ID, PEER_ID, live_diagnostic
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.doctor import default_tls_prober, diagnose, not_after_from_cert
 from synapse_fleet.federation_trust import FederationTrust
-from synapse_fleet.pinned_transport import pinned_tls_prober_from_pem
+from synapse_fleet.pinned_transport import pinned_connector_from_pem, pinned_tls_prober_from_pem
 from synapse_fleet.sync_daemon import PeerLink
 
 
@@ -143,18 +147,26 @@ async def test_live_diagnostics_measure_clock_and_certificate_horizon(tmp_path: 
         )
         snapshot = trust.snapshot_for(PEER_ID)
         assert len(snapshot.certificate_pins) == 1
-        connector = pinned_connector(
-            min(snapshot.certificate_pins),
-            client_certificate_file=material.client_certificate,
-            client_key_file=material.client_key,
+        connector = pinned_connector_from_pem(
+            snapshot.certificate_pem,
+            source="owned diagnostic horizon",
+            client_certificate_pem=snapshot.client_certificate_pem,
+            client_key_pem=snapshot.client_key_pem,
         )
+
+        @asynccontextmanager
+        async def owned_connector(uri: str) -> AsyncIterator[ClientConnection]:
+            """Retain the actual Fleet transport's owned close on each diagnosis."""
+            async with connector(uri) as connection:
+                assert isinstance(connection, ClientConnection)
+                yield connection
 
         def fetcher(link: PeerLink) -> EventFetcher:
             """Measure a real handshake using the supported transport observation clock."""
             return network_fetcher(
                 link.uri,
                 local_id=LOCAL_ID,
-                connector=connector,
+                connector=owned_connector,
                 authoriser=snapshot.authoriser(time.time),
                 clock=lambda: time.time() + 120,
             )
@@ -193,3 +205,4 @@ async def test_live_diagnostics_measure_clock_and_certificate_horizon(tmp_path: 
             assert 115 < finding.clock_skew_seconds < 125
             assert any(w.startswith("clock skew ") for w in finding.warnings)
             assert warning in finding.warnings
+    gc.collect()

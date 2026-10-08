@@ -14,6 +14,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Diagnostic horizon tests use Fleet's owned pinned TLS connector and force
+  collection after real sessions close, detecting leaked transports on Python
+  3.10 during the owning test instead of a later unrelated test.
+
 - The package-wide coverage floor is temporarily 93% in local configuration
   and CI. Statement and branch measurement stays enabled, with a target of
   100%; the separate CI-tool coverage gate remains at 100%.
