@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The overview no longer says the package operates the federation primitives
+  "at production grade". It states what the package runs, that its declared
+  status is alpha, and that the qualified packages, hosts, routes and cases,
+  and what was not qualified, are those recorded in the cross-hub validation
+  document.
+
 - Diagnostic horizon tests use Fleet's owned pinned TLS connector and force
   collection after real sessions close, detecting leaked transports on Python
   3.10 during the owning test instead of a later unrelated test.

@@ -17,8 +17,14 @@ on public PyPI.
 
 The open-source core provides the federation primitives (multihub
 follower, claim forwarding, deny-by-default federation gate with
-mTLS+Ed25519, the wire protocol). This package operates them at
-production grade.
+mTLS+Ed25519, the wire protocol). This package runs them as durable,
+operated services: persisted mirrors, per-peer credentials and trust,
+licence admission, status and diagnosis.
+
+The package's declared status is alpha. What has been qualified, on which
+exact packages, hosts, routes and cases, and what has not, is recorded in
+[cross-hub validation](docs/cross-hub-validation.md). This overview claims
+nothing beyond that record.
 
 ## What it adds over the OSS core
 
