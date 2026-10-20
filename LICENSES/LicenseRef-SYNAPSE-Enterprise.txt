@@ -12,4 +12,21 @@ Full terms: the SYNAPSE Enterprise Licence Agreement delivered with your
 Order Form. Purchasing and tiers: https://anulum.li/synapse/pricing.html.
 Contact: protoscience@anulum.li.
 
+Use Limitation
+
+In this section, "this License" means this licence text, "Licensed Work"
+means the software in this repository, and "Licensor" means Miroslav
+Sotek (ANULUM).
+
+Text and data mining and machine learning. Notwithstanding any other
+provision of this License, including any Additional Use Grant and any
+permission for non-production use, no right is granted to use the Licensed
+Work, or any part of it, for text and data mining or for collecting,
+training, fine-tuning or evaluating machine learning or artificial
+intelligence models, except with the Licensor's prior written permission.
+This limitation does not restrict running the Licensed Work as software for
+its documented purpose. This limitation is permanent: it survives the Change
+Date and applies to every version of the Licensed Work, unless the Licensor
+withdraws it in writing.
+
 (c) 1996-2026 Miroslav Sotek. All rights reserved.

@@ -3,3 +3,7 @@ SYNAPSE CHANNEL FLEET — proprietary software of ANULUM Institute.
 Licensed only to named licensees under the SYNAPSE Enterprise Licence
 Agreement (LicenseRef-SYNAPSE-Enterprise; see LICENSES/). Not open source;
 no rights granted to anyone else. Contact: protoscience@anulum.li.
+
+Text and data mining and machine-learning use (collecting, training,
+fine-tuning or evaluating models) is not licensed; see the permanent Use
+Limitation in LICENSES/LicenseRef-SYNAPSE-Enterprise.txt.
