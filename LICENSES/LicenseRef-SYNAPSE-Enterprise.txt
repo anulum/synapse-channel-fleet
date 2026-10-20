@@ -14,9 +14,11 @@ Contact: protoscience@anulum.li.
 
 Use Limitation
 
-In this section, "this License" means this licence text, "Licensed Work"
-means the software in this repository, and "Licensor" means Miroslav
-Sotek (ANULUM).
+In this section, "this License" means this licence text together with the
+SYNAPSE Enterprise Licence Agreement, any Order Form and any other signed
+agreement that refers to it; "Licensed Work" means the software in this
+repository; and "Licensor" means Miroslav Sotek (ANULUM). The limitation
+binds every licensee and continues after the agreement ends.
 
 Text and data mining and machine learning. Notwithstanding any other
 provision of this License, including any Additional Use Grant and any
