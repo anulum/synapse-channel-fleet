@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Refresh every hash-locked dependency profile with the patched OpenTelemetry
+  family and current certificate bundle. Align the pre-commit environment
+  creator with its audited release and update the package build backend.
+  Security tooling resolves for its existing Python 3.12 automation jobs;
+  product test profiles retain Python 3.10 and newer. Hash verification and
+  every dependency audit gate remain required.
+
 - The overview no longer says the package operates the federation primitives
   "at production grade". It states what the package runs, that its declared
   status is alpha, and that the qualified packages, hosts, routes and cases,
