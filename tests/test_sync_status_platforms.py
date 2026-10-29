@@ -133,6 +133,54 @@ def test_public_snapshot_read_reconciles_real_namespace_change(
     assert read_status(state) == (second if mutation == "replace" else first).to_dict()
 
 
+def test_snapshot_is_readable_before_publisher_releases_rename_handle(tmp_path: Path) -> None:
+    """Read real published bytes while the native rename handle is still held.
+
+    A profile observer pauses after the actual rename syscall completes,
+    before its caller closes the publication handle. No filesystem call is
+    replaced; Windows must admit reads and continue refusing in-place writes.
+    """
+    state = tmp_path / "publication-handle"
+    first = SyncStatus("publication-handle", 1.0)
+    second = SyncStatus("publication-handle", 2.0)
+    write_status(state, first)
+    observed = False
+
+    def observe(frame: FrameType, event: str, argument: object) -> None:
+        nonlocal observed
+        native_rename = (
+            event == "return"
+            and frame.f_globals.get("__name__") == "synapse_fleet.nt_file_api"
+            and frame.f_code.co_name == "set_information"
+            and frame.f_locals.get("kind") == 65
+        )
+        posix_rename = event == "c_return" and argument is os.replace
+        if not observed and (native_rename if os.name == "nt" else posix_rename):
+            observed = True
+            assert read_status(state) == second.to_dict()
+            if os.name == "nt":
+                from synapse_fleet.nt_file_ops import open_leaf_at
+
+                parent = open_owner_directory_nofollow(state, label="publication observer")
+                assert parent is not None
+                try:
+                    with pytest.raises(OSError):
+                        writer = open_leaf_at(parent, "status.json", access="write")
+                        os.close(writer)
+                finally:
+                    os.close(parent)
+
+    assert sys.getprofile() is None
+    sys.setprofile(observe)
+    try:
+        write_status(state, second)
+    finally:
+        sys.setprofile(None)
+    assert observed
+    assert read_status(state) == second.to_dict()
+    assert sorted(path.name for path in state.iterdir()) == ["status.json"]
+
+
 def _stable_metadata(metadata: os.stat_result) -> tuple[int, ...]:
     """Compare custody and content metadata; genuine reads may advance access time."""
     return (

@@ -272,12 +272,16 @@ def replace_leaf_at(
 ) -> None:
     """Rename a held source object to one literal target beneath a held directory.
 
-    Snapshot publication may explicitly retain old reader handles using the
-    native extended replacement flags. The default keeps normal exclusions.
+    Snapshot publication shares reads on the publication handle as well as
+    retaining old readers through the extended replacement flags. A reader
+    can therefore open the new generation before the publisher closes its
+    handle. In-place writes remain excluded. The default stays exclusive.
     """
     encoded = validate_leaf(target)
     api = native_file_api()
-    descriptor = open_leaf_at(source_parent, source, access="delete", exclusive=True)
+    descriptor = open_leaf_at(
+        source_parent, source, access="delete", exclusive=not allow_open_readers
+    )
     try:
         buffer = ctypes.create_string_buffer(ctypes.sizeof(RenameInformation) + len(encoded))
         record = RenameInformation.from_buffer(buffer)

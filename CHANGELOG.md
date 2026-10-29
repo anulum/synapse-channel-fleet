@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Native snapshot publication allows readers to open the newly published
+  generation before the publisher closes its rename handle, while retaining
+  the exclusion of in-place writes. Windows CI exercises this exact interval
+  and the existing signal-driven daemon shutdown and replay cases.
+
 - Refresh every hash-locked dependency profile with the patched OpenTelemetry
   family and current certificate bundle. Align the pre-commit environment
   creator with its audited release and update the package build backend.
