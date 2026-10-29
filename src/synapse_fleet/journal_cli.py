@@ -26,6 +26,7 @@ from synapse_fleet.journal_merkle import (
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
 from synapse_fleet.peer_journal import PeerJournal, _validate_peer_id
+from synapse_fleet.recovery_adapter import run_recovery_command
 
 
 def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
@@ -106,6 +107,24 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
     )
     authority.add_argument("--offline", action="store_true", help="no network is available")
     authority.add_argument("--json", action="store_true", help="render the decision as JSON")
+
+    recovery = actions.add_parser(
+        "recovery",
+        help="check whether a mutation already happened without repeating it",
+    )
+    recovery.add_argument(
+        "--kind",
+        required=True,
+        dest="recovery_kind",
+        choices=("deployment", "commit", "migration"),
+        help="which adapter to read",
+    )
+    recovery.add_argument("--path", default="", help="deployment directory")
+    recovery.add_argument("--repository", default="", help="git directory for a commit check")
+    recovery.add_argument("--rev", default="", help="commit revision to look up")
+    recovery.add_argument("--database", default="", help="sqlite file for a migration check")
+    recovery.add_argument("--migration-id", default="", help="migration identifier")
+    recovery.add_argument("--json", action="store_true", help="render the assessment as JSON")
 
     configure_merkle_parser(actions)
 
@@ -224,6 +243,9 @@ def run_journal_command(args: argparse.Namespace) -> int:
     try:
         if args.journal_action == "authority":
             return run_authority_command(args)
+
+        if args.journal_action == "recovery":
+            return run_recovery_command(args)
 
         if args.journal_action == "audit-equality":
             equality = verify_audit_equality(
