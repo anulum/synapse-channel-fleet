@@ -19,6 +19,11 @@ from typing import Final, cast
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.ci_shard_workflow import validate_shard_workflow
+
 ACTION_PATTERN: Final = re.compile(
     r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$"
 )
@@ -56,16 +61,16 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py"
         ),
         (
-            "mypy --strict tools/*.py "
+            "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
             "docker pull python@sha256:"
             "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
         ),
-        "pytest --cov --cov-fail-under=93",
+        "--output ci-complete --fail-under 93",
         "-W error::ResourceWarning",
         "-W error::pytest.PytestUnraisableExceptionWarning",
         "--cov=tools --cov-branch --cov-fail-under=100",
@@ -145,12 +150,13 @@ def _load_workflow(path: Path) -> Mapping[str, object]:
     text = path.read_text(encoding="utf-8")
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
+        if node is not None:
+            _reject_duplicate_keys(node, path.name)
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise CIContractError(f"{path.name} is not valid YAML: {exc}") from exc
     if node is None or not isinstance(data, Mapping):
         raise CIContractError(f"{path.name} must contain one YAML mapping")
-    _reject_duplicate_keys(node, path.name)
     normalized: dict[str, object] = {}
     for raw_key, value in cast(Mapping[object, object], data).items():
         key = "on" if raw_key is True else raw_key
@@ -200,6 +206,10 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
+        if name == "ci.yml" and job_name == "timings":
+            allowed |= {"actions"}
+            if permissions.get("actions") != "read":
+                raise CIContractError("ci.yml timing history must grant actions: read")
         if name == "codeql.yml":
             allowed |= {"security-events"}
             if permissions.get("security-events") != "write":
@@ -226,7 +236,20 @@ def _validate_dependency_installs(workflow: Mapping[str, object], name: str) -> 
 
 
 def validate_ci_contract(root: Path) -> None:
-    """Validate every required workflow and the shared security invariants."""
+    """Validate every required workflow and the shared security invariants.
+
+    Parameters
+    ----------
+    root : Path
+        Fleet repository containing the six maintained workflow files.
+
+    Raises
+    ------
+    CIContractError
+        If required commands, permissions, immutable inputs or complete gates differ.
+    OSError
+        If a required workflow cannot be read.
+    """
     workflow_dir = root / ".github" / "workflows"
     for filename, markers in REQUIRED_WORKFLOWS.items():
         path = workflow_dir / filename
@@ -250,6 +273,11 @@ def validate_ci_contract(root: Path) -> None:
         _validate_action_pins(workflow, filename)
         _validate_permissions(workflow, filename)
         _validate_dependency_installs(workflow, filename)
+        if filename == "ci.yml":
+            try:
+                validate_shard_workflow(workflow)
+            except ValueError as exc:
+                raise CIContractError(f"ci.yml shard contract: {exc}") from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -259,7 +287,18 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Validate the repository CI contract and return a shell status."""
+    """Validate the repository CI contract and return a shell status.
+
+    Parameters
+    ----------
+    argv : sequence of str, optional
+        Command arguments, defaulting to the actual process arguments.
+
+    Returns
+    -------
+    int
+        Zero for the maintained contract; one on refusal or unreadable input.
+    """
     root = _parser().parse_args(argv).root.resolve()
     try:
         validate_ci_contract(root)
@@ -270,5 +309,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover - exercised by CI as a script
+if __name__ == "__main__":
     raise SystemExit(main())

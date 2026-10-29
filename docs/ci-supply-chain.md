@@ -26,8 +26,9 @@ access it needs.
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. |
 
-The quality job applies strict MyPy to the package, all seven CI tools, and
-their dedicated tests. The supply-chain job creates a fresh virtual
+The checks job applies strict MyPy to the package, all eleven CI tools, and
+their dedicated tests. Tooling checks use explicit package bases so direct
+script entry points and namespace imports resolve to the same module. The supply-chain job creates a fresh virtual
 environment from the hash-locked tools graph before it builds. The build uses
 `--no-isolation` inside that environment so PEP 517 cannot resolve a second,
 unreviewed dependency graph.
@@ -36,6 +37,46 @@ The package coverage floor is temporarily 93% in both `pyproject.toml` and
 the hosted package job. Statement and branch measurement remains enabled,
 and the coverage target remains 100%. The separate CI-tool gate still
 requires 100% coverage.
+
+## Complete package shards
+
+The package matrix contains Python 3.10–3.13 and two whole-module shards for
+each interpreter, with at most eight package workers. All workers perform
+current pytest discovery. Historical module timings affect placement only;
+new modules fall back to their current test count, and removed tests cannot
+return through history. Modules stay together to retain their fixture scope.
+
+A single `timings` job selects the previous successful push to main, excluding
+pull-request head branches, and reads that run's timing artifact. It validates its bounded JSON contents and publishes one immutable
+input named for the current source SHA and run attempt. Missing history uses
+an empty snapshot. Every worker and aggregate downloads those same bytes.
+Only that history reader needs `actions: read`; the other quality jobs retain
+`contents: read` and workflow permissions remain empty.
+
+Workers retain actual discovery, selected IDs, setup/call/teardown completion,
+platform, interpreter, configuration digest and observed module durations.
+Failed or prematurely stopped executions cannot produce a successful package
+artifact. Indexed artifact names bind source, attempt, interpreter and shard;
+the metadata also binds the exact run and common timing input. Coverage bytes
+carry their own digest, and ambiguous JSON fields are refused.
+
+The existing `quality (3.xx)` checks always run and first require success from
+every package worker and tooling job. Each then requires exactly two complete,
+disjoint selections covering the identical current inventory before combining
+actual branch data. Missing, duplicate, foreign or altered artifacts fail
+qualification. The original package 93% gate applies to the complete union;
+subprocess and genuine container observations remain part of that coverage.
+The zero floor on an individual worker is an accumulation setting, not a
+package acceptance gate. Tool coverage retains its separate 100% gate.
+
+Each successful aggregate emits one interpreter timing profile. After every
+aggregate succeeds, a standard-library merge requires the complete four-version
+profile set and publishes `fleet-shard-timings` for a later run. Failed or
+cancelled runs never refresh accepted history. The separate native Windows
+custody job retains its original commands and prerequisites.
+
+Elapsed-time improvements require successful hosted before/after runs; the
+scheduling and artifact tests alone do not establish a measured speedup.
 
 The package suite treats resource leaks and unraisable exceptions as failures.
 A Python 3.13 SQLite warning may surface during a later test when garbage is
@@ -230,7 +271,14 @@ pytest -q \
   tests/test_build_provenance_input.py \
   tests/test_check_action_pins.py \
   tests/test_check_ci_contract.py \
+  tests/test_check_commit_trailers.py \
   tests/test_check_licence_boundary.py \
+  tests/test_hook_python.py \
+  tests/test_repack_sdist.py \
+  tests/test_ci_shard_schedule.py \
+  tests/test_pytest_shard.py \
+  tests/test_ci_shard_artifacts.py \
+  tests/test_ci_shard_workflow.py \
   --cov=tools --cov-branch --cov-fail-under=100
 ```
 

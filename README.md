@@ -155,6 +155,15 @@ wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
 SLSA provenance input. It cannot publish packages or create a release. See
 [CI and private supply-chain contract](docs/ci-supply-chain.md).
 
+The Python 3.10–3.13 package suite uses two complete module shards per
+interpreter, with at most eight package workers. Every worker discovers the
+current suite. One shared timing snapshot balances modules; absent observations
+fall back to current test counts. The existing `quality (3.xx)` checks require
+all package and tooling jobs, verify the complete disjoint test union, and
+apply the original 93% package coverage floor after combining real branch data.
+CI tooling still requires 100% coverage, and native Windows custody remains a
+separate job. Timing history is published only after every aggregate succeeds.
+
 See [cross-hub validation](docs/cross-hub-validation.md) for the finite physical
 Linux matrix, exact tested artifacts, network prerequisites and result scope.
 

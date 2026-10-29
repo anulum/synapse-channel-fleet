@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — actual package shard workflow regressions
+"""Exercise the maintained workflow graph and the real aggregate shell gate."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+from typing import cast
+
+import pytest
+import yaml
+from tools.ci_shard_workflow import validate_shard_workflow
+
+ROOT = Path(__file__).parents[1]
+
+
+def _workflow() -> dict[str, object]:
+    parsed = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert isinstance(parsed, dict)
+    return cast("dict[str, object]", parsed)
+
+
+def _at(workflow: dict[str, object], path: str) -> dict[str, object]:
+    value: object = workflow
+    for key in path.split("."):
+        assert isinstance(value, dict)
+        value = value[key]
+    assert isinstance(value, dict)
+    return cast("dict[str, object]", value)
+
+
+def _step(workflow: dict[str, object], job: str, name: str) -> dict[str, object]:
+    steps = _at(workflow, "jobs." + job)["steps"]
+    assert isinstance(steps, list)
+    matches = [step for step in steps if step.get("name") == name]
+    assert len(matches) == 1
+    return cast("dict[str, object]", matches[0])
+
+
+def test_maintained_workflow_retains_complete_shards_and_original_gates() -> None:
+    """The actual shipped graph meets the complete interpreter and coverage contract."""
+    validate_shard_workflow(_workflow())
+
+
+@pytest.mark.parametrize(
+    ("path", "field", "value"),
+    [
+        ("", "jobs", None),
+        ("jobs", "tests", {1: "not-string"}),
+        ("jobs", "unexpected", {}),
+        ("jobs.tests", "steps", None),
+        ("jobs.tests.strategy.matrix", "python-version", ["3.12"]),
+        ("jobs.tests.strategy.matrix", "shard", None),
+        ("jobs.tests.strategy.matrix", "shard", [False, True]),
+        ("jobs.tests.strategy.matrix", "shard", [0, 2]),
+        ("jobs.tests.strategy", "max-parallel", 9),
+        ("jobs.tests.strategy", "fail-fast", True),
+        ("jobs.checks.strategy.matrix", "python-version", ["3.12"]),
+        ("jobs.quality.strategy.matrix", "python-version", ["3.12"]),
+        ("jobs.tests", "needs", []),
+        ("jobs.quality", "needs", ["tests"]),
+        ("jobs.quality", "if", "success()"),
+        ("jobs.timing-history", "needs", ["tests"]),
+        ("jobs.timing-history", "if", "always()"),
+    ],
+)
+def test_incomplete_job_graphs_are_refused(path: str, field: str, value: object) -> None:
+    """Missing workers, mandatory tool jobs and successful prerequisites refuse qualification."""
+    workflow = _workflow()
+    owner = workflow if not path else _at(workflow, path)
+    owner[field] = value
+    with pytest.raises(ValueError):
+        validate_shard_workflow(workflow)
+
+
+@pytest.mark.parametrize(
+    ("job", "name", "field", "value"),
+    [
+        ("quality", "Require every package and tool job", "run", None),
+        ("quality", "Require every package and tool job", "run", "true"),
+        ("quality", "Require every package and tool job", "env", {}),
+        ("tests", "Run package shard", "if", "always()"),
+        ("tests", "Run package shard", "name", "omitted"),
+        ("tests", "Run package shard", "run", "pytest --cov-fail-under=0"),
+        ("tests", "Seal the completed package artifact", "run", "true"),
+        ("quality", "Certify complete package coverage", "run", "true"),
+        ("checks", "CI tool tests with complete line and branch coverage", "run", "true"),
+        ("timing-history", "Merge all qualified interpreter observations", "run", "true"),
+    ],
+)
+def test_changed_or_conditional_mandatory_steps_are_refused(
+    job: str,
+    name: str,
+    field: str,
+    value: object,
+) -> None:
+    """Comments or similarly named jobs cannot replace actual mandatory commands."""
+    workflow = _workflow()
+    _step(workflow, job, name)[field] = value
+    with pytest.raises(ValueError):
+        validate_shard_workflow(workflow)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "step-type",
+        "duplicate-command",
+        "late-gate",
+        "missing-artifact",
+        "duplicate-artifact",
+        "conditional-artifact",
+        "redirected-artifact",
+        "optional-upload",
+        "merged-indices",
+        "options-type",
+    ],
+)
+def test_artifact_binding_and_first_gate_cannot_be_weakened(case: str) -> None:
+    """Require distinct indexed transfers and an initial fail-closed aggregate gate."""
+    workflow = _workflow()
+    tests = _at(workflow, "jobs.tests")["steps"]
+    quality = _at(workflow, "jobs.quality")["steps"]
+    assert isinstance(tests, list) and isinstance(quality, list)
+    if case == "step-type":
+        tests[0] = None
+    elif case == "duplicate-command":
+        tests.append(dict(_step(workflow, "tests", "Run package shard")))
+    elif case == "late-gate":
+        quality[0], quality[1] = quality[1], quality[0]
+    else:
+        steps = quality if case == "merged-indices" else tests
+        action = "download" if case == "merged-indices" else "upload"
+        transfer = next(
+            step
+            for step in steps
+            if str(step.get("uses", "")).startswith("actions/" + action + "-artifact@")
+        )
+        if case == "missing-artifact":
+            transfer["uses"] = None
+        elif case == "duplicate-artifact":
+            steps.append(dict(transfer))
+        elif case == "conditional-artifact":
+            transfer["if"] = "always()"
+        elif case == "options-type":
+            transfer["with"] = []
+        else:
+            options = transfer["with"]
+            assert isinstance(options, dict)
+            if case == "redirected-artifact":
+                options["path"] = "elsewhere"
+            elif case == "optional-upload":
+                options["if-no-files-found"] = "warn"
+            else:
+                options["merge-multiple"] = True
+    with pytest.raises(ValueError):
+        validate_shard_workflow(workflow)
+
+
+@pytest.mark.parametrize("tests", ["success", "failure", "cancelled", "skipped", ""])
+@pytest.mark.parametrize("checks", ["success", "failure", "cancelled", "skipped", ""])
+def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str) -> None:
+    """Run the maintained shell command against all mandatory result pairs."""
+    gate = _step(_workflow(), "quality", "Require every package and tool job")
+    command = gate["run"]
+    assert isinstance(command, str)
+    result = subprocess.run(
+        ["bash", "-c", command],
+        env=dict(os.environ, TEST_RESULT=tests, CHECK_RESULT=checks),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert (result.returncode == 0) == (tests == checks == "success")
+
+
+@pytest.mark.parametrize("case", ["missing-event", "wrong-status", "not-text"])
+def test_history_reader_refuses_fork_branch_or_failed_run_selection(case: str) -> None:
+    """The actual workflow must select accepted history from successful main pushes."""
+    workflow = _workflow()
+    reader = _step(workflow, "timings", "Select one immutable timing input for the complete matrix")
+    run = reader["run"]
+    assert isinstance(run, str)
+    if case == "missing-event":
+        reader["run"] = run.replace("&event=push", "")
+    elif case == "wrong-status":
+        reader["run"] = run.replace("&status=success", "&status=completed")
+    else:
+        reader["run"] = None
+    with pytest.raises(ValueError, match="successful main push"):
+        validate_shard_workflow(workflow)

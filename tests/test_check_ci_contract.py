@@ -9,27 +9,15 @@
 
 from __future__ import annotations
 
-import importlib.util
 import shutil
+import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
+from tools import check_ci_contract as TOOL
 
 ROOT = Path(__file__).parents[1]
-
-
-def _load_tool(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-TOOL = _load_tool("check_ci_contract")
 CIContractError = TOOL.CIContractError
 validate_ci_contract = TOOL.validate_ci_contract
 
@@ -104,8 +92,8 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
-            "pytest --cov --cov-fail-under=93",
-            "pytest --cov --cov-fail-under=92",
+            "--output ci-complete --fail-under 93",
+            "--output ci-complete --fail-under 92",
             "missing required command",
         ),
         (
@@ -258,11 +246,11 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         (
             "ci.yml",
             (
-                "mypy --strict tools/*.py "
+                "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
             ),
-            "mypy --strict tools/*.py",
+            "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
         ),
         (
@@ -364,43 +352,59 @@ def test_contract_rejects_missing_workflow_and_nonstandard_retry(tmp_path: Path)
         validate_ci_contract(root)
 
 
-def test_yaml_loader_and_shape_guards(
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("invalid", "valid YAML"),
+        ("empty", "one YAML mapping"),
+        ("sequence", "one YAML mapping"),
+        ("numeric", "non-string"),
+        ("normalized", "duplicate normalized key"),
+        ("complex-key", "non-scalar YAML key"),
+        ("jobs", "must be a mapping"),
+        ("job", "must be a mapping"),
+        ("steps", "steps must be a list"),
+        ("step", r"steps\[0\] must be a mapping"),
+        ("history-permission", "actions: read"),
+        ("shard", "shard contract"),
+    ],
+)
+def test_public_contract_rejects_malformed_workflow_shapes(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    message: str,
 ) -> None:
-    """Reject malformed mappings, duplicate keys and invalid nested workflow shapes."""
-    invalid = tmp_path / "invalid.yml"
-    invalid.write_text("[", encoding="utf-8")
-    with pytest.raises(CIContractError, match="valid YAML"):
-        TOOL._load_workflow(invalid)
-
-    scalar = tmp_path / "scalar.yml"
-    scalar.write_text("[]\n", encoding="utf-8")
-    with pytest.raises(CIContractError, match="one YAML mapping"):
-        TOOL._load_workflow(scalar)
-
-    numeric_key = tmp_path / "numeric.yml"
-    numeric_key.write_text("1: value\n", encoding="utf-8")
-    with pytest.raises(CIContractError, match="non-string"):
-        TOOL._load_workflow(numeric_key)
-
-    normalized_duplicate = tmp_path / "normalized-duplicate.yml"
-    normalized_duplicate.write_text("on: {}\n", encoding="utf-8")
-    monkeypatch.setattr(TOOL.yaml, "safe_load", lambda _text: {True: {}, "on": {}})
-    with pytest.raises(CIContractError, match="duplicate normalized key"):
-        TOOL._load_workflow(normalized_duplicate)
-
-    with pytest.raises(CIContractError, match="must be a mapping"):
-        TOOL._mapping(None, "field")
-    with pytest.raises(CIContractError, match="steps must be a list"):
-        TOOL._steps({"jobs": {"job": {"steps": "bad"}}}, "test.yml")
-    with pytest.raises(CIContractError, match=r"steps\[0\] must be a mapping"):
-        TOOL._steps({"jobs": {"job": {"steps": [None]}}}, "test.yml")
-
-    node = TOOL.yaml.compose("? [a, b]\n: value\n", Loader=TOOL.yaml.BaseLoader)
-    assert node is not None
-    with pytest.raises(CIContractError, match="non-scalar YAML key"):
-        TOOL._reject_duplicate_keys(node)
+    """Reach YAML and graph refusals through the maintained repository validator."""
+    root = _workflow_copy(tmp_path)
+    path = root / ".github/workflows/codeql.yml"
+    text = path.read_text()
+    if case in {"invalid", "empty", "sequence"}:
+        text = "\n".join("# " + line for line in text.splitlines()) + "\n"
+        text += {"invalid": "[", "empty": "", "sequence": "[]"}[case]
+    elif case == "numeric":
+        text += "\n2: value\n"
+    elif case == "normalized":
+        text = text.replace("on:", "yes:", 1) + "\n'on': {}\n"
+    elif case == "complex-key":
+        text += "\n? [a, b]\n: value\n"
+    elif case == "jobs":
+        text = text.replace("jobs:", "jobs: null\nignored:", 1)
+    elif case == "job":
+        text += "\n  malformed-job: null\n"
+    elif case == "steps":
+        text += "\n  malformed-job:\n    steps: bad\n"
+    elif case == "step":
+        text += "\n  malformed-job:\n    steps: [null]\n"
+    else:
+        path = root / ".github/workflows/ci.yml"
+        text = path.read_text()
+        if case == "history-permission":
+            text = text.replace("actions: read", "actions: none", 1)
+        else:
+            text = text.replace("max-parallel: 8", "max-parallel: 7", 1)
+    path.write_text(text)
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
 
 
 def test_cli_reports_pass_and_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -412,3 +416,12 @@ def test_cli_reports_pass_and_failure(tmp_path: Path, capsys: pytest.CaptureFixt
     (root / ".github" / "workflows" / "ci.yml").unlink()
     assert TOOL.main([str(root)]) == 1
     assert "FAIL" in capsys.readouterr().err
+
+
+def test_registered_script_entrypoint(tmp_path: Path) -> None:
+    """The actual installed-interpreter script exposes pass and fail statuses."""
+    command = [sys.executable, str(ROOT / "tools/check_ci_contract.py")]
+    passed = subprocess.run([*command, str(ROOT)], capture_output=True, text=True, check=False)
+    assert passed.returncode == 0 and "PASS" in passed.stdout
+    failed = subprocess.run([*command, str(tmp_path)], capture_output=True, text=True, check=False)
+    assert failed.returncode == 1 and "FAIL" in failed.stderr

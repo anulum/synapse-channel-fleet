@@ -12,6 +12,15 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- Distribute each Python 3.10–3.13 package suite across two complete module
+  shards using one immutable timing snapshot. The existing quality checks
+  require every worker and tooling job, validate the complete execution union,
+  and apply the original 93% package gate after combining real branch data.
+  CI tooling retains 100% coverage and the native Windows lane is unchanged.
+  Only successful complete matrices update timing history.
+
 ## [0.8.1] - 2026-10-29
 
 ### Changed
