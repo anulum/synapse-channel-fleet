@@ -14,6 +14,7 @@ import json
 import os
 import sys
 
+from synapse_fleet.authority_profile import run_authority_command
 from synapse_fleet.journal_audit_receipt import verify_audit_equality
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, load_checkpoint_at
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -80,6 +81,31 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
         help="checkpointed peer to prune (repeatable; defaults to all)",
     )
     prune.add_argument("--json", action="store_true", help="render JSON retention reports")
+
+    authority = actions.add_parser(
+        "authority",
+        help="decide whether a snapshot epoch may still act for one operation",
+    )
+    authority.add_argument("--operation", required=True, help="written authority profile")
+    authority.add_argument(
+        "--snapshot-epoch",
+        required=True,
+        type=int,
+        help="epoch inside the snapshot",
+    )
+    authority.add_argument(
+        "--fence-epoch",
+        required=True,
+        type=int,
+        help="epoch kept outside the snapshot",
+    )
+    authority.add_argument(
+        "--partitioned",
+        action="store_true",
+        help="the deciding node is currently partitioned",
+    )
+    authority.add_argument("--offline", action="store_true", help="no network is available")
+    authority.add_argument("--json", action="store_true", help="render the decision as JSON")
 
     configure_merkle_parser(actions)
 
@@ -196,6 +222,9 @@ def run_journal_command(args: argparse.Namespace) -> int:
         integrity, or refused-repair failures.
     """
     try:
+        if args.journal_action == "authority":
+            return run_authority_command(args)
+
         if args.journal_action == "audit-equality":
             equality = verify_audit_equality(
                 source_receipt_path=args.source_receipt,
