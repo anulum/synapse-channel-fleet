@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-10-29
+
 ### Changed
 
 - Bound native NTFS fixture partitioning and formatting separately from quick
