@@ -72,6 +72,11 @@ types, full test docstrings and native Windows execution, and the workflow
 contract rejects removal of its command. Flush-failure qualification remains
 distinct from a failed write.
 
+The native partition/format provisioning command has a separate 60-second
+deadline; its actual elapsed time and budget are retained with the owned child
+result. Other fixture commands keep their ten-second deadline. A timeout still
+fails the test and runs the detach and original-disk-inventory checks.
+
 The parent-reader custody case holds a real Windows directory handle with
 read sharing only and observes native sharing violation 32 through the public
 receipt writer. It preserves existing evidence, verifies handle release and
@@ -122,9 +127,12 @@ uv pip compile \
   --output-file .github/requirements/requirements-test.txt
 ```
 
-Use the corresponding input and output names for the other two locks. Review
-the full diff, retain the proprietary SPDX header, and run the focused
-contract tests before proposing the update.
+Use the corresponding input and output names for the diagnostic lock. Resolve
+`requirements-tools.in` for Python 3.12, matching the security and supply-chain
+jobs: patched tool dependencies no longer support Python 3.10. Use `--upgrade`
+when refreshing the complete graphs. Review the full diff, retain the
+proprietary SPDX header, and run the focused contract tests and complete lock
+audits before proposing the update.
 
 Dependency installation has exactly three bounded attempts. Tests, scans,
 builds, validators, and publication-boundary checks are never retried.

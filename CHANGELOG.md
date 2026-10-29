@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Bound native NTFS fixture partitioning and formatting separately from quick
+  control commands, and retain its elapsed time and deadline with the owned
+  child result. Storage-pressure and detach/restoration assertions stay intact.
+  Document the supported interpreter for regenerating security-tool locks.
+
 - Native snapshot publication allows readers to open the newly published
   generation before the publisher closes its rename handle, while retaining
   the exclusion of in-place writes. Windows CI exercises this exact interval

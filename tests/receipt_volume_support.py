@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,12 +25,13 @@ _DISKS = (
 )
 
 
-def _command(root: Path, label: str, argv: list[str]) -> str:
+def _command(root: Path, label: str, argv: list[str], *, timeout: float = 10.0) -> str:
     """Capture one exact owned native child and join it on success or timeout."""
+    started = time.monotonic()
     child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     timed_out = False
     try:
-        stdout, stderr = child.communicate(timeout=10)
+        stdout, stderr = child.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
         child.kill()
@@ -39,6 +41,8 @@ def _command(root: Path, label: str, argv: list[str]) -> str:
         "owned_pid": child.pid,
         "joined": child.poll() is not None,
         "timed_out": timed_out,
+        "timeout_seconds": timeout,
+        "elapsed_seconds": time.monotonic() - started,
         "exit_code": child.returncode,
         "stdout": stdout,
         "stderr": stderr,
@@ -49,7 +53,7 @@ def _command(root: Path, label: str, argv: list[str]) -> str:
     return stdout
 
 
-def _powershell(root: Path, label: str, script: str) -> object:
+def _powershell(root: Path, label: str, script: str, *, timeout: float = 10.0) -> object:
     """Run literal encoded PowerShell without interpolating a shell command line."""
     prefix = "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
     encoded = base64.b64encode((prefix + script).encode("utf-16-le")).decode("ascii")
@@ -57,6 +61,7 @@ def _powershell(root: Path, label: str, script: str) -> object:
         root,
         label,
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        timeout=timeout,
     )
     result: object = json.loads(stdout)
     return result
@@ -120,6 +125,10 @@ def bounded_ntfs_volume(root: Path) -> Iterator[Path]:
             "{throw 'formatted VHD mapping refused'};"
             "[ordered]@{number=$d.Number;size=$d.Size;drive=[string]$p[0].DriveLetter;"
             "filesystem=$v[0].FileSystem;label=$v[0].FileSystemLabel}|ConvertTo-Json -Compress",
+            # Storage cmdlets initialize the partition, assign its letter and
+            # format NTFS before returning. This is a provisioning deadline,
+            # independent of the receipt's actual storage-failure assertions.
+            timeout=60.0,
         )
         assert isinstance(formatted, dict)
         disk_number = formatted["number"]
