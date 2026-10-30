@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
-import subprocess
+import subprocess  # nosec B404 # read-only git queries with fixed argv, no shell
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,7 +98,9 @@ def assess_deployment(root: str | Path) -> RecoveryAssessment:
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    # The argv is a list and never a shell. Callers pass fixed subcommands; the
+    # caller revision follows --end-of-options and later calls use the resolved SHA.
+    return subprocess.run(  # nosec B603 B607 # read-only git from PATH, argv list, no shell
         ["git", "-C", str(repo), *args],
         check=False,
         capture_output=True,
