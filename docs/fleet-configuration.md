@@ -43,7 +43,7 @@ identity and federation serving-policy arguments before exposing the listener.
 Retain the database key with the protected backup. For an existing plaintext
 journal, stop its hub and use Core's explicit migration procedure with a
 backup; supplying a key to the old file does not convert it. Forwarded journals
-also need the explicit receiving-ownership binding required by Core 0.99.37
+also need the explicit receiving-ownership binding required since Core 0.99.37
 before adoption.
 
 Confirm that each host admits the other host's actual hub TCP port; standing
