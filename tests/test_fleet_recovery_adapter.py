@@ -12,6 +12,7 @@ import argparse
 import json
 import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -116,7 +117,7 @@ def test_remote_listing_failure_is_refused(
 def test_migration_row_is_read_without_writing(tmp_path: Path) -> None:
     """A recorded identifier is observed, and the database is not migrated."""
     database = tmp_path / "app.sqlite"
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection, connection:
         connection.execute("CREATE TABLE schema_migrations (id TEXT PRIMARY KEY)")
         connection.execute("INSERT INTO schema_migrations (id) VALUES ('001')")
     present = assess_migration(database, "001")

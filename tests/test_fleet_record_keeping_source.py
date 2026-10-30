@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ from synapse_fleet.record_keeping_source import iter_record_source
 
 
 def _journal(path: Path) -> None:
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
             "CREATE TABLE events ("
             "seq INTEGER PRIMARY KEY, ts REAL, kind TEXT, payload TEXT, mac TEXT)"
@@ -34,7 +35,7 @@ def test_reader_rows_are_the_export_input(tmp_path: Path) -> None:
     """The export is built from the snapshot reader, including a pre-1970 clock."""
     path = tmp_path / "legacy.db"
     _journal(path)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload, mac) VALUES (1, -1, 'claim', ?, NULL)",
             ('{"task_id":"legacy","score":1.5}',),
@@ -51,7 +52,7 @@ def test_reader_rows_are_the_export_input(tmp_path: Path) -> None:
 def test_schema_bounds_clock_and_duplicates_are_rejected(tmp_path: Path) -> None:
     """A bad table, sequence, clock, kind, or repeated field refuses the snapshot."""
     missing = tmp_path / "missing-column.db"
-    with sqlite3.connect(missing) as connection:
+    with closing(sqlite3.connect(missing)) as connection, connection:
         connection.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY, ts REAL, kind TEXT)")
     with pytest.raises(ValueError, match="unsupported event journal schema"):
         list(iter_record_source(missing))
@@ -65,7 +66,7 @@ def test_schema_bounds_clock_and_duplicates_are_rejected(tmp_path: Path) -> None
 
     bad_seq = tmp_path / "bad-seq.db"
     _journal(bad_seq)
-    with sqlite3.connect(bad_seq) as connection:
+    with closing(sqlite3.connect(bad_seq)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (0, 1, 'claim', '{}')"
         )
@@ -74,7 +75,7 @@ def test_schema_bounds_clock_and_duplicates_are_rejected(tmp_path: Path) -> None
 
     bad_clock = tmp_path / "bad-clock.db"
     _journal(bad_clock)
-    with sqlite3.connect(bad_clock) as connection:
+    with closing(sqlite3.connect(bad_clock)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1e999, 'claim', '{}')"
         )
@@ -83,7 +84,7 @@ def test_schema_bounds_clock_and_duplicates_are_rejected(tmp_path: Path) -> None
 
     bad_kind = tmp_path / "bad-kind.db"
     _journal(bad_kind)
-    with sqlite3.connect(bad_kind) as connection:
+    with closing(sqlite3.connect(bad_kind)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'corrupt_event', '{}')"
         )
@@ -92,7 +93,7 @@ def test_schema_bounds_clock_and_duplicates_are_rejected(tmp_path: Path) -> None
 
     duplicate = tmp_path / "duplicate.db"
     _journal(duplicate)
-    with sqlite3.connect(duplicate) as connection:
+    with closing(sqlite3.connect(duplicate)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', ?)",
             ('{"task_id":"T","task_id":"other"}',),
@@ -118,7 +119,7 @@ def test_tampered_authenticated_row_fails_before_export(tmp_path: Path) -> None:
             False,
             True,
         ]
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             connection.execute("UPDATE events SET payload='{}' WHERE seq=2")
         with pytest.raises(ValueError, match="authentication failed"):
             list(iter_record_source(path, row_mac=key))
@@ -132,7 +133,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
     """Non-objects, huge values, missing files, and unreadable databases fail closed."""
     array_payload = tmp_path / "array.db"
     _journal(array_payload)
-    with sqlite3.connect(array_payload) as connection:
+    with closing(sqlite3.connect(array_payload)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', '[]')"
         )
@@ -141,7 +142,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
 
     infinite = tmp_path / "infinite.db"
     _journal(infinite)
-    with sqlite3.connect(infinite) as connection:
+    with closing(sqlite3.connect(infinite)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', ?)",
             ('{"score":1e309}',),
@@ -151,7 +152,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
 
     constant = tmp_path / "constant.db"
     _journal(constant)
-    with sqlite3.connect(constant) as connection:
+    with closing(sqlite3.connect(constant)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', ?)",
             ('{"score":Infinity}',),
@@ -161,7 +162,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
 
     blob = tmp_path / "blob.db"
     _journal(blob)
-    with sqlite3.connect(blob) as connection:
+    with closing(sqlite3.connect(blob)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', ?)",
             (b"{}",),
@@ -171,7 +172,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
 
     empty_payload = tmp_path / "null-payload.db"
     _journal(empty_payload)
-    with sqlite3.connect(empty_payload) as connection:
+    with closing(sqlite3.connect(empty_payload)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', NULL)"
         )
@@ -183,7 +184,7 @@ def test_payload_shape_budget_and_storage_failures(tmp_path: Path) -> None:
 
     needs_key = tmp_path / "needs-key.db"
     _journal(needs_key)
-    with sqlite3.connect(needs_key) as connection:
+    with closing(sqlite3.connect(needs_key)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload, mac) VALUES (1, 1, 'claim', '{}', 'mac')"
         )
@@ -228,7 +229,7 @@ def test_key_file_selects_the_encrypted_driver(
     )
     path = tmp_path / "driver.db"
     _journal(path)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
             "INSERT INTO events (seq, ts, kind, payload) VALUES (1, 1, 'claim', '{}')"
         )

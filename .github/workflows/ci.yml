@@ -255,7 +255,7 @@ jobs:
       - name: CI tool tests with complete line and branch coverage
         run: |
           export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage"
-          pytest -q \
+          python -m pytest -q \
             tests/test_build_provenance_input.py \
             tests/test_check_action_pins.py \
             tests/test_check_ci_contract.py \

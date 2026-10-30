@@ -176,7 +176,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     _command(tests, "Seal the completed package artifact", PACK_COMMAND)
     _command(quality, "Certify complete package coverage", VERIFY_COMMAND)
     tool_command = (
-        'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage" pytest -q '
+        'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage" python -m pytest -q '
         + " ".join(f"tests/test_{name}.py" for name in TOOL_TESTS)
         + " --cov=tools --cov-branch --cov-fail-under=100"
     )
