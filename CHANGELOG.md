@@ -12,6 +12,21 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `synapse-fleet journal export` reads one existing event journal and prints
+  its payload-free snapshot commitment as text or JSON. `synapse-fleet journal
+  retention` compares the oldest retained event with a six-calendar-month
+  anniversary and deletes nothing. Neither command prunes peer segments.
+
+- `synapse-fleet journal authority` refuses a restored snapshot whose epoch is
+  older than the fence kept outside the backup. The same decision is what the
+  operation profiles use during a partition and while offline.
+
+- `synapse-fleet journal recovery` reports whether a deployment marker, a
+  commit already reachable from a remote-tracking ref, or a recorded migration
+  identifier is present. The command does not repeat the mutation.
+
 ### Changed
 
 - Distribute each Python 3.10–3.13 package suite across two complete module

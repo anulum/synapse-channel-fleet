@@ -260,7 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     journal = commands.add_parser(
         "journal",
-        help="verify, checkpoint, prune, or repair the durable peer mirror",
+        help="verify, export, observe retention, checkpoint, prune, or repair",
     )
     configure_journal_parser(journal)
     return parser

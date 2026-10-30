@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — peer-journal verification and recovery CLI
-"""Expose read verification and cursor-back-to-tail repair without journal edits."""
+"""Expose peer-journal maintenance and snapshot observation commands."""
 
 from __future__ import annotations
 
@@ -26,6 +26,10 @@ from synapse_fleet.journal_merkle import (
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
 from synapse_fleet.peer_journal import PeerJournal, _validate_peer_id
+from synapse_fleet.record_keeping_cli import (
+    add_record_keeping_parsers,
+    run_record_keeping_command,
+)
 from synapse_fleet.recovery_adapter import run_recovery_command
 
 
@@ -82,6 +86,8 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
         help="checkpointed peer to prune (repeatable; defaults to all)",
     )
     prune.add_argument("--json", action="store_true", help="render JSON retention reports")
+
+    add_record_keeping_parsers(actions)
 
     authority = actions.add_parser(
         "authority",
@@ -241,6 +247,9 @@ def run_journal_command(args: argparse.Namespace) -> int:
         integrity, or refused-repair failures.
     """
     try:
+        if args.journal_action in {"export", "retention"}:
+            return run_record_keeping_command(args)
+
         if args.journal_action == "authority":
             return run_authority_command(args)
 

@@ -240,6 +240,18 @@ removes only the immutable prefix proven by the current checkpoint. See
 [Bounded journal segments and explicit retention](docs/journal-retention.md)
 before taking a repair or retention action.
 
+Observe one existing event journal without pruning those peer segments:
+
+```bash
+synapse-fleet journal export /var/lib/synapse/events.db --json
+synapse-fleet journal retention /var/lib/synapse/events.db --as-of 1760000000
+```
+
+`export` prints the payload-free commitment of that snapshot. `retention`
+compares the oldest retained event with a six-calendar-month anniversary and
+deletes nothing. A missing journal, key, clock, or budget refuses the command.
+Segment prune remains the separate `journal prune` command above.
+
 Rehearse the three-machine audit-equality ceremony with
 [`demos/d3/audit_equality.sh`](demos/d3/audit_equality.sh). The source hub and
 complete Fleet mirror sign the same Core RFC 6962 state with distinct deployment
