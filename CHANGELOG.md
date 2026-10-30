@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-10-30
+
 ### Added
 
 - `synapse-fleet journal export` reads one existing event journal and prints
@@ -35,6 +37,15 @@ SYNAPSE Fleet — change history
   and apply the original 93% package gate after combining real branch data.
   CI tooling retains 100% coverage and the native Windows lane is unchanged.
   Only successful complete matrices update timing history.
+
+- The compatibility manifest carries the four D3 implementation receipts
+  forward with the Fleet version that produced them. A receipt from this or
+  an earlier Fleet release is accepted unchanged; a receipt newer than the
+  manifest is refused. Earlier releases required every receipt to repeat the
+  current version, so raising the version would have rewritten them.
+
+- Align the pre-commit environment creator in the security-tool lock with
+  its current audited release (nodeenv 1.11.1).
 
 ## [0.8.1] - 2026-10-29
 

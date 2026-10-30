@@ -378,11 +378,9 @@ def test_historical_evidence_profiles_remain_exact() -> None:
 def test_parser_rejects_duplicate_and_unknown_fields() -> None:
     """Reject ambiguous duplicate fields and additions outside the compatibility schema."""
     text = MANIFEST.read_text(encoding="utf-8")
-    duplicated = text.replace(
-        '  "fleet_version": "0.8.1",',
-        '  "fleet_version": "0.8.1",\n  "fleet_version": "0.8.1",',
-        1,
-    )
+    line = f'\n  "fleet_version": "{_payload()["fleet_version"]}",'
+    assert text.count(line) == 1
+    duplicated = text.replace(line, line + line, 1)
     with pytest.raises(CoreCompatibilityError, match="duplicate compatibility field"):
         parse_core_compatibility(duplicated)
 
@@ -512,9 +510,15 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     profiles = payload["evidence_profiles"]
     assert isinstance(profiles, list) and isinstance(profiles[0], dict)
-    profiles[0]["fleet_version"] = "0.8.0"
-    with pytest.raises(CoreCompatibilityError, match="Fleet version disagrees"):
-        parse_core_compatibility(json.dumps(payload))
+    profiles[0]["fleet_version"] = "0.0.0"
+    assert parse_core_compatibility(json.dumps(payload)).evidence_profiles[0].fleet_version == (
+        "0.0.0"
+    )
+    for newer in ("9.0.0", "0.9.0", "0.8.10"):
+        profiles[0]["fleet_version"] = newer
+        payload["fleet_version"] = "0.8.9"
+        with pytest.raises(CoreCompatibilityError, match="newer than the manifest"):
+            parse_core_compatibility(json.dumps(payload))
 
     payload = _payload()
     profiles = payload["evidence_profiles"]

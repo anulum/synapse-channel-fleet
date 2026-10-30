@@ -23,18 +23,20 @@
     {"capability_id": "wire-version-negotiation", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.37", "required_core_symbols": {"synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"]}}
   ],
   "consumed_symbols": {
+    "synapse_channel.core.at_rest": ["load_key_file"],
     "synapse_channel.core.causality": ["DEFAULT_MAX_GRAPH_NODES", "GRAPH_KINDS", "LIFECYCLE"],
     "synapse_channel.core.causality_federation": ["FEDERATION", "FederatedCausalGraph", "FederatedNode", "HubEventRef", "build_federated_graph"],
     "synapse_channel.core.causality_otel": ["OtelProjection", "OtelSpanRecord", "SERVICE_NAME", "SPAN_ID_HEX_LENGTH", "SPAN_STATUS_ERROR", "SPAN_STATUS_UNSET", "SpanLinkRecord", "projection_to_json", "span_id_for_root", "trace_id_for_task"],
     "synapse_channel.core.clock_skew": ["ClockSkew"],
     "synapse_channel.core.entitlement_advert": ["EntitlementAdvertError", "validate_advert"],
+    "synapse_channel.core.event_row_mac": ["RowMacKey", "load_or_create_row_mac_key", "row_mac_key_path"],
     "synapse_channel.core.federation": ["FederationBundle", "FederationPeer"],
     "synapse_channel.core.federation_store": ["FederationRecord", "STORE_VERSION", "load_store", "peer_from_dict", "save_store"],
     "synapse_channel.core.fleet_health": ["build_local_fleet_health"],
     "synapse_channel.core.identity_keys": ["IdentityKeyError"],
     "synapse_channel.core.journal": ["EventKind"],
     "synapse_channel.core.lifecycle": ["TaskStatus"],
-    "synapse_channel.core.merkle": ["MerkleRoot", "build_root", "render_root_markdown", "root_to_json", "run_root", "verify_root"],
+    "synapse_channel.core.merkle": ["MerkleRoot", "RunningRoot", "build_root", "render_root_markdown", "root_to_json", "run_root", "verify_root"],
     "synapse_channel.core.multihub_claim_transport": ["ClaimForwardError", "DEFAULT_FORWARD_TIMEOUT", "forward_claim"],
     "synapse_channel.core.multihub_claim_wire": ["ClaimForwardRequest", "ClaimForwardResult", "ClaimWireError", "encode_claim_forward_request"],
     "synapse_channel.core.multihub_federation": ["MultiHubAuthorisation", "MultiHubAuthoriser", "authorise_multihub_peer"],
@@ -44,6 +46,7 @@
     "synapse_channel.core.multihub_transport": ["PING_INTERVAL", "network_fetcher"],
     "synapse_channel.core.peer_identity": ["PeerRegistrationSigner", "load_peer_registration_signer"],
     "synapse_channel.core.persistence": ["StoredEvent"],
+    "synapse_channel.core.persistence_sqlcipher": ["apply_sqlcipher_key", "import_sqlcipher_module"],
     "synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
     "synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "load_receipt_signing_key", "load_receipt_verification_key", "sign_merkle_commitment"],
     "synapse_channel.core.spend_epoch": ["OwnerRevocation", "SpendEpochError", "usable_grant", "verify_owner_revocation"],
@@ -86,7 +89,7 @@
       "wheel_sha256": "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a"
     }
   ],
-  "fleet_version": "0.8.1",
+  "fleet_version": "0.8.2",
   "product_core": {"requirement": "synapse-channel==0.99.37", "version": "0.99.37"},
   "required_features": [
     "atomic-federation-store",

@@ -174,7 +174,18 @@ def _parse_symbol_map(
     return tuple(modules)
 
 
+def _semver_key(value: str) -> tuple[int, int, int]:
+    major, minor, patch = value.split(".")
+    return int(major), int(minor), int(patch)
+
+
 def _parse_evidence_profiles(value: object, *, fleet_version: str) -> tuple[EvidenceProfile, ...]:
+    """Parse immutable implementation receipts recorded at or before this Fleet version.
+
+    A receipt keeps the Fleet version that produced it. A later Fleet release
+    carries the receipt forward unchanged; a receipt newer than the manifest
+    cannot describe this release and is refused.
+    """
     if not isinstance(value, list) or not value:
         raise CoreCompatibilityError("evidence_profiles must be a non-empty array")
     profiles: list[EvidenceProfile] = []
@@ -196,8 +207,8 @@ def _parse_evidence_profiles(value: object, *, fleet_version: str) -> tuple[Evid
             core_version=_string(item["core_version"], field="core_version", pattern=_SEMVER),
             wheel_sha256=_string(item["wheel_sha256"], field="wheel_sha256", pattern=_HEX_64),
         )
-        if profile.fleet_version != fleet_version:
-            raise CoreCompatibilityError("evidence profile Fleet version disagrees with manifest")
+        if _semver_key(profile.fleet_version) > _semver_key(fleet_version):
+            raise CoreCompatibilityError("evidence profile Fleet version newer than the manifest")
         profiles.append(profile)
     if len({profile.profile_id for profile in profiles}) != len(profiles):
         raise CoreCompatibilityError("evidence profile ids must be unique")
