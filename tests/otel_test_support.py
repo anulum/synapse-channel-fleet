@@ -60,6 +60,7 @@ class LiveHub:
     fleet_trust_config: Path
     fleet_federation_store: Path
     pid: int = 0
+    home: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +227,29 @@ def sample_receipt(state_dir: Path) -> OtelExportReceipt:
     )
 
 
+def isolated_environment(home: Path | None) -> dict[str, str]:
+    """Return the process environment with every per-user default path in ``home``.
+
+    A spawned hub or client otherwise reads the developer's own files, such as
+    ``~/synapse/identity-pins.json``; a hosted runner has none, so a test would
+    pass there and fail locally. ``None`` keeps the inherited environment.
+    """
+    environment = os.environ.copy()
+    if home is None:
+        return environment
+    for variable, relative in (
+        ("HOME", "."),
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_STATE_HOME", ".local/state"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+    ):
+        directory = home / relative
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        environment[variable] = str(directory.resolve())
+    return environment
+
+
 def free_port() -> int:
     """Return one currently unused loopback TCP port."""
     with socket.socket() as listener:
@@ -251,6 +275,7 @@ def running_hub(
     """
     port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
+    home = tmp_path / f"{hub_id}-home"
     log_path = tmp_path / f"{hub_id}.log"
     serving = write_multihub_test_material(
         tmp_path,
@@ -281,6 +306,7 @@ def running_hub(
                 *hub_arguments,
             ],
             cwd=ROOT,
+            env=isolated_environment(home),
             stdout=log,
             stderr=subprocess.STDOUT,
             text=True,
@@ -306,6 +332,7 @@ def running_hub(
                 fleet_trust_config=serving.fleet_trust_config,
                 fleet_federation_store=serving.fleet_federation_store,
                 pid=process.pid,
+                home=home,
             )
         finally:
             if process.poll() is None:
@@ -319,7 +346,7 @@ def running_hub(
 
 def run_synapse(hub: LiveHub, name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     """Run one packaged Core command against ``hub``."""
-    environment = os.environ.copy()
+    environment = isolated_environment(hub.home)
     environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
     return subprocess.run(  # nosec B603
         [str(SYNAPSE_BIN), *arguments, "--uri", hub.uri, "--name", name],
@@ -339,7 +366,7 @@ def run_lock(
     path: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run one real lock/release lifecycle around ``true``."""
-    environment = os.environ.copy()
+    environment = isolated_environment(hub.home)
     environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
     return subprocess.run(  # nosec B603
         [

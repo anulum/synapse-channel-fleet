@@ -21,6 +21,8 @@ from pathlib import Path
 
 from synapse_channel.core.persistence import EventStore
 
+from otel_test_support import isolated_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "demos" / "d3" / "dependency_unblock.sh"
 _SYNAPSE_BIN = Path(sys.executable).with_name("synapse")
@@ -75,6 +77,7 @@ def running_hub(
                 str(token_file),
             ],
             cwd=ROOT,
+            env=isolated_environment(tmp_path / f"{hub_id}-home"),
             stdout=log,
             stderr=subprocess.STDOUT,
             text=True,
