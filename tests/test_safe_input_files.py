@@ -260,10 +260,21 @@ def test_descriptor_metadata_change_during_read_is_refused(tmp_path, monkeypatch
     after = SimpleNamespace(**vars(before))
     after.st_mtime_ns += 1
     observations = iter((before, after))
-    monkeypatch.setattr(os, "fstat", lambda _fd: next(observations))
+    real_fstat = os.fstat
+
+    def observed(descriptor: int) -> object:
+        """Return the two scripted read observations, then the real metadata.
+
+        The test framework may itself call ``os.fstat`` after the read; such a
+        call must not consume or exhaust the scripted observations.
+        """
+        return next(observations, None) or real_fstat(descriptor)
+
+    monkeypatch.setattr(os, "fstat", observed)
 
     with pytest.raises(UnsafeInputFileError, match="changed while"):
         read_regular_file_nofollow(path, label="input")
+    assert next(observations, None) is None
 
 
 def test_read_error_surfaces_as_unreadable(tmp_path, monkeypatch) -> None:
