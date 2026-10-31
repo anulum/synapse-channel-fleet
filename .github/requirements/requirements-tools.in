@@ -8,11 +8,11 @@
 
 -r requirements-test.in
 
-cyclonedx-bom==7.5.0
+cyclonedx-bom==7.6.0
 pip-audit==2.10.1
-pre-commit==4.6.2
-virtualenv==21.15.1
+pre-commit==4.7.0
+virtualenv==21.15.2
 # bandit/pip-audit transit; 5.9+ needs Python 3.11 or newer.
 stevedore==5.8.0 ; python_version < "3.11"
 stevedore==5.9.1 ; python_version >= "3.11"
-reuse==6.2.0
+reuse==6.3.0
