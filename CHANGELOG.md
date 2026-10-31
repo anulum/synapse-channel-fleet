@@ -12,6 +12,17 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `synapse-fleet incident timeline` reads one existing event journal and
+  prints a payload-free timeline plus one verdict per task: `SAFE_TO_RETRY`,
+  `ALREADY_HAPPENED`, `UNKNOWN_INQUIRE`, or `STALE_NODE`. A missing or
+  contradictory record is `UNKNOWN_INQUIRE` and is never called safe. The
+  command does not mutate, retry, prune, or create keys. `--since` limits
+  the printed events only. A missing `partitioned` or `offline` field is not
+  treated as connected, and a retry is called safe only when `--state-dir`
+  shows a peer cursor equal to its tail.
+
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.40`, the release that

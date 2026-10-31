@@ -67,6 +67,7 @@ from synapse_fleet.fleet_health import (
 )
 from synapse_fleet.forward_backlog import render_forward_backlog
 from synapse_fleet.forward_backlog_probes import configured_backlog_probers
+from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
@@ -691,6 +692,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_doctor(args)
     if args.command == "federation":
         return _run_federation(args)
+    if args.command == "incident":
+        return run_incident_command(args)
     if args.command == "journal":
         return run_journal_command(args)
     if args.command == "health":

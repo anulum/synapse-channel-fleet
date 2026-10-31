@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — incident timeline command
+"""Expose the read-only incident timeline on the fleet command line."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from synapse_fleet.incident_timeline import (
+    build_incident_timeline,
+    render_timeline,
+    timeline_to_json,
+)
+
+_REFUSAL = "Incident timeline refused; check the journal and the sequence floor."
+
+
+def run_incident_command(args: argparse.Namespace) -> int:
+    """Print one incident timeline. The journal is not modified.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed ``incident timeline`` arguments.
+
+    Returns
+    -------
+    int
+        Zero when the timeline is printed. Two when the journal or the
+        sequence floor refuses the command.
+    """
+    try:
+        report = build_incident_timeline(
+            Path(args.journal),
+            task=args.task,
+            since=args.since,
+            state_dir=None if args.state_dir is None else Path(args.state_dir),
+        )
+    except (ValueError, OSError):
+        print(_REFUSAL, file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(timeline_to_json(report), indent=2, sort_keys=True, allow_nan=False))
+    else:
+        print(render_timeline(report))
+    return 0
+
+
+def add_incident_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register ``synapse-fleet incident timeline``.
+
+    Parameters
+    ----------
+    commands : argparse._SubParsersAction
+        Top-level fleet subparsers.
+    """
+    incident = commands.add_parser(
+        "incident",
+        help="read a timeline and a retry verdict from durable records",
+    )
+    actions = incident.add_subparsers(dest="incident_action", required=True)
+    timeline = actions.add_parser(
+        "timeline",
+        help="print an ordered timeline and one verdict per task",
+    )
+    timeline.add_argument("journal", help="existing event-journal database")
+    timeline.add_argument("--task", help="keep only this task id")
+    timeline.add_argument(
+        "--since",
+        type=int,
+        help="show events at this sequence and later; verdicts use every record",
+    )
+    timeline.add_argument(
+        "--state-dir",
+        help="peer-journal directory; required before a retry is called safe",
+    )
+    timeline.add_argument("--json", action="store_true", help="emit the timeline as JSON")

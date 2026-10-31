@@ -252,6 +252,19 @@ compares the oldest retained event with a six-calendar-month anniversary and
 deletes nothing. A missing journal, key, clock, or budget refuses the command.
 Segment prune remains the separate `journal prune` command above.
 
+Ask what is safe to run again, what has already happened, and which node is
+stale. The command only reads:
+
+```bash
+synapse-fleet incident timeline /var/lib/synapse/events.db --task T --json
+```
+
+Each task gets `SAFE_TO_RETRY`, `ALREADY_HAPPENED`, `UNKNOWN_INQUIRE`, or
+`STALE_NODE`, with the evidence that verdict rests on. `--since` limits the
+printed events and does not drop an earlier refusal. A retry is called safe
+only when `--state-dir` shows the peer cursor equal to its tail. Unknown is
+never reported as safe. See [Incident timeline](docs/incident-timeline.md).
+
 Rehearse the three-machine audit-equality ceremony with
 [`demos/d3/audit_equality.sh`](demos/d3/audit_equality.sh). The source hub and
 complete Fleet mirror sign the same Core RFC 6962 state with distinct deployment

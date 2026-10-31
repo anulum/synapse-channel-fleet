@@ -1,0 +1,454 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — read-only incident timeline
+"""Answer retry, staleness, and recovery questions from durable records.
+
+The command reads one event journal and, when asked, one peer-journal state
+directory. It does not mutate, retry, prune, or create keys. An unknown or
+contradictory record is ``UNKNOWN_INQUIRE`` and is never called safe.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from synapse_fleet.authority_profile import decide_authority
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.record_keeping import utc_event_time
+from synapse_fleet.record_keeping_source import iter_record_source
+from synapse_fleet.recovery_adapter import (
+    assess_deployment,
+    assess_migration,
+    assess_published_commit,
+)
+
+SAFE_TO_RETRY = "SAFE_TO_RETRY"
+ALREADY_HAPPENED = "ALREADY_HAPPENED"
+UNKNOWN_INQUIRE = "UNKNOWN_INQUIRE"
+STALE_NODE = "STALE_NODE"
+
+
+@dataclass(frozen=True)
+class TimelineEvent:
+    """One payload-free row from the event journal.
+
+    Attributes
+    ----------
+    seq : int
+        Journal sequence.
+    iso_time : str
+        UTC time of the event.
+    kind : str
+        Event kind tag.
+    hub : str
+        Peer hub named by the event, or empty when the event names none.
+    task_id : str
+        Task named by the event, or empty when the event names none.
+    """
+
+    seq: int
+    iso_time: str
+    kind: str
+    hub: str
+    task_id: str
+
+
+@dataclass(frozen=True)
+class TaskVerdict:
+    """One verdict and the evidence row it rests on.
+
+    Attributes
+    ----------
+    task_id : str
+        Task the verdict covers.
+    verdict : str
+        One of the four fixed verdict names.
+    evidence_seq : int or None
+        Sequence of the evidence event, when the journal has one.
+    evidence : str
+        What was read. This text does not include the event payload.
+    """
+
+    task_id: str
+    verdict: str
+    evidence_seq: int | None
+    evidence: str
+
+
+@dataclass(frozen=True)
+class IncidentTimeline:
+    """Ordered events and one verdict for each task."""
+
+    events: tuple[TimelineEvent, ...]
+    verdicts: tuple[TaskVerdict, ...]
+
+
+@dataclass
+class _Facts:
+    """Evidence gathered for one task. Problems block every positive verdict."""
+
+    recoveries: list[tuple[int, bool, str]] = field(default_factory=list)
+    cursors: list[tuple[int, int, int]] = field(default_factory=list)
+    authority: list[tuple[int, bool, str]] = field(default_factory=list)
+    budgets: list[tuple[int, int]] = field(default_factory=list)
+    problems: list[tuple[int, str]] = field(default_factory=list)
+
+
+def _plain(payload: dict[str, object], key: str, seq: int, facts: _Facts) -> str | None:
+    """Return a non-empty string field, or record that the field is unusable."""
+    if key not in payload:
+        return None
+    value = payload[key]
+    if isinstance(value, str) and value:
+        return value
+    facts.problems.append((seq, f"{key} is not a plain string"))
+    return None
+
+
+def _whole(payload: dict[str, object], key: str, seq: int, facts: _Facts) -> int | None:
+    """Return a nonnegative integer field, or record that the field is unusable."""
+    if key not in payload:
+        return None
+    value = payload[key]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        facts.problems.append((seq, f"{key} is not a nonnegative integer"))
+        return None
+    return value
+
+
+def _flag(payload: dict[str, object], key: str, seq: int, facts: _Facts) -> bool | None:
+    """Return a boolean field. Absence is not false, and a wrong type is a problem."""
+    if key not in payload:
+        facts.problems.append((seq, f"{key} is absent"))
+        return None
+    value = payload[key]
+    if isinstance(value, bool):
+        return value
+    facts.problems.append((seq, f"{key} is not a boolean"))
+    return None
+
+
+def _recover(payload: dict[str, object], seq: int, facts: _Facts) -> None:
+    """Ask the existing recovery adapters and keep only their observed flag."""
+    root = _plain(payload, "deployment_root", seq, facts)
+    if root is not None:
+        try:
+            assessment = assess_deployment(root)
+        except ValueError:
+            facts.problems.append((seq, "deployment evidence cannot be read"))
+        else:
+            facts.recoveries.append((seq, assessment.observed, assessment.evidence_source))
+    repository = _plain(payload, "commit_repository", seq, facts)
+    revision = _plain(payload, "commit_revision", seq, facts)
+    if repository is not None and revision is not None:
+        try:
+            assessment = assess_published_commit(repository, revision)
+        except ValueError:
+            facts.problems.append((seq, "commit evidence cannot be read"))
+        else:
+            facts.recoveries.append((seq, assessment.observed, assessment.evidence_source))
+    database = _plain(payload, "migration_database", seq, facts)
+    migration = _plain(payload, "migration_id", seq, facts)
+    if database is not None and migration is not None:
+        try:
+            assessment = assess_migration(database, migration)
+        except ValueError:
+            facts.problems.append((seq, "migration evidence cannot be read"))
+        else:
+            facts.recoveries.append((seq, assessment.observed, assessment.evidence_source))
+
+
+def _authority(payload: dict[str, object], seq: int, facts: _Facts) -> None:
+    """Compare a recorded snapshot epoch with its fence. Do not invent either."""
+    if "snapshot_epoch" not in payload and "fence_epoch" not in payload:
+        return
+    snapshot = _whole(payload, "snapshot_epoch", seq, facts)
+    fence = _whole(payload, "fence_epoch", seq, facts)
+    if snapshot is None or fence is None:
+        facts.problems.append((seq, "authority epochs are incomplete"))
+        return
+    operation = _plain(payload, "operation", seq, facts) or "claim"
+    partitioned = _flag(payload, "partitioned", seq, facts)
+    offline = _flag(payload, "offline", seq, facts)
+    if partitioned is None or offline is None:
+        return
+    try:
+        decision = decide_authority(
+            operation,
+            snapshot_epoch=snapshot,
+            fence_epoch=fence,
+            partitioned=partitioned,
+            offline=offline,
+        )
+    except ValueError:
+        facts.problems.append((seq, "authority evidence cannot be read"))
+        return
+    facts.authority.append((seq, decision.may_decide, decision.reason))
+
+
+def _cursor_pair(payload: dict[str, object], seq: int, facts: _Facts) -> None:
+    """Record a cursor and tail only when the event names both."""
+    if "cursor" not in payload and "tail" not in payload:
+        return
+    cursor = _whole(payload, "cursor", seq, facts)
+    tail = _whole(payload, "tail", seq, facts)
+    if cursor is None or tail is None:
+        facts.problems.append((seq, "cursor and tail are incomplete"))
+        return
+    facts.cursors.append((seq, cursor, tail))
+
+
+def _budget(payload: dict[str, object], seq: int, facts: _Facts) -> None:
+    """Record a budget remainder. Absence is not treated as exhaustion."""
+    if "budget_remaining" not in payload:
+        return
+    remaining = _whole(payload, "budget_remaining", seq, facts)
+    if remaining is None:
+        return
+    facts.budgets.append((seq, remaining))
+
+
+def _peer_cursor(state_dir: Path, hub: str, facts: _Facts) -> None:
+    """Read one peer journal. A cursor behind the tail is stale evidence."""
+    try:
+        report = PeerJournal(state_dir).inspect(hub)
+    except (JournalIntegrityError, OSError, ValueError):
+        facts.problems.append((0, f"peer journal for {hub} cannot be read"))
+        return
+    if report.cursor is None or report.tail is None:
+        facts.problems.append((0, f"peer journal for {hub} has no cursor and tail"))
+        return
+    if report.cursor == 0 and report.tail == 0 and not report.event_count:
+        facts.problems.append((0, f"peer journal for {hub} is not initialised"))
+        return
+    facts.cursors.append((0, report.cursor, report.tail))
+
+
+def _load(path: Path, task: str | None) -> list[TimelineEvent]:
+    """Read the journal once. Payload bodies are not copied into the rows."""
+    source = iter_record_source(path)
+    rows: list[TimelineEvent] = []
+    try:
+        for item in source:
+            event = item.event
+            payload = event.payload
+            task_id = payload.get("task_id")
+            named = task_id if isinstance(task_id, str) else ""
+            if task is not None and named != task:
+                continue
+            hub = payload.get("hub")
+            rows.append(
+                TimelineEvent(
+                    event.seq,
+                    utc_event_time(event.ts).isoformat(),
+                    event.kind,
+                    hub if isinstance(hub, str) else "",
+                    named,
+                )
+            )
+    finally:
+        source.close()
+    return rows
+
+
+def _facts_for(
+    path: Path,
+    events: list[TimelineEvent],
+    task_id: str,
+    state_dir: Path | None,
+) -> _Facts:
+    """Re-read one task's evidence fields. The rendered row still has no payload."""
+    facts = _Facts()
+    wanted = {event.seq for event in events if event.task_id == task_id}
+    source = iter_record_source(path)
+    hubs: set[str] = set()
+    try:
+        for item in source:
+            event = item.event
+            if event.seq not in wanted:
+                continue
+            payload = event.payload
+            _recover(payload, event.seq, facts)
+            _authority(payload, event.seq, facts)
+            _cursor_pair(payload, event.seq, facts)
+            _budget(payload, event.seq, facts)
+            hub = payload.get("hub")
+            if isinstance(hub, str) and hub:
+                hubs.add(hub)
+    finally:
+        source.close()
+    if state_dir is not None:
+        for hub in sorted(hubs):
+            _peer_cursor(state_dir, hub, facts)
+    return facts
+
+
+def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
+    """Apply the fixed order. Unknown never falls through to safe."""
+    if facts.problems:
+        seq, text = facts.problems[0]
+        return TaskVerdict(task_id, UNKNOWN_INQUIRE, seq or None, text)
+    observed = {item[1] for item in facts.recoveries}
+    if len(observed) > 1:
+        return TaskVerdict(
+            task_id,
+            UNKNOWN_INQUIRE,
+            facts.recoveries[0][0],
+            "recovery assessments disagree",
+        )
+    if observed == {True}:
+        seq, _flag, source = facts.recoveries[-1]
+        return TaskVerdict(task_id, ALREADY_HAPPENED, seq, f"recovery observed {source}")
+    behind = [item for item in facts.cursors if item[1] < item[2]]
+    ahead = [item for item in facts.cursors if item[1] > item[2]]
+    if ahead:
+        seq, cursor, tail = ahead[0]
+        return TaskVerdict(
+            task_id,
+            UNKNOWN_INQUIRE,
+            seq or None,
+            f"cursor {cursor} is ahead of tail {tail}",
+        )
+    if behind:
+        seq, cursor, tail = behind[0]
+        return TaskVerdict(
+            task_id,
+            STALE_NODE,
+            seq or None,
+            f"cursor {cursor} is behind tail {tail}",
+        )
+    refused = [item for item in facts.authority if not item[1]]
+    exhausted = [item for item in facts.budgets if item[1] == 0]
+    peer_fresh = [item for item in facts.cursors if item[0] == 0 and item[1] == item[2]]
+    allowed = [item for item in facts.authority if item[1]]
+    not_observed = observed == {False} and bool(facts.recoveries)
+    if not_observed and allowed and not refused and not exhausted:
+        if peer_fresh:
+            seq = facts.recoveries[-1][0]
+            return TaskVerdict(
+                task_id,
+                SAFE_TO_RETRY,
+                seq,
+                "recovery was not observed; authority may decide; cursor equals tail",
+            )
+        return TaskVerdict(
+            task_id,
+            UNKNOWN_INQUIRE,
+            facts.recoveries[-1][0],
+            "peer freshness not checked",
+        )
+    if refused:
+        seq, _allowed, reason = refused[0]
+        return TaskVerdict(task_id, UNKNOWN_INQUIRE, seq, f"authority refused: {reason}")
+    if exhausted:
+        return TaskVerdict(task_id, UNKNOWN_INQUIRE, exhausted[0][0], "budget remaining is 0")
+    if not facts.recoveries:
+        return TaskVerdict(task_id, UNKNOWN_INQUIRE, None, "no recovery assessment for this task")
+    return TaskVerdict(task_id, UNKNOWN_INQUIRE, None, "evidence does not support a retry")
+
+
+def build_incident_timeline(
+    journal: Path,
+    *,
+    task: str | None = None,
+    since: int | None = None,
+    state_dir: Path | None = None,
+) -> IncidentTimeline:
+    """Build one timeline and the verdict for every selected task.
+
+    Parameters
+    ----------
+    journal : pathlib.Path
+        Existing event-journal database.
+    task : str or None, optional
+        Keep only events whose ``task_id`` equals this value.
+    since : int or None, optional
+        Inclusive sequence floor for the rendered events. Verdicts still use
+        every record of each task that remains visible.
+    state_dir : pathlib.Path or None, optional
+        Peer-journal state directory. A retry is called safe only when this
+        directory shows a peer cursor equal to its tail.
+
+    Returns
+    -------
+    IncidentTimeline
+        Payload-free rows and one verdict per task.
+
+    Raises
+    ------
+    ValueError
+        The sequence floor is not a nonnegative integer, or the journal cannot
+        be read.
+    """
+    if since is not None and (isinstance(since, bool) or not isinstance(since, int) or since < 0):
+        raise ValueError("since must be a nonnegative integer")
+    if task is not None and not task:
+        raise ValueError("task must be a non-empty string")
+    if not journal.is_file():
+        raise ValueError("existing event journal is required")
+    rows = _load(journal, task)
+    events = tuple(row for row in rows if since is None or row.seq >= since)
+    task_ids = sorted({event.task_id for event in events})
+    verdicts: tuple[TaskVerdict, ...]
+    if not task_ids:
+        label = task or ""
+        verdicts = (TaskVerdict(label, UNKNOWN_INQUIRE, None, "no events for this selection"),)
+        return IncidentTimeline(events, verdicts)
+    verdicts = tuple(
+        _decide(task_id, _facts_for(journal, rows, task_id, state_dir)) for task_id in task_ids
+    )
+    return IncidentTimeline(events, verdicts)
+
+
+def timeline_to_json(report: IncidentTimeline) -> dict[str, object]:
+    """Return the timeline as plain JSON-ready values."""
+    return {
+        "events": [
+            {
+                "seq": event.seq,
+                "iso_time": event.iso_time,
+                "kind": event.kind,
+                "hub": event.hub,
+                "task_id": event.task_id,
+            }
+            for event in report.events
+        ],
+        "verdicts": [
+            {
+                "task_id": verdict.task_id,
+                "verdict": verdict.verdict,
+                "evidence_seq": verdict.evidence_seq,
+                "evidence": verdict.evidence,
+            }
+            for verdict in report.verdicts
+        ],
+    }
+
+
+def render_timeline(report: IncidentTimeline) -> str:
+    """Render the timeline and its verdicts without event payloads."""
+    lines = ["Incident timeline"]
+    if not report.events:
+        lines.append("Events: none")
+    for event in report.events:
+        hub = event.hub or "-"
+        task = event.task_id or "-"
+        lines.append(f"{event.seq} {event.iso_time} {event.kind} hub={hub} task={task}")
+    lines.append("Verdicts")
+    for verdict in iter_verdicts(report):
+        seq = "-" if verdict.evidence_seq is None else str(verdict.evidence_seq)
+        lines.append(f"{verdict.task_id or '-'} {verdict.verdict} evidence_seq={seq}")
+        lines.append(f"  {verdict.evidence}")
+    return "\n".join(lines)
+
+
+def iter_verdicts(report: IncidentTimeline) -> Iterator[TaskVerdict]:
+    """Yield verdicts in task order."""
+    yield from report.verdicts

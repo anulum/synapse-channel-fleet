@@ -14,6 +14,7 @@ import argparse
 from synapse_fleet.claim_forward_cli import configure_forward_parser
 from synapse_fleet.doctor import DEFAULT_CLOCK_SKEW_WARN_SECONDS, DEFAULT_STATUS_AGE_WARN_SECONDS
 from synapse_fleet.forward_backlog import DEFAULT_FORWARD_BACKLOG_WARN_SECONDS
+from synapse_fleet.incident_cli import add_incident_parser
 from synapse_fleet.journal_cli import configure_journal_parser
 from synapse_fleet.maintenance_cli import configure_maintenance_parser
 from synapse_fleet.otel_cli import configure_otel_parser
@@ -263,4 +264,5 @@ def build_parser() -> argparse.ArgumentParser:
         help="verify, export, observe retention, checkpoint, prune, or repair",
     )
     configure_journal_parser(journal)
+    add_incident_parser(commands)
     return parser

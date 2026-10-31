@@ -1,0 +1,37 @@
+# Incident timeline
+
+`synapse-fleet incident timeline` answers a recovery question from durable
+records. It does not retry a task, prune a journal, or create a key.
+
+```bash
+synapse-fleet incident timeline /var/lib/synapse/events.db \
+  --task T --since 1 --state-dir /var/lib/synapse-fleet/hubA --json
+```
+
+`JOURNAL` is an existing event-journal database. `--since` shows events at
+that sequence and later. The verdict still uses every record of each task that
+remains visible, so an earlier refusal is not dropped. `--state-dir` reads the
+peer journal. A retry is called safe only when that live cursor equals its
+tail. Payload bodies are not printed. A missing `partitioned` or `offline`
+field is not treated as connected.
+
+## Verdicts
+
+Each task gets one verdict, in this order:
+
+1. `UNKNOWN_INQUIRE` when the evidence is missing, incomplete, or contradictory.
+2. `ALREADY_HAPPENED` when a recovery assessment already observed the mutation.
+3. `STALE_NODE` when a cursor is behind its durable tail.
+4. `SAFE_TO_RETRY` only when recovery did not observe the mutation, authority
+   may decide, `--state-dir` shows a peer cursor equal to its tail, and the
+   budget remainder is not zero. Without that live cursor the verdict is
+   `UNKNOWN_INQUIRE` and the evidence is `peer freshness not checked`.
+
+An unknown outcome is never called safe. A cursor ahead of its tail is
+`UNKNOWN_INQUIRE`, not a reason to retry.
+
+The event may name `deployment_root`, `commit_repository` with
+`commit_revision`, or `migration_database` with `migration_id`. Those fields
+are read by the existing recovery assessments. `snapshot_epoch` and
+`fence_epoch` are read by the existing authority decision. `budget_remaining`
+of zero blocks a retry. Absent fields stay unknown.
