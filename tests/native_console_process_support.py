@@ -14,7 +14,7 @@ import errno
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -140,7 +140,7 @@ class NativeProcesses:
                 if ticks <= 0:
                     raise OSError(errno.EINVAL, "console process birth is invalid")
                 birth = datetime.fromtimestamp(
-                    (ticks - 116444736000000000) / 10_000_000, timezone.utc
+                    (ticks - 116444736000000000) / 10_000_000, UTC
                 ).isoformat()
                 rows.append(
                     {"pid": pid, "parent": parents[pid], "birth": birth, "birth_ticks": ticks}

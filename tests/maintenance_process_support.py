@@ -74,7 +74,7 @@ async def owned_worker() -> AsyncIterator[asyncio.subprocess.Process]:
             await child.stdin.drain()
             try:
                 await asyncio.wait_for(child.communicate(), timeout=5)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if os.name == "nt":
                     result = subprocess.run(
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],

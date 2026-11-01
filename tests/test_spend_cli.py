@@ -9,7 +9,7 @@
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -50,7 +50,7 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
     spend = SpendLedger(ledger_path, owner_hub_id=hub_id)
     spend.configure(
         pool(owner_hub_id=hub_id, grantees=[{"hub": FOLLOWER, "project": "PROJ"}]),
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     revocations = tmp_path / "revocations"
     revocations.mkdir(mode=0o700)

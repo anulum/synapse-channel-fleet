@@ -14,7 +14,7 @@ import contextlib
 import json
 import socket
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +42,7 @@ OPERATOR_KEYS = {"operator-1": public_key_b64(OPERATOR_KEY)}
 
 def pool(**overrides: Any) -> dict[str, Any]:
     """A USD pool granted to ``FOLLOWER`` for project PROJ, with a current window."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     document: dict[str, Any] = {
         "pool_id": "pool-a",
         "owner_hub_id": OWNER,
@@ -91,7 +91,7 @@ def ledger(tmp_path: Path, owner: str = OWNER) -> SpendLedger:
     home = tmp_path / "owner-spend"
     home.mkdir(mode=0o700)
     spend = SpendLedger(home / "ledger.sqlite3", owner_hub_id=owner)
-    spend.configure(pool(owner_hub_id=owner), now=datetime.now(timezone.utc))
+    spend.configure(pool(owner_hub_id=owner), now=datetime.now(UTC))
     return spend
 
 

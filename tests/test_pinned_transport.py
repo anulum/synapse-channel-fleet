@@ -289,7 +289,7 @@ async def test_default_context_refuses_the_pinned_server(pinned_cert: tuple[Path
 @pytest.fixture()
 def ca_signed_certificates(tmp_path: Path) -> tuple[tuple[Path, Path], ...]:
     """Issue three distinct server leaves under one CA, including an expired leaf."""
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     issuer_key = ec.generate_private_key(ec.SECP256R1())
     issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fleet-test-issuer")])
     certificates = []
@@ -386,7 +386,7 @@ async def test_ca_signed_leaf_pin_prober_reads_actual_expiry(
     try:
         expires = await probe("127.0.0.1", port)
         assert expires is not None
-        assert expires > datetime.datetime.now(datetime.timezone.utc).timestamp()
+        assert expires > datetime.datetime.now(datetime.UTC).timestamp()
     finally:
         server.close()
         await server.wait_closed()

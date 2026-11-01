@@ -37,7 +37,7 @@ import asyncio
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
@@ -71,7 +71,7 @@ def spend_connector(connector: PinnedConnector) -> Connector:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class SpendOwnerUnavailable(RuntimeError):

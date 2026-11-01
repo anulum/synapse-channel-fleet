@@ -12,7 +12,7 @@ from __future__ import annotations
 import ipaddress
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
@@ -67,7 +67,7 @@ def _certificate(
     validity_days: int = 1,
 ) -> x509.Certificate:
     """Issue a bounded client or server certificate under the test authority."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     builder = (
         x509.CertificateBuilder()
         .subject_name(_name(common_name))
@@ -98,7 +98,7 @@ def _self_signed_server_certificate(
     validity_days: int = 1,
 ) -> x509.Certificate:
     """Return the exact self-signed leaf used by Fleet's pin-as-anchor transport."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     name = _name("localhost")
     return (
         x509.CertificateBuilder()
@@ -180,7 +180,7 @@ def write_multihub_test_material(
     ensure_owner_directory(root, label="owned multihub fixture")
 
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ca_name = _name(f"{hub_id}-test-ca")
     ca_certificate = (
         x509.CertificateBuilder()

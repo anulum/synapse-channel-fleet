@@ -87,7 +87,7 @@ class LiveDiagnostic:
         expired = False
         try:
             stdout, stderr = await asyncio.wait_for(child.communicate(), timeout=12)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             expired = True
             if child.returncode is None:
                 if os.name == "nt":

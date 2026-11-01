@@ -9,12 +9,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from synapse_channel.core.entitlement_advert import build_advert
 
-AS_OF = datetime(2026, 9, 19, 12, tzinfo=timezone.utc)
+AS_OF = datetime(2026, 9, 19, 12, tzinfo=UTC)
 """Evaluation time of every advertisement built here."""
 
 _COMMON = {

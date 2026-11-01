@@ -12,11 +12,10 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final, cast
-
-import tomllib
 
 LICENCE_ID: Final = "LicenseRef-SYNAPSE-Enterprise"
 FORBIDDEN_WORKFLOW_PATTERNS: Final = (

@@ -94,7 +94,7 @@ async def run_daemon(
         """Wake an idle daemon on stop without cancelling its in-flight writer task."""
         try:
             await asyncio.wait_for(requested.wait(), timeout=delay)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
     with _stop_signals(request_stop):

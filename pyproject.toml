@@ -76,12 +76,13 @@ synapse_fleet = ["core_compatibility.json", "core_compatibility.json.license", "
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "D"]
-ignore = ["D203", "D212"]
+# UP042 rewrites str+Enum classes to StrEnum and changes str() and format().
+ignore = ["D203", "D212", "UP042"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"

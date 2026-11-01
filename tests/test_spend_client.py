@@ -10,7 +10,7 @@
 import asyncio
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -218,7 +218,7 @@ async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_pa
     assert fresh.usable and replayed.admitted and not replayed.usable
     assert replayed.response == fresh.response
     assert short.admitted and not short.usable  # within the clock-skew margin
-    assert spend.status("pool-a", now=datetime.now(timezone.utc))["outstanding"] == "40"
+    assert spend.status("pool-a", now=datetime.now(UTC))["outstanding"] == "40"
     with pytest.raises(ValueError, match="non-negative"):
         ResilientSpendClient(uri="ws://x", local_id="fleet-a", max_clock_skew_seconds=-1)
 

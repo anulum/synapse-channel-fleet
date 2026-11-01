@@ -25,7 +25,7 @@ import shutil
 import signal
 import subprocess  # nosec B404
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -68,9 +68,7 @@ def _ledger(tmp_path: Path, owner: str = OWNER, **pool_overrides: Any) -> Path:
         ],
     }
     document.update(pool_overrides)
-    SpendLedger(path, owner_hub_id=owner).configure(
-        pool(**document), now=datetime.now(timezone.utc)
-    )
+    SpendLedger(path, owner_hub_id=owner).configure(pool(**document), now=datetime.now(UTC))
     return path
 
 
@@ -474,7 +472,7 @@ def test_the_requester_sends_no_clock(tmp_path: Path) -> None:
     assert not any("time" in name or name.endswith("_at") for name in reservation())
     ledger_path = _ledger(tmp_path)
     owner = SpendLedger(ledger_path, owner_hub_id=OWNER)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grant = owner.reserve("fleet-a", reservation(wall_seconds=60), now=now)
     expires = datetime.fromisoformat(str(grant["expires_at"]))
     assert abs((expires - now).total_seconds() - 60) < 1
