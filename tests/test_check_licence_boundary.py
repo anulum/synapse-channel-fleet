@@ -54,8 +54,8 @@ def test_live_repository_retains_the_private_distribution_boundary() -> None:
 
 
 def test_runtime_uses_the_native_toml_backend() -> None:
-    expected = "tomllib" if sys.version_info >= (3, 11) else "tomli"
-    assert TOOL.tomllib.__name__ == expected
+    """Python 3.11 and newer parse the licence metadata with the standard library."""
+    assert TOOL.tomllib.__name__ == "tomllib"
 
 
 def test_boundary_rejects_public_metadata(tmp_path: Path) -> None:

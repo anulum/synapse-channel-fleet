@@ -131,17 +131,17 @@ def test_malformed_snapshots_are_refused(tmp_path: Path, content: str) -> None:
 
 def test_complete_profiles_merge_through_api_and_workflow_cli(tmp_path: Path) -> None:
     """Require exactly one successful observation per advertised interpreter."""
-    for version in ("3.10", "3.12"):
+    for version in ("3.11", "3.12"):
         directory = tmp_path / version
         directory.mkdir()
         (directory / "timings.json").write_text(
             json.dumps({"format": 1, "interpreters": {version: {"tests/test_a.py": 2}}})
         )
     output = tmp_path / "api.json"
-    merge_snapshots(tmp_path, ["3.10", "3.12"], output)
-    assert set(load_snapshot(output)[1]) == {"3.10", "3.12"}
+    merge_snapshots(tmp_path, ["3.11", "3.12"], output)
+    assert set(load_snapshot(output)[1]) == {"3.11", "3.12"}
     with pytest.raises(FileExistsError):
-        merge_snapshots(tmp_path, ["3.10", "3.12"], output)
+        merge_snapshots(tmp_path, ["3.11", "3.12"], output)
     command = [
         sys.executable,
         "-m",
@@ -150,7 +150,7 @@ def test_complete_profiles_merge_through_api_and_workflow_cli(tmp_path: Path) ->
         "--root",
         str(tmp_path),
         "--python",
-        "3.10",
+        "3.11",
         "3.12",
         "--output",
         str(tmp_path / "cli.json"),

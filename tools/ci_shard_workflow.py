@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-PYTHONS = ["3.10", "3.11", "3.12", "3.13"]
+PYTHONS = ["3.11", "3.12", "3.13"]
 TOOL_TESTS = [
     "build_provenance_input",
     "check_action_pins",
@@ -200,6 +200,6 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         history,
         "Merge all qualified interpreter observations",
         "python -m tools.ci_shard_schedule merge --root timing-profiles "
-        "--python 3.10 3.11 3.12 3.13 --output timings.json",
+        "--python " + " ".join(PYTHONS) + " --output timings.json",
     )
     _artifact(history, "upload", "fleet-shard-timings", "timings.json")

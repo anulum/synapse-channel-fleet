@@ -10,22 +10,13 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Final, Protocol, cast
+from typing import Final, cast
 
-
-class _TomlBackend(Protocol):
-    def loads(self, source: str, /) -> dict[str, object]: ...
-
-
-try:
-    tomllib = cast(_TomlBackend, importlib.import_module("tomllib"))
-except ModuleNotFoundError:  # pragma: no cover - version-specific fallback
-    tomllib = cast(_TomlBackend, importlib.import_module("tomli"))
+import tomllib
 
 LICENCE_ID: Final = "LicenseRef-SYNAPSE-Enterprise"
 FORBIDDEN_WORKFLOW_PATTERNS: Final = (

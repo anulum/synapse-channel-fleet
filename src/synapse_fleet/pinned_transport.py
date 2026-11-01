@@ -194,8 +194,8 @@ def _connector_for_context(context: ssl.SSLContext) -> Connector:
                 try:
                     await connection.close()
                 finally:
-                    # Peer EOF may finish WebSocket shutdown before Python 3.10
-                    # marks its SSL transport closed. Close our owned transport
+                    # Peer EOF may finish WebSocket shutdown before the SSL
+                    # transport is marked closed. Close our owned transport
                     # explicitly while the event loop is still running.
                     connection.transport.close()
 

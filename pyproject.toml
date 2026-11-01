@@ -15,7 +15,7 @@ name = "synapse-channel-fleet"
 version = "0.8.2"
 description = "Multi-machine fleet fabric for SYNAPSE CHANNEL: durable hub-to-hub sync daemon, fleet operations tooling (commercial tier)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "LicenseRef-SYNAPSE-Enterprise"
 license-files = ["LICENSE", "LICENSES/*.txt"]
 authors = [
@@ -26,6 +26,9 @@ classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
   "cryptography>=50.0.0",
@@ -88,6 +91,7 @@ convention = "numpy"
 
 [tool.mypy]
 strict = true
+python_version = "3.11"
 files = ["src"]
 
 [tool.pytest.ini_options]

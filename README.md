@@ -155,7 +155,7 @@ wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
 SLSA provenance input. It cannot publish packages or create a release. See
 [CI and private supply-chain contract](docs/ci-supply-chain.md).
 
-The Python 3.10–3.13 package suite uses two complete module shards per
+The Python 3.11–3.13 package suite uses two complete module shards per
 interpreter, with at most eight package workers. Every worker discovers the
 current suite. One shared timing snapshot balances modules; absent observations
 fall back to current test counts. The existing `quality (3.xx)` checks require

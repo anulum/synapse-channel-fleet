@@ -25,6 +25,14 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Python 3.11 is the minimum supported runtime. Python 3.10 is no longer
+  supported. The package matrix and the timing aggregate are 3.11, 3.12 and
+  3.13. MyPy uses language version 3.11. Ruff keeps its existing `py310`
+  syntax target so this floor does not rewrite unrelated style findings.
+  The licence checker reads TOML with the standard library. An existing
+  3.11 or newer environment needs no other migration. A 3.10 environment
+  has to move to Python 3.11 or newer before installing this change.
+
 - Fleet now requires exactly `synapse-channel==0.99.40`, the release that
   ships result verification and outcome contracts. The compatibility manifest
   pins Core hub wire version 7 (Core added the record-only

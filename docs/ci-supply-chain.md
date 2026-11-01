@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.10–3.13 package suite with a temporary 93% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.11–3.13 package suite with a temporary 93% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.40 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
@@ -40,7 +40,7 @@ requires 100% coverage.
 
 ## Complete package shards
 
-The package matrix contains Python 3.10–3.13 and two whole-module shards for
+The package matrix contains Python 3.11–3.13 and two whole-module shards for
 each interpreter, with at most eight package workers. All workers perform
 current pytest discovery. Historical module timings affect placement only;
 new modules fall back to their current test count, and removed tests cannot
@@ -88,7 +88,7 @@ Package coverage includes that genuine container measurement.
 Killed-writer tests also drain and close their parent-owned process pipes.
 Pinned WebSocket sessions explicitly close their owned TLS transport after the
 WebSocket closes, including peer EOF, body failure and cancellation. This also
-handles Python 3.10 transport finalizers that can otherwise report a resource
+handles transport finalizers that can otherwise report a resource
 warning after peer shutdown. Real TLS tests exercise both file and snapshot
 connectors. Strict MyPy covers the proxy, journal durability, forward backlog
 and pinned transport lifecycle acceptance files.
@@ -154,12 +154,12 @@ package metadata cannot initiate an unreviewed resolution.
 - `requirements-tools.txt` extends the current product environment with the
   SBOM, audit, and REUSE tools.
 
-Regenerate a lock from the repository root with a Python 3.10-compatible
+Regenerate a lock from the repository root with a Python 3.11
 universal resolution:
 
 ```bash
 uv pip compile \
-  --python-version 3.10 \
+  --python-version 3.11 \
   --universal \
   --generate-hashes \
   --no-header \
