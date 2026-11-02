@@ -232,11 +232,16 @@ def isolated_environment(home: Path | None) -> dict[str, str]:
 
     A spawned hub or client otherwise reads the developer's own files, such as
     ``~/synapse/identity-pins.json``; a hosted runner has none, so a test would
-    pass there and fail locally. ``None`` keeps the inherited environment.
+    pass there and fail locally. Every inherited ``SYN_*`` and ``SYNAPSE_*``
+    variable is dropped as well: Core reads its coordination home, client token
+    and ambient seat identity from them, and none of the developer's may reach a
+    test hub or client. ``None`` keeps the inherited environment.
     """
     environment = os.environ.copy()
     if home is None:
         return environment
+    for variable in [name for name in environment if name.startswith(("SYN_", "SYNAPSE_"))]:
+        del environment[variable]
     for variable, relative in (
         ("HOME", "."),
         ("XDG_CONFIG_HOME", ".config"),
