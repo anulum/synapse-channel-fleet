@@ -12,6 +12,14 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Security
+
+- The optional `dev` extra now requires `opentelemetry-sdk` and
+  `opentelemetry-exporter-otlp-proto-http` at 1.45.1 or newer. SDK
+  1.43.0 depends on `opentelemetry-api` 1.43.0, which is inside
+  GHSA-xcq7-p3pf-p88h (affected through 1.45.0, fixed in 1.45.1). The
+  hashed test lock already installs 1.45.2 and is unchanged.
+
 ### Added
 
 - `synapse-fleet incident timeline` reads one existing event journal and
