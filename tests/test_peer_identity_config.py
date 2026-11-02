@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — loading the follower's identity key (F06-PROXY-FOLLOWER-IDENTITY)
+# SYNAPSE Fleet — loading the follower's identity key
 """The configured key signs frames a hub verifies; an unusable key fails closed."""
 
 import time

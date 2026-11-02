@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — owners advertise on real hubs, Fleet mirrors and ranks (F03 option A)
+# SYNAPSE Fleet — owners advertise on real hubs, Fleet mirrors and ranks
 """Real hubs journal signed owners' advertisements; the packaged CLI ranks the mirror.
 
 Two in-process Core hubs require identity binding and grant their owner the

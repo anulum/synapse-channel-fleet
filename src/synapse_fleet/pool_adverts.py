@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — advisory pool planning from mirrored advertisements (F03 option A)
+# SYNAPSE Fleet — advisory pool planning from mirrored advertisements
 """Fold hub owners' redacted pool advertisements into advisory, ranked options.
 
 A hub owner may advertise one pool of its private entitlement ledger under an

@@ -59,7 +59,7 @@ persisted status, and 2 for invalid configuration, including a negative or
 non-finite age limit. Existing status JSON validation and peer trust checks
 remain mandatory.
 
-## Shared-pool reservations (F02, not yet enforced)
+## Shared-pool reservations (not yet enforced)
 
 `synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
 DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.43 hub started

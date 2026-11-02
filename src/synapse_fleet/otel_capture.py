@@ -7,7 +7,7 @@
 # SYNAPSE Fleet — strict OTLP capture to Core projection reconstruction
 """Reconstruct Core's exact SDK-independent projection from raw OTLP bytes.
 
-The production exporter is intentionally one-way, but an offline D3 verifier
+The production exporter is intentionally one-way, but an offline cross-hub verifier
 must prove more than ids and counts. This adapter decodes every projection
 field preserved by OTLP—span attributes, links, status, names, timing, and
 contexts—back into Core's public record contract. Resource-only SDK metadata
@@ -66,7 +66,7 @@ def decode_captured_projection(
     -------
     CapturedOtelProjection
         Reconstructed public projection plus global identity and federation
-        indexes used by the D3 verifier.
+        indexes used by the cross-hub verifier.
 
     Raises
     ------

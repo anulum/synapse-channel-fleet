@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — a peer hub's cross-hub forward backlog, read from Core /health
-"""Read how many forwarded chats a peer hub still waits to deliver (F06-BACKLOG-VIEW).
+"""Read how many forwarded chats a peer hub still waits to deliver.
 
 Core 0.99.30 and later report the backlog of a hub's durable forward outbox on
 its ``/health`` endpoint. ``message_forward`` maps each peer hub with unanswered

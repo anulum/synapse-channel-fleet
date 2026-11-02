@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Any
 
-SCHEMA_VERSION = "synapse-fleet.core-compatibility.v2"
+SCHEMA_VERSION = "synapse-fleet.core-compatibility.v3"
 _SEMVER = re.compile(r"\d+\.\d+\.\d+")
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9-]*")
 _MODULE = re.compile(r"synapse_channel(?:\.[A-Za-z_][A-Za-z0-9_]*)+")

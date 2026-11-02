@@ -173,7 +173,7 @@ def test_decode_detects_body_tampering_and_exact_envelope(tmp_path: Path) -> Non
 
 
 def test_decoder_preserves_legacy_sensitive_receipt_semantics(tmp_path: Path) -> None:
-    """Keep schema-one receipts verifiable as pre-RC04 diagnostic exports."""
+    """Keep schema-one receipts verifiable as pre-schema-two diagnostic exports."""
     legacy = replace(
         sample_receipt(tmp_path / "legacy"),
         schema_version=1,

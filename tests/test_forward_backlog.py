@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — forward-backlog health documents and the health probe
-"""F06-BACKLOG-VIEW: parse Core's ``message_forward`` health field and probe ``/health``.
+"""Parse Core's ``message_forward`` health field and probe ``/health``.
 
 The probe tests run real loopback HTTP and HTTPS servers. They answer as a hub
 would, or as a broken or hostile endpoint would, so each failure path is

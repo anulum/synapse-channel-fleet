@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — C3 NAT/proxy deployment validation
-"""C3: the sync daemon pulls a hub through a TLS-terminating reverse proxy.
+"""The sync daemon pulls a hub through a TLS-terminating reverse proxy.
 
 The production NAT/proxy deployment terminates ``wss://`` at a reverse proxy
 (Caddy in the runbook) that presents a pinned certificate and forwards
@@ -300,7 +300,7 @@ async def test_an_identity_bound_hub_behind_the_proxy_admits_only_a_signing_foll
     serving grant for ``fleet-a`` names the follower's identity key (Core 0.99.34).
     An unsigned follower is refused at registration; a follower signing with that
     key is admitted and drains the journal; one signing with another key enrolled
-    for the same id is admitted but served nothing (F06).
+    for the same id is admitted but served nothing.
     """
     proxy_cert, proxy_key = _make_cert(tmp_path, "edge-proxy")
     trust = tmp_path / "identity-trust.json"

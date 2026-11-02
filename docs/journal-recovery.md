@@ -392,7 +392,7 @@ Core hub database; its optional `--db-key-file` supports the encrypted event
 store. `journal audit-equality` then reads only the two receipts and two public
 keys. It requires distinct deployment keys, valid signatures, and equal root,
 tree size, and sequence bounds. See
-[D3 signed audit equality](d3-demo-evidence.md) for the complete transfer
+[Cross-hub signed audit equality](cross-hub-demo-evidence.md) for the complete transfer
 ceremony and its evidence boundary.
 
 The report uses four statuses:

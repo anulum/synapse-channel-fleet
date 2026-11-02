@@ -12,7 +12,7 @@ include .github/workflows/*.yml
 # Version-bound public operating contracts for the Windows/Linux backend.
 include docs/ci-supply-chain.md
 include docs/claim-forwarding.md
-include docs/d3-otel-federated-trace.md
+include docs/cross-hub-otel-federated-trace.md
 include docs/fleet-configuration.md
 include docs/journal-recovery.md
 include docs/journal-retention.md

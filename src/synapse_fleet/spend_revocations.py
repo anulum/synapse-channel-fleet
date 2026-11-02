@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — the pool-owner revocations this follower has accepted (F02 phase 4)
+# SYNAPSE Fleet — the pool-owner revocations this follower has accepted
 """Keep verified owner revocations so no grant of a fenced epoch starts new work.
 
 When a pool owner fails, its operator signs a revocation of the owner's epoch

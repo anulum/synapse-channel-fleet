@@ -197,7 +197,7 @@ async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_prox
 async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_grant(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Review R3: the CLI reads the revocation store when it classifies, not before the request."""
+    """The CLI reads the revocation store when it classifies, not before the request."""
     from spend_owner_support import lossy_proxy
 
     spend = ledger(tmp_path)

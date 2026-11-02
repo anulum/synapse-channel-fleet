@@ -249,7 +249,7 @@ def _run_export(
 
 
 def _run_verify(args: argparse.Namespace) -> int:
-    """Verify one receipt and optional D3 expectations offline."""
+    """Verify one receipt and optional cross-hub expectations offline."""
     try:
         receipt = read_export_receipt(args.receipt)
         expected = args.expect_hub

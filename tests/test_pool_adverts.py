@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — folding and ranking mirrored pool advertisements (F03 option A)
+# SYNAPSE Fleet — folding and ranking mirrored pool advertisements
 """The fold keeps the latest valid advertisement, refuses conflicts and ranks with reasons."""
 
 import json

@@ -227,7 +227,7 @@ def test_deployment_assets_have_a_deterministic_wheel_install_path():
     assert ".venv/.../deploy/" not in runbook
 
 
-def test_d3_assets_have_a_complete_deterministic_wheel_install_path():
+def test_cross_hub_assets_have_a_complete_deterministic_wheel_install_path():
     metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     expected = {
         "audit_equality.sh",
@@ -247,11 +247,11 @@ def test_d3_assets_have_a_complete_deterministic_wheel_install_path():
     }
     source_assets = {
         path.name
-        for path in (ROOT / "demos" / "d3").iterdir()
+        for path in (ROOT / "demos" / "cross-hub").iterdir()
         if path.is_file() and path.suffix in {".py", ".sh"}
     }
 
     assert source_assets == expected
-    assert '"share/synapse-fleet/demos/d3"' in metadata
-    assert '"demos/d3/*.sh"' in metadata
-    assert '"demos/d3/*.py"' in metadata
+    assert '"share/synapse-fleet/demos/cross-hub"' in metadata
+    assert '"demos/cross-hub/*.sh"' in metadata
+    assert '"demos/cross-hub/*.py"' in metadata

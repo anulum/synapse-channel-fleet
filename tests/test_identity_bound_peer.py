@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — syncing from a Core 0.99.31 hub that requires provisioned identity
-"""F06-IDENTITY-GATE: a hub that binds identity still serves its granted Fleet peer.
+"""A hub that binds identity still serves its granted Fleet peer.
 
 Core 0.99.31 makes an off-loopback hub require provisioned identity. Fleet's
 follower registers under its serving-grant id without an identity signature; the
@@ -201,7 +201,7 @@ def test_fleet_syncs_a_multi_seat_identity_bound_hub_over_mutual_tls(tmp_path):
 
 
 def test_fleet_syncs_with_its_config_identity_key_and_no_client_certificate(tmp_path):
-    """F06: the follower proves its id with the configured key, as behind a TLS proxy.
+    """The follower proves its id with the configured key, as behind a TLS proxy.
 
     The packaged hub requires identity binding, and its serving grant names the
     follower's identity key (Core 0.99.34). The packaged ``synapse-fleet sync run``

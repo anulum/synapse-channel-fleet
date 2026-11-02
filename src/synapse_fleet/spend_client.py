@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — reserve and settle on a pool owner hub, surviving lost answers (F02 phase 4)
+# SYNAPSE Fleet — reserve and settle on a pool owner hub, surviving lost answers
 """Ask a pool owner hub for reservations and settlements, and never guess a grant.
 
 The owner (a Core hub started with ``--spend-ledger``) is the only authority. This

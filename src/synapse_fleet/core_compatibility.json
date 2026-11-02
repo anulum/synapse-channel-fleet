@@ -60,7 +60,7 @@
       "core_version": "0.99.2",
       "fleet_commit": "015b145c537c64b03334bc090bdba5ad04299506",
       "fleet_version": "0.8.1",
-      "profile_id": "d3-audit-equality",
+      "profile_id": "cross-hub-audit-equality",
       "scenario": "signed-audit-equality",
       "wheel_sha256": "9f2cb69263b099bbcd19f4ab45d79cbe2b02ba802800bff7e449d8445c0bcc8c"
     },
@@ -68,7 +68,7 @@
       "core_version": "0.99.2",
       "fleet_commit": "dda17fcd1f28b21f49ca438389a08f0518c91d27",
       "fleet_version": "0.8.1",
-      "profile_id": "d3-dependency-unblock",
+      "profile_id": "cross-hub-dependency-unblock",
       "scenario": "cross-hub-dependency-unblock",
       "wheel_sha256": "ce088ea84785ff4454a769878aa3fd446c04cb0f20a2be9d09d18b3ebb041440"
     },
@@ -76,7 +76,7 @@
       "core_version": "0.99.2",
       "fleet_commit": "2c39a7a8a5698ecedac4775851daca50c70655b7",
       "fleet_version": "0.8.1",
-      "profile_id": "d3-partition-recovery",
+      "profile_id": "cross-hub-partition-recovery",
       "scenario": "fail-closed-partition-recovery",
       "wheel_sha256": "41199f160019696c72d7f7c27f4bb1d31e0166cd85e8596a3a6cbc093334bb3c"
     },
@@ -84,7 +84,7 @@
       "core_version": "0.99.2",
       "fleet_commit": "1a19f4fddd5bf325426ab7bb62b752fd22682f1e",
       "fleet_version": "0.8.1",
-      "profile_id": "d3-federated-otel",
+      "profile_id": "cross-hub-federated-otel",
       "scenario": "federated-opentelemetry-trace",
       "wheel_sha256": "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a"
     }
@@ -101,7 +101,7 @@
     "sdk-independent-otel-projection",
     "wire-version-negotiation"
   ],
-  "schema_version": "synapse-fleet.core-compatibility.v2",
+  "schema_version": "synapse-fleet.core-compatibility.v3",
   "test_window": {"current": "0.99.43", "n_minus_1": "0.99.5"},
   "wire_versions": {"federation_store": 1, "hub_protocol": 7}
 }

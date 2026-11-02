@@ -549,7 +549,7 @@ def _run_observed(args: argparse.Namespace) -> int:
 
 
 def _run_pools(args: argparse.Namespace) -> int:
-    """Rank advertised pools from the local mirror (F03 option A).
+    """Rank advertised pools from the local mirror (journal-only advertisements).
 
     Parameters
     ----------

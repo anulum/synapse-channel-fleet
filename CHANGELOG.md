@@ -33,6 +33,22 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Names describe what they do instead of citing internal planning codes.
+  Operator-visible effects:
+  - the demonstration scripts install under
+    `share/synapse-fleet/demos/cross-hub/` (was `demos/d3/`) and the runbooks
+    are `docs/cross-hub-*.md`;
+  - the federated OTel validator override is `OTEL_CROSS_HUB_VALIDATOR`;
+  - the compatibility manifest schema is
+    `synapse-fleet.core-compatibility.v3`; its four evidence profiles are
+    `cross-hub-audit-equality`, `cross-hub-dependency-unblock`,
+    `cross-hub-partition-recovery` and `cross-hub-federated-otel`, and a v2
+    manifest is refused;
+  - runbook example values (namespaces, run ids, state paths) use
+    `cross-hub` instead of the old code.
+  Update scripts that call the installed demo path or set the old variable.
+  Earlier changelog entries are reworded the same way.
+
 - Python 3.11 is the minimum supported runtime. Python 3.10 is no longer
   supported. The package matrix and the timing aggregate are 3.11, 3.12 and
   3.13. MyPy uses language version 3.11. Ruff targets `py311`. `UP042`
@@ -78,7 +94,7 @@ SYNAPSE Fleet — change history
   CI tooling retains 100% coverage and the native Windows lane is unchanged.
   Only successful complete matrices update timing history.
 
-- The compatibility manifest carries the four D3 implementation receipts
+- The compatibility manifest carries the four cross-hub implementation receipts
   forward with the Fleet version that produced them. A receipt from this or
   an earlier Fleet release is accepted unchanged; a receipt newer than the
   manifest is refused. Earlier releases required every receipt to repeat the
@@ -151,7 +167,7 @@ SYNAPSE Fleet — change history
 - The exact current Core pin advances to the published 0.99.37 wheel.
   Receiving-journal storage profile 4 fixes forwarded expiry and session
   supersession; existing forwarded journals require Core's explicit offline
-  ownership binding and a pre-adoption backup. Wire version 6, historical D3
+  ownership binding and a pre-adoption backup. Wire version 6, historical cross-hub
   evidence and diagnostic Core 0.99.5 remain unchanged. The corrected unsigned
   CI pair passed the finite two-host Linux matrix over a Tailscale tunnel and
   direct LAN, including receiving expiry, outage/restart, deduplication, actual
@@ -193,13 +209,12 @@ SYNAPSE Fleet — change history
   identity. The default status age limit is 300 seconds, configurable with
   `--max-status-age`; local `status_warnings` remain separate from peer findings.
 
-- **`synapse-fleet spend`: findings of the independent F02 review
-  (SCPN-PHASE-ORCHESTRATOR/codex-01a0eea6).**
-  - **R2.** An expired grant, for example one replayed or recovered after a lost
+- **`synapse-fleet spend`: findings of an independent spend-ledger review.**
+  - **Expired grants.** An expired grant, for example one replayed or recovered after a lost
     reply, was reported usable. Usability now requires the owner-stamped expiry
     to lie beyond `--max-clock-skew` (default 30 s), and a missing or unreadable
     expiry fails closed.
-  - **R3.** The CLI loaded the revocation store once before the request, so a
+  - **Late revocations.** The CLI loaded the revocation store once before the request, so a
     revocation delivered while the reply was delayed was missed. It now
     re-reads and re-verifies the store when it classifies the answer.
 
@@ -218,8 +233,8 @@ SYNAPSE Fleet — change history
 
 ### Added
 
-- **`synapse-fleet spend` reserves and settles on a shared-pool owner hub (F02
-  phase 4, not yet enforced).**
+- **`synapse-fleet spend` reserves and settles on a shared-pool owner hub (not yet
+  enforced).**
   - It uses the owner peer's config entry: pinned TLS, client identity, token
     and the `identity` key.
   - Retries are idempotent (same key, same usage reference). A lost reply is
@@ -231,8 +246,8 @@ SYNAPSE Fleet — change history
   - Capability `shared-pool-reservations`; Core symbols from `spend_transport`
     and `spend_epoch`.
 
-- **`synapse-fleet pools` ranks peer hubs' advertised compute pools (F03
-  option A).** It reads the redacted `entitlement_advert` rows owners publish
+- **`synapse-fleet pools` ranks peer hubs' advertised compute pools
+  (journal-only advertisements).** It reads the redacted `entitlement_advert` rows owners publish
   with Core's `synapse entitlements advertise` from the local mirror only.
   - Each row is validated with Core's `validate_advert`; a malformed one is
     reported, never used.
@@ -247,8 +262,7 @@ SYNAPSE Fleet — change history
   - Capability `fleet-pool-advice`; Core symbols
     `entitlement_advert.validate_advert` and `EntitlementAdvertError`.
 
-- **A follower can prove its id with an identity key
-  (F06-PROXY-FOLLOWER-IDENTITY).** The versioned config gains an optional root
+- **A follower can prove its id with an identity key.** The versioned config gains an optional root
   `identity` object: `key_file` (an owner-only Ed25519 PEM, a path or
   `credential:NAME`) and `key_id`.
   - `sync run`, `doctor --config` and `maintenance` sign the first frame of
@@ -273,7 +287,7 @@ SYNAPSE Fleet — change history
     `--max-forward-backlog-age` (default 300 s), when the probe fails, and when
     the peer's Core predates the field.
   - JSON adds `forward_backlog` and `forward_backlog_state`; capability
-    `forward-backlog-view` (F06-BACKLOG-VIEW).
+    `forward-backlog-view`.
 
 - Add `tools/check_commit_trailers.py` and wire it as a `commit-msg` hook. This
   repository had no commit-message gate, so the mandatory single authorship
@@ -347,7 +361,7 @@ SYNAPSE Fleet — change history
 - Advance the exact product Core pin to the published 0.99.35 wheel (SHA-256
   `2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709`, sdist
   `7a5dde5c44e5633803a6cad23b5064d76359a40b093d12f7c6727200b8b50f46`).
-  - 0.99.35 adds the F02 pool-owner layer (spend ledger, peer reservations,
+  - 0.99.35 adds the pool-owner layer (spend ledger, peer reservations,
     owner failover) that Fleet's reservation client builds on.
   - All 81 consumed symbols are signature-identical; the wire version (5), the
     federation-store version (1), the event kinds and Core's base dependency
@@ -461,14 +475,14 @@ SYNAPSE Fleet — change history
 
 - Promote the exact product Core pin to the latest published release,
   `synapse-channel==0.99.18`, and bind active compatibility, locks, provenance,
-  and physical-D3 operator instructions to that artifact. The four immutable
-  Core 0.99.2 D3 implementation-evidence tuples remain unchanged.
+  and physical cross-hub operator instructions to that artifact. The four immutable
+  Core 0.99.2 cross-hub implementation-evidence tuples remain unchanged.
 
 - Promote the exact product Core pin to `synapse-channel==0.99.14` and bind
   current compatibility and provenance input to the released wheel digest.
   Core multihub serving policy plus operator-relay/dead-letter forwarding are
   now `supported` because their required symbols are present in the immutable
-  0.99.14 artifact. Diagnostic Core 0.99.5 and historical D3 evidence remain
+  0.99.14 artifact. Diagnostic Core 0.99.5 and historical cross-hub evidence remain
   unchanged.
 
 - Upgrade the packaged Core contract to schema v2 with explicit capability
@@ -482,14 +496,14 @@ SYNAPSE Fleet — change history
   (`stevedore` 5.9 requires Python >=3.11). Restore SPDX headers on
   pip-compile lockfiles after regeneration so REUSE lint stays green.
 - Raise the exact current product requirement to `synapse-channel==0.99.13`
-  while retaining Core 0.99.5 as a diagnostic N−1 matrix member. Historical D3
+  while retaining Core 0.99.5 as a diagnostic N−1 matrix member. Historical cross-hub
   receipts remain explicitly bound to Core 0.99.2 and their original commits
   and wheel digests. PyPI wheel SHA-256
   `0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c`
   verified at https://pypi.org/pypi/synapse-channel/0.99.13/json.
 - Record released-artifact verification against the exact Core 0.99.13 PyPI
   wheel while keeping multi-platform supply-chain evidence explicitly owned by
-  the separate RC03 gate.
+  the separate supply-chain release gate.
 
 ### Fixed
 
@@ -673,7 +687,7 @@ SYNAPSE Fleet — change history
   hashes and versions, metadata drift, missing symbols, and wire-version drift
   without performing network or package-manager work.
 
-- D3 federated OpenTelemetry ceremony. One versioned Fleet sync cycle feeds a
+- Cross-hub federated OpenTelemetry ceremony. One versioned Fleet sync cycle feeds a
   strict complete-journal gate, globally stable `(hub_id, local_seq)` event
   spans, resolvable `federation:<basis>` links, and Core's production OTLP/HTTP
   exporter. New mode-0600 receipts bind per-hub RFC 6962 roots, cursors, clock
@@ -689,7 +703,7 @@ SYNAPSE Fleet — change history
   refused. A real two-hub subprocess and loopback receiver replay is covered;
   physical-host and Grafana/Jaeger-view evidence remain explicitly false and
   require a separate captured ceremony.
-- D3 fail-closed partition-drill ceremony. Baseline, disconnected peer-release,
+- Cross-hub fail-closed partition-drill ceremony. Baseline, disconnected peer-release,
   retained-partition, healed convergence, and offline phases compose real Core
   claim/release/watch surfaces with Fleet sync/status/observed state. The strict
   verifier requires an already observed contest, exact partitioned denials,
@@ -700,7 +714,7 @@ SYNAPSE Fleet — change history
   final-symlink-safe, and new-only. A real two-hub subprocess replay through a
   stoppable TCP relay is covered; the final separate-host and offline-laptop
   capture remains explicit rather than implied.
-- D3 cross-hub dependency-unblock ceremony. Separate producer, consumer, and
+- Cross-hub dependency-unblock ceremony. Separate producer, consumer, and
   offline phases compose the pinned Core task, Git-claim, event-query, and
   federated-causality surfaces; the strict verifier accepts only the expected
   producer-release to consumer-claim `federation:dependency` edge, a unique
@@ -710,7 +724,7 @@ SYNAPSE Fleet — change history
   board replication, database custody, and physical-host evidence outside the
   claim. A real two-hub subprocess replay is covered; the final separate-host
   to offline-laptop capture remains explicit rather than implied.
-- D3 signed audit-equality operator path. `journal source-merkle` commits a
+- Cross-hub signed audit-equality operator path. `journal source-merkle` commits a
   source hub database through the pinned Core API (including the optional
   SQLCipher key file); `journal merkle --source-receipt ... --source-key ...`
   authenticates that bounded transfer before committing and signing a complete,

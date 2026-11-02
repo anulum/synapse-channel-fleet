@@ -109,7 +109,7 @@ nothing beyond that record.
 Builds against the exact current product Core (`synapse-channel==0.99.43` in
 `pyproject.toml`). The packaged [Core compatibility contract](docs/core-compatibility.md)
 separates that product pin and its 0.99.5 diagnostic matrix from the immutable
-Core 0.99.2 D3 evidence profiles. Wire types and federation logic are consumed,
+Core 0.99.2 cross-hub evidence profiles. Wire types and federation logic are consumed,
 never redefined — interoperability stays in the open-source core.
 
 The [public Python API](docs/public-api.md) lists every supported package-root
@@ -266,24 +266,24 @@ only when `--state-dir` shows the peer cursor equal to its tail. Unknown is
 never reported as safe. See [Incident timeline](docs/incident-timeline.md).
 
 Rehearse the three-machine audit-equality ceremony with
-[`demos/d3/audit_equality.sh`](demos/d3/audit_equality.sh). The source hub and
+[`demos/cross-hub/audit_equality.sh`](demos/cross-hub/audit_equality.sh). The source hub and
 complete Fleet mirror sign the same Core RFC 6962 state with distinct deployment
 keys; the final verifier needs only both receipts and public keys. The exact
 trust boundary, SQLCipher option, maintenance lock, failure semantics, and
 current multi-machine evidence status are documented in
-[D3 signed audit equality](docs/d3-demo-evidence.md).
+[Cross-hub signed audit equality](docs/cross-hub-demo-evidence.md).
 
 The companion
-[`demos/d3/dependency_unblock.sh`](demos/d3/dependency_unblock.sh) records a
+[`demos/cross-hub/dependency_unblock.sh`](demos/cross-hub/dependency_unblock.sh) records a
 completed producer on hub B and a later dependent claim on hub A, then verifies
 the exact `federation:dependency` cause offline. It requires explicit clock
 evidence for both hubs and never claims remote auto-grant or board replication.
 The database custody boundary, three phases, and still-open physical-machine
 capture are documented in
-[D3 cross-hub dependency unblock](docs/d3-dependency-unblock.md).
+[Cross-hub dependency unblock](docs/cross-hub-dependency-unblock.md).
 
-[`demos/d3/partition_drill.sh`](demos/d3/partition_drill.sh) runs the companion
-D3 fail-closed partition drill. A real peer contest is observed before the
+[`demos/cross-hub/partition_drill.sh`](demos/cross-hub/partition_drill.sh) runs the companion
+cross-hub fail-closed partition drill. A real peer contest is observed before the
 operator drops the named link; while disconnected, the edge retains the exact
 `partitioned` denial and Fleet freezes its advisory semantic view; after the
 same link heals, the peer release merges once and a second cycle is idempotent.
@@ -291,10 +291,10 @@ Raw tokens and arbitrary link-control commands are refused. The automated
 two-hub TCP-relay replay is implementation evidence; the physical hub-B to
 hub-A to offline-laptop capture remains open. The exact deployment, clock,
 custody, failure, and claim boundaries are documented in
-[D3 fail-closed partition drill](docs/d3-partition-drill.md).
+[Cross-hub fail-closed partition drill](docs/cross-hub-partition-drill.md).
 
-[`demos/d3/otel_federated_trace.sh`](demos/d3/otel_federated_trace.sh) runs
-the fourth D3 ceremony: one real Fleet cycle over at least two peer journals,
+[`demos/cross-hub/otel_federated_trace.sh`](demos/cross-hub/otel_federated_trace.sh) runs
+the fourth cross-hub ceremony: one real Fleet cycle over at least two peer journals,
 then Core's production OTLP/HTTP exporter and an offline binding between the
 new owner-only export receipt and the collector's raw protobuf request. Stable
 event span ids include each authoring hub, and recorded cross-hub causes become
@@ -305,7 +305,7 @@ OTLP protobuf; an explicit `diagnostic` profile opts in and is bound into the
 receipt. Physical host separation and a Grafana/Jaeger view remain open and are
 recorded as false in local receipts and verdicts. Deployment, raw capture,
 privacy profiles, clock, custody, and failure boundaries are documented in
-[D3 federated OpenTelemetry trace](docs/d3-otel-federated-trace.md).
+[Cross-hub federated OpenTelemetry trace](docs/cross-hub-otel-federated-trace.md).
 
 `sync status` reports `caught_up`, the exhausted budget (when partial), and
 the last page/event counts per peer. See

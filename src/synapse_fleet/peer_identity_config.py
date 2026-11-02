@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — the follower's own identity key (F06-PROXY-FOLLOWER-IDENTITY)
+# SYNAPSE Fleet — the follower's own identity key
 """Load the configured identity key that signs the follower's pull frames.
 
 A hub that requires identity binding admits a Fleet follower when either its

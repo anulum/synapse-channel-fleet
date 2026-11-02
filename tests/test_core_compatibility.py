@@ -74,8 +74,9 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     assert "Core 0.99.43 is published as an immutable PyPI wheel" in contract_doc
     assert "77c7c6f0884931a9b17ff6f19592b51c3058422ae20a0f3a3364cae606e281e2" in contract_doc
     assert "does not replace the" in contract_doc
-    assert "multi-platform CI, SBOM, provenance, or publication gates owned by RC03" in " ".join(
-        contract_doc.split()
+    assert (
+        "multi-platform CI, SBOM, provenance, or publication gates owned by the "
+        "supply-chain release gate" in " ".join(contract_doc.split())
     )
 
 
@@ -352,22 +353,22 @@ def test_historical_evidence_profiles_remain_exact() -> None:
         key: (item.core_version, item.fleet_commit, item.wheel_sha256)
         for key, item in profiles.items()
     } == {
-        "d3-audit-equality": (
+        "cross-hub-audit-equality": (
             "0.99.2",
             "015b145c537c64b03334bc090bdba5ad04299506",
             "9f2cb69263b099bbcd19f4ab45d79cbe2b02ba802800bff7e449d8445c0bcc8c",
         ),
-        "d3-dependency-unblock": (
+        "cross-hub-dependency-unblock": (
             "0.99.2",
             "dda17fcd1f28b21f49ca438389a08f0518c91d27",
             "ce088ea84785ff4454a769878aa3fd446c04cb0f20a2be9d09d18b3ebb041440",
         ),
-        "d3-federated-otel": (
+        "cross-hub-federated-otel": (
             "0.99.2",
             "1a19f4fddd5bf325426ab7bb62b752fd22682f1e",
             "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a",
         ),
-        "d3-partition-recovery": (
+        "cross-hub-partition-recovery": (
             "0.99.2",
             "2c39a7a8a5698ecedac4775851daca50c70655b7",
             "41199f160019696c72d7f7c27f4bb1d31e0166cd85e8596a3a6cbc093334bb3c",
@@ -407,6 +408,18 @@ def test_parser_rejects_invalid_schema_types_and_order(
     payload[field] = value
 
     with pytest.raises(CoreCompatibilityError, match=message):
+        parse_core_compatibility(json.dumps(payload))
+
+
+def test_parser_rejects_the_previous_schema_with_its_coded_profile_ids() -> None:
+    """A version-two manifest, whose evidence profiles used planning-coded ids, is refused."""
+    payload = _payload()
+    payload["schema_version"] = "synapse-fleet.core-compatibility.v2"
+    profiles = cast(list[dict[str, object]], payload["evidence_profiles"])
+    for profile in profiles:
+        profile["profile_id"] = str(profile["profile_id"]).replace("cross-hub-", "d3-", 1)
+
+    with pytest.raises(CoreCompatibilityError, match="unsupported compatibility schema"):
         parse_core_compatibility(json.dumps(payload))
 
 

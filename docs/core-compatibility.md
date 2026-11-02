@@ -28,7 +28,7 @@ Core 0.99.43 is published as an immutable PyPI wheel with SHA-256
 attestation names tag v0.99.43 and its publish workflow). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
-multi-platform CI, SBOM, provenance, or publication gates owned by RC03.
+multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
@@ -52,7 +52,7 @@ operating any of them, so each is recorded as `core-owned` rather than supported
 | Capability | Core wire | Fleet position |
 | --- | --- | --- |
 | `session-bound-delivery` | 3 | Preserved. Delivery events travel through peer journals as ordinary Core events; Fleet does not admit or relay intents. |
-| `scoped-attachments` | 4 | Core hub only. Fleet does not transfer attachment content between hubs (F04). |
+| `scoped-attachments` | 4 | Core hub only. Fleet does not transfer attachment content between hubs. |
 | `cross-hub-message-forwarding` | 5 | Hub-to-hub forwarding configured on each Core hub. Fleet does not yet report outbox state or grants. |
 
 Promotion of any of these rows to `supported` needs Fleet code that consumes
@@ -131,7 +131,7 @@ Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:
 - **Unchanged:** every other consumed symbol, the wire version (5), the
   federation-store version (1) and Core's base dependencies.
 
-Core 0.99.35 adds the pool-owner layer of F02, and changes no consumed symbol:
+Core 0.99.35 adds the pool-owner layer of the spend ledger, and changes no consumed symbol:
 - **Spend ledger and peer protocol.** A hub started with `--spend-ledger` owns
   shared pools. It decides reservations in an owner-only ledger and answers
   peer `spend_request` frames behind its multi-hub serving policy. Owner
@@ -151,7 +151,7 @@ Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
 - Core classifies an interrupted WebSocket upgrade as `SpendTransportError`.
   Fleet retains bounded reserve/query/settle recovery through that public error.
 - CLI releases commit an operation-bound `idempotency` event with the release.
-  Fleet preserves both journal records; D3 ceremonies verify their request,
+  Fleet preserves both journal records; cross-hub ceremonies verify their request,
   response and sequence binding without adding a semantic task dependency.
 - In-memory hub forwarding ledgers retire their private SQLite connections;
   persistent journal connection ownership is unchanged.
@@ -188,14 +188,18 @@ compatibility admission does not establish physical federation acceptance:
 the original workstation/laptop run on 0.99.36 passed bidirectional TLS chat
 but failed expiry. Fresh corrected-pair tests must establish expiry, session
 replacement and recovery before those outcomes are declared. Direct LAN,
-ML350, Windows and 100-terminal capacity remain separate evidence gates.
+a second Linux server, Windows and 100-terminal capacity remain separate evidence gates.
 Dashboard consumers must distinguish peer reachability, replication freshness,
 queued or quarantined delivery, recipient acknowledgement and task completion.
 
 ## Capability ownership and release state
 
-Schema v2 adds a strict `capability_support` matrix. `supported` means the
-published Core pin and this Fleet package can execute the named Fleet surface;
+The current manifest schema is v3. It names the four evidence profiles by
+what they demonstrate (`cross-hub-audit-equality`,
+`cross-hub-dependency-unblock`, `cross-hub-partition-recovery`,
+`cross-hub-federated-otel`) and refuses a v2 manifest. Schema v2 added a
+strict `capability_support` matrix. `supported` means the published Core pin
+and this Fleet package can execute the named Fleet surface;
 `core-owned` means Fleet deliberately preserves evidence but does not duplicate
 Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
@@ -225,7 +229,7 @@ check; a JSON assertion alone cannot satisfy the contract.
 
 ## Immutable evidence profiles
 
-The four D3 implementation receipts remain bound to Core 0.99.2, their exact
+The four cross-hub implementation receipts remain bound to Core 0.99.2, their exact
 Fleet commits, and their exact wheel SHA-256 digests. Raising the product pin
 does not rewrite those facts:
 

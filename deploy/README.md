@@ -9,7 +9,7 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Deployment — SYNAPSE fleet sync daemon (headless)
 
-Runs on any hub host (validated for the headless ML350 story: CLI +
+Runs on any hub host (validated on a headless server: CLI +
 systemd, no display). Install from the private index; the daemon is
 read-only against peers and needs only outbound WebSocket.
 
@@ -103,7 +103,7 @@ filesystem-safe instance such as `governed`, then place its non-secret config
 at `~/.config/synapse-fleet/governed.json` and owner-only credential sources
 under `~/.config/synapse-fleet/credentials/governed/`. The instance selects
 those paths only. Put the exact governed identity, for example
-`SYNAPSE-CHANNEL-FLEET/codex-2970473`, in the JSON `local_id`; never encode a
+`SYNAPSE-CHANNEL-FLEET/fleet-follower`, in the JSON `local_id`; never encode a
 slash-qualified identity in `%i`.
 
 The JSON `state_dir` must name the matching user state directory, normally

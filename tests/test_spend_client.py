@@ -205,7 +205,7 @@ def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path: Path
 
 
 async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_path: Path) -> None:
-    """Review R2: the stored grant replays byte for byte, but expiry blocks new work."""
+    """The stored grant replays byte for byte, but expiry blocks new work."""
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as uri:

@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — the doctor reads a real hub's cross-hub forward backlog
-"""F06-BACKLOG-VIEW end to end: a real Core hub holds a forward, the doctor shows it.
+"""End to end: a real Core hub holds a forward, the doctor shows it.
 
 A seat on the hub sends a chat to a seat on a peer hub that is down. The hub
 keeps the forward in its durable outbox and reports it on ``/health``. The

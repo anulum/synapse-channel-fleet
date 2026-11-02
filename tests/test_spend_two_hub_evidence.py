@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — F02 phase 6: the two-hub evidence matrix on packaged hubs and real state
+# SYNAPSE Fleet — the two-hub spend evidence matrix on packaged hubs and real state
 """Two requesting identities against a packaged pool owner over mutual TLS, with persisted state.
 
 The owner is a packaged ``synapse hub --spend-ledger`` process. The two requesting
@@ -458,7 +458,7 @@ async def test_a_failed_owner_is_fenced_and_its_pool_continues_on_a_new_owner(
     with _owner(tmp_path, old_ledger, "old-back") as hub:
         stale = await _client(hub, "fleet-a").reserve(reservation(key="e4", upper_bound="1"))
     assert fresh.admitted and fresh.usable and fresh.response["epoch"] == 2
-    assert too_much.response == NOT_ADMITTED  # the old epoch's 41 still counts (C1)
+    assert too_much.response == NOT_ADMITTED  # the old epoch's 41 still counts
     assert settled["settled"] is True  # an old-epoch grant still settles on the new owner
     assert stale.response == NOT_ADMITTED
     assert "epoch_revoked" in [

@@ -39,7 +39,7 @@ def _write_json(path: Path, document: object) -> None:
 def _source_receipt(root: MerkleRoot, key_path: Path) -> dict[str, object]:
     merkle = root_to_json(root)
     return {
-        "task_id": "D3-AUDIT-EQUALITY",
+        "task_id": "CROSS-HUB-AUDIT-EQUALITY",
         "owner": "hub-a",
         "verification": {
             "merkle": merkle,

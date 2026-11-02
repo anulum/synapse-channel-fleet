@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — real two-hub, Fleet sync, and OTLP protobuf journey
-"""Run the packaged binaries across every D3 federated-trace boundary."""
+"""Run the packaged binaries across every cross-hub federated-trace boundary."""
 
 from __future__ import annotations
 

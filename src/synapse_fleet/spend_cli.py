@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — `synapse-fleet spend`: reserve and settle on a pool owner (F02 phase 4)
+# SYNAPSE Fleet — `synapse-fleet spend`: reserve and settle on a pool owner
 """``synapse-fleet spend``: ask a configured pool owner hub, and keep its revocations.
 
 ``reserve`` and ``settle`` reach the owner through the peer entry of the versioned

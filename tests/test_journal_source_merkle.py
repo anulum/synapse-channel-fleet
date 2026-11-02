@@ -171,7 +171,7 @@ def test_source_database_receipt_is_signed_with_the_core_envelope(
 ) -> None:
     db_path = tmp_path / "hub.db"
     store = EventStore(db_path)
-    store.append(EventKind.TASK_UPDATE, {"task_id": "D3", "status": "open"}, durable=True)
+    store.append(EventKind.TASK_UPDATE, {"task_id": "CROSS-HUB", "status": "open"}, durable=True)
     store.append(EventKind.CHAT, {"payload": "audit"}, durable=True)
     store.close()
     key_path = tmp_path / "source.key"
