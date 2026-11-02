@@ -30,6 +30,19 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Read the visibility from the API: a scheduled run's event payload need not
+      # carry the repository object, so the event cannot decide it.
+      - name: Read repository visibility
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')"
+          case "${private}" in
+            true | false) echo "private=${private}" >> "${GITHUB_OUTPUT}" ;;
+            *) echo "::error::unexpected repository visibility: ${private}"; exit 1 ;;
+          esac
       - name: Initialize CodeQL
         uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
@@ -38,3 +51,21 @@ jobs:
         uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           category: /language:python
+          # Code scanning is not enabled while this repository is private, so the
+          # results stay in the job there and the next step gates on them.
+          upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}
+          output: codeql-results
+      - name: Fail on findings while private
+        if: ${{ steps.visibility.outputs.private != 'false' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sarif=(codeql-results/*.sarif)
+          if [ "${#sarif[@]}" -eq 0 ]; then
+            echo "::error::CodeQL wrote no SARIF results"
+            exit 1
+          fi
+          findings=$(jq -s '[.[].runs[].results[]?] | length' "${sarif[@]}")
+          jq -r '.runs[].results[]? | "\(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' "${sarif[@]}"
+          echo "CodeQL findings: ${findings}"
+          test "${findings}" -eq 0

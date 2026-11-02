@@ -135,6 +135,31 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         ("ci.yml", "-W error::ResourceWarning", "", "missing required command"),
         (
+            "codeql.yml",
+            "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
+            "upload: never",
+            "missing required command",
+        ),
+        (
+            "codeql.yml",
+            "jq -s '[.[].runs[].results[]?] | length'",
+            "echo 0",
+            "missing required command",
+        ),
+        ("codeql.yml", 'test "${findings}" -eq 0', "true", "missing required command"),
+        (
+            "codeql.yml",
+            "gh api \"repos/${GITHUB_REPOSITORY}\" --jq '.private'",
+            "true",
+            "missing required command",
+        ),
+        (
+            "codeql.yml",
+            "if: ${{ steps.visibility.outputs.private != 'false' }}",
+            "if: ${{ github.event.repository.private }}",
+            "missing required command",
+        ),
+        (
             "ci.yml",
             "python -m pytest -q tests/test_otel_receipt_pressure_platforms.py",
             "true",

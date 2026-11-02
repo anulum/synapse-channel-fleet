@@ -112,6 +112,11 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "codeql.yml": (
         "github/codeql-action/init@",
         "github/codeql-action/analyze@",
+        "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
+        "gh api \"repos/${GITHUB_REPOSITORY}\" --jq '.private'",
+        "if: ${{ steps.visibility.outputs.private != 'false' }}",
+        "jq -s '[.[].runs[].results[]?] | length'",
+        'test "${findings}" -eq 0',
     ),
 }
 FORBIDDEN_TEXT: Final = (
