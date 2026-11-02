@@ -306,9 +306,15 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "codeql.yml",
-            "      security-events: write\n",
-            "      security-events: write\n      actions: read\n",
+            "      actions: read\n",
+            "      actions: read\n      packages: read\n",
             "unexpected permissions",
+        ),
+        (
+            "codeql.yml",
+            "      actions: read\n",
+            "",
+            "actions: read",
         ),
         (
             "ci.yml",

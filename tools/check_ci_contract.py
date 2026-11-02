@@ -211,9 +211,12 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
             if permissions.get("actions") != "read":
                 raise CIContractError("ci.yml timing history must grant actions: read")
         if name == "codeql.yml":
-            allowed |= {"security-events"}
+            # In a private repository the analysis upload reads its own workflow run.
+            allowed |= {"security-events", "actions"}
             if permissions.get("security-events") != "write":
                 raise CIContractError("codeql.yml must grant security-events: write")
+            if permissions.get("actions") != "read":
+                raise CIContractError("codeql.yml must grant actions: read")
         if set(permissions) != allowed:
             raise CIContractError(
                 f"{name}.jobs.{job_name} has unexpected permissions: {sorted(permissions)}"
