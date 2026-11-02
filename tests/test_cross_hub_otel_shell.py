@@ -57,6 +57,21 @@ def test_common_library_refuses_direct_execution() -> None:
     assert "must be sourced" in result.stderr
 
 
+def test_script_refuses_the_former_validator_override_name() -> None:
+    """A stale override under the old variable name stops the ceremony instead of vanishing."""
+    result = subprocess.run(  # nosec B603
+        [str(BASH), str(SCRIPT), "export"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        env={"PATH": "/usr/bin:/bin", "OTEL_D3_VALIDATOR": "/tmp/validator.py"},
+    )
+    assert result.returncode == 2
+    assert "set OTEL_CROSS_HUB_VALIDATOR instead" in result.stderr
+
+
 def test_script_refuses_duplicate_and_phase_foreign_options() -> None:
     """Reject ambiguous repeats and options outside a phase allowlist."""
     duplicate = _run("offline", "--out", "one", "--out", "two")

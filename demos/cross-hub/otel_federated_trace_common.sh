@@ -77,6 +77,12 @@ die() {
     exit 2
 }
 
+# The validator override was renamed. A value under the former name is refused,
+# never silently ignored, so an operator script cannot keep a stale override.
+if [[ -n "${OTEL_D3_VALIDATOR+set}" ]]; then
+    die "OTEL_D3_VALIDATOR is no longer read; set OTEL_CROSS_HUB_VALIDATOR instead"
+fi
+
 require_value() {
     local option="$1"
     local value="${2:-}"

@@ -38,7 +38,9 @@ SYNAPSE Fleet — change history
   - the demonstration scripts install under
     `share/synapse-fleet/demos/cross-hub/` (was `demos/d3/`) and the runbooks
     are `docs/cross-hub-*.md`;
-  - the federated OTel validator override is `OTEL_CROSS_HUB_VALIDATOR`;
+  - the federated OTel validator override is `OTEL_CROSS_HUB_VALIDATOR`; a
+    value still set under the former name stops the ceremony with a clear
+    message instead of being ignored;
   - the compatibility manifest schema is
     `synapse-fleet.core-compatibility.v3`; its four evidence profiles are
     `cross-hub-audit-equality`, `cross-hub-dependency-unblock`,
