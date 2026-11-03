@@ -329,7 +329,7 @@ jobs:
           python tools/ci_shard_artifacts.py verify --root ci-shards
           --source "$SOURCE_SHA" --run "$RUN_ID" --attempt "$RUN_ATTEMPT"
           --python "$PYTHON_PROFILE" --count 2 --config pyproject.toml
-          --timings timing-input/timings.json --output ci-complete --fail-under 93
+          --timings timing-input/timings.json --output ci-complete --fail-under 93.97
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}

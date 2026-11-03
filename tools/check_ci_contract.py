@@ -70,7 +70,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
             "docker pull python@sha256:"
             "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
         ),
-        "--output ci-complete --fail-under 93",
+        "--output ci-complete --fail-under 93.97",
         "-W error::ResourceWarning",
         "-W error::pytest.PytestUnraisableExceptionWarning",
         "--cov=tools --cov-branch --cov-fail-under=100",

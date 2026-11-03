@@ -41,7 +41,7 @@ VERIFY_COMMAND = (
     "python tools/ci_shard_artifacts.py verify --root ci-shards "
     '--source "$SOURCE_SHA" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" '
     '--python "$PYTHON_PROFILE" --count 2 --config pyproject.toml '
-    "--timings timing-input/timings.json --output ci-complete --fail-under 93"
+    "--timings timing-input/timings.json --output ci-complete --fail-under 93.97"
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
 HISTORY_LOOKUP = (

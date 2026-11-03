@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.11–3.13 package suite with a temporary 93% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.44 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
@@ -33,8 +33,10 @@ environment from the hash-locked tools graph before it builds. The build uses
 `--no-isolation` inside that environment so PEP 517 cannot resolve a second,
 unreviewed dependency graph.
 
-The package coverage floor is temporarily 93% in both `pyproject.toml` and
-the hosted package job. Statement and branch measurement remains enabled,
+The package coverage floor is 93.97% in both `pyproject.toml` and the hosted
+package job: the complete union reached 93.975% on every Python profile in the
+last green runs, and the floor is that value rounded down to the report
+precision (2). Statement and branch measurement remains enabled,
 and the coverage target remains 100%. The separate CI-tool gate still
 requires 100% coverage.
 
@@ -69,7 +71,7 @@ The existing `quality (3.xx)` checks always run and first require success from
 every package worker and tooling job. Each then requires exactly two complete,
 disjoint selections covering the identical current inventory before combining
 actual branch data. Missing, duplicate, foreign or altered artifacts fail
-qualification. The original package 93% gate applies to the complete union;
+qualification. The package 93.97% gate applies to the complete union;
 subprocess and genuine container observations remain part of that coverage.
 The zero floor on an individual worker is an accumulation setting, not a
 package acceptance gate. Tool coverage retains its separate 100% gate.

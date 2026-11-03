@@ -160,7 +160,7 @@ interpreter, with at most eight package workers. Every worker discovers the
 current suite. One shared timing snapshot balances modules; absent observations
 fall back to current test counts. The existing `quality (3.xx)` checks require
 all package and tooling jobs, verify the complete disjoint test union, and
-apply the original 93% package coverage floor after combining real branch data.
+apply the 93.97% package coverage floor after combining real branch data.
 CI tooling still requires 100% coverage, and native Windows custody remains a
 separate job. Timing history is published only after every aggregate succeeds.
 

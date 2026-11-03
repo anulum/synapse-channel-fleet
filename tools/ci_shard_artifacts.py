@@ -433,7 +433,7 @@ def main() -> int:
     for name in ("source", "run", "attempt", "python"):
         check.add_argument("--" + name, required=True)
     check.add_argument("--count", type=int, required=True)
-    check.add_argument("--fail-under", type=float, default=93)
+    check.add_argument("--fail-under", type=float, default=93.97)
     args = parser.parse_args()
     try:
         if args.command == "pack":

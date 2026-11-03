@@ -33,6 +33,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The package coverage floor rises from the temporary 93% to 93.97%, the
+  level the complete union reached on every Python profile (93.975% exact).
+  The report now shows two decimals, and the floor is the reached value
+  rounded down to that precision. The CI-tool gate stays at 100%.
+
 - Names describe what they do instead of citing internal planning codes.
   Operator-visible effects:
   - the demonstration scripts install under
