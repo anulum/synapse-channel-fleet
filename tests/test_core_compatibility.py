@@ -60,8 +60,8 @@ def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     """Bind the packaged contract to installed versions and supported wire formats."""
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.43"
-    assert contract.test_window.current == "0.99.43"
+    assert contract.product_requirement == "synapse-channel==0.99.44"
+    assert contract.test_window.current == "0.99.44"
     assert contract.test_window.n_minus_1 == "0.99.5"
     assert contract.wire_versions.hub_protocol == 7
     assert contract.wire_versions.federation_store == 1
@@ -71,8 +71,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.43 is published as an immutable PyPI wheel" in contract_doc
-    assert "77c7c6f0884931a9b17ff6f19592b51c3058422ae20a0f3a3364cae606e281e2" in contract_doc
+    assert "Core 0.99.44 is published as an immutable PyPI wheel" in contract_doc
+    assert "d5180eda4f72571b91eb07b18abe10cfbc53f3ce37dbe2b81bacb5294f33b3d6" in contract_doc
     assert "does not replace the" in contract_doc
     assert (
         "multi-platform CI, SBOM, provenance, or publication gates owned by the "
@@ -94,7 +94,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["client-mtls-follower"].status == "supported"
     causal = capabilities["content-bound-task-causality"]
     assert causal.mode == "preserve"
-    assert causal.released_core_version == "0.99.43"
+    assert causal.released_core_version == "0.99.44"
     assert causal.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.task_causality",
@@ -112,7 +112,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"
-    assert windows_trust.released_core_version == "0.99.43"
+    assert windows_trust.released_core_version == "0.99.44"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.secure_path",
@@ -127,11 +127,11 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     )
     assert capabilities["multihub-serving-policy"].status == "supported"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
-    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.43"
+    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.44"
     assert capabilities["multihub-serving-policy"].required_core_symbols
     relay = capabilities["operator-relay-dead-letter-forwarding"]
     assert relay.status == "supported"
-    assert relay.released_core_version == "0.99.43"
+    assert relay.released_core_version == "0.99.44"
 
 
 def test_hub_features_from_core_0_99_27_onwards_are_admitted_as_core_owned() -> None:
@@ -220,7 +220,7 @@ def test_promoted_capability_module_must_exist_in_the_installed_product_core() -
             "must declare required Core symbols",
         ),
         (
-            lambda item: item.update(released_core_version="0.99.43"),
+            lambda item: item.update(released_core_version="0.99.44"),
             "pending Core capabilities must not assert",
         ),
         (
@@ -270,7 +270,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "client-mtls-follower",
-            {"released_core_version": "0.99.43"},
+            {"released_core_version": "0.99.44"},
             "must not assert Core release evidence",
         ),
         (
@@ -280,7 +280,7 @@ def test_parser_enforces_installed_core_promotion_invariants(
         ),
         (
             "hub-local-coordination-security-clients",
-            {"released_core_version": "0.99.43"},
+            {"released_core_version": "0.99.44"},
             "must not assert Fleet support evidence",
         ),
         (
@@ -504,7 +504,7 @@ def test_parser_rejects_cross_field_and_evidence_drift() -> None:
     payload = _payload()
     product = payload["product_core"]
     assert isinstance(product, dict)
-    product["requirement"] = "synapse-channel>=0.99.43"
+    product["requirement"] = "synapse-channel>=0.99.44"
     with pytest.raises(CoreCompatibilityError, match="one exact version pin"):
         parse_core_compatibility(json.dumps(payload))
 
@@ -590,29 +590,29 @@ def test_runtime_validator_rejects_unverifiable_core_provenance(
     """Refuse imported Core sources with absent or unreadable provenance paths."""
 
     def import_without_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.43", __file__=None)
+        return SimpleNamespace(__version__="0.99.44", __file__=None)
 
     with monkeypatch.context() as patch:
         patch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_without_file)
         with pytest.raises(CoreCompatibilityError, match="no verifiable source path"):
-            runtime._validate_imported_core_provenance("0.99.43")
+            runtime._validate_imported_core_provenance("0.99.44")
 
     missing_init = tmp_path / "missing" / "synapse_channel" / "__init__.py"
 
     def import_missing_file(_name: str) -> object:
-        return SimpleNamespace(__version__="0.99.43", __file__=str(missing_init))
+        return SimpleNamespace(__version__="0.99.44", __file__=str(missing_init))
 
     monkeypatch.setattr(
         "synapse_fleet.core_compatibility_runtime.import_module", import_missing_file
     )
     with pytest.raises(CoreCompatibilityError, match="provenance could not be verified"):
-        runtime._validate_imported_core_provenance("0.99.43")
+        runtime._validate_imported_core_provenance("0.99.44")
 
 
 @pytest.mark.parametrize(
     ("validator", "metadata_version"),
     [
-        (validate_installed_core_compatibility, "0.99.43"),
+        (validate_installed_core_compatibility, "0.99.44"),
         (validate_diagnostic_core_compatibility, "0.99.5"),
     ],
 )

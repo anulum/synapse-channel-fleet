@@ -60,13 +60,15 @@ SYNAPSE Fleet — change history
   3.11 or newer environment needs no other migration. A 3.10 environment
   has to move to Python 3.11 or newer before installing this change.
 
-- Fleet now requires exactly `synapse-channel==0.99.43`. Core 0.99.40 shipped
-  result verification and outcome contracts; 0.99.43 also raises its own
+- Fleet now requires exactly `synapse-channel==0.99.44`. Core 0.99.40 shipped
+  result verification and outcome contracts; 0.99.43 raised its own
   OpenTelemetry extra floor to 1.45.1, so `synapse-channel[otel]` consumers
-  get the patched API. The compatibility manifest pins Core hub wire version
-  7 (Core added the record-only `native_message_record` verb in 0.99.38;
-  Fleet sends no such frame; 0.99.43 keeps wire 7 and federation store 1),
-  every supported capability is admitted against 0.99.43, and both hash
+  get the patched API; 0.99.44 adds verdict staleness and a lighter pane-bridge
+  wait and changes none of the Core modules Fleet consumes except additions to
+  `synapse_channel.core.journal`. The compatibility manifest pins Core hub wire
+  version 7 (Core added the record-only `native_message_record` verb in 0.99.38;
+  Fleet sends no such frame; 0.99.44 keeps wire 7 and federation store 1),
+  every supported capability is admitted against 0.99.44, and both hash
   locks, the provenance input and the operator documents name the new wheel
   digest. Historical evidence recorded against 0.99.37 is unchanged.
 
