@@ -175,7 +175,9 @@ uv pip compile \
 
 Use the corresponding input and output names for the diagnostic lock. Resolve
 `requirements-tools.in` for Python 3.12, matching the security and supply-chain
-jobs: patched tool dependencies no longer support Python 3.10. Use `--upgrade`
+jobs: patched tool dependencies no longer support Python 3.10. Resolve the tools
+lock without `--no-emit-package pip`: `pip-api` depends on `pip`, so the tools
+lock pins `pip` with its hashes. Use `--upgrade`
 when refreshing the complete graphs. Review the full diff, retain the
 proprietary SPDX header, and run the focused contract tests and complete lock
 audits before proposing the update.
