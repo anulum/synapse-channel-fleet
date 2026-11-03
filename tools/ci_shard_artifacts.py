@@ -119,8 +119,12 @@ def _coverage_input(path: Path, digest: object | None = None) -> str:
     if digest is not None and actual != digest:
         raise ValueError("altered shard coverage data")
     measured = CoverageData(basename=str(path))
-    measured.read()
-    if not measured.has_arcs() or not measured.measured_files():
+    try:
+        measured.read()
+        observed = measured.has_arcs() and bool(measured.measured_files())
+    finally:
+        measured.close(force=True)
+    if not observed:
         raise ValueError("shard lacks actual branch coverage observations")
     return actual
 
@@ -130,9 +134,13 @@ def _digest(path: Path) -> str:
 
 
 def _measured(data: Path) -> list[str]:
+    """Return the measured file names, closing the data's SQLite connection."""
     measured = CoverageData(basename=str(data))
-    measured.read()
-    return sorted(measured.measured_files())
+    try:
+        measured.read()
+        return sorted(measured.measured_files())
+    finally:
+        measured.close(force=True)
 
 
 def _source_digests(data: Path) -> dict[str, str]:
@@ -312,6 +320,9 @@ def _measure(
     if aliases:
         coverage.set_option("paths", aliases)
     coverage.combine(data_paths=[str(path) for path in paths], strict=True, keep=True)
+    # combine() already applied the aliases; clearing them stops every report from
+    # re-mapping into another in-memory database that stays open until exit.
+    coverage.set_option("paths", {})
     coverage.save()
     total = coverage.report()
     precision = cast("int", coverage.get_option("report:precision"))
