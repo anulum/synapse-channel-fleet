@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from tools.ci_shard_artifacts import pack, verify
+from tools.ci_shard_artifacts import _counterpart, pack, verify
 
 ROOT = Path(__file__).parents[1]
 SOURCE = "a" * 40
@@ -592,3 +592,12 @@ def test_a_measured_source_missing_on_the_worker_cannot_be_packed(tmp_path: Path
             root / "project/timings.json",
             root / "new-artifact",
         )
+
+
+def test_a_measured_path_naming_its_root_twice_is_refused(tmp_path: Path) -> None:
+    """A nested directory of the root's name cannot pick an ambiguous worker root."""
+    root = tmp_path / "fleetprobe"
+    (root / "fleetprobe").mkdir(parents=True)
+    (root / "fleetprobe/app.py").write_text("")
+    with pytest.raises(ValueError, match="more than once"):
+        _counterpart("/worker/fleetprobe/fleetprobe/app.py", [root])

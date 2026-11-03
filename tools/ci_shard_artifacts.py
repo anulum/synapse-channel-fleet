@@ -17,7 +17,7 @@ import re
 import shutil
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 from coverage import Coverage, CoverageData
@@ -269,10 +269,16 @@ def _local_roots(config: Path) -> list[Path]:
 
 
 def _counterpart(name: str, roots: list[Path]) -> tuple[Path, Path, str]:
-    """Find the local file for one measured path and the worker root it was measured under."""
+    """Find the local file for one measured path and the worker root it was measured under.
+
+    A path that names a root directory more than once is refused rather than guessed,
+    so a nested directory of the same name can never select the wrong worker root.
+    """
     for root in roots:
         marker = f"/{root.name}/"
-        index = name.rfind(marker)
+        if PurePosixPath(name).parent.parts.count(root.name) > 1:
+            raise ValueError(f"measured source {name} names the root {root.name!r} more than once")
+        index = name.find(marker)
         local = root / name[index + len(marker) :]
         if index >= 0 and local.is_file() and not local.is_symlink():
             return root, local, name[: index + len(marker) - 1]
