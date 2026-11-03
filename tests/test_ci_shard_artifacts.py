@@ -25,26 +25,46 @@ SOURCE = "a" * 40
 VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
-def _execute(root: Path, *, complete: bool) -> Path:
+def _execute(
+    root: Path,
+    *,
+    complete: bool,
+    package: str | None = None,
+    source: list[str] | None = None,
+    extra: str | None = None,
+) -> Path:
     project = root / "project"
     project.mkdir()
-    (project / "app.py").write_text(
+    module = project
+    importer = "app"
+    if package is not None:
+        module = project / package
+        module.mkdir()
+        (module / "__init__.py").write_text("")
+        importer = f"{package}.app"
+    if extra is not None:
+        (project / extra).mkdir()
+        (project / extra / "__init__.py").write_text("")
+    (module / "app.py").write_text(
         "def classify(value):\n    if value > 0:\n        return 'positive'\n    return 'other'\n"
     )
+    if source is None:
+        source = [package] if package is not None else [str(project)]
     config = (
         '[tool.pytest.ini_options]\naddopts = "-q"\n'
         "[tool.coverage.run]\nbranch = true\nsource = "
-        + json.dumps([str(project)])
+        + json.dumps(source)
         + "\n[tool.coverage.report]\nfail_under = 93\nprecision = 2\n"
     )
     (project / "pyproject.toml").write_text(config)
     (project / "timings.json").write_text('{"format":1,"interpreters":{}}')
     (project / "test_positive.py").write_text(
-        "from app import classify\ndef test_positive():\n    assert classify(1) == 'positive'\n"
+        f"from {importer} import classify\n"
+        "def test_positive():\n    assert classify(1) == 'positive'\n"
     )
     comparison = "classify(0) == 'other'" if complete else "classify(1) == 'positive'"
     (project / "test_other.py").write_text(
-        "from app import classify\ndef test_other():\n    assert " + comparison + "\n"
+        f"from {importer} import classify\ndef test_other():\n    assert " + comparison + "\n"
     )
     for index in (0, 1):
         worker = root / f"worker-{index}"
@@ -296,6 +316,9 @@ def test_actual_branch_data_is_mandatory(executed: Path, tmp_path: Path, case: s
         "missing-digest",
         "wrong-profile",
         "wrong-format",
+        "missing-sources",
+        "invalid-sources",
+        "foreign-sources",
         "extra-field",
         "execution-shape",
         "changed-snapshot",
@@ -359,7 +382,13 @@ def test_incomplete_or_foreign_artifact_union_is_refused(
         elif case == "wrong-profile":
             record["profile"] = "other"
         elif case == "wrong-format":
-            record["format"] = 2
+            record["format"] = 1
+        elif case == "missing-sources":
+            del record["sources"]
+        elif case == "invalid-sources":
+            record["sources"] = {"app.py": "invalid"}
+        elif case == "foreign-sources":
+            record["sources"] = {str(root / "project/other.py"): "0" * 64}
         elif case == "extra-field":
             record["unexpected"] = True
         else:
@@ -461,3 +490,105 @@ def test_duplicate_receipt_and_artifact_fields_are_refused(
                 root / "project/timings.json",
                 root / "new-artifact",
             )
+
+
+def _relocated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Execute real package workers, then move the project as another interpreter prefix would.
+
+    The configuration names the package, not a path, so its bound digest is unchanged by
+    the move, exactly as an installed package moves between patch-release prefixes.
+    """
+    measured = tmp_path / "measured"
+    measured.mkdir()
+    root = _execute(
+        measured,
+        complete=True,
+        package="fleetprobe",
+        source=["fleetaux", "fleetprobe"],
+        extra="fleetaux",
+    )
+    moved = tmp_path / "aggregate/project"
+    moved.parent.mkdir()
+    shutil.move(root / "project", moved)
+    monkeypatch.syspath_prepend(str(moved))
+    return root
+
+
+def _verify_relocated(root: Path, output: str = "qualified") -> None:
+    moved = root.parent / "aggregate/project"
+    verify(
+        root / "artifacts",
+        SOURCE,
+        "actual-run",
+        "2",
+        VERSION,
+        2,
+        moved / "pyproject.toml",
+        moved / "timings.json",
+        root / output,
+        100,
+    )
+
+
+def test_identical_sources_under_another_prefix_are_combined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker root on another prefix maps onto byte-identical local package sources."""
+    root = _relocated(tmp_path, monkeypatch)
+    _verify_relocated(root)
+    coverage = _read(root / "qualified/coverage.json")
+    totals = coverage["totals"]
+    assert isinstance(totals, dict) and totals["percent_covered"] == 100
+    files = coverage["files"]
+    assert isinstance(files, dict)
+    local = root.parent / "aggregate/project"
+    assert str(local / "fleetprobe/app.py") in files
+    assert all(name.startswith(str(local) + "/") for name in files)
+
+
+@pytest.mark.parametrize("case", ["changed", "missing"])
+def test_relocated_sources_must_be_present_and_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A worker root is never remapped onto different or absent local bytes."""
+    root = _relocated(tmp_path, monkeypatch)
+    source = root.parent / "aggregate/project/fleetprobe/app.py"
+    if case == "changed":
+        source.write_text(source.read_text() + "# changed\n")
+        match = "differs from the local file"
+    else:
+        source.unlink()
+        match = "no local counterpart"
+    with pytest.raises(ValueError, match=match):
+        _verify_relocated(root)
+    assert not (root / "qualified/timings.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("package", "source", "match"),
+    [
+        (None, [], "names no source"),
+        ("fleetprobe_elsewhere", None, "not one importable package"),
+    ],
+)
+def test_a_coverage_source_the_aggregate_cannot_resolve_is_refused(
+    tmp_path: Path, package: str | None, source: list[str] | None, match: str
+) -> None:
+    """Without a resolvable local source root the aggregate never reports the union."""
+    root = _execute(tmp_path, complete=True, package=package, source=source)
+    with pytest.raises(ValueError, match=match):
+        _verify(root)
+    assert not (root / "qualified/timings.json").exists()
+
+
+def test_a_measured_source_missing_on_the_worker_cannot_be_packed(tmp_path: Path) -> None:
+    """A worker cannot seal data whose measured source bytes it can no longer prove."""
+    root = _execute(tmp_path, complete=True)
+    (root / "project/app.py").unlink()
+    with pytest.raises(ValueError, match="not an ordinary file"):
+        pack(
+            root / "worker-0/receipt.json",
+            root / "worker-0/coverage.data",
+            root / "project/timings.json",
+            root / "new-artifact",
+        )

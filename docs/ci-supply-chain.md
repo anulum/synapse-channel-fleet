@@ -58,7 +58,12 @@ platform, interpreter, configuration digest and observed module durations.
 Failed or prematurely stopped executions cannot produce a successful package
 artifact. Indexed artifact names bind source, attempt, interpreter and shard;
 the metadata also binds the exact run and common timing input. Coverage bytes
-carry their own digest, and ambiguous JSON fields are refused.
+carry their own digest, and ambiguous JSON fields are refused. Each artifact
+also records the SHA-256 of every measured source file. When a worker ran on
+another patch release of the same interpreter, its installed package sits under
+a different absolute prefix; the aggregate maps that worker root onto its own
+source root only after every measured file is byte-identical, and refuses
+otherwise.
 
 The existing `quality (3.xx)` checks always run and first require success from
 every package worker and tooling job. Each then requires exactly two complete,

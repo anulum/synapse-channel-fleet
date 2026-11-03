@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -123,8 +125,32 @@ def _coverage_input(path: Path, digest: object | None = None) -> str:
     return actual
 
 
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _measured(data: Path) -> list[str]:
+    measured = CoverageData(basename=str(data))
+    measured.read()
+    return sorted(measured.measured_files())
+
+
+def _source_digests(data: Path) -> dict[str, str]:
+    """Bind every measured source file to the bytes this worker actually executed."""
+    digests: dict[str, str] = {}
+    for name in _measured(data):
+        source = Path(name)
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"measured source {name} is not an ordinary file on this worker")
+        digests[name] = _digest(source)
+    return digests
+
+
 def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
     """Publish only completed actual-platform execution and branch data.
+
+    The artifact also records the SHA-256 of every measured source file, so the
+    aggregate can prove it reports against the same bytes the worker executed.
 
     Parameters
     ----------
@@ -140,7 +166,8 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
     Raises
     ------
     ValueError
-        If execution is incomplete, identity differs or data lacks branch observations.
+        If execution is incomplete, identity differs, data lacks branch observations
+        or a measured source is not an ordinary file on this worker.
     OSError
         If inputs are unreadable or the output already exists.
     """
@@ -152,9 +179,16 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
     ):
         raise ValueError("execution platform or interpreter differs from this runner")
     digest = _coverage_input(data)
+    sources = _source_digests(data)
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(data, output / "coverage.data")
-    metadata = {"format": 1, "profile": "fleet-package", "execution": execution, "coverage": digest}
+    metadata = {
+        "format": 2,
+        "profile": "fleet-package",
+        "execution": execution,
+        "coverage": digest,
+        "sources": sources,
+    }
     (output / "artifact.json").write_text(
         json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -162,14 +196,20 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
 
 def _bound(metadata: dict[str, object], expected: dict[str, str], count: int) -> dict[str, object]:
     if (
-        set(metadata) != {"format", "profile", "execution", "coverage"}
+        set(metadata) != {"format", "profile", "execution", "coverage", "sources"}
         or type(metadata["format"]) is not int
-        or metadata["format"] != 1
+        or metadata["format"] != 2
         or metadata["profile"] != "fleet-package"
     ):
         raise ValueError("invalid package artifact profile")
     if re.fullmatch(r"[0-9a-f]{64}", _text(metadata, "coverage")) is None:
         raise ValueError("invalid coverage digest")
+    sources = _object(metadata["sources"])
+    if not sources or not all(
+        isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+        for digest in sources.values()
+    ):
+        raise ValueError("invalid measured source digests")
     execution = _object(metadata["execution"])
     _, population = _position(execution)
     if population != count or any(execution.get(key) != value for key, value in expected.items()):
@@ -190,9 +230,87 @@ def _union(records: list[dict[str, object]], count: int) -> None:
         raise ValueError("complete union omitted or duplicated tests")
 
 
-def _measure(paths: list[Path], config: Path, output: Path, floor: float) -> None:
+def _local_roots(config: Path) -> list[Path]:
+    """Resolve each source in the TOML coverage configuration to its directory here.
+
+    The configuration is read as TOML rather than through a second ``Coverage``
+    object: a process that is itself measured must not start one before refusing.
+    """
+    with config.open("rb") as stream:
+        entries: object = tomllib.load(stream)
+    for key in ("tool", "coverage", "run", "source"):
+        entries = cast("dict[str, object]", entries).get(key) if isinstance(entries, dict) else None
+    if (
+        not isinstance(entries, list)
+        or not entries
+        or not all(isinstance(entry, str) and entry for entry in entries)
+    ):
+        raise ValueError("coverage configuration names no source")
+    roots: list[Path] = []
+    for entry in cast("list[str]", entries):
+        candidate = Path(entry)
+        if candidate.is_dir():
+            roots.append(candidate.resolve())
+            continue
+        spec = importlib.util.find_spec(entry)
+        locations = list(spec.submodule_search_locations or []) if spec is not None else []
+        if len(locations) != 1:
+            raise ValueError(f"coverage source {entry!r} is not one importable package here")
+        roots.append(Path(locations[0]).resolve())
+    return roots
+
+
+def _counterpart(name: str, roots: list[Path]) -> tuple[Path, Path, str]:
+    """Find the local file for one measured path and the worker root it was measured under."""
+    for root in roots:
+        marker = f"/{root.name}/"
+        index = name.rfind(marker)
+        local = root / name[index + len(marker) :]
+        if index >= 0 and local.is_file() and not local.is_symlink():
+            return root, local, name[: index + len(marker) - 1]
+    raise ValueError(f"measured source {name} has no local counterpart")
+
+
+def _aliases(
+    artifacts: list[dict[str, object]], data: list[Path], roots: list[Path]
+) -> dict[str, list[str]]:
+    """Map worker source roots onto local roots only where every measured file is byte-identical.
+
+    Workers and the aggregate can run on different interpreter patch releases, so an
+    installed package can sit under a different absolute prefix. A worker root is
+    remapped onto the local root only after each measured file it names has the exact
+    SHA-256 the worker recorded, and the recorded files equal the measured set.
+    """
+    remapped: dict[Path, set[str]] = {root: set() for root in roots}
+    for artifact, path in zip(artifacts, data, strict=True):
+        sources = cast("dict[str, str]", _object(artifact["sources"]))
+        if set(sources) != set(_measured(path)):
+            raise ValueError("measured source digests do not match the coverage data")
+        for name, digest in sources.items():
+            root, local, worker = _counterpart(name, roots)
+            if _digest(local) != digest:
+                raise ValueError(f"measured source {name} differs from the local file {local}")
+            if worker != str(root):
+                remapped[root].add(worker)
+    return {
+        f"source{index}": [str(root), *sorted(workers)]
+        for index, (root, workers) in enumerate(remapped.items())
+        if workers
+    }
+
+
+def _measure(
+    paths: list[Path],
+    artifacts: list[dict[str, object]],
+    config: Path,
+    output: Path,
+    floor: float,
+) -> None:
+    aliases = _aliases(artifacts, paths, _local_roots(config))
     output.mkdir(parents=True, exist_ok=False)
     coverage = Coverage(data_file=str(output / "combined.coverage"), config_file=str(config))
+    if aliases:
+        coverage.set_option("paths", aliases)
     coverage.combine(data_paths=[str(path) for path in paths], strict=True, keep=True)
     coverage.save()
     total = coverage.report()
@@ -216,6 +334,11 @@ def verify(
 ) -> None:
     """Verify every package worker and apply the unchanged complete coverage floor.
 
+    Workers may run on a different interpreter patch release than the aggregate, so
+    the installed package can live under another absolute prefix. Such a worker root
+    is mapped onto the local source root only after every measured file it names has
+    the SHA-256 the worker recorded; any other difference refuses qualification.
+
     Parameters
     ----------
     root : Path
@@ -238,7 +361,8 @@ def verify(
     Raises
     ------
     ValueError
-        If any binding, completion, union or coverage requirement is unsatisfied.
+        If any binding, completion, union, source identity or coverage requirement is
+        unsatisfied.
     OSError
         If inputs are unreadable or output creation fails.
     CoverageException
@@ -266,7 +390,7 @@ def verify(
         _coverage_input(data, artifact["coverage"])
         coverage_paths.append(data)
         observed.update(validate_durations(execution["durations"]))
-    _measure(coverage_paths, config, output, floor)
+    _measure(coverage_paths, artifacts, config, output, floor)
     (output / "timings.json").write_text(
         json.dumps({"format": 1, "interpreters": {python: observed}}, sort_keys=True) + "\n",
         encoding="utf-8",

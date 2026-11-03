@@ -72,6 +72,17 @@ SYNAPSE Fleet — change history
   locks, the provenance input and the operator documents name the new wheel
   digest. Historical evidence recorded against 0.99.37 is unchanged.
 
+### Fixed
+
+- The package coverage aggregate no longer fails when a worker and the
+  aggregate run on different Python patch releases of the same interpreter
+  (for example 3.13.17 and 3.13.18 during a runner image rollout), which put
+  the installed package under a different absolute prefix ("No source for
+  code"). Each worker artifact now records the SHA-256 of every measured
+  source file; the aggregate maps a worker's source root onto its local root
+  only after every measured file is byte-identical, and refuses otherwise.
+  The 93% package gate and the 100% CI-tool gate are unchanged.
+
 ## [0.8.2] - 2026-10-30
 
 ### Added
