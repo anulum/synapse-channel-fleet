@@ -24,6 +24,13 @@ peer journal. A retry is called safe only when that live cursor equals its
 tail. Payload bodies are not printed. A missing `partitioned` or `offline`
 field is not treated as connected.
 
+`--second-journal` reads a second existing event journal. It does not print
+that file and it does not write either file. A verdict from the first journal
+stands only when both journals show the same tail and both set `partitioned`
+and `offline` to false. Any other gap, including a missing tail or a missing
+connected flag, is `UNKNOWN_INQUIRE`. Leaving the flag off keeps the
+one-journal verdict.
+
 ## Verdicts
 
 Each task gets one verdict, in this order:

@@ -24,7 +24,7 @@ _REFUSAL = "Incident timeline refused; check the journal and the sequence floor.
 
 
 def run_incident_command(args: argparse.Namespace) -> int:
-    """Print one incident timeline. The journal is not modified.
+    """Print one incident timeline. Neither journal is modified.
 
     Parameters
     ----------
@@ -43,6 +43,7 @@ def run_incident_command(args: argparse.Namespace) -> int:
             task=args.task,
             since=args.since,
             state_dir=None if args.state_dir is None else Path(args.state_dir),
+            second_journal=None if args.second_journal is None else Path(args.second_journal),
         )
     except (ValueError, OSError):
         print(_REFUSAL, file=sys.stderr)
@@ -85,3 +86,10 @@ def add_incident_parser(
         help="peer-journal directory; required before a retry is called safe",
     )
     timeline.add_argument("--json", action="store_true", help="emit the timeline as JSON")
+    timeline.add_argument(
+        "--second-journal",
+        help=(
+            "optional second event journal; a verdict stands only when both "
+            "journals show the same tail and both were connected"
+        ),
+    )

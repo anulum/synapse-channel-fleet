@@ -8,8 +8,11 @@
 """Answer retry, staleness, and recovery questions from durable records.
 
 The command reads one event journal and, when asked, one peer-journal state
-directory. It does not mutate, retry, prune, or create keys. An unknown or
-contradictory record is ``UNKNOWN_INQUIRE`` and is never called safe.
+directory. An optional second event journal confirms the tail. It does not
+mutate, retry, prune, or create keys. An unknown or contradictory record is
+``UNKNOWN_INQUIRE`` and is never called safe. A second journal keeps that
+verdict unless both journals show the same tail and both say they were
+connected.
 """
 
 from __future__ import annotations
@@ -354,19 +357,97 @@ def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
     return TaskVerdict(task_id, UNKNOWN_INQUIRE, None, "evidence does not support a retry")
 
 
+def _last_tail(path: Path, task_id: str) -> tuple[int | None, bool]:
+    """Return one task's latest tail and whether that record says it was connected.
+
+    Connected means the same record sets ``partitioned`` and ``offline`` to
+    false. A missing flag, a missing tail, or a tail that is not a nonnegative
+    integer leaves the tail unknown and the record not connected. The rendered
+    timeline does not receive the payload.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Existing event-journal database.
+    task_id : str
+        Task whose latest record is read.
+
+    Returns
+    -------
+    tuple[int or None, bool]
+        The latest usable tail, and whether that record was connected.
+    """
+    tail: int | None = None
+    connected = False
+    source = iter_record_source(path)
+    try:
+        for item in source:
+            payload = item.event.payload
+            named = payload.get("task_id")
+            if not isinstance(named, str) or named != task_id:
+                continue
+            raw_tail = payload.get("tail")
+            if isinstance(raw_tail, bool) or not isinstance(raw_tail, int) or raw_tail < 0:
+                tail = None
+                connected = False
+                continue
+            tail = raw_tail
+            connected = payload.get("partitioned") is False and payload.get("offline") is False
+    finally:
+        source.close()
+    return tail, connected
+
+
+def _confirm_second_journal(verdict: TaskVerdict, primary: Path, second: Path) -> TaskVerdict:
+    """Keep a verdict only when both journals show the same connected tail.
+
+    Parameters
+    ----------
+    verdict : TaskVerdict
+        Verdict already decided from the primary journal.
+    primary : pathlib.Path
+        Primary event journal.
+    second : pathlib.Path
+        Second event journal. It is read and not written.
+
+    Returns
+    -------
+    TaskVerdict
+        ``verdict`` when both latest tails match and both records were
+        connected. Otherwise ``UNKNOWN_INQUIRE``.
+    """
+    left_tail, left_connected = _last_tail(primary, verdict.task_id)
+    right_tail, right_connected = _last_tail(second, verdict.task_id)
+    if (
+        left_tail is None
+        or right_tail is None
+        or left_tail != right_tail
+        or not left_connected
+        or not right_connected
+    ):
+        return TaskVerdict(
+            verdict.task_id,
+            UNKNOWN_INQUIRE,
+            verdict.evidence_seq,
+            "the two journals do not show the same connected tail",
+        )
+    return verdict
+
+
 def build_incident_timeline(
     journal: Path,
     *,
     task: str | None = None,
     since: int | None = None,
     state_dir: Path | None = None,
+    second_journal: Path | None = None,
 ) -> IncidentTimeline:
     """Build one timeline and the verdict for every selected task.
 
     Parameters
     ----------
     journal : pathlib.Path
-        Existing event-journal database.
+        Existing event-journal database. Printed events come from this file.
     task : str or None, optional
         Keep only events whose ``task_id`` equals this value.
     since : int or None, optional
@@ -375,6 +456,10 @@ def build_incident_timeline(
     state_dir : pathlib.Path or None, optional
         Peer-journal state directory. A retry is called safe only when this
         directory shows a peer cursor equal to its tail.
+    second_journal : pathlib.Path or None, optional
+        Optional second event journal. When present, a verdict stands only
+        when both journals show the same tail and both say they were
+        connected. The second file is not printed and is not written.
 
     Returns
     -------
@@ -384,7 +469,7 @@ def build_incident_timeline(
     Raises
     ------
     ValueError
-        The sequence floor is not a nonnegative integer, or the journal cannot
+        The sequence floor is not a nonnegative integer, or a journal cannot
         be read.
     """
     if since is not None and (isinstance(since, bool) or not isinstance(since, int) or since < 0):
@@ -393,6 +478,8 @@ def build_incident_timeline(
         raise ValueError("task must be a non-empty string")
     if not journal.is_file():
         raise ValueError("existing event journal is required")
+    if second_journal is not None and not second_journal.is_file():
+        raise ValueError("existing second event journal is required")
     rows = _load(journal, task)
     events = tuple(row for row in rows if since is None or row.seq >= since)
     task_ids = sorted({event.task_id for event in events})
@@ -401,10 +488,14 @@ def build_incident_timeline(
         label = task or ""
         verdicts = (TaskVerdict(label, UNKNOWN_INQUIRE, None, "no events for this selection"),)
         return IncidentTimeline(events, verdicts)
-    verdicts = tuple(
+    decided = tuple(
         _decide(task_id, _facts_for(journal, rows, task_id, state_dir)) for task_id in task_ids
     )
-    return IncidentTimeline(events, verdicts)
+    if second_journal is not None:
+        decided = tuple(
+            _confirm_second_journal(verdict, journal, second_journal) for verdict in decided
+        )
+    return IncidentTimeline(events, decided)
 
 
 def timeline_to_json(report: IncidentTimeline) -> dict[str, object]:
