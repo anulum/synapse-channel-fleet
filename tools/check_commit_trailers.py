@@ -31,7 +31,8 @@ from pathlib import Path
 REQUIRED_AUTHORSHIP_LINE = "Authored by Anulum Fortis & Arcane Sapience (protoscience@anulum.li)"
 SEAT_PREFIX_RE = re.compile(r"^\s*Seat:")
 SEAT_TRAILER_RE = re.compile(r"^Seat:\s+([A-Za-z0-9][A-Za-z0-9_-]{0,63})\s*$")
-FORBIDDEN_SEAT_PREFIXES = ("claude-", "codex-", "gemini-", "grok-", "kimi-")
+# A seat suffix may not be a vendor name or start with one followed by "-".
+FORBIDDEN_SEAT_VENDORS = ("claude", "codex", "gemini", "grok", "kimi")
 FORBIDDEN_SUBJECT_WORDS = (
     "elite",
     "superior",
@@ -56,6 +57,12 @@ FORBIDDEN_TRAILER_RE = re.compile(
     r"|Generated with \[?Claude|\N{ROBOT FACE} Generated with)",
     re.IGNORECASE | re.MULTILINE,
 )
+
+
+def _vendor_seat(seat: str) -> bool:
+    """Return whether a seat suffix is a vendor name or starts with ``<vendor>-``."""
+    name = seat.lower()
+    return any(name == vendor or name.startswith(f"{vendor}-") for vendor in FORBIDDEN_SEAT_VENDORS)
 
 
 def _significant_lines(message: str) -> list[str]:
@@ -119,8 +126,8 @@ def message_violations(message: str) -> list[str]:
         match = SEAT_TRAILER_RE.fullmatch(lines[seats[0]].strip())
         if match is None:
             violations.append("invalid vendor-neutral `Seat: <seat-suffix>` trailer")
-        elif match.group(1).lower().startswith(FORBIDDEN_SEAT_PREFIXES):
-            violations.append("vendor-prefixed `Seat:` trailer is forbidden")
+        elif _vendor_seat(match.group(1)):
+            violations.append("vendor-named `Seat:` trailer is forbidden")
 
     if len(authorship) == 1 and len(seats) == 1:
         between = lines[seats[0] + 1 : authorship[0]]

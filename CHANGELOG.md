@@ -83,6 +83,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The commit-message hook refuses a `Seat:` trailer that is a bare vendor
+  name, not only one that starts with `<vendor>-`. Local pytest runs now fail
+  on the same warnings as the hosted package job.
+
 - The package coverage aggregate no longer fails when a worker and the
   aggregate run on different Python patch releases of the same interpreter
   (for example 3.13.17 and 3.13.18 during a runner image rollout), which put

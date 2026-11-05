@@ -78,11 +78,18 @@ def test_a_malformed_seat_trailer_is_rejected() -> None:
     assert any("invalid vendor-neutral" in v for v in violations)
 
 
-@pytest.mark.parametrize("seat", ["claude-3f72", "codex-7184", "gemini-01", "grok-99", "kimi-aa"])
-def test_a_vendor_prefixed_seat_is_rejected(seat: str) -> None:
+@pytest.mark.parametrize(
+    "seat", ["claude-3f72", "codex-7184", "gemini-01", "grok-99", "kimi-aa", "grok", "Claude"]
+)
+def test_a_vendor_named_seat_is_rejected(seat: str) -> None:
     violations = TOOL.message_violations(_message(seat=f"Seat: {seat}"))
 
-    assert any("vendor-prefixed" in v for v in violations)
+    assert any("vendor-named" in v for v in violations)
+
+
+@pytest.mark.parametrize("seat", ["157251", "cli", "grokker", "claudette"])
+def test_a_neutral_seat_that_only_shares_letters_is_accepted(seat: str) -> None:
+    assert TOOL.message_violations(_message(seat=f"Seat: {seat}")) == []
 
 
 def test_the_seat_must_immediately_precede_the_authorship_line() -> None:

@@ -99,6 +99,9 @@ files = ["src"]
 testpaths = ["tests"]
 addopts = "-q"
 asyncio_mode = "auto"
+# The same warnings fail here as in the hosted package job (ci.yml), so a
+# local run reports what CI would.
+filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 markers = ["integration: exercises a live network endpoint"]
 
 [tool.coverage.run]
