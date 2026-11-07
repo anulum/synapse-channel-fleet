@@ -205,6 +205,49 @@ def test_unrelated_rows_do_not_replace_the_matching_tail(
     assert second.read_bytes() == second_before
 
 
+def test_the_same_file_symlink_and_hard_link_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same path, a symlink, and a hard link are not a second journal."""
+    root = _ready(tmp_path)
+    primary = tmp_path / "left.db"
+    before = _store(primary, _record(root))
+    link = tmp_path / "link.db"
+    hard = tmp_path / "hard.db"
+    link.symlink_to(primary)
+    hard.hardlink_to(primary)
+    for second in (primary, link, hard):
+        assert (
+            main(
+                [
+                    "incident",
+                    "timeline",
+                    str(primary),
+                    "--state-dir",
+                    str(tmp_path / "state"),
+                    "--second-journal",
+                    str(second),
+                    "--json",
+                ]
+            )
+            == 2
+        )
+        captured = capsys.readouterr()
+        assert "Incident timeline refused" in captured.err
+        assert "SAFE_TO_RETRY" not in captured.out
+        assert primary.read_bytes() == before
+
+
+def test_a_byte_copy_is_a_different_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copied database is not refused as the same file and can still agree."""
+    root = _ready(tmp_path)
+    record = _record(root)
+    joined, _before, _second = _verdict(tmp_path, record, record, capsys)
+    assert joined["verdict"] == "SAFE_TO_RETRY"
+
+
 def test_a_missing_second_journal_refuses_without_writing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

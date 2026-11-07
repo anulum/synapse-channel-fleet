@@ -90,6 +90,8 @@ def add_incident_parser(
         "--second-journal",
         help=(
             "optional second event journal; a verdict stands only when both "
-            "journals show the same tail and both were connected"
+            "journals show the same tail and both were connected. The same "
+            "path, a symlink, or a hard link is refused. A byte copy is a "
+            "different file and does not prove a second host"
         ),
     )

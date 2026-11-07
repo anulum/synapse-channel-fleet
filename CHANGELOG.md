@@ -30,7 +30,9 @@ SYNAPSE Fleet — change history
   the printed events only. A missing `partitioned` or `offline` field is not
   treated as connected, and a retry is called safe only when `--state-dir`
   shows a peer cursor equal to its tail. `--second-journal` reads an optional
-  second event journal and does not write it. The verdict stays
+  second event journal and does not write it. The same path, a symlink, or a
+  hard link is refused. A separate copy of the bytes is a different file and
+  does not prove a second host. The verdict stays
   `UNKNOWN_INQUIRE` unless both journals show the same tail and both record
   `partitioned` false and `offline` false. One journal without that flag is
   unchanged.

@@ -12,11 +12,13 @@ directory. An optional second event journal confirms the tail. It does not
 mutate, retry, prune, or create keys. An unknown or contradictory record is
 ``UNKNOWN_INQUIRE`` and is never called safe. A second journal keeps that
 verdict unless both journals show the same tail and both say they were
-connected.
+connected. The same path, a symlink, or a hard link is refused. A separate
+copy of the bytes is a different file and does not prove a second host.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -459,7 +461,9 @@ def build_incident_timeline(
     second_journal : pathlib.Path or None, optional
         Optional second event journal. When present, a verdict stands only
         when both journals show the same tail and both say they were
-        connected. The second file is not printed and is not written.
+        connected. The same path, a symlink, or a hard link is refused. A
+        separate copy of the bytes is a different file and does not prove a
+        second host. The second file is not printed and is not written.
 
     Returns
     -------
@@ -480,6 +484,8 @@ def build_incident_timeline(
         raise ValueError("existing event journal is required")
     if second_journal is not None and not second_journal.is_file():
         raise ValueError("existing second event journal is required")
+    if second_journal is not None and os.path.samefile(journal, second_journal):
+        raise ValueError("the second journal must be a different file")
     rows = _load(journal, task)
     events = tuple(row for row in rows if since is None or row.seq >= since)
     task_ids = sorted({event.task_id for event in events})
