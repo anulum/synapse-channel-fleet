@@ -32,6 +32,17 @@ LOCAL_ID = "fleet-a"
 
 
 @asynccontextmanager
+async def _open_hub() -> AsyncIterator[str]:
+    """Serve one real hub and close its in-memory journal afterwards."""
+    journal = EventStore(":memory:")
+    try:
+        async with running_hub(SynapseHub(hub_id="hub-b", journal=journal)) as uri:
+            yield uri
+    finally:
+        journal.close()
+
+
+@asynccontextmanager
 async def _held_name(uri: str) -> AsyncIterator[Callable[[], Awaitable[None]]]:
     """Hold ``LOCAL_ID`` on the hub, as a running daemon does during a pull."""
     holder = await connect(uri)
@@ -72,7 +83,7 @@ def _counting(fetch: EventFetcher, calls: list[int]) -> Callable[[PeerLink], Eve
 
 async def test_a_held_name_is_retried_then_reported_as_identity_in_use(tmp_path: Path) -> None:
     """Every attempt refused as a name conflict is not called unreachable."""
-    async with running_hub(SynapseHub(hub_id="hub-b", journal=EventStore(":memory:"))) as uri:
+    async with _open_hub() as uri:
         async with _held_name(uri):
             calls: list[int] = []
             report = await diagnose(
@@ -96,7 +107,7 @@ async def test_a_held_name_is_retried_then_reported_as_identity_in_use(tmp_path:
 
 async def test_a_name_released_between_attempts_is_reachable(tmp_path: Path) -> None:
     """The probe that meets a daemon pull succeeds once the pull ends."""
-    async with running_hub(SynapseHub(hub_id="hub-b", journal=EventStore(":memory:"))) as uri:
+    async with _open_hub() as uri:
         async with _held_name(uri) as release:
             real = network_fetcher(uri, local_id=LOCAL_ID, timeout=3)
             calls: list[int] = []
@@ -146,7 +157,7 @@ async def test_another_failure_is_not_retried(tmp_path: Path) -> None:
 
 async def test_only_close_4009_with_the_exact_reason_is_a_name_conflict() -> None:
     """Other close codes, other reasons and a dropped transport do not count."""
-    async with running_hub(SynapseHub(hub_id="hub-b", journal=EventStore(":memory:"))) as uri:
+    async with _open_hub() as uri:
         async with _held_name(uri):
             assert is_name_conflict(await _refusal(uri)) is True
     for code, reason in ((4009, "superseded"), (4010, "name conflict"), (None, "")):
@@ -157,7 +168,7 @@ async def test_only_close_4009_with_the_exact_reason_is_a_name_conflict() -> Non
 
 async def test_redaction_keeps_the_name_conflict_and_drops_the_chain() -> None:
     """A token-bearing failure loses its chain but not the refusal category."""
-    async with running_hub(SynapseHub(hub_id="hub-b", journal=EventStore(":memory:"))) as uri:
+    async with _open_hub() as uri:
         async with _held_name(uri):
             original = await _refusal(uri)
     safe = redacted_peer_error(original, "token-value")
