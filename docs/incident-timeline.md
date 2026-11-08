@@ -28,8 +28,9 @@ field is not treated as connected.
 that file and it does not write either file. A verdict from the first journal
 stands only when both journals show the same tail and both set `partitioned`
 and `offline` to false. Any other gap, including a missing tail or a missing
-connected flag, is `UNKNOWN_INQUIRE`. Leaving the flag off keeps the
-one-journal verdict.
+connected flag, is `UNKNOWN_INQUIRE`. The same path, a symlink, or a hard
+link is refused. A separate copy of the bytes is a different file and does
+not prove a second host. Leaving the flag off keeps the one-journal verdict.
 
 ## Verdicts
 
