@@ -12,6 +12,22 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- Fleet now requires exactly `synapse-channel==0.99.48`. In Core 0.99.48
+  worker-session tells its provider the operation id of its outcome report
+  (`SYN_OPERATION_ID`), so a provider can declare the operation its report and
+  verification name, and the correlated OTel projection follows correlation
+  contract `synapse.correlation.v1`. Of the Core modules Fleet consumes, only
+  `core.causality_otel` (two optional `OtelProjection` fields that only a
+  correlated projection sets) and `otel_export` (the contract name on a
+  correlated projection's resource) changed; an uncorrelated projection, its
+  JSON document and its resource are unchanged. Core keeps hub wire 7 and
+  federation store 1, and its dependencies and extras are unchanged. The
+  compatibility manifest admits every supported capability against 0.99.48;
+  both hash locks, the provenance input and the operator documents name the
+  new wheel digest.
+
 ## [0.10.0] - 2026-11-08
 
 ### Added

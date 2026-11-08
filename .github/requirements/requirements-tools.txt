@@ -1775,9 +1775,9 @@ stevedore==5.9.1 \
     # via
     #   -r .github/requirements/requirements-tools.in
     #   bandit
-synapse-channel==0.99.47 \
-    --hash=sha256:56607ba8ac87df1906b2252aaf3c67fd2c2688deb2d99002457fefebdc5d69a1 \
-    --hash=sha256:57393ad4e4f009220d37db11066d05fb5656d5a31fc9ff4cbd5e834a8a967b40
+synapse-channel==0.99.48 \
+    --hash=sha256:137343a9cfebaf995049725e836e01ac7e2f44f9662fd5127751415321d93666 \
+    --hash=sha256:21fb46e5d8f733e2323c6c5f64235aaea7187ea9468228771002a59480c2b8dd
     # via -r .github/requirements/requirements-test.in
 tomli==2.5.0 \
     --hash=sha256:069435bd5480429b98c5e5afb02ab21c219b6f0064680671c6dc0d46817346ea \
