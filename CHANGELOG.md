@@ -12,6 +12,20 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- Fleet now requires exactly `synapse-channel==0.99.49`. Core 0.99.49 adds
+  role mailboxes, a journalled `role_binding` event, the orphaned-mailbox drain,
+  the integrator contract and a read-only pool-headroom answer for grantee peers
+  (`spend_request` action `status`). Of the Core modules Fleet consumes, only
+  `core.journal` changed, additively (`EventKind.ROLE_BINDING`); a peer's
+  `role_binding` rows are now known kinds instead of forward-compatible ones,
+  and Fleet keeps them as ordinary journal events. Core keeps hub wire 7 and
+  federation store 1, and its dependencies and extras are unchanged. The
+  compatibility manifest admits every supported capability against 0.99.49;
+  both hash locks, the provenance input and the operator documents name the
+  new wheel digest.
+
 ### Added
 
 - `synapse-fleet attachment fetch` reads one object that a peer hub's owner
