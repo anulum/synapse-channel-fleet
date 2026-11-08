@@ -81,6 +81,16 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
         refused_settle = write_json(tmp_path / "s2.json", {**settle, "usage_ref": "u2"})
         assert _run(capsys, "settle", *base, "--file", str(refused_settle))[0] == 1
 
+        code, out, _err = _run(capsys, "status", *base, "--pool", "pool-a")
+        reading = json.loads(out)
+        assert code == 0 and reading["found"] is True
+        assert (
+            reading["status"]["headroom"]
+            == spend.status("pool-a", now=datetime.now(UTC))["headroom"]
+        )
+        code, out, _err = _run(capsys, "status", *base, "--pool", "pool-z")
+        assert (code, json.loads(out)) == (1, {"found": False})
+
         checkpoint = spend.checkpoint("pool-a")
         signed = sign_owner_revocation(
             {
@@ -145,6 +155,8 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
 
     code, _out, err = _run(capsys, "reserve", *base, "--attempts", "1", "--file", str(request))
     assert code == 2 and "did not answer" in err  # the owner hub has stopped
+    code, _out, err = _run(capsys, "status", *base, "--attempts", "1", "--pool", "pool-a")
+    assert code == 2 and "did not answer a status read" in err
 
 
 async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_proxy(

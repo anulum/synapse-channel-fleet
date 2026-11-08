@@ -288,3 +288,26 @@ async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
             reservation()
         )
     assert outcome.admitted and not outcome.usable
+
+
+async def test_a_grantee_reads_the_headroom_and_a_lost_reply_is_retried(tmp_path: Path) -> None:
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner:
+        await _client(owner, signer).reserve(reservation())
+        async with lossy_proxy(owner, lose_replies=1) as uri:
+            reading = await _client(uri, signer).status("pool-a")
+        hidden = await _client(owner, signer).status("pool-z")
+    status = reading["status"]
+    assert reading["found"] is True and isinstance(status, dict)
+    assert status["headroom"] == spend.status("pool-a", now=datetime.now(UTC))["headroom"]
+    assert hidden == {"found": False}
+
+
+async def test_a_status_read_without_an_answer_is_unavailable(tmp_path: Path) -> None:
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as owner:
+        pass
+    with pytest.raises(SpendOwnerUnavailable, match="status read"):
+        await _client(owner, signer).status("pool-a")

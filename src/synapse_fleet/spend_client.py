@@ -229,6 +229,28 @@ class ResilientSpendClient:
             attempts=attempts,
         )
 
+    async def status(self, pool_id: str) -> Mapping[str, object]:
+        """Read one pool's headroom from its owner, retrying on any transport failure.
+
+        The owner answers only a grantee hub of the pool; everyone else, an unknown pool
+        and an owner older than the action get ``{"found": False}`` or a refusal. The
+        reading holds nothing: a reservation still decides alone.
+
+        Raises
+        ------
+        SpendOwnerUnavailable
+            When no answer arrives within the retry budget, including an owner that
+            refuses the action as malformed.
+        """
+        for retry_index in range(self._retry.attempts):
+            if retry_index:
+                await self._sleep(self._retry.backoff(retry_index))
+            try:
+                return await self._ask("status", {"pool_id": pool_id})
+            except SpendTransportError:
+                continue
+        raise SpendOwnerUnavailable(f"the pool owner at {self._uri!r} did not answer a status read")
+
     async def settle(self, document: Mapping[str, Any]) -> Mapping[str, object]:
         """Settle usage on the owner, retrying on any transport failure.
 

@@ -4,10 +4,10 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — `synapse-fleet spend`: reserve and settle on a pool owner
+# SYNAPSE Fleet — `synapse-fleet spend`: reserve, settle and read headroom on a pool owner
 """``synapse-fleet spend``: ask a configured pool owner hub, and keep its revocations.
 
-``reserve`` and ``settle`` reach the owner through the peer entry of the versioned
+``reserve``, ``settle`` and ``status`` reach the owner through the peer entry of the versioned
 Fleet config, with that peer's pinned TLS trust and client identity, its token file,
 and the config's ``identity`` key. The client retries idempotently and recovers a
 lost reply by key (:mod:`synapse_fleet.spend_client`).
@@ -17,6 +17,10 @@ Exit codes:
   admitted but fenced by a recorded revocation; 2 when the owner is unavailable or
   the input is invalid.
 - ``settle``: 0 when settled; 1 when refused; 2 as for ``reserve``.
+- ``status --pool ID``: 0 when the owner returned a reading (bound, settled,
+  outstanding and headroom; only a grantee hub of the pool gets one); 1 when it
+  found nothing to show this hub; 2 as for ``reserve``, including an owner older
+  than Core 0.99.49, which refuses the action. A reading holds nothing.
 
 ``revocation add --dir DIR --keys KEYS.json --file SIGNED.json`` records an owner
 revocation that the pool's operator keys verify. ``revocation list --dir DIR``
@@ -70,12 +74,16 @@ def configure_spend_parser(commands: argparse._SubParsersAction[argparse.Argumen
     for name, help_text in (
         ("reserve", "reserve on the owner hub; exit 0 only for a usable grant"),
         ("settle", "settle usage on the owner hub"),
+        ("status", "read one pool's headroom on its owner hub (a grantee reading; holds nothing)"),
     ):
         action = actions.add_parser(name, help=help_text)
         action.add_argument("--config", required=True, help="versioned Fleet JSON")
         action.add_argument("--credentials-dir", default=None, help=argparse.SUPPRESS)
         action.add_argument("--peer", required=True, help="configured owner peer id")
-        action.add_argument("--file", required=True, help="owner-only JSON document")
+        if name == "status":
+            action.add_argument("--pool", required=True, help="the pool id on the owner hub")
+        else:
+            action.add_argument("--file", required=True, help="owner-only JSON document")
         action.add_argument("--revocations", default=None, help="revocation store directory")
         action.add_argument("--attempts", type=int, default=3, help="total transport attempts")
         action.add_argument("--initial-backoff", type=float, default=0.5)
@@ -174,6 +182,10 @@ def _client(args: argparse.Namespace) -> ResilientSpendClient:
 def _run_request(args: argparse.Namespace) -> int:
     try:
         client = _client(args)
+        if args.spend_action == "status":
+            reading = asyncio.run(client.status(args.pool))
+            print(json.dumps(dict(reading), sort_keys=True))
+            return 0 if reading.get("found") is True else 1
         document = _object(args.file)
         if args.spend_action == "reserve":
             outcome = asyncio.run(client.reserve(document))

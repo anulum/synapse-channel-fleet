@@ -28,6 +28,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `synapse-fleet spend status --peer OWNER --pool ID` reads one shared pool's
+  headroom (bound, settled, outstanding, headroom, epoch, window, reading time)
+  from its owner hub through the same peer credentials as `spend reserve`, with
+  the same bounded retries. Only a grantee hub of the pool gets a reading
+  (exit 0); otherwise `{"found": false}` (exit 1); an owner that does not answer,
+  or one older than Core 0.99.49, is unavailable (exit 2). It reserves nothing.
 - `synapse-fleet attachment fetch` reads one object that a peer hub's owner
   granted to this hub through Core's recipient-granted peer reads, appends it to
   owner-only staging that a rerun resumes, writes it to a new owner-only file only

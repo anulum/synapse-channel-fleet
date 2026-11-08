@@ -76,6 +76,12 @@ config's `identity` key.
   revocation fences its epoch. The client checks both when it classifies the
   answer, including a replayed or recovered one, and re-reads the revocation
   store at that time.
+- **Headroom.** `synapse-fleet spend status --config FLEET.json --peer OWNER
+  --pool ID` reads one pool's bound, settled, outstanding and headroom amounts,
+  epoch, window and reading time from its owner. The owner answers only a
+  grantee hub of the pool; anything else prints `{"found": false}` and exits 1.
+  An owner older than Core 0.99.49 refuses the action, which is reported as
+  unavailable (exit 2). The reading reserves nothing.
 - **Exit codes for `reserve`.**
   - 0: the grant is admitted and usable.
   - 1: refused, or admitted but fenced by a recorded revocation. A fenced grant
