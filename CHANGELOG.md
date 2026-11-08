@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-08
+
 ### Security
 
 - The optional `dev` extra now requires `opentelemetry-sdk` and
