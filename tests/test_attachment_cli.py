@@ -5,7 +5,8 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — `synapse-fleet attachment fetch` against a real granting Core hub
-"""The command fetches a granted object from a real source hub and maps each failure to an exit."""
+"""The command fetches a granted object from a real source hub, commits it into a real local
+hub on request, and maps each failure to an exit."""
 
 from __future__ import annotations
 
@@ -21,7 +22,8 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from synapse_channel.core.acl import ATTACHMENT_READ, AclPolicy, AclRule
+from synapse_channel.client.agent import SynapseAgent
+from synapse_channel.core.acl import ATTACHMENT_READ, ATTACHMENT_WRITE, AclPolicy, AclRule
 from synapse_channel.core.attachment_serving import AttachmentServingPolicy
 from synapse_channel.core.attachment_store import MAX_CHUNK_BYTES, AttachmentStore
 from synapse_channel.core.auth import TokenAuthenticator
@@ -55,6 +57,9 @@ SCOPE = "PROJECT"
 TOKEN = "source-token"  # nosec B105
 BODY = b"granted evidence bytes\x00" * 3000
 DIGEST = hashlib.sha256(BODY).hexdigest()
+IMPORTER = f"{SCOPE}/fleet-import"
+LOCAL_TOKEN = "local-token"  # nosec B105
+LOCAL_KEY = b"local-message-key"
 
 
 @dataclass
@@ -157,10 +162,104 @@ def source(tmp_path: Path) -> Iterator[Source]:
         store.close()
 
 
+@dataclass
+class LocalHub:
+    """This hub's own governed store; ``hub()`` serves it with or without the write grant."""
+
+    store: AttachmentStore
+    journal: EventStore
+    replay: DurableMessageAuthReplayStore
+    identity: Ed25519PrivateKey
+
+    def hub(self, *, granted: bool) -> SynapseHub:
+        """Return a hub over the store that lets ``IMPORTER`` write only when ``granted``."""
+        trust = EventSignatureTrustBundle(
+            keys={
+                "local-identity": EventSignatureKey.from_private_key(
+                    key_id="local-identity",
+                    private_key=self.identity,
+                    senders=frozenset({IMPORTER}),
+                )
+            },
+            replay_cache=MessageReplayCache(window_seconds=30, max_entries=512),
+        )
+        grants = {f"{SCOPE}/{ATTACHMENT_WRITE}": frozenset({IMPORTER})} if granted else {}
+        return SynapseHub(
+            hub_id=RECIPIENT,
+            attachment_store=self.store,
+            journal=self.journal,
+            authenticator=TokenAuthenticator({LOCAL_TOKEN: {IMPORTER}}),
+            identity_trust_bundle=trust,
+            require_identity_binding=True,
+            per_message_auth_keys={
+                "local-hmac": MessageAuthKey("local-hmac", LOCAL_KEY, frozenset({IMPORTER}))
+            },
+            require_per_message_auth=True,
+            per_message_auth_replay_store=self.replay,
+            require_acl=True,
+            acl_policy=AclPolicy([AclRule(ATTACHMENT_WRITE, "attachment", "*", namespace=SCOPE)]),
+            role_grants=RoleGrants(grants),
+        )
+
+    def read_back(self) -> bytes:
+        """Return the committed object's bytes from the local store."""
+        body, offset = b"", 0
+        while True:
+            chunk, eof = self.store.read(SCOPE, DIGEST, offset)
+            body, offset = body + chunk, offset + len(chunk)
+            if eof:
+                return body
+
+
+@pytest.fixture
+def local(tmp_path: Path) -> Iterator[LocalHub]:
+    store = AttachmentStore(tmp_path / "local-objects")
+    journal = EventStore(tmp_path / "local-events.db")
+    replay = DurableMessageAuthReplayStore(
+        tmp_path / "local-replay.db", max_entries=512, window_seconds=30
+    )
+    try:
+        yield LocalHub(store, journal, replay, Ed25519PrivateKey.generate())
+    finally:
+        replay.close()
+        journal.close()
+        store.close()
+
+
 def _private(path: Path, data: bytes) -> Path:
     path.write_bytes(data)
     path.chmod(0o600)
     return path
+
+
+def _pem(identity: Ed25519PrivateKey) -> bytes:
+    return identity.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+
+def _with_local_hub(
+    config: Path,
+    uri: str,
+    identity: Ed25519PrivateKey | None,
+    *,
+    key: bytes = b"local-hmac:" + LOCAL_KEY,
+) -> Path:
+    document = json.loads(config.read_text(encoding="utf-8"))
+    local_hub: dict[str, Any] = {
+        "uri": uri,
+        "agent": "fleet-import",
+        "token_file": str(_private(config.parent / "local.token", LOCAL_TOKEN.encode())),
+        "message_auth_key_file": str(_private(config.parent / "local.hmac", key)),
+    }
+    if identity is not None:
+        key_file = _private(config.parent / "local-identity.pem", _pem(identity))
+        local_hub["identity"] = {"key_file": str(key_file), "key_id": "local-identity"}
+    document["local_hub"] = local_hub
+    config.write_text(json.dumps(document), encoding="utf-8")
+    return config
 
 
 def _config(tmp_path: Path, uri: str, *, identity: Ed25519PrivateKey | None = None) -> Path:
@@ -187,12 +286,7 @@ def _config(tmp_path: Path, uri: str, *, identity: Ed25519PrivateKey | None = No
         "peers": [peer],
     }
     if identity is not None:
-        pem = identity.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        key_file = _private(tmp_path / "recipient-identity.pem", pem)
+        key_file = _private(tmp_path / "recipient-identity.pem", _pem(identity))
         document["identity"] = {"key_file": str(key_file), "key_id": "identity"}
     path = tmp_path / "fleet.json"
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -294,8 +388,14 @@ def test_wrong_bytes_exit_three_and_bad_input_exits_two(
     wrong_peer[wrong_peer.index(SOURCE)] = "nobody"
     assert cli.main(wrong_peer) == 2
     assert "no peer 'nobody'" in capsys.readouterr().err
+    assert cli.main(_argv(config)) == 2
+    assert "one of --out, --import or --discard" in capsys.readouterr().err
+    assert cli.main(_argv(config, "--discard", "--import")) == 2
+    assert "--discard cannot be combined with --import" in capsys.readouterr().err
+    assert cli.main(_argv(config, "--import")) == 2
+    assert "needs a local_hub section" in capsys.readouterr().err
     with pytest.raises(SystemExit):
-        cli.main(_argv(config))
+        cli.main(_argv(config, "--out", "x.bin", "--discard"))
 
 
 def test_a_configured_peer_trust_builds_a_verifying_context(
@@ -315,3 +415,111 @@ def test_a_configured_peer_trust_builds_a_verifying_context(
     config_path.write_text(json.dumps(config), encoding="utf-8")
     assert cli.main(_argv(config_path, "--out", str(tmp_path / "a.bin"))) == 1
     assert "requires TLS outside loopback" in capsys.readouterr().err
+
+
+async def test_import_commits_the_object_and_a_rerun_finds_it_present(
+    source: Source, local: LocalHub, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "copy.bin"
+    async with running_hub(source.hub) as source_uri, running_hub(local.hub(granted=True)) as uri:
+        config = _config(tmp_path, source_uri, identity=source.identity)
+        _with_local_hub(config, uri, local.identity)
+        first = await asyncio.to_thread(cli.main, _argv(config, "--import", "--json"))
+        imported = capsys.readouterr()
+        second = await asyncio.to_thread(cli.main, _argv(config, "--import", "--out", str(out)))
+        again = capsys.readouterr()
+        third = await asyncio.to_thread(cli.main, _argv(config, "--import"))
+        only_import = capsys.readouterr().out
+    assert first == second == third == attachment_cli.EXIT_FETCHED
+    assert f"chunks, resumed from 0) into the local hub as {IMPORTER} (already_present);" in (
+        only_import
+    )
+    document = json.loads(imported.out)
+    commit = document["local_commit"]
+    assert (document["output"], commit["state"], commit["identity"]) == (
+        None,
+        "committed",
+        IMPORTER,
+    )
+    assert local.store.info(SCOPE, DIGEST)["provenance"] == f"fleet-transfer:{SOURCE}"
+    assert local.read_back() == BODY
+    receipt = json.loads(Path(document["receipt"]).read_text(encoding="utf-8"))
+    assert (receipt["schema"], receipt["output"], receipt["local_commit"]) == (2, None, commit)
+    assert f"and into the local hub as {IMPORTER} (already_present)" in again.out
+    assert out.read_bytes() == BODY
+    seen = imported.out + imported.err + again.out + again.err + json.dumps(receipt)
+    assert all(secret not in seen for secret in (TOKEN, LOCAL_TOKEN, LOCAL_KEY.decode()))
+
+
+async def test_a_refused_import_keeps_the_verified_staging_for_a_rerun(
+    source: Source, local: LocalHub, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "copy.bin"
+    staged = tmp_path / "state" / "attachments" / "staging" / SCOPE / f"{DIGEST}.part"
+    async with running_hub(source.hub) as source_uri:
+        config = _config(tmp_path, source_uri, identity=source.identity)
+        async with running_hub(local.hub(granted=False)) as uri:
+            _with_local_hub(config, uri, local.identity)
+            refused = await asyncio.to_thread(
+                cli.main, _argv(config, "--import", "--out", str(out))
+            )
+        refusal = capsys.readouterr()
+        assert refused == attachment_cli.EXIT_IMPORT
+        assert "refused the upload: attachment access denied" in refusal.err
+        assert staged.stat().st_size == len(BODY)
+        assert not out.exists()
+        async with running_hub(local.hub(granted=True)) as uri:
+            _with_local_hub(config, uri, local.identity)
+            code = await asyncio.to_thread(
+                cli.main, _argv(config, "--import", "--out", str(out), "--json")
+            )
+        document = json.loads(capsys.readouterr().out)
+    assert code == attachment_cli.EXIT_FETCHED
+    assert (document["resumed_from"], document["local_commit"]["state"]) == (len(BODY), "committed")
+    assert out.read_bytes() == local.read_back() == BODY
+    assert not staged.exists()
+
+
+def test_an_unreachable_local_hub_exits_four_and_keeps_the_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(attachment_cli, "request_attachment", _fake_source(BODY))
+    config = _with_local_hub(_config(tmp_path, "ws://127.0.0.1:1"), "ws://127.0.0.1:1", None)
+    assert cli.main(_argv(config, "--import", "--timeout", "2")) == attachment_cli.EXIT_IMPORT
+    assert f"the local hub did not accept {IMPORTER}" in capsys.readouterr().err
+    assert (tmp_path / "state" / "attachments" / "staging" / SCOPE / f"{DIGEST}.part").exists()
+
+
+async def test_a_wrong_message_key_send_failure_or_silent_hub_is_an_import_failure(
+    local: LocalHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(attachment_cli, "request_attachment", _fake_source(BODY))
+    real_send = SynapseAgent.send_attachment
+
+    async def refuse(self: SynapseAgent, msg_type: str, **fields: Any) -> None:
+        raise ValueError("hub does not advertise attachment protocol version four")
+
+    async def silent(self: SynapseAgent, msg_type: str, **fields: Any) -> None:
+        return None
+
+    async with running_hub(local.hub(granted=True)) as uri:
+        config = _config(tmp_path, "ws://127.0.0.1:1")
+        _with_local_hub(config, uri, local.identity, key=b"local-hmac:not-the-key")
+        wrong_key = await asyncio.to_thread(cli.main, _argv(config, "--import"))
+        wrong_key_err = capsys.readouterr().err
+        _with_local_hub(config, uri, local.identity)
+        monkeypatch.setattr(SynapseAgent, "send_attachment", refuse)
+        send_failed = await asyncio.to_thread(cli.main, _argv(config, "--import"))
+        send_failed_err = capsys.readouterr().err
+        monkeypatch.setattr(SynapseAgent, "send_attachment", silent)
+        no_result = await asyncio.to_thread(cli.main, _argv(config, "--import", "--timeout", "1"))
+        no_result_err = capsys.readouterr().err
+        monkeypatch.setattr(SynapseAgent, "send_attachment", real_send)
+    assert wrong_key == send_failed == no_result == attachment_cli.EXIT_IMPORT
+    assert "the local hub refused the upload" in wrong_key_err
+    assert "cannot take the attachment: hub does not advertise" in send_failed_err
+    assert "sent no result for attachment_begin" in no_result_err
+    assert "not-the-key" not in wrong_key_err

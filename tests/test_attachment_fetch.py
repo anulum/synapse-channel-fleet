@@ -246,3 +246,46 @@ async def test_a_staging_write_or_removal_failure_is_a_local_error(
     monkeypatch.setattr(attachment_fetch, "durable_unlink", refuse)
     with pytest.raises(AttachmentFetchError, match="removing attachment staging failed"):
         discard_staging(tmp_path / "state", _request())
+
+
+async def test_the_importer_runs_before_the_output_and_its_refusal_keeps_the_staging(
+    tmp_path: Path,
+) -> None:
+    seen: list[tuple[bytes, int, bool]] = []
+
+    async def importer(part: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+        seen.append((part.read_bytes(), metadata["length"], (tmp_path / "object.bin").exists()))
+        return {"state": "committed"}
+
+    outcome = await _fetch(tmp_path, _Source(), importer=importer)
+    assert seen == [(BODY, len(BODY), False)]
+    assert outcome.local_commit == {"state": "committed"}
+    receipt = json.loads(outcome.receipt_path.read_text(encoding="utf-8"))
+    assert (receipt["schema"], receipt["local_commit"]) == (2, {"state": "committed"})
+
+    async def refused(part: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+        raise AttachmentFetchError("the local hub refused the upload: denied", kind="import")
+
+    with pytest.raises(AttachmentFetchError) as failure:
+        await _fetch(tmp_path, _Source(), importer=refused, out=tmp_path / "second.bin")
+    assert failure.value.kind == "import"
+    assert not (tmp_path / "second.bin").exists()
+    assert (_staging(tmp_path) / f"{DIGEST}.part").read_bytes() == BODY
+    with pytest.raises(AttachmentFetchError, match="nothing to do") as idle:
+        await _fetch(tmp_path, _Source(), out=None)
+    assert idle.value.kind == "local"
+
+
+async def test_two_transfers_in_the_same_second_keep_both_receipts(tmp_path: Path) -> None:
+    first = await _fetch(tmp_path, _Source(), out=tmp_path / "one.bin")
+    second = await _fetch(tmp_path, _Source(), out=tmp_path / "two.bin")
+    assert first.receipt_path != second.receipt_path
+    assert first.receipt_path.name.startswith(f"{DIGEST}-20270115T080000Z-")
+    receipts = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in (first.receipt_path, second.receipt_path)
+    ]
+    assert [receipt["output"] for receipt in receipts] == [
+        str(tmp_path / "one.bin"),
+        str(tmp_path / "two.bin"),
+    ]

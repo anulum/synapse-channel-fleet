@@ -18,11 +18,15 @@ to the consumer. This module does those:
    past the announced length;
 3. at the end checks the length and the SHA-256 digest of the assembled bytes,
    and discards the staging when they differ;
-4. writes the verified bytes to a new owner-only file and a JSON receipt that
-   records what was transferred, from where, and when.
+4. hands the verified staging to an optional importer, which commits it into
+   this hub's own store (``synapse_fleet.attachment_import``);
+5. writes the verified bytes to a new owner-only file when an output is asked
+   for, and a JSON receipt that records what was transferred, from where, when,
+   and what the local hub committed.
 
-A source refusal or a transport fault leaves the staging in place for a later
-resume. Nothing unverified is ever written to the output path.
+A source refusal, a transport fault or a refused import leaves the staging in
+place for a later resume. Nothing unverified is ever written to the output path
+or offered to the importer.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -45,18 +50,24 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 
-RECEIPT_SCHEMA = 1
-"""Version of the transfer receipt document."""
+RECEIPT_SCHEMA = 2
+"""Version of the transfer receipt document (2: ``output`` may be null; ``local_commit``)."""
+
+STAGING_SCHEMA = 1
+"""Version of the staging record kept beside a partial object."""
 
 AttachmentRead = Callable[..., Awaitable[dict[str, Any]]]
 """Core's ``request_attachment`` bound to one peer: ``(action, *, scope, digest, offset)``."""
+
+Importer = Callable[[Path, dict[str, Any]], Awaitable[dict[str, Any]]]
+"""Commits the verified staging into the local hub: ``(part, source metadata)`` → its record."""
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _BINARY = getattr(os, "O_BINARY", 0)
 
 
 class AttachmentFetchError(RuntimeError):
-    """A fetch stopped; ``kind`` is ``source``, ``integrity`` or ``local``.
+    """A fetch stopped; ``kind`` is ``source``, ``integrity``, ``local`` or ``import``.
 
     Parameters
     ----------
@@ -65,7 +76,8 @@ class AttachmentFetchError(RuntimeError):
     kind : str
         ``source`` when the peer refused or could not be reached, ``integrity``
         when the assembled bytes do not match the object, ``local`` for this
-        hub's staging, output or receipt.
+        hub's staging, output or receipt, ``import`` when the local hub did not
+        commit the verified object.
     """
 
     def __init__(self, message: str, *, kind: str) -> None:
@@ -109,18 +121,21 @@ class FetchOutcome:
         Chunk reads this run made.
     resumed_from : int
         Bytes already staged when this run started.
-    out_path : pathlib.Path
-        The verified output file.
+    out_path : pathlib.Path | None
+        The verified output file, or ``None`` when only an import was asked for.
     receipt_path : pathlib.Path
         The transfer receipt.
+    local_commit : dict | None
+        The importer's record of the local commit, or ``None`` without an import.
     """
 
     length: int
     media_type: str
     chunks: int
     resumed_from: int
-    out_path: Path
+    out_path: Path | None
     receipt_path: Path
+    local_commit: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -170,7 +185,8 @@ async def fetch_attachment(
     *,
     read: AttachmentRead,
     state_dir: Path,
-    out: Path,
+    out: Path | None,
+    importer: Importer | None = None,
     clock: Callable[[], float] = time.time,
 ) -> FetchOutcome:
     """Fetch, verify and commit one granted object; see the module docstring.
@@ -183,8 +199,12 @@ async def fetch_attachment(
         Core's peer read bound to the source's URI, credentials and TLS.
     state_dir : pathlib.Path
         The Fleet state directory; staging and receipts live beneath it.
-    out : pathlib.Path
-        A new file for the verified bytes; an existing path is refused.
+    out : pathlib.Path | None
+        A new file for the verified bytes; an existing path is refused. ``None``
+        writes no file, and then an importer is required.
+    importer : Importer | None, optional
+        Commits the verified staging into this hub's store before any output is
+        written; its failure keeps the staging for a rerun.
     clock : Callable[[], float], optional
         Wall clock for the receipt.
 
@@ -196,10 +216,13 @@ async def fetch_attachment(
     Raises
     ------
     AttachmentFetchError
-        When the source refuses, the bytes do not verify, or a local write fails.
+        When the source refuses, the bytes do not verify, a local write fails, or
+        the importer reports a refused commit.
     """
     validate_request(request)
-    if out.exists() or out.is_symlink():
+    if out is None and importer is None:
+        raise AttachmentFetchError("nothing to do: no output and no import", kind="local")
+    if out is not None and (out.exists() or out.is_symlink()):
         raise AttachmentFetchError(f"output {out} already exists", kind="local")
     started = clock()
     metadata = await _source(read, "info", request)
@@ -207,12 +230,15 @@ async def fetch_attachment(
     resumed_from = _prepare_staging(staging, state_dir, request, metadata)
     chunks = await _download(read, request, staging, int(metadata["length"]), resumed_from)
     _verify(staging, request, int(metadata["length"]))
-    _commit(staging.part, out)
+    local_commit = await importer(staging.part, metadata) if importer is not None else None
+    if out is not None:
+        _commit(staging.part, out)
     receipt = _write_receipt(
         state_dir,
         request,
         metadata,
         out=out,
+        local_commit=local_commit,
         chunks=chunks,
         resumed_from=resumed_from,
         started=started,
@@ -226,6 +252,7 @@ async def fetch_attachment(
         resumed_from=resumed_from,
         out_path=out,
         receipt_path=receipt,
+        local_commit=local_commit,
     )
 
 
@@ -246,7 +273,7 @@ def _prepare_staging(
 ) -> int:
     """Create the staging directory; return the bytes already staged for this same object."""
     sidecar = {
-        "schema": RECEIPT_SCHEMA,
+        "schema": STAGING_SCHEMA,
         "source_hub_id": request.source_hub_id,
         "scope": request.scope,
         "digest": request.digest,
@@ -355,7 +382,8 @@ def _write_receipt(
     request: FetchRequest,
     metadata: dict[str, Any],
     *,
-    out: Path,
+    out: Path | None,
+    local_commit: dict[str, Any] | None,
     chunks: int,
     resumed_from: int,
     started: float,
@@ -364,7 +392,8 @@ def _write_receipt(
     """Write the transfer receipt atomically and return its path."""
     directory = state_dir / "attachments" / "receipts"
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(finished))
-    path = directory / f"{request.digest}-{stamp}.json"
+    # Two transfers of one object can finish in the same second; a receipt is never replaced.
+    path = directory / f"{request.digest}-{stamp}-{secrets.token_hex(8)}.json"
     document = {
         "schema": RECEIPT_SCHEMA,
         "source_hub_id": request.source_hub_id,
@@ -380,7 +409,8 @@ def _write_receipt(
         "started_at": started,
         "finished_at": finished,
         "verified": True,
-        "output": str(out),
+        "output": str(out) if out is not None else None,
+        "local_commit": local_commit,
     }
     try:
         ensure_owner_directory(directory, label="attachment receipt directory")

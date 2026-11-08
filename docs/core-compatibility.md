@@ -52,7 +52,7 @@ operating any of them, so each is recorded as `core-owned` rather than supported
 | Capability | Core wire | Fleet position |
 | --- | --- | --- |
 | `session-bound-delivery` | 3 | Preserved. Delivery events travel through peer journals as ordinary Core events; Fleet does not admit or relay intents. |
-| `scoped-attachments` | 4 | Core serves and stores objects. `synapse-fleet attachment fetch` reads one object a peer hub's owner granted to this hub (Core's wire-6 peer reads) into a verified local file with a transfer receipt; committing it into this hub's store is not built yet. See [attachment transfer](attachment-transfer.md). |
+| `scoped-attachments` | 4 | Core serves and stores objects. `synapse-fleet attachment fetch` reads one object a peer hub's owner granted to this hub (Core's wire-6 peer reads) into a verified local file with a transfer receipt, and with `--import` commits it into this hub's own store through Core's signed upload; the capability stays Core-owned. See [attachment transfer](attachment-transfer.md). |
 | `cross-hub-message-forwarding` | 5 | Hub-to-hub forwarding configured on each Core hub. Fleet does not yet report outbox state or grants. |
 
 Promotion of any of these rows to `supported` needs Fleet code that consumes

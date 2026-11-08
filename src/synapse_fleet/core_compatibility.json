@@ -23,8 +23,9 @@
     {"capability_id": "wire-version-negotiation", "owner": "shared", "mode": "consume", "status": "supported", "surfaces": ["fleet-sync"], "promotion_gate": "installed-core", "released_core_version": "0.99.49", "required_core_symbols": {"synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"]}}
   ],
   "consumed_symbols": {
+    "synapse_channel.client.agent": ["SynapseAgent"],
     "synapse_channel.core.at_rest": ["load_key_file"],
-    "synapse_channel.core.attachment_store": ["AttachmentError", "AttachmentStore"],
+    "synapse_channel.core.attachment_store": ["AttachmentError", "AttachmentStore", "MAX_CHUNK_BYTES"],
     "synapse_channel.core.attachment_transport": ["request_attachment"],
     "synapse_channel.core.causality": ["DEFAULT_MAX_GRAPH_NODES", "GRAPH_KINDS", "LIFECYCLE"],
     "synapse_channel.core.causality_federation": ["FEDERATION", "FederatedCausalGraph", "FederatedNode", "HubEventRef", "build_federated_graph"],
@@ -37,7 +38,7 @@
     "synapse_channel.core.federation": ["FederationBundle", "FederationPeer"],
     "synapse_channel.core.federation_store": ["FederationRecord", "STORE_VERSION", "load_store", "peer_from_dict", "save_store"],
     "synapse_channel.core.fleet_health": ["build_local_fleet_health"],
-    "synapse_channel.core.identity_keys": ["IdentityKeyError"],
+    "synapse_channel.core.identity_keys": ["IdentityKeyError", "load_signing_key"],
     "synapse_channel.core.journal": ["EventKind"],
     "synapse_channel.core.lifecycle": ["TaskStatus"],
     "synapse_channel.core.merkle": ["MerkleRoot", "RunningRoot", "build_root", "render_root_markdown", "root_to_json", "run_root", "verify_root"],
@@ -51,7 +52,7 @@
     "synapse_channel.core.peer_identity": ["PeerRegistrationSigner", "load_peer_registration_signer"],
     "synapse_channel.core.persistence": ["StoredEvent"],
     "synapse_channel.core.persistence_sqlcipher": ["apply_sqlcipher_key", "import_sqlcipher_module"],
-    "synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
+    "synapse_channel.core.protocol": ["MessageType", "ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
     "synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "load_receipt_signing_key", "load_receipt_verification_key", "sign_merkle_commitment"],
     "synapse_channel.core.record_keeping": ["GENERAL_RECORD", "OPERATION_RECORD", "RISK_INDICATOR", "purpose_for_kind"],
     "synapse_channel.core.spend_epoch": ["OwnerRevocation", "SpendEpochError", "usable_grant", "verify_owner_revocation"],

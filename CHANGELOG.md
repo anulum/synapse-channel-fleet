@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Two attachment transfers of one object that finished in the same second wrote
+  the same receipt name, so the second replaced the first. Receipt names now end
+  in a random suffix and a receipt is never replaced.
 - The record-keeping export categorised journal kinds from a copy of Core's
   lists that had fallen behind, so newer kinds (connect-token refusals,
   mailbox handovers, operation records, role bindings) were reported as general
@@ -49,6 +52,16 @@ SYNAPSE Fleet — change history
   state directory. Fleet now consumes `request_attachment`, `AttachmentError` and
   `AttachmentStore` from Core; the `scoped-attachments` capability stays
   Core-owned until a commit into this hub's store exists.
+- `synapse-fleet attachment fetch --import` commits the verified object into
+  this hub's own attachment store, before any `--out` file is written, as
+  `<project>/<agent>` through a new optional `local_hub` configuration section
+  (URI, agent name, per-message key file, optional token file and identity key).
+  The upload is Core's signed begin, chunk and commit sequence; a failure after
+  the begin aborts it, an object already held is `already_present`, and a refused
+  or unreachable local hub exits 4 and keeps the verified staging for a rerun.
+  Transfer receipts move to schema 2 (`output` may be null; `local_commit`
+  records what the local hub committed). Fleet now also consumes `SynapseAgent`,
+  `MAX_CHUNK_BYTES`, `load_signing_key` and `MessageType` from Core.
 
 ## [0.11.0] - 2026-11-08
 

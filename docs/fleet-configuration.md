@@ -67,6 +67,7 @@ The root object has exactly these fields:
 | `scheduler` | Exact bounded-work object described below. |
 | `journal` | Optional exact rotation limits; bounded defaults apply when omitted. |
 | `identity` | Optional follower identity key, described below. |
+| `local_hub` | Optional local Core endpoint for committing fetched attachments, described below. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
 
 `scheduler` requires positive `max_concurrency`, `max_pages`, `max_events`,
@@ -144,6 +145,28 @@ The diagnosed daemon status must also be current (300 seconds by default,
 set with `--max-status-age`). Missing, stale, future-dated, or wrong-identity
 status fails health even when all configured peer probes succeed; see
 [deployment diagnosis](public-api.md#deployment-diagnosis).
+
+## Local hub for attachment imports
+
+The optional root `local_hub` object tells `synapse-fleet attachment fetch
+--import` where to commit a fetched object (see
+[attachment transfer](attachment-transfer.md)):
+
+| Field | Contract |
+| --- | --- |
+| `uri` | This hub's `ws://` or `wss://` URI, without userinfo, query or fragment. A `wss://` hub must present a certificate the system trust store accepts. |
+| `agent` | Name part of the importing identity, `[A-Za-z0-9][A-Za-z0-9._-]*`, at most 64 characters. |
+| `message_auth_key_file` | Owner-only file with one `KEY_ID:SECRET` line; a path or `credential:NAME`. Required: Core accepts attachment writes only with a per-message key. |
+| `token_file` | Optional owner-only bearer token file; a path or `credential:NAME`. |
+| `identity` | Optional `{key_file, key_id}` for a hub that requires identity binding. |
+
+An object of project `P` is committed by `P/<agent>`, because Core lets only a
+member of a project write to that project's attachment store. On the local hub,
+enrol each such identity for the token and the per-message key, grant it the
+`P/attachment-write` role and an ACL rule allowing `attachment-write` on project
+`P`. The credential files are read, and the identity key is checked, before the
+transfer starts; a missing, shared-mode or malformed file exits 2 and names the
+file, never its content.
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,

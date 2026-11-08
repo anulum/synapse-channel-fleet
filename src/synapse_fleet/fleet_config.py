@@ -35,10 +35,12 @@ _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
         "peers",
     }
 )
-_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity"}
+_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity", "local_hub"}
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
 _IDENTITY_FIELDS = frozenset({"key_file", "key_id"})
+_LOCAL_HUB_FIELDS = frozenset({"uri", "agent", "token_file", "message_auth_key_file", "identity"})
+_REQUIRED_LOCAL_HUB_FIELDS = frozenset({"uri", "agent", "message_auth_key_file"})
 _PEER_FIELDS = frozenset(
     {
         "id",
@@ -57,6 +59,7 @@ _TRUST_FIELDS = frozenset({"config", "federation_store"})
 _HEALTH_FIELDS = frozenset({"token_file"})
 _INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
 _PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+_AGENT_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 class FleetConfigError(RuntimeError):
@@ -117,6 +120,39 @@ class IdentityKeyConfig:
 
     key_file: Path
     key_id: str
+
+
+@dataclass(frozen=True)
+class LocalHubConfig:
+    """The Core endpoint of this hub, where fetched attachments are committed.
+
+    Parameters
+    ----------
+    uri : str
+        The local hub's WebSocket URI. A ``wss://`` hub must present a
+        certificate the system trust store accepts.
+    agent : str
+        Name part of the importing identity: an object of project ``P`` is
+        committed by ``P/<agent>``, because Core lets only a member of a project
+        write to that project's attachment store.
+    message_auth_key_file : Path
+        Owner-only file holding one ``KEY_ID:SECRET`` line, the per-message key
+        the local hub enrolled for the importing identities.
+    token_file : Path | None
+        Owner-only bearer token file, or ``None`` for a hub without tokens.
+    identity : IdentityKeyConfig | None
+        Identity key for a hub that requires connection-identity binding.
+    """
+
+    uri: str
+    agent: str
+    message_auth_key_file: Path
+    token_file: Path | None = None
+    identity: IdentityKeyConfig | None = None
+
+    def identity_for(self, scope: str) -> str:
+        """Return the identity that commits objects of project ``scope``."""
+        return f"{scope}/{self.agent}"
 
 
 @dataclass(frozen=True)
@@ -184,6 +220,8 @@ class FleetConfig:
         Non-empty, unique peer entries in operator order.
     identity : IdentityKeyConfig | None
         Optional identity key signing every peer's pull frames.
+    local_hub : LocalHubConfig | None
+        Optional local Core endpoint for committing fetched attachments.
     """
 
     path: Path
@@ -195,6 +233,7 @@ class FleetConfig:
     journal: JournalPolicy
     peers: tuple[PeerConfig, ...]
     identity: IdentityKeyConfig | None = None
+    local_hub: LocalHubConfig | None = None
 
 
 def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -269,6 +308,29 @@ def _positive_float(value: object, label: str) -> float:
     ):
         raise FleetConfigError(f"{label} must be a positive finite number")
     return float(value)
+
+
+def _websocket_uri(value: object, label: str) -> str:
+    """Return one absolute ``ws://`` or ``wss://`` URI without credentials, query or fragment."""
+    uri = _nonempty_string(value, label)
+    try:
+        parsed_uri = urlsplit(uri)
+        hostname = parsed_uri.hostname
+        _port = parsed_uri.port
+    except ValueError:
+        raise FleetConfigError(f"{label} is malformed") from None
+    if (
+        parsed_uri.scheme not in {"ws", "wss"}
+        or hostname is None
+        or parsed_uri.username is not None
+        or parsed_uri.password is not None
+        or bool(parsed_uri.query)
+        or bool(parsed_uri.fragment)
+    ):
+        raise FleetConfigError(
+            f"{label} must be absolute ws:// or wss:// without userinfo, query, or fragment"
+        )
+    return uri
 
 
 def _resolve_path(value: object, label: str, *, base: Path) -> Path:
@@ -405,25 +467,79 @@ def _parse_identity(
     *,
     base: Path,
     credentials_directory: Path | None,
+    label: str = "identity",
 ) -> IdentityKeyConfig:
-    """Parse the exact follower identity-key object."""
+    """Parse one exact identity-key object; ``label`` names it in every error."""
     if not isinstance(value, dict):
-        raise FleetConfigError("identity must be an object")
+        raise FleetConfigError(f"{label} must be an object")
     identity = cast("dict[str, object]", value)
     _require_fields(
         identity,
         allowed=_IDENTITY_FIELDS,
         required=_IDENTITY_FIELDS,
-        label="identity",
+        label=label,
     )
     return IdentityKeyConfig(
         key_file=_resolve_credential_file(
             identity["key_file"],
-            "identity key_file",
+            f"{label} key_file",
             base=base,
             credentials_directory=credentials_directory,
         ),
-        key_id=_nonempty_string(identity["key_id"], "identity key_id"),
+        key_id=_nonempty_string(identity["key_id"], f"{label} key_id"),
+    )
+
+
+def _parse_local_hub(
+    value: object,
+    *,
+    base: Path,
+    credentials_directory: Path | None,
+) -> LocalHubConfig:
+    """Parse the exact local-hub object used to commit fetched attachments."""
+    if not isinstance(value, dict):
+        raise FleetConfigError("local_hub must be an object")
+    local = cast("dict[str, object]", value)
+    _require_fields(
+        local,
+        allowed=_LOCAL_HUB_FIELDS,
+        required=_REQUIRED_LOCAL_HUB_FIELDS,
+        label="local_hub",
+    )
+    agent = _nonempty_string(local["agent"], "local_hub agent")
+    if _AGENT_NAME_PATTERN.fullmatch(agent) is None:
+        raise FleetConfigError(
+            "local_hub agent must match [A-Za-z0-9][A-Za-z0-9._-]* with at most 64 characters"
+        )
+    return LocalHubConfig(
+        uri=_websocket_uri(local["uri"], "local_hub uri"),
+        agent=agent,
+        message_auth_key_file=_resolve_credential_file(
+            local["message_auth_key_file"],
+            "local_hub message_auth_key_file",
+            base=base,
+            credentials_directory=credentials_directory,
+        ),
+        token_file=(
+            _resolve_credential_file(
+                local["token_file"],
+                "local_hub token_file",
+                base=base,
+                credentials_directory=credentials_directory,
+            )
+            if "token_file" in local
+            else None
+        ),
+        identity=(
+            _parse_identity(
+                local["identity"],
+                base=base,
+                credentials_directory=credentials_directory,
+                label="local_hub identity",
+            )
+            if "identity" in local
+            else None
+        ),
     )
 
 
@@ -450,25 +566,7 @@ def _parse_peer(
             f"peer entry {index} id must match [A-Za-z0-9][A-Za-z0-9._-]* "
             "with at most 128 characters"
         )
-    uri = _nonempty_string(peer["uri"], f"peer {peer_id!r} uri")
-    try:
-        parsed_uri = urlsplit(uri)
-        hostname = parsed_uri.hostname
-        _port = parsed_uri.port
-    except ValueError:
-        raise FleetConfigError(f"peer {peer_id!r} uri is malformed") from None
-    if (
-        parsed_uri.scheme not in {"ws", "wss"}
-        or hostname is None
-        or parsed_uri.username is not None
-        or parsed_uri.password is not None
-        or bool(parsed_uri.query)
-        or bool(parsed_uri.fragment)
-    ):
-        raise FleetConfigError(
-            f"peer {peer_id!r} uri must be absolute ws:// or wss:// without "
-            "userinfo, query, or fragment"
-        )
+    uri = _websocket_uri(peer["uri"], f"peer {peer_id!r} uri")
     token_file = None
     if "token_file" in peer:
         token_file = _resolve_credential_file(
@@ -613,6 +711,15 @@ def parse_fleet_config(
                 credentials_directory=credentials_directory,
             )
             if "identity" in document
+            else None
+        ),
+        local_hub=(
+            _parse_local_hub(
+                document["local_hub"],
+                base=base,
+                credentials_directory=credentials_directory,
+            )
+            if "local_hub" in document
             else None
         ),
     )

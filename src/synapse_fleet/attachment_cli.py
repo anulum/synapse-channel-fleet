@@ -13,10 +13,15 @@ daemon and claim forwarding already use. This hub presents ``local_id``, the
 recipient the source owner's grant names, and signs its registration with the
 configured identity key when there is one.
 
+``--import`` commits the verified object into this hub's own store through the
+``local_hub`` configuration, as ``<scope>/<agent>``, before any ``--out`` file is
+written.
+
 Exit codes: 0 fetched (or staging discarded), 1 the source did not serve the
 object (refused, unavailable or unreachable; the staging is kept for a resume),
 2 configuration, licence or local storage failure, 3 the assembled bytes did not
-match the object (the staging is discarded).
+match the object (the staging is discarded), 4 the local hub did not commit the
+verified object (the staging is kept and nothing is written to ``--out``).
 """
 
 from __future__ import annotations
@@ -37,8 +42,14 @@ from synapse_fleet.attachment_fetch import (
     AttachmentRead,
     FetchOutcome,
     FetchRequest,
+    Importer,
     discard_staging,
     fetch_attachment,
+)
+from synapse_fleet.attachment_import import (
+    commit_to_local_hub,
+    local_hub_session,
+    read_local_hub_credentials,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
@@ -51,8 +62,14 @@ EXIT_FETCHED = 0
 EXIT_SOURCE = 1
 EXIT_LOCAL = 2
 EXIT_INTEGRITY = 3
+EXIT_IMPORT = 4
 
-_EXIT_BY_KIND = {"source": EXIT_SOURCE, "local": EXIT_LOCAL, "integrity": EXIT_INTEGRITY}
+_EXIT_BY_KIND = {
+    "source": EXIT_SOURCE,
+    "local": EXIT_LOCAL,
+    "integrity": EXIT_INTEGRITY,
+    "import": EXIT_IMPORT,
+}
 
 
 class AttachmentCommandError(RuntimeError):
@@ -81,10 +98,16 @@ def configure_attachment_parser(
     fetch.add_argument("--peer", required=True, help="configured peer id (the source hub id)")
     fetch.add_argument("--scope", required=True, help="the object's project on the source hub")
     fetch.add_argument("--digest", required=True, help="the object's lowercase SHA-256 digest")
-    target = fetch.add_mutually_exclusive_group(required=True)
+    target = fetch.add_mutually_exclusive_group()
     target.add_argument("--out", help="new file for the verified bytes (must not exist)")
     target.add_argument(
         "--discard", action="store_true", help="remove this object's staging instead"
+    )
+    fetch.add_argument(
+        "--import",
+        dest="import_object",
+        action="store_true",
+        help="commit the verified object into this hub's store (needs local_hub)",
     )
     fetch.add_argument(
         "--timeout", type=float, default=10.0, help="seconds for each request to the source"
@@ -108,6 +131,10 @@ def run_attachment_command(args: argparse.Namespace) -> int:
     try:
         if isinstance(args.timeout, bool) or not math.isfinite(args.timeout) or args.timeout <= 0:
             raise AttachmentCommandError("--timeout must be a positive finite number")
+        if args.discard and args.import_object:
+            raise AttachmentCommandError("--discard cannot be combined with --import")
+        if not args.discard and args.out is None and not args.import_object:
+            raise AttachmentCommandError("one of --out, --import or --discard is required")
         config, peer = _load_peer(args.config, args.credentials_dir, args.peer)
         request = FetchRequest(
             source_hub_id=peer.peer_id,
@@ -119,12 +146,16 @@ def run_attachment_command(args: argparse.Namespace) -> int:
             removed = discard_staging(config.state_dir, request)
             _print({"discarded": removed, "digest": args.digest}, as_json=args.json)
             return EXIT_FETCHED
+        importer = (
+            local_importer(config, request, timeout=args.timeout) if args.import_object else None
+        )
         outcome = asyncio.run(
             fetch_attachment(
                 request,
                 read=peer_reader(config, peer, timeout=args.timeout),
                 state_dir=config.state_dir,
-                out=Path(args.out),
+                out=Path(args.out) if args.out is not None else None,
+                importer=importer,
             )
         )
     except AttachmentFetchError as exc:
@@ -186,6 +217,46 @@ def peer_reader(config: FleetConfig, peer: PeerConfig, *, timeout: float) -> Att
     return read
 
 
+def local_importer(config: FleetConfig, request: FetchRequest, *, timeout: float) -> Importer:
+    """Bind the commit into the local hub, reading its credentials before any transfer.
+
+    Parameters
+    ----------
+    config : FleetConfig
+        Validated Fleet configuration with a ``local_hub`` section.
+    request : FetchRequest
+        The object; its scope selects the committing identity.
+    timeout : float
+        Seconds for the connection and for each result.
+
+    Returns
+    -------
+    Importer
+        ``importer(part, metadata)`` returning the local commit record.
+
+    Raises
+    ------
+    AttachmentCommandError
+        When the configuration has no ``local_hub`` section.
+    FleetConfigError
+        When a local-hub credential file is missing, unsafe or malformed.
+    """
+    local = config.local_hub
+    if local is None:
+        raise AttachmentCommandError("--import needs a local_hub section in the fleet config")
+    credentials = read_local_hub_credentials(local)
+    identity = local.identity_for(request.scope)
+
+    async def importer(part: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+        async with local_hub_session(local, credentials, identity, timeout=timeout) as upload:
+            commit = await commit_to_local_hub(
+                part, request, metadata, identity=identity, upload=upload
+            )
+        return commit.to_json()
+
+    return importer
+
+
 def _ssl_context(peer: PeerConfig) -> ssl.SSLContext | None:
     """Return the peer's pinned TLS context from its trust configuration, if it has one."""
     if peer.trust_config is None or peer.federation_store is None:
@@ -232,7 +303,8 @@ def _outcome_document(request: FetchRequest, outcome: FetchOutcome) -> dict[str,
         "media_type": outcome.media_type,
         "chunks": outcome.chunks,
         "resumed_from": outcome.resumed_from,
-        "output": str(outcome.out_path),
+        "output": str(outcome.out_path) if outcome.out_path is not None else None,
+        "local_commit": outcome.local_commit,
         "receipt": str(outcome.receipt_path),
     }
 
@@ -246,8 +318,14 @@ def _print(document: dict[str, object], *, as_json: bool) -> None:
         state = "removed" if document["discarded"] else "nothing staged"
         print(f"staging for {document['digest']}: {state}")
         return
+    places: list[str] = []
+    if document["output"] is not None:
+        places.append(f"to {document['output']}")
+    commit = document["local_commit"]
+    if isinstance(commit, dict):
+        places.append(f"into the local hub as {commit['identity']} ({commit['state']})")
     print(
         f"fetched {document['digest']} ({document['length']} bytes, {document['chunks']} chunks, "
-        f"resumed from {document['resumed_from']}) to {document['output']}; "
+        f"resumed from {document['resumed_from']}) {' and '.join(places)}; "
         f"receipt {document['receipt']}"
     )
