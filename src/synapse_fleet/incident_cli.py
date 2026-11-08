@@ -48,6 +48,7 @@ def run_incident_command(args: argparse.Namespace) -> int:
             second_row_mac_key=(
                 None if args.second_row_mac_key is None else Path(args.second_row_mac_key)
             ),
+            peer_id=args.peer_id,
         )
     except (ValueError, OSError):
         print(_REFUSAL, file=sys.stderr)
@@ -88,6 +89,13 @@ def add_incident_parser(
     timeline.add_argument(
         "--state-dir",
         help="peer-journal directory; required before a retry is called safe",
+    )
+    timeline.add_argument(
+        "--peer-id",
+        help=(
+            "the hub's peer id in --state-dir; a Core hub's rows do not name their hub, "
+            "so its freshness is read only for the peer named here"
+        ),
     )
     timeline.add_argument("--json", action="store_true", help="emit the timeline as JSON")
     timeline.add_argument(

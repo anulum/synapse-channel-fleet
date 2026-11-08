@@ -30,7 +30,14 @@ from synapse_channel.core.event_row_mac import (
 )
 
 from synapse_fleet.authority_profile import decide_authority
+from synapse_fleet.incident_verdicts import ALREADY_HAPPENED as ALREADY_HAPPENED
+from synapse_fleet.incident_verdicts import SAFE_TO_RETRY as SAFE_TO_RETRY
+from synapse_fleet.incident_verdicts import STALE_NODE as STALE_NODE
+from synapse_fleet.incident_verdicts import UNKNOWN_INQUIRE as UNKNOWN_INQUIRE
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.operation_evidence import CLAIM_KIND, OPERATION_KINDS, OperationFacts, PeerView
+from synapse_fleet.operation_evidence import collect as collect_operation
+from synapse_fleet.operation_evidence import decide as decide_operations
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.record_keeping import utc_event_time
 from synapse_fleet.record_keeping_source import iter_record_source
@@ -39,11 +46,6 @@ from synapse_fleet.recovery_adapter import (
     assess_migration,
     assess_published_commit,
 )
-
-SAFE_TO_RETRY = "SAFE_TO_RETRY"
-ALREADY_HAPPENED = "ALREADY_HAPPENED"
-UNKNOWN_INQUIRE = "UNKNOWN_INQUIRE"
-STALE_NODE = "STALE_NODE"
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,7 @@ class _Facts:
     authority: list[tuple[int, bool, str]] = field(default_factory=list)
     budgets: list[tuple[int, int]] = field(default_factory=list)
     problems: list[tuple[int, str]] = field(default_factory=list)
+    operations: OperationFacts = field(default_factory=OperationFacts)
 
 
 def _plain(payload: dict[str, object], key: str, seq: int, facts: _Facts) -> str | None:
@@ -305,6 +308,7 @@ def _facts_for(
     task_id: str,
     state_dir: Path | None,
     row_mac: RowMacKey | None,
+    peer_id: str | None = None,
 ) -> _Facts:
     """Re-read one task's evidence fields. The rendered row still has no payload."""
     facts = _Facts()
@@ -317,23 +321,48 @@ def _facts_for(
             if event.seq not in wanted:
                 continue
             payload = event.payload
-            _recover(payload, event.seq, facts)
-            _authority(payload, event.seq, facts)
-            _cursor_pair(payload, event.seq, facts)
-            _budget(payload, event.seq, facts)
+            if event.kind in OPERATION_KINDS or event.kind == CLAIM_KIND:
+                collect_operation(event.kind, event.seq, payload, facts.operations)
+            if event.kind not in OPERATION_KINDS:
+                _recover(payload, event.seq, facts)
+                _authority(payload, event.seq, facts)
+                _cursor_pair(payload, event.seq, facts)
+                _budget(payload, event.seq, facts)
             hub = payload.get("hub")
             if isinstance(hub, str) and hub:
                 hubs.add(hub)
     finally:
         source.close()
+    if peer_id is not None:
+        hubs.add(peer_id)
     if state_dir is not None:
         for hub in sorted(hubs):
             _peer_cursor(state_dir, hub, facts)
     return facts
 
 
+def _decide_operations(task_id: str, facts: _Facts) -> TaskVerdict | None:
+    """Apply the operation-record task rule, or return ``None`` without records."""
+    other = [(seq, text) for seq, text in facts.problems if seq]
+    if other and facts.operations.present:
+        seq, text = other[0]
+        return TaskVerdict(task_id, UNKNOWN_INQUIRE, seq, text)
+    peer = PeerView(
+        cursors=tuple((cursor, tail) for seq, cursor, tail in facts.cursors if seq == 0),
+        problem=next((text for seq, text in facts.problems if seq == 0), None),
+    )
+    decided = decide_operations(facts.operations, peer)
+    if decided is None:
+        return None
+    verdict, evidence_seq, evidence = decided
+    return TaskVerdict(task_id, verdict, evidence_seq, evidence)
+
+
 def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
     """Apply the fixed order. Unknown never falls through to safe."""
+    from_operations = _decide_operations(task_id, facts)
+    if from_operations is not None:
+        return from_operations
     if facts.problems:
         seq, text = facts.problems[0]
         return TaskVerdict(task_id, UNKNOWN_INQUIRE, seq or None, text)
@@ -486,6 +515,7 @@ def build_incident_timeline(
     second_journal: Path | None = None,
     row_mac_key: Path | None = None,
     second_row_mac_key: Path | None = None,
+    peer_id: str | None = None,
 ) -> IncidentTimeline:
     """Build one timeline and the verdict for every selected task.
 
@@ -511,6 +541,9 @@ def build_incident_timeline(
         Row-authentication keys of the two journals. Without one, the hub's
         own ``<journal>.rowmac.key`` is used when it exists (see
         :func:`resolve_row_mac_key`).
+    peer_id : str or None, optional
+        The hub's peer id in ``state_dir``. A Core hub's rows do not name their
+        hub, so its freshness is read only when the peer is named here.
 
     Returns
     -------
@@ -536,6 +569,8 @@ def build_incident_timeline(
         raise ValueError("the second journal must be a different file")
     if second_journal is None and second_row_mac_key is not None:
         raise ValueError("a second row key needs a second journal")
+    if peer_id is not None and (not peer_id or state_dir is None):
+        raise ValueError("a peer id is a non-empty name and needs a state directory")
     primary_key = resolve_row_mac_key(journal, row_mac_key)
     second_key = (
         None if second_journal is None else resolve_row_mac_key(second_journal, second_row_mac_key)
@@ -549,7 +584,7 @@ def build_incident_timeline(
         verdicts = (TaskVerdict(label, UNKNOWN_INQUIRE, None, "no events for this selection"),)
         return IncidentTimeline(events, verdicts)
     decided = tuple(
-        _decide(task_id, _facts_for(journal, rows, task_id, state_dir, primary_key))
+        _decide(task_id, _facts_for(journal, rows, task_id, state_dir, primary_key, peer_id))
         for task_id in task_ids
     )
     if second_journal is not None:

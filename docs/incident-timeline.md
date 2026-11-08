@@ -40,6 +40,34 @@ that is missing, readable by others, malformed, or from another hub refuses
 the command. No key is created. A journal whose rows carry MACs is refused
 without its key.
 
+## Operation records from a Core hub
+
+A Core hub that serves `operation_record` journals, per claimed task, the
+operations declared on it (`operation_declared`), their outcomes
+(`operation_outcome`) and their verifications (`operation_verified`). When a
+task has such rows, its verdict follows them:
+
+- any verification with effect `observed` and result `verified` is
+  `ALREADY_HAPPENED`, with the evidence `verified by <verifier>: <observation>`.
+  A partial effect on another operation of the task, a later claim epoch or a
+  zero budget does not undo it;
+- `observed`+`verified` and `absent` on the same operation disagree:
+  `UNKNOWN_INQUIRE`;
+- an effect that is present but not the requested result, an effect that could
+  not be observed, a declaration without a verification, a record without a
+  declaration, or a malformed operation row is `UNKNOWN_INQUIRE`;
+- when every declared operation was verified `absent`, the task can be
+  `SAFE_TO_RETRY` only if no later claim epoch passed the declaration's
+  `snapshot_epoch`, the declared budget is not zero (an omitted budget is not
+  zero), and the peer cursor equals its tail. A cursor behind its tail is
+  `STALE_NODE`.
+
+Outcome rows are listed but decide nothing: an exit is not an effect. A Core
+hub's rows do not name their hub, so name it with `--peer-id` (the hub's peer
+id in `--state-dir`) to have its freshness read. `--second-journal`
+confirmation still needs tails in both journals, which a Core hub does not
+write, so with it a hub journal stays `UNKNOWN_INQUIRE`.
+
 ## Verdicts
 
 Each task gets one verdict, in this order:

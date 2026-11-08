@@ -12,6 +12,17 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `synapse-fleet incident timeline` reads a Core hub's operation records
+  (`operation_declared`, `operation_outcome`, `operation_verified`). A verified
+  observed effect is `ALREADY_HAPPENED`; a partial, unobservable, unverified,
+  disagreeing or malformed record is `UNKNOWN_INQUIRE`; an effect verified
+  absent can be `SAFE_TO_RETRY` only at the declaration's epoch, with a
+  non-zero budget and a fresh peer. `--peer-id` names the hub's peer in
+  `--state-dir`, because a Core hub's rows do not name their hub. Journals
+  without operation records are judged as before.
+
 ### Changed
 
 - The scheduled and manual CodeQL runs use the owner's self-hosted runner,
