@@ -22,7 +22,7 @@
 # editor's Git client, a script, a scheduled job — otherwise gets the system
 # interpreter with none of this project installed. Hooks whose entry is
 # stdlib-only keep the bare `python` bootstrap, as does `hook_python.py` itself.
-# See agentic-shared/BROADCAST_2026-09-20_complete_environment_alignment_not_selective.md
+# The coordination rules (2026-09-20) require the complete project environment, not a selective one.
 default_install_hook_types: [pre-commit, pre-push, commit-msg]
 default_stages: [pre-commit]
 repos:

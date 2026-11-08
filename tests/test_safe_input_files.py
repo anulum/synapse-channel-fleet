@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — fail-closed regular-file input tests (FLEET-H-NEW-09)
+# SYNAPSE Fleet — fail-closed regular-file input tests
 """Prove config/trust inputs refuse symlinks and non-regular files."""
 
 from __future__ import annotations

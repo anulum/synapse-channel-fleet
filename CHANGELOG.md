@@ -384,7 +384,7 @@ SYNAPSE Fleet — change history
 
 ### Removed
 
-- **Inline `--token` on `sync run` and `doctor` (FLEET-T03).** A token on the
+- **Inline `--token` on `sync run` and `doctor`.** A token on the
   command line is visible in the process list.
   - Peer tokens now come only from owner-only `token_file` entries in the
     versioned config, or from systemd credentials.
@@ -784,7 +784,7 @@ SYNAPSE Fleet — change history
   credential directory. Mandatory licence references advance the Fleet runtime
   configuration schema to version 2; version 1 is rejected explicitly instead
   of being silently reinterpreted.
-- FBL-FLEET-08 bounded journal segments, versioned observed-state checkpoints,
+- Bounded journal segments, versioned observed-state checkpoints,
   and explicit checkpoint-proven retention. Per-peer active JSONL files rotate
   at configured byte/event limits into owner-read-only immutable segments with
   content and chain SHA-256 proofs. Restart verifies the checkpoint and segment
@@ -797,7 +797,7 @@ SYNAPSE Fleet — change history
   byte-identical observed-view parity, corruption/reordering/refusal cases,
   failure injection, and repeated bounded-state checkpoint/prune cycles cover
   the production paths.
-- FBL-FLEET-07 per-peer wire compatibility observation. Fleet now carries
+- Per-peer wire compatibility observation. Fleet now carries
   Core's authoritative local, advertised peer, and effective negotiated
   versions plus its bounded warning into daemon status and doctor reports.
   Text surfaces label the observation age; JSON adds optional nested fields.
@@ -805,7 +805,7 @@ SYNAPSE Fleet — change history
   reports legacy, older, and newer warnings without misclassifying a reachable
   peer as a transport failure. Deterministic matching/legacy/older/newer
   coverage and a live Core hub poll exercise the production path.
-- FBL-FLEET-06 lease-correct claim forwarding and operator CLI. Exact canonical
+- Lease-correct claim forwarding and operator CLI. Exact canonical
   request bodies now deduplicate only while in flight or inside a verified
   lease/local-TTL bound held by a bounded LRU. Deep owner-result snapshots
   prevent caller mutation; denials and malformed, mismatched, wrong-owner, or
@@ -815,7 +815,7 @@ SYNAPSE Fleet — change history
   owner plus non-owning edge acceptance covers the actual CLI subprocess,
   transport retry, exact retry, competing denial, changed body, early release,
   explicit invalidation, expiry, successful reclaim, and bounded churn.
-- FBL-FLEET-05 strict version-1 per-peer runtime configuration and
+- Strict version-1 per-peer runtime configuration and
   credential-file transport refresh. `sync run --config` and `config validate`
   reject duplicate IDs/JSON keys, unknown versions/fields, non-finite values,
   inline secret fields, and unsafe token files. Each peer now carries its own
@@ -826,7 +826,7 @@ SYNAPSE Fleet — change history
   and contains no bearer-bearing environment or argv expansion. A real
   two-secured-hub subprocess acceptance proves both distinct credentials work
   while argv, status, config diagnostics, stdout, and stderr contain neither.
-- FBL-FLEET-04 fair per-peer scheduling and bounded drains. Successful peers
+- Fair per-peer scheduling and bounded drains. Successful peers
   now schedule their own next due time, failures back off independently, and
   due peers run through a Python-3.10-compatible shared concurrency ceiling
   with per-peer single-flight ordering. Configurable page, new-event, and
@@ -836,7 +836,7 @@ SYNAPSE Fleet — change history
   caught-up, exhaustion-reason, page, event, and elapsed fields. Deterministic
   budget/concurrency/cancellation tests and a real two-peer network acceptance
   prove a healthy cursor advances while a second socket peer times out.
-- FBL-FLEET-03 crash-consistent, single-writer peer journals. The daemon
+- Crash-consistent, single-writer peer journals. The daemon
   holds a kernel-backed state-directory lock for its lifetime, validates a
   complete event batch before I/O, fsyncs each journal append before an
   owner-only unique cursor replacement, and fsyncs both directories. Startup
@@ -846,7 +846,7 @@ SYNAPSE Fleet — change history
   recovery status without editing retained events; only an ahead cursor can
   move backward to its verified tail. Failure-injection and process-kill tests
   cover every write, fsync, replace, lock-contention, and restart boundary.
-- FBL-FLEET-02 live trust reload: each peer poll captures a strict,
+- Live trust reload: each peer poll captures a strict,
   versioned operator config, federation policy, accepted signing keys, and
   certificate bytes as one immutable generation. A changed generation
   rebuilds the core authoriser and pinned TLS connector before network I/O;

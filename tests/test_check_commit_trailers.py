@@ -79,7 +79,7 @@ def test_a_malformed_seat_trailer_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "seat", ["claude-3f72", "codex-7184", "gemini-01", "grok-99", "kimi-aa", "grok", "Claude"]
+    "seat", ["claude-0000", "codex-0000", "gemini-01", "grok-99", "kimi-aa", "grok", "Claude"]
 )
 def test_a_vendor_named_seat_is_rejected(seat: str) -> None:
     violations = TOOL.message_violations(_message(seat=f"Seat: {seat}"))

@@ -48,7 +48,7 @@ def test_trust_config_must_be_readable_json_object(tmp_path, federation_store):
 
 
 def test_trust_config_refuses_symlink_final_path(tmp_path, federation_store):
-    """FLEET-H-NEW-09: trust config and material must not be final symlinks."""
+    """Trust config and material must not be final symlinks."""
     from pathlib import Path
 
     from synapse_fleet.trust_config import read_trust_bytes

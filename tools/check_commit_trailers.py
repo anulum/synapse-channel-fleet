@@ -49,8 +49,8 @@ FORBIDDEN_SUBJECT_RE = re.compile(
 )
 # Only the trailer forms a vendor tool injects are forbidden. Prose may name a
 # third-party product where that is technically necessary — a benchmark, a
-# compatibility matrix, a dependency — under the provider-name exception of
-# BROADCAST_2026-06-02. Blocking bare vendor words would be stricter than the
+# compatibility matrix, a dependency — under the coordination rules' provider-name
+# exception (2026-06-02). Blocking bare vendor words would be stricter than the
 # policy and would reject legitimate messages.
 FORBIDDEN_TRAILER_RE = re.compile(
     r"^\s*(Co-Authored-By|Co-Authored-by|Claude-Session|Signed-Off-By-Agent"
