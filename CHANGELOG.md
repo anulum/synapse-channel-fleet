@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-08
+
 ### Added
 
 - `synapse-fleet incident timeline` reads a Core hub's operation records
