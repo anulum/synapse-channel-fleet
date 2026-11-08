@@ -30,6 +30,16 @@ SYNAPSE Fleet — change history
   pull-request runs stay on GitHub-hosted runners, and the workflow contract
   refuses a self-hosted runner in any other job.
 
+- Fleet now requires exactly `synapse-channel==0.99.47`. Core 0.99.47 lets a
+  hub journal operation records, which the incident timeline above reads. Of
+  the Core modules Fleet consumes, only `core.journal` (the three operation
+  event kinds and a mailbox handover kind) and `core.protocol` (the matching
+  message types) changed, and both only gained names. Core keeps hub wire 7
+  and federation store 1, and its dependencies and extras are unchanged. The
+  compatibility manifest admits every supported capability against 0.99.47;
+  both hash locks, the provenance input and the operator documents name the
+  new wheel digest.
+
 ## [0.9.1] - 2026-11-08
 
 ### Fixed
