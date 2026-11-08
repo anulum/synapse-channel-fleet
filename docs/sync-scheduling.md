@@ -147,7 +147,15 @@ durable journal before synchronising again.
 ## Diagnostic failure output
 
 `doctor --json` reports an unavailable peer with `error: "Peer probe failed."`
-and a `peer unreachable` warning. TLS failures retain the `tls probe failed`
+and a `peer unreachable` warning. The doctor presents the daemon's own
+identity, and a Core hub admits one live connection per name, so a probe that
+meets one of the daemon's pulls is closed with code 4009 and the reason
+`name conflict`. The doctor repeats only that refusal, after 0.1 s, 0.2 s and
+0.4 s. When every attempt is refused that way, the warning is
+`local identity held by another connection` instead of `peer unreachable`: the
+hub answered, and another connection holds the identity. A daemon pull that
+meets a doctor probe is refused once and retried on its next poll, as for any
+other failed pull. TLS failures retain the `tls probe failed`
 finding and its `system-CA` label when the default trust store is used.
 Unavailable forward-backlog probes report `forward backlog unavailable`;
 corrupt mirrors report `local mirror corrupt`. These findings do not include

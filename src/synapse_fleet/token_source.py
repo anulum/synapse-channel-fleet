@@ -15,7 +15,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from synapse_fleet.peer_probe_failure import PeerProbeError, classify_probe_failure
+from synapse_fleet.peer_probe_failure import (
+    PeerProbeError,
+    classify_probe_failure,
+    is_name_conflict,
+)
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_nofollow,
@@ -214,4 +218,5 @@ def redacted_peer_error(exc: Exception, secret: str | None) -> Exception:
     return RedactedPeerError(
         f"{type(exc).__name__}: {safe_message}",
         failure_kind=classify_probe_failure(exc),
+        name_conflict=is_name_conflict(exc),
     )

@@ -19,10 +19,11 @@ measure and report; they never mutate state and never widen trust.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -30,6 +31,7 @@ from urllib.parse import urlparse
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.federation_store import FederationRecord, load_store
 from synapse_channel.core.multihub_follower import EventFetcher
+from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.forward_backlog import (
     DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
@@ -39,7 +41,11 @@ from synapse_fleet.forward_backlog import (
 )
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
-from synapse_fleet.peer_probe_failure import ProbeFailureKind, classify_probe_failure
+from synapse_fleet.peer_probe_failure import (
+    ProbeFailureKind,
+    classify_probe_failure,
+    is_name_conflict,
+)
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import read_status
 from synapse_fleet.wire_compatibility import (
@@ -62,6 +68,18 @@ far below where ordering visibly lies.
 """
 
 _LAG_PROBE_LIMIT = 100
+
+NAME_CONFLICT_RETRY_DELAYS: tuple[float, ...] = (0.1, 0.2, 0.4)
+"""Seconds between probe attempts the hub refused as a name conflict.
+
+The doctor presents the daemon's own identity, and a Core hub admits one live
+connection per name, so a probe that meets one of the daemon's short pulls is
+refused with close 4009. Four attempts across 0.7 s outlast a pull; a refusal
+that persists means another connection holds the identity and is reported.
+"""
+
+LOCAL_IDENTITY_IN_USE = "local identity held by another connection"
+"""Warning for a probe the hub refused on every attempt as a name conflict."""
 
 TlsProber = Callable[[str, int], Awaitable[float | None]]
 """Returns the peer certificate's ``notAfter`` as UNIX seconds, or None."""
@@ -273,6 +291,51 @@ def not_after_from_cert(cert: dict[str, object] | None) -> float | None:
     return ssl.cert_time_to_seconds(not_after)
 
 
+async def _probe_events(
+    fetch: EventFetcher,
+    cursor: int,
+    *,
+    monotonic: Callable[[], float],
+    retry_delays: Sequence[float],
+) -> tuple[list[StoredEvent], float]:
+    """Fetch the peer's pending events, repeating only a name-conflict refusal.
+
+    Parameters
+    ----------
+    fetch : EventFetcher
+        The link's probe fetcher.
+    cursor : int
+        Local mirrored position.
+    monotonic : Callable[[], float]
+        Monotonic source; each attempt reads it once before fetching.
+    retry_delays : Sequence[float]
+        Seconds to wait after each refused attempt; one more attempt follows
+        the last delay.
+
+    Returns
+    -------
+    tuple[list[StoredEvent], float]
+        The events and the start of the attempt that returned them, so the
+        round-trip time excludes the waits.
+
+    Raises
+    ------
+    Exception
+        The fetch failure itself, at once for any failure other than a name
+        conflict, or from the last attempt.
+    """
+    for delay in retry_delays:
+        started = monotonic()
+        try:
+            return list(await fetch(cursor)), started
+        except Exception as exc:
+            if not is_name_conflict(exc):
+                raise
+        await asyncio.sleep(delay)
+    started = monotonic()
+    return list(await fetch(cursor)), started
+
+
 def _peering_state(record: FederationRecord | None, now: float) -> str:
     """Classify one peering record.
 
@@ -313,6 +376,7 @@ async def diagnose(
     backlog_probers: Mapping[str, ForwardBacklogProber] | None = None,
     max_forward_backlog_age: float = DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
     max_status_age_seconds: float = DEFAULT_STATUS_AGE_WARN_SECONDS,
+    name_conflict_retry_delays: Sequence[float] = NAME_CONFLICT_RETRY_DELAYS,
 ) -> DoctorReport:
     """Run one bounded diagnosis pass.
 
@@ -353,6 +417,11 @@ async def diagnose(
     max_status_age_seconds : float
         Finite, nonnegative maximum daemon snapshot age in seconds. Future
         timestamps are always warnings. Fresh status does not prove process liveness.
+    name_conflict_retry_delays : Sequence[float]
+        Finite, nonnegative waits between probe attempts that the hub refused
+        as a name conflict (close 4009, reason ``name conflict``). No other
+        failure is repeated. A conflict on every attempt is reported as
+        :data:`LOCAL_IDENTITY_IN_USE`.
 
     Returns
     -------
@@ -380,6 +449,15 @@ async def diagnose(
         or max_status_age_seconds < 0
     ):
         raise ValueError("maximum status age must be finite and nonnegative")
+    retry_delays = tuple(name_conflict_retry_delays)
+    if any(
+        isinstance(delay, bool)
+        or not isinstance(delay, (int, float))
+        or not math.isfinite(delay)
+        or delay < 0
+        for delay in retry_delays
+    ):
+        raise ValueError("name-conflict retry delays must be finite and nonnegative")
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("doctor clock must be finite")
@@ -442,10 +520,11 @@ async def diagnose(
         pending: int | None = None
         clock_skew_seconds: float | None = None
         wire_compatibility = recorded_wire.get(link.peer_id)
-        started = monotonic()
         try:
             fetch = fetcher_factory(link)
-            events = list(await fetch(cursor))
+            events, started = await _probe_events(
+                fetch, cursor, monotonic=monotonic, retry_delays=retry_delays
+            )
         except Exception as exc:
             failure_kind = classify_probe_failure(exc)
             error = (
@@ -453,7 +532,7 @@ async def diagnose(
                 if failure_kind == "authentication"
                 else "Peer probe failed."
             )
-            warnings.append("peer unreachable")
+            warnings.append(LOCAL_IDENTITY_IN_USE if is_name_conflict(exc) else "peer unreachable")
         else:
             reachable = True
             rtt_ms = (monotonic() - started) * 1000.0

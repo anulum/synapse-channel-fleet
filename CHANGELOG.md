@@ -20,6 +20,13 @@ SYNAPSE Fleet — change history
   journals copied without them. Before this, every such journal was refused.
   A named key that is missing, readable by others, malformed, or from another
   hub refuses the command, and no key is created.
+- `synapse-fleet doctor` no longer reports a reachable peer as unreachable
+  when its probe meets a pull of the running daemon. Both use the same
+  identity, and a Core hub closes the second connection under one name with
+  code 4009 and the reason `name conflict`. The doctor now repeats only that
+  refusal, after 0.1 s, 0.2 s and 0.4 s. A conflict on every attempt is
+  reported as `local identity held by another connection`. The refusal is
+  kept when a token-bearing error chain is redacted.
 
 ## [0.9.0] - 2026-11-08
 

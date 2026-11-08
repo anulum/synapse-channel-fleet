@@ -25,12 +25,22 @@ class PeerProbeError(RuntimeError):
         Wrapper diagnostic text; callers still emit their fixed safe messages.
     failure_kind : ProbeFailureKind
         Category observed before credential-bearing causes were removed.
+    name_conflict : bool
+        Whether the removed chain held the hub's name-conflict refusal (see
+        :func:`is_name_conflict`).
     """
 
-    def __init__(self, message: str, *, failure_kind: ProbeFailureKind = "transport") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        failure_kind: ProbeFailureKind = "transport",
+        name_conflict: bool = False,
+    ) -> None:
         """Store transport metadata independently of any wrapper message."""
         super().__init__(message)
         self.failure_kind = failure_kind
+        self.name_conflict = name_conflict
 
 
 def classify_probe_failure(error: BaseException) -> ProbeFailureKind:
@@ -68,3 +78,37 @@ def classify_probe_failure(error: BaseException) -> ProbeFailureKind:
             return "authentication"
         current = current.__cause__
     return "transport"
+
+
+def is_name_conflict(error: BaseException) -> bool:
+    """Return whether the hub refused the identity because another connection holds it.
+
+    A Core hub admits one live connection per sender name. A doctor probe that
+    runs beside its own sync daemon presents the same identity, so the hub
+    closes whichever connection arrives second with code 4009 and the exact
+    reason ``name conflict``. Nothing else counts: another close code, other
+    reason text, or a missing close frame is not a name conflict.
+
+    Parameters
+    ----------
+    error : BaseException
+        Probe failure, including an explicitly chained Core transport cause or
+        a wrapper that recorded the refusal before dropping that chain.
+
+    Returns
+    -------
+    bool
+        True only for a received close 4009 with reason ``name conflict``.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, PeerProbeError):
+            return current.name_conflict
+        if isinstance(current, ConnectionClosed):
+            frame = current.rcvd
+            if frame is not None and frame.code == 4009 and frame.reason == "name conflict":
+                return True
+        current = current.__cause__
+    return False
