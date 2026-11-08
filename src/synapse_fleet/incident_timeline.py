@@ -23,6 +23,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from synapse_channel.core.event_row_mac import (
+    RowMacKey,
+    load_or_create_row_mac_key,
+    row_mac_key_path,
+)
+
 from synapse_fleet.authority_profile import decide_authority
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.peer_journal import PeerJournal
@@ -236,9 +242,39 @@ def _peer_cursor(state_dir: Path, hub: str, facts: _Facts) -> None:
     facts.cursors.append((0, report.cursor, report.tail))
 
 
-def _load(path: Path, task: str | None) -> list[TimelineEvent]:
+def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowMacKey | None:
+    """Return the row-authentication key that opens ``journal``, or ``None``.
+
+    Parameters
+    ----------
+    journal : pathlib.Path
+        Event-journal database.
+    key_file : pathlib.Path or None, optional
+        Operator-named key. Without one, the hub's own ``<journal>.rowmac.key``
+        is used when it exists; a journal whose rows carry MACs and has no key
+        is then refused by the reader.
+
+    Returns
+    -------
+    RowMacKey or None
+        The loaded key, or ``None`` when no key file is named and none sits
+        beside the journal.
+
+    Raises
+    ------
+    ValueError
+        The named key is missing, or the key in use is not owner-only or is
+        malformed. No key is created.
+    """
+    path = key_file if key_file is not None else row_mac_key_path(journal)
+    if key_file is None and not (path.exists() or path.is_symlink()):
+        return None
+    return load_or_create_row_mac_key(path, current_max_seq=0, log_has_macs=True)
+
+
+def _load(path: Path, task: str | None, row_mac: RowMacKey | None) -> list[TimelineEvent]:
     """Read the journal once. Payload bodies are not copied into the rows."""
-    source = iter_record_source(path)
+    source = iter_record_source(path, row_mac=row_mac)
     rows: list[TimelineEvent] = []
     try:
         for item in source:
@@ -268,11 +304,12 @@ def _facts_for(
     events: list[TimelineEvent],
     task_id: str,
     state_dir: Path | None,
+    row_mac: RowMacKey | None,
 ) -> _Facts:
     """Re-read one task's evidence fields. The rendered row still has no payload."""
     facts = _Facts()
     wanted = {event.seq for event in events if event.task_id == task_id}
-    source = iter_record_source(path)
+    source = iter_record_source(path, row_mac=row_mac)
     hubs: set[str] = set()
     try:
         for item in source:
@@ -359,7 +396,7 @@ def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
     return TaskVerdict(task_id, UNKNOWN_INQUIRE, None, "evidence does not support a retry")
 
 
-def _last_tail(path: Path, task_id: str) -> tuple[int | None, bool]:
+def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int | None, bool]:
     """Return one task's latest tail and whether that record says it was connected.
 
     Connected means the same record sets ``partitioned`` and ``offline`` to
@@ -381,7 +418,7 @@ def _last_tail(path: Path, task_id: str) -> tuple[int | None, bool]:
     """
     tail: int | None = None
     connected = False
-    source = iter_record_source(path)
+    source = iter_record_source(path, row_mac=row_mac)
     try:
         for item in source:
             payload = item.event.payload
@@ -400,17 +437,21 @@ def _last_tail(path: Path, task_id: str) -> tuple[int | None, bool]:
     return tail, connected
 
 
-def _confirm_second_journal(verdict: TaskVerdict, primary: Path, second: Path) -> TaskVerdict:
+def _confirm_second_journal(
+    verdict: TaskVerdict,
+    primary: tuple[Path, RowMacKey | None],
+    second: tuple[Path, RowMacKey | None],
+) -> TaskVerdict:
     """Keep a verdict only when both journals show the same connected tail.
 
     Parameters
     ----------
     verdict : TaskVerdict
         Verdict already decided from the primary journal.
-    primary : pathlib.Path
-        Primary event journal.
-    second : pathlib.Path
-        Second event journal. It is read and not written.
+    primary : tuple[pathlib.Path, RowMacKey or None]
+        Primary event journal and the key that opens it.
+    second : tuple[pathlib.Path, RowMacKey or None]
+        Second event journal and its key. It is read and not written.
 
     Returns
     -------
@@ -418,8 +459,8 @@ def _confirm_second_journal(verdict: TaskVerdict, primary: Path, second: Path) -
         ``verdict`` when both latest tails match and both records were
         connected. Otherwise ``UNKNOWN_INQUIRE``.
     """
-    left_tail, left_connected = _last_tail(primary, verdict.task_id)
-    right_tail, right_connected = _last_tail(second, verdict.task_id)
+    left_tail, left_connected = _last_tail(primary[0], verdict.task_id, primary[1])
+    right_tail, right_connected = _last_tail(second[0], verdict.task_id, second[1])
     if (
         left_tail is None
         or right_tail is None
@@ -443,6 +484,8 @@ def build_incident_timeline(
     since: int | None = None,
     state_dir: Path | None = None,
     second_journal: Path | None = None,
+    row_mac_key: Path | None = None,
+    second_row_mac_key: Path | None = None,
 ) -> IncidentTimeline:
     """Build one timeline and the verdict for every selected task.
 
@@ -464,6 +507,10 @@ def build_incident_timeline(
         connected. The same path, a symlink, or a hard link is refused. A
         separate copy of the bytes is a different file and does not prove a
         second host. The second file is not printed and is not written.
+    row_mac_key, second_row_mac_key : pathlib.Path or None, optional
+        Row-authentication keys of the two journals. Without one, the hub's
+        own ``<journal>.rowmac.key`` is used when it exists (see
+        :func:`resolve_row_mac_key`).
 
     Returns
     -------
@@ -473,8 +520,9 @@ def build_incident_timeline(
     Raises
     ------
     ValueError
-        The sequence floor is not a nonnegative integer, or a journal cannot
-        be read.
+        The sequence floor is not a nonnegative integer, a journal cannot be
+        read, a named row key cannot be loaded, or a second row key is named
+        without a second journal.
     """
     if since is not None and (isinstance(since, bool) or not isinstance(since, int) or since < 0):
         raise ValueError("since must be a nonnegative integer")
@@ -486,7 +534,13 @@ def build_incident_timeline(
         raise ValueError("existing second event journal is required")
     if second_journal is not None and os.path.samefile(journal, second_journal):
         raise ValueError("the second journal must be a different file")
-    rows = _load(journal, task)
+    if second_journal is None and second_row_mac_key is not None:
+        raise ValueError("a second row key needs a second journal")
+    primary_key = resolve_row_mac_key(journal, row_mac_key)
+    second_key = (
+        None if second_journal is None else resolve_row_mac_key(second_journal, second_row_mac_key)
+    )
+    rows = _load(journal, task, primary_key)
     events = tuple(row for row in rows if since is None or row.seq >= since)
     task_ids = sorted({event.task_id for event in events})
     verdicts: tuple[TaskVerdict, ...]
@@ -495,11 +549,13 @@ def build_incident_timeline(
         verdicts = (TaskVerdict(label, UNKNOWN_INQUIRE, None, "no events for this selection"),)
         return IncidentTimeline(events, verdicts)
     decided = tuple(
-        _decide(task_id, _facts_for(journal, rows, task_id, state_dir)) for task_id in task_ids
+        _decide(task_id, _facts_for(journal, rows, task_id, state_dir, primary_key))
+        for task_id in task_ids
     )
     if second_journal is not None:
         decided = tuple(
-            _confirm_second_journal(verdict, journal, second_journal) for verdict in decided
+            _confirm_second_journal(verdict, (journal, primary_key), (second_journal, second_key))
+            for verdict in decided
         )
     return IncidentTimeline(events, decided)
 

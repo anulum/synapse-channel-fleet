@@ -12,6 +12,15 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Fixed
+
+- `synapse-fleet incident timeline` now reads journals whose rows a Core hub
+  authenticates. It uses the hub's own `<journal>.rowmac.key` when that file
+  exists, and `--row-mac-key` and `--second-row-mac-key` name the keys of
+  journals copied without them. Before this, every such journal was refused.
+  A named key that is missing, readable by others, malformed, or from another
+  hub refuses the command, and no key is created.
+
 ## [0.9.0] - 2026-11-08
 
 ### Security

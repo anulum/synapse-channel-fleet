@@ -263,7 +263,9 @@ Each task gets `SAFE_TO_RETRY`, `ALREADY_HAPPENED`, `UNKNOWN_INQUIRE`, or
 `STALE_NODE`, with the evidence that verdict rests on. `--since` limits the
 printed events and does not drop an earlier refusal. A retry is called safe
 only when `--state-dir` shows the peer cursor equal to its tail. Unknown is
-never reported as safe. See [Incident timeline](docs/incident-timeline.md).
+never reported as safe. A hub journal opens with the hub's own
+`<journal>.rowmac.key`, or with the key named by `--row-mac-key`. See
+[Incident timeline](docs/incident-timeline.md).
 
 Rehearse the three-machine audit-equality ceremony with
 [`demos/cross-hub/audit_equality.sh`](demos/cross-hub/audit_equality.sh). The source hub and

@@ -34,8 +34,8 @@ def run_incident_command(args: argparse.Namespace) -> int:
     Returns
     -------
     int
-        Zero when the timeline is printed. Two when the journal or the
-        sequence floor refuses the command.
+        Zero when the timeline is printed. Two when a journal, a row key or
+        the sequence floor refuses the command.
     """
     try:
         report = build_incident_timeline(
@@ -44,6 +44,10 @@ def run_incident_command(args: argparse.Namespace) -> int:
             since=args.since,
             state_dir=None if args.state_dir is None else Path(args.state_dir),
             second_journal=None if args.second_journal is None else Path(args.second_journal),
+            row_mac_key=None if args.row_mac_key is None else Path(args.row_mac_key),
+            second_row_mac_key=(
+                None if args.second_row_mac_key is None else Path(args.second_row_mac_key)
+            ),
         )
     except (ValueError, OSError):
         print(_REFUSAL, file=sys.stderr)
@@ -93,5 +97,19 @@ def add_incident_parser(
             "journals show the same tail and both were connected. The same "
             "path, a symlink, or a hard link is refused. A byte copy is a "
             "different file and does not prove a second host"
+        ),
+    )
+    timeline.add_argument(
+        "--row-mac-key",
+        help=(
+            "row-authentication key of the journal; defaults to the hub's own "
+            "<journal>.rowmac.key when that file exists. No key is created"
+        ),
+    )
+    timeline.add_argument(
+        "--second-row-mac-key",
+        help=(
+            "row-authentication key of the second journal; defaults to its own "
+            "<journal>.rowmac.key when that file exists"
         ),
     )

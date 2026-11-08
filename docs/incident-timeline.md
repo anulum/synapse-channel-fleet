@@ -32,6 +32,14 @@ connected flag, is `UNKNOWN_INQUIRE`. The same path, a symlink, or a hard
 link is refused. A separate copy of the bytes is a different file and does
 not prove a second host. Leaving the flag off keeps the one-journal verdict.
 
+A Core hub authenticates each journal row with its row key,
+`<journal>.rowmac.key` beside the database. The command uses that file when it
+exists. `--row-mac-key FILE` names the key of a journal copied without it, and
+`--second-row-mac-key FILE` names the key of the second journal. A named key
+that is missing, readable by others, malformed, or from another hub refuses
+the command. No key is created. A journal whose rows carry MACs is refused
+without its key.
+
 ## Verdicts
 
 Each task gets one verdict, in this order:
@@ -51,4 +59,7 @@ The event may name `deployment_root`, `commit_repository` with
 `commit_revision`, or `migration_database` with `migration_id`. Those fields
 are read by the existing recovery assessments. `snapshot_epoch` and
 `fence_epoch` are read by the existing authority decision. `budget_remaining`
-of zero blocks a retry. Absent fields stay unknown.
+of zero blocks a retry. Absent fields stay unknown. A Core hub's own claim,
+release, and progress events carry none of these fields, so a hub journal on
+its own gives `UNKNOWN_INQUIRE` with the evidence
+`no recovery assessment for this task`.
