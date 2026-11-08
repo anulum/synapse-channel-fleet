@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-08
+
 ### Added
 
 - `synapse-fleet otel export --correlate` places each hub's model usage,

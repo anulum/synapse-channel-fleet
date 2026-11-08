@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from synapse_fleet.peer_journal import PeerJournal
     from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 _EXPORTS = {
     "BackoffPolicy": ("synapse_fleet.sync_daemon", "BackoffPolicy"),
