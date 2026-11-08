@@ -100,6 +100,14 @@ def configure_otel_parser(
             "owner/paths/text/worktree) or explicit diagnostic opt-in"
         ),
     )
+    export.add_argument(
+        "--correlate",
+        action="store_true",
+        help=(
+            "also place each hub's model usage, claim denials and operation records "
+            "into their task traces (correlation contract synapse.correlation.v1)"
+        ),
+    )
     export.add_argument("--json", action="store_true", help="render the complete receipt JSON")
 
     verify = actions.add_parser("verify", help="verify a receipt offline without a collector")
@@ -221,6 +229,7 @@ def _run_export(
         snapshot.logs(),
         service_name=service_name,
         attribute_profile=attribute_profile,
+        correlate=args.correlate,
     )
     if args.require_federation_link and batch.federation_link_count == 0:
         raise OtelExportRefusal("no recorded cross-hub edge became an OTel span link")
@@ -239,11 +248,19 @@ def _run_export(
     if args.json:
         print(json.dumps(receipt.to_dict(), sort_keys=True))
     else:
+        projection = batch.projection
+        correlation = (
+            f"; correlation={projection.correlation_contract} "
+            f"unmatched={projection.uncorrelated_events} "
+            f"unreadable={projection.unreadable_events}"
+            if projection.correlation_contract
+            else ""
+        )
         print(
             f"federated OTel export: {receipt.span_count} spans / "
             f"{receipt.trace_count} traces / {receipt.federation_link_count} federation links "
             f"from {len(receipt.hubs)} hubs -> {trace_endpoint}; "
-            f"profile={receipt.attribute_profile.value}; receipt={args.receipt}"
+            f"profile={receipt.attribute_profile.value}{correlation}; receipt={args.receipt}"
         )
     return 0
 
@@ -270,10 +287,17 @@ def _run_verify(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(receipt.to_dict(), sort_keys=True))
     else:
+        correlation = (
+            f" correlation={receipt.correlation_contract} "
+            f"correlation_spans={receipt.correlation_span_count}"
+            if receipt.correlation_contract
+            else ""
+        )
         print(
             f"verified federated OTel receipt: hubs={len(receipt.hubs)} "
             f"spans={receipt.span_count} links={receipt.federation_link_count} "
-            f"profile={receipt.attribute_profile.value} physical=false visualisation=false"
+            f"profile={receipt.attribute_profile.value}{correlation} "
+            "physical=false visualisation=false"
         )
     return 0
 

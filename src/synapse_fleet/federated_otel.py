@@ -14,6 +14,12 @@ one trace across hubs, while each event span hashes its global
 ``federation:<basis>`` so dependency, contention, and lifecycle transitions are
 visible without pretending that wall-clock order is shared authority.
 
+With ``correlate``, each hub's usage notes, claim denials and operation records
+join the same task traces under Core's correlation contract v1: Core reads the
+facts (:func:`synapse_channel.core.correlation_points.correlation_points`) and
+Fleet gives them global ``(hub_id, local_seq)`` span ids. Every such span carries
+exactly the contract's attributes.
+
 This module is pure. It imports no OpenTelemetry SDK, reads no files, contacts
 no collector, and grants no coordination authority.
 """
@@ -44,6 +50,15 @@ from synapse_channel.core.causality_otel import (
     span_id_for_root,
     trace_id_for_task,
 )
+from synapse_channel.core.correlation_contract import (
+    CORRELATION_CONTRACT,
+    CORRELATION_SCHEMA_URL,
+)
+from synapse_channel.core.correlation_points import (
+    CORRELATION_KINDS,
+    CorrelationPoint,
+    correlation_points,
+)
 from synapse_channel.core.lifecycle import TaskStatus
 from synapse_channel.core.persistence import StoredEvent
 
@@ -72,6 +87,8 @@ class FederatedOtelBatch:
         Span links whose endpoints different hubs authored.
     attribute_profile : OtelAttributeProfile
         Bounded privacy profile applied to every event span.
+    correlation_span_count : int
+        Correlation contract spans in the projection; ``0`` when not correlated.
     """
 
     projection: OtelProjection
@@ -79,6 +96,7 @@ class FederatedOtelBatch:
     event_count: int
     federation_link_count: int
     attribute_profile: OtelAttributeProfile
+    correlation_span_count: int = 0
 
 
 def span_id_for_hub_event(hub_id: str, seq: int) -> str:
@@ -114,6 +132,7 @@ def build_federated_otel_projection(
     *,
     service_name: str = SERVICE_NAME,
     attribute_profile: OtelAttributeProfile | str = OtelAttributeProfile.STRUCTURAL,
+    correlate: bool = False,
 ) -> FederatedOtelBatch:
     """Project complete peer logs onto one federated OTel batch.
 
@@ -128,6 +147,10 @@ def build_federated_otel_projection(
         Bounded event-span privacy profile. ``structural`` is the default;
         ``diagnostic`` explicitly includes owner, path, free-text, and
         worktree fields.
+    correlate : bool, optional
+        Also place each hub's usage notes, claim denials and operation records
+        into their task traces under correlation contract v1, and stamp the
+        projection with the contract and its schema. Defaults to ``False``.
 
     Returns
     -------
@@ -163,6 +186,19 @@ def build_federated_otel_projection(
             skipped += 1
 
     links = _links_by_destination(graph)
+    correlated: dict[str, list[OtelSpanRecord]] = defaultdict(list)
+    uncorrelated = unreadable = 0
+    if correlate:
+        tasks = frozenset(by_task)
+        for hub_id in sorted(logs):
+            events = [event for event in logs[hub_id] if event.kind in CORRELATION_KINDS]
+            points = correlation_points(events, tasks)
+            uncorrelated += points.uncorrelated
+            unreadable += points.unreadable
+            for task_id, items in points.by_task.items():
+                correlated[task_id].extend(
+                    _correlation_span(hub_id, point, clean_service) for point in items
+                )
     spans: list[OtelSpanRecord] = []
     federation_links = 0
     for task_id, nodes in by_task.items():
@@ -181,6 +217,7 @@ def build_federated_otel_projection(
                     attribute_profile=selected_profile,
                 )
             )
+        spans.extend(correlated.get(task_id, ()))
 
     return FederatedOtelBatch(
         projection=OtelProjection(
@@ -189,11 +226,16 @@ def build_federated_otel_projection(
             skipped_events=skipped,
             service_name=clean_service,
             filtered_out_tasks=0,
+            schema_url=CORRELATION_SCHEMA_URL if correlate else "",
+            uncorrelated_events=uncorrelated,
+            correlation_contract=CORRELATION_CONTRACT if correlate else "",
+            unreadable_events=unreadable,
         ),
         hubs=graph.hubs,
         event_count=len(graph.nodes),
         federation_link_count=federation_links,
         attribute_profile=selected_profile,
+        correlation_span_count=sum(len(items) for items in correlated.values()),
     )
 
 
@@ -285,6 +327,32 @@ def _event_span(
         attributes=_attributes(*attributes),
         links=links,
         status=_span_status(node.status),
+    )
+
+
+def _correlation_span(hub_id: str, point: CorrelationPoint, service_name: str) -> OtelSpanRecord:
+    """Give one Core correlation point its global span id on ``hub_id``.
+
+    A declaration and its outcome and verification rows are journaled by the
+    same hub, so a child's parent is the declaration's id on that hub.
+    """
+    parent = (
+        span_id_for_root(point.task_id)
+        if point.parent_seq is None
+        else span_id_for_hub_event(hub_id, point.parent_seq)
+    )
+    return OtelSpanRecord(
+        trace_id_hex=trace_id_for_task(point.task_id),
+        span_id_hex=span_id_for_hub_event(hub_id, point.seq),
+        parent_span_id_hex=parent,
+        name=point.name,
+        start_ns=_nanoseconds(point.start_ts),
+        end_ns=_nanoseconds(point.end_ts),
+        attributes=tuple(
+            sorted((*point.attributes, ("service.name", service_name)), key=lambda pair: pair[0])
+        ),
+        links=(),
+        status=SPAN_STATUS_UNSET,
     )
 
 

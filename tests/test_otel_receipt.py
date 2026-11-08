@@ -45,7 +45,11 @@ def test_receipt_binds_projection_hubs_roots_clocks_and_honest_flags(tmp_path: P
     document = receipt.to_dict()
 
     assert receipt.local_id == "fleet-observer"
-    assert receipt.schema_version == 2
+    assert receipt.schema_version == 3
+    assert (receipt.correlation_contract, receipt.correlation_span_count) == ("", 0)
+    assert (document["correlation_contract"], document["correlation_span_count"]) == ("", 0)
+    assert document["correlation_uncorrelated_events"] == 0
+    assert document["correlation_unreadable_events"] == 0
     assert receipt.service_name == SERVICE_NAME
     assert receipt.attribute_profile is OtelAttributeProfile.STRUCTURAL
     assert receipt.collector_base == COLLECTOR_BASE

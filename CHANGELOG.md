@@ -12,6 +12,20 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `synapse-fleet otel export --correlate` places each hub's model usage,
+  claim denials and operation records into their task traces under Core's
+  correlation contract `synapse.correlation.v1`, with global
+  `(hub_id, local_seq)` span ids; an operation's outcome and verification
+  spans hang from its declaration. Every correlation span carries exactly the
+  contract's attributes in both profiles. Export receipts move to schema
+  version 3, which records the contract, the correlation span count and the
+  unmatched and unreadable record counts; schema 1 and 2 receipts still
+  verify. `otel verify` prints the contract, and the offline validator
+  reconstructs correlated captures, including their integer and float
+  attributes.
+
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.48`. In Core 0.99.48

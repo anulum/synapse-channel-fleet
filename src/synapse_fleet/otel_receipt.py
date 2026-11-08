@@ -9,7 +9,9 @@
 
 The receipt is an integrity and custody artifact, not a remote attestation. It
 commits the exact SDK-independent projection, per-hub RFC 6962 roots, cursors,
-clock evidence, collector endpoint, and exported counts. It is created new-only
+clock evidence, collector endpoint, and exported counts; from schema version 3
+it also names the correlation contract of a correlated export and counts its
+correlation spans. It is created new-only
 with POSIX mode ``0600`` or a protected owner DACL on Windows after Core reports
 OTLP success, and verifies its own canonical SHA-256 when read offline.
 """
@@ -25,6 +27,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from synapse_channel.core.causality_otel import OtelProjection, projection_to_json
+from synapse_channel.core.correlation_contract import CORRELATION_CONTRACT
 
 from synapse_fleet.federated_otel import FederatedOtelBatch
 from synapse_fleet.otel_journal import FederatedJournalSnapshot
@@ -34,11 +37,22 @@ from synapse_fleet.otel_privacy import (
     validate_projection_privacy,
 )
 
-RECEIPT_SCHEMA_VERSION = 2
+RECEIPT_SCHEMA_VERSION = 3
 """Current federated OTel export-receipt schema."""
 
 _LEGACY_RECEIPT_SCHEMA_VERSION = 1
-_SUPPORTED_RECEIPT_SCHEMAS = frozenset({_LEGACY_RECEIPT_SCHEMA_VERSION, RECEIPT_SCHEMA_VERSION})
+_PROFILE_RECEIPT_SCHEMA_VERSION = 2
+_SUPPORTED_RECEIPT_SCHEMAS = frozenset(
+    {_LEGACY_RECEIPT_SCHEMA_VERSION, _PROFILE_RECEIPT_SCHEMA_VERSION, RECEIPT_SCHEMA_VERSION}
+)
+_CORRELATION_FIELDS = frozenset(
+    {
+        "correlation_contract",
+        "correlation_span_count",
+        "correlation_uncorrelated_events",
+        "correlation_unreadable_events",
+    }
+)
 
 _HEX = frozenset("0123456789abcdef")
 
@@ -93,6 +107,10 @@ class OtelExportReceipt:
     hubs: tuple[HubExportEvidence, ...]
     physical_host_separation_proven: bool = False
     collector_visualisation_proven: bool = False
+    correlation_contract: str = ""
+    correlation_span_count: int = 0
+    correlation_uncorrelated_events: int = 0
+    correlation_unreadable_events: int = 0
 
     def body(self) -> dict[str, object]:
         """Return every hashed receipt field except the self-digest."""
@@ -114,8 +132,13 @@ class OtelExportReceipt:
             "physical_host_separation_proven": self.physical_host_separation_proven,
             "collector_visualisation_proven": self.collector_visualisation_proven,
         }
-        if self.schema_version >= RECEIPT_SCHEMA_VERSION:
+        if self.schema_version >= _PROFILE_RECEIPT_SCHEMA_VERSION:
             body["attribute_profile"] = self.attribute_profile.value
+        if self.schema_version >= RECEIPT_SCHEMA_VERSION:
+            body["correlation_contract"] = self.correlation_contract
+            body["correlation_span_count"] = self.correlation_span_count
+            body["correlation_uncorrelated_events"] = self.correlation_uncorrelated_events
+            body["correlation_unreadable_events"] = self.correlation_unreadable_events
         return body
 
     def to_dict(self) -> dict[str, object]:
@@ -216,6 +239,10 @@ def build_export_receipt(
             )
         ),
         hubs=hubs,
+        correlation_contract=batch.projection.correlation_contract,
+        correlation_span_count=batch.correlation_span_count,
+        correlation_uncorrelated_events=batch.projection.uncorrelated_events,
+        correlation_unreadable_events=batch.projection.unreadable_events,
     )
     validate_export_receipt(receipt)
     return receipt
@@ -270,6 +297,8 @@ def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
         if schema_version == _LEGACY_RECEIPT_SCHEMA_VERSION
         else common_fields | {"attribute_profile"}
     )
+    if schema_version >= RECEIPT_SCHEMA_VERSION:
+        expected |= _CORRELATION_FIELDS
     if set(document) != expected:
         raise ReceiptIntegrityError("receipt envelope fields or schema version are invalid")
     try:
@@ -311,6 +340,18 @@ def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
         ),
         collector_visualisation_proven=_false_flag(
             document["collector_visualisation_proven"], "collector-visualisation flag"
+        ),
+        correlation_contract=_contract(document.get("correlation_contract", "")),
+        correlation_span_count=_integer(
+            document.get("correlation_span_count", 0), "receipt correlation span count"
+        ),
+        correlation_uncorrelated_events=_integer(
+            document.get("correlation_uncorrelated_events", 0),
+            "receipt correlation uncorrelated events",
+        ),
+        correlation_unreadable_events=_integer(
+            document.get("correlation_unreadable_events", 0),
+            "receipt correlation unreadable events",
         ),
     )
     validate_export_receipt(receipt)
@@ -395,8 +436,23 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
     represented_events = receipt.graph_event_count - receipt.skipped_events
     if represented_events < receipt.trace_count:
         raise ReceiptIntegrityError("receipt graph cannot contain the declared task traces")
-    if receipt.span_count != represented_events + receipt.trace_count:
-        raise ReceiptIntegrityError("receipt span count does not match event spans plus task roots")
+    _contract(receipt.correlation_contract)
+    correlation_counts = (
+        _integer(receipt.correlation_span_count, "receipt correlation span count"),
+        _integer(
+            receipt.correlation_uncorrelated_events, "receipt correlation uncorrelated events"
+        ),
+        _integer(receipt.correlation_unreadable_events, "receipt correlation unreadable events"),
+    )
+    if not receipt.correlation_contract and any(correlation_counts):
+        raise ReceiptIntegrityError("receipt counts correlation records without a contract")
+    if receipt.schema_version < RECEIPT_SCHEMA_VERSION and receipt.correlation_contract:
+        raise ReceiptIntegrityError("receipt schema before version 3 cannot name a contract")
+    expected_spans = represented_events + receipt.trace_count + receipt.correlation_span_count
+    if receipt.span_count != expected_spans:
+        raise ReceiptIntegrityError(
+            "receipt span count does not match event spans plus task roots and correlation spans"
+        )
     _digest_text(receipt.projection_sha256, "projection SHA-256")
     _digest_text(receipt.span_identity_sha256, "span identity SHA-256")
     _false_flag(receipt.physical_host_separation_proven, "physical-host flag")
@@ -431,6 +487,13 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
             raise ReceiptIntegrityError(f"receipt sequence range is invalid for {hub.hub_id!r}")
     if sum(hub.event_count for hub in receipt.hubs) < receipt.graph_event_count:
         raise ReceiptIntegrityError("receipt graph count exceeds the retained hub event total")
+
+
+def _contract(value: object) -> str:
+    """Return an empty contract name or exactly the correlation contract Fleet supports."""
+    if value not in ("", CORRELATION_CONTRACT) or not isinstance(value, str):
+        raise ReceiptIntegrityError("receipt correlation contract is not supported")
+    return value
 
 
 def _digest(value: Mapping[str, object]) -> str:

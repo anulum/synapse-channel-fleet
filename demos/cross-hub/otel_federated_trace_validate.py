@@ -95,9 +95,13 @@ def verify_capture(args: argparse.Namespace) -> dict[str, object]:
             request,
             expected_service_name=receipt.service_name,
             skipped_events=receipt.skipped_events,
+            uncorrelated_events=receipt.correlation_uncorrelated_events,
+            unreadable_events=receipt.correlation_unreadable_events,
         )
     except OtelCaptureError as exc:
         raise CrossHubOtelEvidenceError(str(exc)) from None
+    if captured.projection.correlation_contract != receipt.correlation_contract:
+        raise CrossHubOtelEvidenceError("collector correlation contract does not match receipt")
 
     expected_hubs = tuple(hub.hub_id for hub in receipt.hubs)
     if captured.hub_ids != expected_hubs:

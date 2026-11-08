@@ -184,10 +184,10 @@ def _dropped_attribute(request: ExportTraceServiceRequest) -> None:
     _spans(request)[0].dropped_attributes_count = 1
 
 
-def _non_string_attribute(request: ExportTraceServiceRequest) -> None:
+def _boolean_attribute(request: ExportTraceServiceRequest) -> None:
     attribute = _spans(request)[0].attributes[0]
     attribute.value.Clear()
-    attribute.value.int_value = 1
+    attribute.value.bool_value = True
 
 
 def _duplicate_attribute(request: ExportTraceServiceRequest) -> None:
@@ -232,7 +232,7 @@ def _status_message(request: ExportTraceServiceRequest) -> None:
         (_backwards_time, "ends before"),
         (_unexpected_event, "events absent"),
         (_dropped_attribute, "dropped projection data"),
-        (_non_string_attribute, "is not a string"),
+        (_boolean_attribute, "is not text or a number"),
         (_duplicate_attribute, "repeats attribute"),
         (_invalid_link_id, "invalid id"),
         (_inexact_link_attributes, "invalid attributes"),
@@ -270,4 +270,18 @@ def test_capture_refuses_invalid_receipt_only_skipped_counts(
             _request(capture),
             expected_service_name=capture.projection.service_name,
             skipped_events=cast("int", skipped),
+        )
+
+
+def test_resource_attributes_must_be_text(capture: CaptureFixture) -> None:
+    """A resource carries only text; a number there is refused."""
+    request = _request(capture)
+    attribute = request.resource_spans[0].resource.attributes.add()
+    attribute.key = "host.cpu"
+    attribute.value.int_value = 4
+    with pytest.raises(OtelCaptureError, match="resource attribute 'host.cpu' is not a string"):
+        decode_captured_projection(
+            request,
+            expected_service_name=capture.projection.service_name,
+            skipped_events=capture.projection.skipped_events,
         )

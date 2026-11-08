@@ -121,8 +121,38 @@ reviewing the source journals' data classification. There is no free-form or
 environment-selected profile. The exact profile is hashed into the export
 receipt, printed by online and offline commands, and rechecked against the raw
 collector protobuf. Schema-one receipts created before schema two remain verifiable
-and are interpreted as the former diagnostic behavior; new receipts use schema
-two and always declare the profile.
+and are interpreted as the former diagnostic behavior; schema-two receipts
+remain verifiable as uncorrelated exports; new receipts use schema three and
+always declare the profile and the correlation fields below.
+
+## Correlated export (correlation contract v1)
+
+`synapse-fleet otel export --correlate` also places each hub's recorded model
+usage, claim denials and operation records into their task traces, following
+Core's correlation contract `synapse.correlation.v1`. Core reads the facts
+from each hub's journal; Fleet gives every correlation span the global
+`(hub_id, local_seq)` span id, and an operation's outcome and verification
+spans hang from the declaration's span on the same hub. Each correlation span
+carries exactly the contract's attributes, so it carries no `synapse.hub_id`;
+its span id names the hub. Operation targets, observations, evidence digests,
+prompts and completions are never read or emitted in either profile. Agent
+identities that the contract requires (`synapse.operation.sender`) are
+emitted as recorded in both profiles; the `structural` profile still withholds
+`synapse.owner`, `synapse.paths`, `synapse.text` and `synapse.worktree` on
+coordination spans.
+
+A correlated projection carries the contract name and its schema URL on the
+OTLP resource. Schema-three receipts record `correlation_contract`,
+`correlation_span_count`, `correlation_uncorrelated_events` and
+`correlation_unreadable_events`; the span count must equal the event spans,
+task roots and correlation spans together, and a receipt without a contract
+counts no correlation record. `otel verify` prints the contract and its span
+count. The offline validator accepts integer and float values on correlation
+spans, takes the two record counts from the receipt because OTLP does not carry
+them, and refuses a capture whose contract or schema URL does not match the
+receipt. The packaged `otel_federated_trace.sh` wrapper exports without
+correlation; run `synapse-fleet otel export --correlate` directly for a
+correlated export, and validate it offline with the same validator.
 
 ## Phase 1 — sync and export
 
@@ -257,6 +287,7 @@ are refused. Hub identifiers must be non-blank strings, unique and sorted.
 Counts, sequence ranges, timestamps and the collector traces endpoint must
 agree. The reader applies the same invariants and verifies the canonical
 SHA-256. Legacy schema-one receipts imply the diagnostic attribute profile.
+Receipts before schema three cannot name a correlation contract.
 
 The offline phase returns non-zero and publishes no verdict when the receipt or
 capture is unsafe, malformed, mismatched, duplicate-attributed, unresolved,
