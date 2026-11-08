@@ -12,6 +12,16 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `synapse-fleet attachment fetch` reads one object that a peer hub's owner
+  granted to this hub through Core's recipient-granted peer reads, appends it to
+  owner-only staging that a rerun resumes, writes it to a new owner-only file only
+  after its length and SHA-256 match, and writes a transfer receipt under the
+  state directory. Fleet now consumes `request_attachment`, `AttachmentError` and
+  `AttachmentStore` from Core; the `scoped-attachments` capability stays
+  Core-owned until a commit into this hub's store exists.
+
 ## [0.11.0] - 2026-11-08
 
 ### Added

@@ -30,6 +30,7 @@ from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 
+from synapse_fleet.attachment_cli import run_attachment_command
 from synapse_fleet.cert_lifecycle import (
     CertLifecycleError,
     RotationState,
@@ -708,6 +709,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_observed(args)
     if args.command == "otel":
         return run_otel_command(args)
+    if args.command == "attachment":
+        return run_attachment_command(args)
     if args.action == "status":
         return run_sync_status(args.state_dir, json_output=args.json)
 

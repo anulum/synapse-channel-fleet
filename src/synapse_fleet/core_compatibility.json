@@ -24,6 +24,8 @@
   ],
   "consumed_symbols": {
     "synapse_channel.core.at_rest": ["load_key_file"],
+    "synapse_channel.core.attachment_store": ["AttachmentError", "AttachmentStore"],
+    "synapse_channel.core.attachment_transport": ["request_attachment"],
     "synapse_channel.core.causality": ["DEFAULT_MAX_GRAPH_NODES", "GRAPH_KINDS", "LIFECYCLE"],
     "synapse_channel.core.causality_federation": ["FEDERATION", "FederatedCausalGraph", "FederatedNode", "HubEventRef", "build_federated_graph"],
     "synapse_channel.core.causality_otel": ["OtelProjection", "OtelSpanRecord", "SERVICE_NAME", "SPAN_ID_HEX_LENGTH", "SPAN_STATUS_ERROR", "SPAN_STATUS_UNSET", "SpanAttributeValue", "SpanLinkRecord", "projection_to_json", "span_id_for_root", "trace_id_for_task"],

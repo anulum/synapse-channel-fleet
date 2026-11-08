@@ -92,6 +92,10 @@ nothing beyond that record.
   Typed authentication findings survive credential redaction and remain
   distinct from unreachable peers and superseded connections.
   Both commands are read-only; see the [maintenance runbook](docs/maintenance.md).
+- **Granted attachment transfer** — `synapse-fleet attachment fetch` reads one
+  object a peer hub's owner granted to this hub, resumes an interrupted
+  transfer, writes the bytes only after their SHA-256 matches and records the
+  transfer; see [attachment transfer](docs/attachment-transfer.md).
 - **Lease-correct claim forwarding** — `synapse-fleet forward claim` selects
   one configured owner and reads its current token/trust generation. Exact
   request bodies share an in-flight call or a verified live grant through a
