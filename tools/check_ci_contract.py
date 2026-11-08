@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -113,7 +114,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "github/codeql-action/init@",
         "github/codeql-action/analyze@",
         "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
-        "gh api \"repos/${GITHUB_REPOSITORY}\" --jq '.private'",
+        "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
         "if: ${{ steps.visibility.outputs.private != 'false' }}",
         "jq -s '[.[].runs[].results[]?] | length'",
         'test "${findings}" -eq 0',
@@ -129,6 +130,18 @@ FORBIDDEN_TEXT: Final = (
     "contents: write",
     "gitleaks/gitleaks-action@",
 )
+
+
+SELF_HOSTED_RUNS_ON: Final = (
+    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
+    '&& fromJSON(\'["self-hosted","linux","x64","fleet-codeql"]\') || \'ubuntu-latest\' }}'
+)
+"""The only self-hosted placement: scheduled or manual CodeQL on the owner's runner.
+
+A push or pull-request run happens only while the repository is briefly public,
+and a fork's pull request can rewrite its own workflow, so every other job runs
+on a GitHub-hosted runner and the self-hosted runner is stopped in those windows.
+"""
 
 
 class CIContractError(ValueError):
@@ -228,6 +241,21 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
             )
 
 
+def _validate_runners(workflow: Mapping[str, object], name: str) -> None:
+    """Allow a self-hosted runner only for the scheduled or manual CodeQL analysis."""
+    jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
+    for job_name, value in jobs.items():
+        job = dict(_mapping(value, f"{name}.jobs.{job_name}"))
+        if name == "codeql.yml" and job_name == "analyze":
+            if job.pop("runs-on", None) != SELF_HOSTED_RUNS_ON:
+                raise CIContractError(
+                    "codeql.yml analyze may use the self-hosted runner only for "
+                    "scheduled or manual runs"
+                )
+        if "self-hosted" in json.dumps(job, default=str):
+            raise CIContractError(f"{name}.jobs.{job_name} must not use a self-hosted runner")
+
+
 def _validate_dependency_installs(workflow: Mapping[str, object], name: str) -> None:
     for step in _steps(workflow, name):
         run = step.get("run")
@@ -280,6 +308,7 @@ def validate_ci_contract(root: Path) -> None:
             raise CIContractError(f"{filename} must cancel superseded runs")
         _validate_action_pins(workflow, filename)
         _validate_permissions(workflow, filename)
+        _validate_runners(workflow, filename)
         _validate_dependency_installs(workflow, filename)
         if filename == "ci.yml":
             try:

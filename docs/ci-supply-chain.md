@@ -24,7 +24,25 @@ access it needs.
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
-| `codeql.yml` | Least-privilege Python CodeQL analysis. |
+| `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
+
+## Self-hosted runner for scheduled CodeQL
+
+The repository is private, and private hosted minutes are not funded, so the
+weekly scheduled CodeQL run and a manual `workflow_dispatch` run on one
+self-hosted runner with the labels `self-hosted, linux, x64, fleet-codeql`.
+Push and pull-request runs only happen while the repository is briefly public,
+and a fork's pull request can rewrite its own workflow file. Those runs
+therefore stay on GitHub-hosted runners, and the self-hosted runner is stopped
+before the repository is made public and started again after it is private.
+`tools/check_ci_contract.py` accepts the self-hosted label set only in the
+CodeQL `analyze` job, behind the scheduled-or-manual condition, and refuses it
+in every other job.
+
+The runner is registered to this repository alone. It runs as a user service
+with memory and CPU limits, and it has no container runtime. The analysis
+step reads the repository visibility with `curl` and `jq`, because the
+runner host has no GitHub CLI.
 
 The checks job applies strict MyPy to the package, all eleven CI tools, and
 their dedicated tests. Tooling checks use explicit package bases so direct

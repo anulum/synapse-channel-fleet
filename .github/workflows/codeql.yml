@@ -13,6 +13,7 @@ on:
   pull_request:
   schedule:
     - cron: "23 4 * * 1"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -22,7 +23,12 @@ concurrency:
 
 jobs:
   analyze:
-    runs-on: ubuntu-latest
+    # A scheduled or manual run uses the owner's self-hosted runner on the ML350,
+    # because this private repository has no hosted minutes for it. Push and
+    # pull-request runs, which happen only while the repository is briefly
+    # public, stay on a GitHub-hosted runner; the self-hosted runner is stopped
+    # during those windows.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["self-hosted","linux","x64","fleet-codeql"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
       security-events: write
@@ -38,7 +44,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')"
+          # curl and jq, not gh: the owner's ML350 runner has no GitHub CLI.
+          private="$(curl -fsSL --proto '=https' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}" | jq -r '.private')"
           case "${private}" in
             true | false) echo "private=${private}" >> "${GITHUB_OUTPUT}" ;;
             *) echo "::error::unexpected repository visibility: ${private}"; exit 1 ;;

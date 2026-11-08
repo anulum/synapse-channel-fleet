@@ -12,6 +12,13 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- The scheduled and manual CodeQL runs use the owner's self-hosted runner,
+  because the private repository has no hosted minutes for them. Push and
+  pull-request runs stay on GitHub-hosted runners, and the workflow contract
+  refuses a self-hosted runner in any other job.
+
 ## [0.9.1] - 2026-11-08
 
 ### Fixed

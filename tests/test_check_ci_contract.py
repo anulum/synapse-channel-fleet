@@ -149,7 +149,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ("codeql.yml", 'test "${findings}" -eq 0', "true", "missing required command"),
         (
             "codeql.yml",
-            "gh api \"repos/${GITHUB_REPOSITORY}\" --jq '.private'",
+            "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
             "true",
             "missing required command",
         ),
@@ -456,3 +456,39 @@ def test_registered_script_entrypoint(tmp_path: Path) -> None:
     assert passed.returncode == 0 and "PASS" in passed.stdout
     failed = subprocess.run([*command, str(tmp_path)], capture_output=True, text=True, check=False)
     assert failed.returncode == 1 and "FAIL" in failed.stderr
+
+
+@pytest.mark.parametrize(
+    ("filename", "old", "new", "message"),
+    [
+        (
+            "codeql.yml",
+            TOOL.SELF_HOSTED_RUNS_ON,
+            "[self-hosted, linux, x64, fleet-codeql]",
+            "only for scheduled or manual runs",
+        ),
+        (
+            "codeql.yml",
+            "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+            "github.event_name == 'pull_request'",
+            "only for scheduled or manual runs",
+        ),
+        ("ci.yml", "runs-on: ubuntu-latest", "runs-on: self-hosted", "must not use a self-hosted"),
+    ],
+)
+def test_contract_keeps_the_self_hosted_runner_to_scheduled_codeql(
+    tmp_path: Path, filename: str, old: str, new: str, message: str
+) -> None:
+    """A fork's pull request must never reach the owner's runner."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, filename, old, new)
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_live_codeql_job_uses_the_approved_runner_rule() -> None:
+    """The maintained workflow carries exactly the approved expression."""
+    workflow = TOOL._load_workflow(ROOT / ".github" / "workflows" / "codeql.yml")
+    jobs = TOOL._mapping(workflow.get("jobs"), "jobs")
+    analyze = TOOL._mapping(jobs["analyze"], "analyze")
+    assert analyze["runs-on"] == TOOL.SELF_HOSTED_RUNS_ON
