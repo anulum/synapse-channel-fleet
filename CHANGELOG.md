@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-08
+
 ### Fixed
 
 - `synapse-fleet incident timeline` now reads journals whose rows a Core hub
