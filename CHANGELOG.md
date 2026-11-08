@@ -12,6 +12,14 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Fixed
+
+- The record-keeping export categorised journal kinds from a copy of Core's
+  lists that had fallen behind, so newer kinds (connect-token refusals,
+  mailbox handovers, operation records, role bindings) were reported as general
+  records. Fleet now takes the categories from Core's `purpose_for_kind`, so
+  each kind is categorised exactly as Core categorises it.
+
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.49`. Core 0.99.49 adds

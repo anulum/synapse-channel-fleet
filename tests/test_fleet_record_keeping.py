@@ -110,3 +110,24 @@ def test_utc_event_time_rejects_unrepresentable_values(timestamp: float) -> None
     """Unrepresentable clocks fail before they can enter an export."""
     with pytest.raises(ValueError):
         utc_event_time(timestamp)
+
+
+@pytest.mark.parametrize(
+    ("kind", "purpose"),
+    [
+        ("role_binding", "operation_record"),
+        ("mailbox_handover", "operation_record"),
+        ("operation_declared", "operation_record"),
+        ("connect_token_refused", "risk_indicator"),
+        ("finding", "risk_indicator"),
+        ("chat", "general_record"),
+    ],
+)
+def test_fleet_categorises_every_kind_exactly_as_core_does(kind: str, purpose: str) -> None:
+    """Fleet takes Core's categories, so kinds Core added since are not left as general."""
+    from synapse_channel.core import record_keeping as core_record_keeping
+
+    from synapse_fleet import record_keeping as fleet_record_keeping
+
+    assert fleet_record_keeping.purpose_for_kind(kind) == purpose
+    assert core_record_keeping.purpose_for_kind(kind) == purpose

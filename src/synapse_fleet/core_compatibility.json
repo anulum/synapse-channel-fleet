@@ -53,6 +53,7 @@
     "synapse_channel.core.persistence_sqlcipher": ["apply_sqlcipher_key", "import_sqlcipher_module"],
     "synapse_channel.core.protocol": ["ProtocolNegotiation", "WIRE_PROTOCOL_VERSION"],
     "synapse_channel.core.receipt_signing": ["check_receipt_merkle_signature", "load_receipt_signing_key", "load_receipt_verification_key", "sign_merkle_commitment"],
+    "synapse_channel.core.record_keeping": ["GENERAL_RECORD", "OPERATION_RECORD", "RISK_INDICATOR", "purpose_for_kind"],
     "synapse_channel.core.spend_epoch": ["OwnerRevocation", "SpendEpochError", "usable_grant", "verify_owner_revocation"],
     "synapse_channel.core.spend_transport": ["Connector", "DEFAULT_SPEND_TIMEOUT", "SpendTransportError", "SpendTransportTimeoutError", "request_spend"],
     "synapse_channel.core.task_causality": ["TASK_CAUSAL_PARENT_FIELD", "parse_task_causal_parent"],

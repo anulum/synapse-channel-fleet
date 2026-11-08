@@ -6,7 +6,9 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 """Commit retained events and expose indicative traceability categories.
 
-The commitment folds with logarithmic state. Collected entry metadata takes
+The categories are Core's (:func:`synapse_channel.core.record_keeping.purpose_for_kind`),
+so a coordination kind Core adds is categorised here the same way without a copy
+to keep in step. The commitment folds with logarithmic state. Collected entry metadata takes
 linear memory; event and payload budgets bound each call. A root requires the
 original selected journal for recomputation and is not a signed witness.
 """
@@ -23,6 +25,12 @@ from types import MappingProxyType
 
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key
 from synapse_channel.core.merkle import MerkleRoot, RunningRoot, root_to_json
+from synapse_channel.core.record_keeping import (
+    GENERAL_RECORD,
+    OPERATION_RECORD,
+    RISK_INDICATOR,
+    purpose_for_kind,
+)
 
 from synapse_fleet.record_keeping_source import (
     DEFAULT_MAX_EVENTS,
@@ -31,9 +39,6 @@ from synapse_fleet.record_keeping_source import (
 )
 
 SCHEMA = "eu-ai-act-record-keeping.v1"
-RISK_INDICATOR = "risk_indicator"
-OPERATION_RECORD = "operation_record"
-GENERAL_RECORD = "general_record"
 PURPOSE_ARTICLE: Mapping[str, str] = MappingProxyType(
     {
         RISK_INDICATOR: "Indicative risk-related coordination evidence; Article 12(2)(a)",
@@ -48,51 +53,6 @@ SCOPE_NOTICE = (
     "historical logging or replace applicable retention and data-protection rules. "
     "It does not implement the Article 12(3) biometric logging requirements."
 )
-_RISK_KINDS = frozenset(
-    {
-        "finding",
-        "identity_pin_reclaim",
-        "dead_letter_escalation",
-        "delivery_receipt_expired",
-    }
-)
-_OPERATION_KINDS = frozenset(
-    {
-        "claim",
-        "release",
-        "task_update",
-        "ledger_task",
-        "ledger_progress",
-        "checkpoint",
-        "handoff",
-        "resource",
-        "sandbox_run",
-        "operator_relay",
-        "mailbox_watermark",
-        "dead_letter_forwarding",
-        "delivery_receipt_requested",
-        "delivery_receipt_immediate",
-        "delivery_receipt_deferred",
-    }
-)
-
-
-def purpose_for_kind(kind: str) -> str:
-    """Return an indicative category; unknown kinds remain general records.
-
-    Parameters
-    ----------
-    kind : str
-        Persisted coordination kind, not an assessment of regulatory risk.
-
-    Returns
-    -------
-    str
-        A risk indicator, operation record or general record.
-    """
-    if kind in _RISK_KINDS:
-        return RISK_INDICATOR
-    return OPERATION_RECORD if kind in _OPERATION_KINDS else GENERAL_RECORD
 
 
 def utc_event_time(timestamp: float) -> datetime:
