@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The `ops --export` document replaced URIs only in a peer's last error. A live
+  reservation failure carried the pool owner's URI into the export, and bare
+  socket addresses survived everywhere. Every check's detail in the export now
+  has URIs replaced by `<uri>` and IP addresses and `host:port` pairs by
+  `<address>`.
 - `attachment fetch --import` accepted a plaintext `ws://` local hub on another
   host and sent the hub token and the attachment bytes to it unencrypted. A
   `local_hub` outside loopback must now use `wss://`; a `ws://` one is refused

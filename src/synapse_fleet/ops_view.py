@@ -32,8 +32,8 @@ last error is kept with every URI replaced by ``<uri>``.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
-import os
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -42,11 +42,7 @@ from pathlib import Path
 from typing import cast
 
 from synapse_fleet.fleet_config import FleetConfig
-from synapse_fleet.journal_atomic import (
-    atomic_replace_bytes_at,
-    ensure_owner_directory,
-    open_owner_directory_nofollow,
-)
+from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.sync_status import read_status
 
 OK = "ok"
@@ -62,7 +58,52 @@ DEFAULT_MAX_STATUS_AGE_SECONDS = 300.0
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _URI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"]+")
+_BRACKETED_ADDRESS = re.compile(r"\[[0-9A-Fa-f:.]+\](?::\d{1,5})?")
+_IP_CANDIDATE = re.compile(r"(?<![\w.:])[0-9A-Fa-f.:]*[.:][0-9A-Fa-f.:]*(?![\w.:])")
+_HOST_PORT = re.compile(r"(?<![\w.-])[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*:\d{1,5}(?!\w)")
 _MAX_DETAIL = 200
+
+
+def _address_or_text(match: re.Match[str]) -> str:
+    """Return ``<address>`` for an IP address (with or without a port), else the text."""
+    token = match.group(0)
+    host, separator, port = token.rpartition(":")
+    candidates = [token]
+    if separator and port.isdigit() and "." in host:
+        candidates.append(host)
+    for candidate in candidates:
+        try:
+            ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        return "<address>"
+    return token
+
+
+def redact_detail(text: str | None) -> str | None:
+    """Return ``text`` with every URI and network address replaced, for the export.
+
+    URIs become ``<uri>``; IPv4 and IPv6 addresses (bare, bracketed, with or
+    without a port) and ``host:port`` pairs become ``<address>``. Pool ids, peer
+    ids, states and numbers stay, so the export still says which check failed
+    and why, without the endpoints an operator configured.
+
+    Parameters
+    ----------
+    text : str or None
+        A check's detail.
+
+    Returns
+    -------
+    str or None
+        The redacted detail, or ``None`` for no detail.
+    """
+    if text is None:
+        return None
+    text = _URI.sub("<uri>", text)
+    text = _BRACKETED_ADDRESS.sub("<address>", text)
+    text = _IP_CANDIDATE.sub(_address_or_text, text)
+    return _HOST_PORT.sub("<address>", text)
 
 
 @dataclass(frozen=True)
@@ -109,8 +150,8 @@ class Check:
         identity = "\0".join((self.name, self.peer_id or "", self.state)).encode()
         return hashlib.sha256(identity).hexdigest()[:16]
 
-    def to_dict(self) -> dict[str, object]:
-        """Return the JSON form of the check."""
+    def to_dict(self, *, redact: bool = False) -> dict[str, object]:
+        """Return the JSON form of the check; ``redact`` strips endpoints from the detail."""
         return {
             "name": self.name,
             "state": self.state,
@@ -118,7 +159,7 @@ class Check:
             "peer_id": self.peer_id,
             "evidence": self.evidence,
             "evidence_at": self.evidence_at,
-            "detail": self.detail,
+            "detail": redact_detail(self.detail) if redact else self.detail,
             "history": self.history,
         }
 
@@ -144,13 +185,13 @@ class OpsReport:
         """Return the aggregate state; see :func:`aggregate`."""
         return aggregate(self.checks)
 
-    def to_dict(self) -> dict[str, object]:
-        """Return the JSON form of the report."""
+    def to_dict(self, *, redact: bool = False) -> dict[str, object]:
+        """Return the JSON form of the report; ``redact`` strips endpoints from every detail."""
         return {
             "generated_at": self.generated_at,
             "local_id": self.local_id,
             "state": self.state,
-            "checks": [check.to_dict() for check in self.checks],
+            "checks": [check.to_dict(redact=redact) for check in self.checks],
         }
 
 
@@ -358,16 +399,8 @@ def export_ops(
         "source_id": source_id,
         "versions": dict(versions),
     }
-    document.update(report.to_dict())
+    document.update(report.to_dict(redact=True))
     body = json.dumps(document, allow_nan=False, sort_keys=True, indent=2).encode()
     ensure_owner_directory(destination.parent, label="Fleet ops export directory")
-    descriptor = open_owner_directory_nofollow(
-        destination.parent, label="Fleet ops export directory"
-    )
-    if descriptor is None:  # pragma: no cover - missing_ok is false
-        raise AssertionError("required Fleet ops export directory was not opened")
-    try:
-        atomic_replace_bytes_at(descriptor, destination.name, body, label="Fleet ops export")
-    finally:
-        os.close(descriptor)
+    atomic_replace_bytes(destination, body, label="Fleet ops export")
     return destination

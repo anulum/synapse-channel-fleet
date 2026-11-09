@@ -24,7 +24,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
-from synapse_fleet import cli
+from synapse_fleet import cli, ops_view
 from synapse_fleet.fleet_config import load_fleet_config
 from synapse_fleet.ops_view import (
     FAILED,
@@ -192,6 +192,23 @@ def _free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+async def _listening(port: int, rounds: int = 300) -> None:
+    """Wait until something accepts connections on ``port``; refuse a hub that never does."""
+    for _ in range(rounds):
+        with contextlib.suppress(OSError):
+            _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            await writer.wait_closed()
+            return
+        await asyncio.sleep(0.01)
+    raise RuntimeError(f"nothing listens on port {port}")
+
+
+async def test_the_wait_for_a_peer_hub_refuses_one_that_never_listens() -> None:
+    with pytest.raises(RuntimeError, match="nothing listens"):
+        await _listening(_free_port(), rounds=2)
+
+
 @contextlib.asynccontextmanager
 async def _peer_hub(tmp_path: Path, port: int | None = None) -> AsyncIterator[str]:
     store = EventStore(tmp_path / "hub-a.db")
@@ -202,13 +219,7 @@ async def _peer_hub(tmp_path: Path, port: int | None = None) -> AsyncIterator[st
     port = port or _free_port()
     serving = asyncio.create_task(hub.serve("127.0.0.1", port))
     try:
-        for _ in range(300):
-            with contextlib.suppress(OSError):
-                _reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                writer.close()
-                await writer.wait_closed()
-                break
-            await asyncio.sleep(0.01)
+        await _listening(port)
         yield f"ws://127.0.0.1:{port}"
     finally:
         serving.cancel()
@@ -356,3 +367,24 @@ def test_a_lasting_condition_keeps_one_alert_key_and_a_new_one_gets_a_new_key(
     unknown = build_ops_report(config, clock=1030.0).checks[1]
     assert unknown.alert_key not in (None, first.alert_key)
     assert unknown.to_dict()["alert_key"] == unknown.alert_key
+
+
+@pytest.mark.parametrize(
+    ("detail", "expected"),
+    [
+        (None, None),
+        ("owner at 'ws://127.0.0.1:41234' is down", "owner at '<uri>' is down"),
+        ("connect call failed ('127.0.0.1', 8876)", "connect call failed ('<address>', 8876)"),
+        (
+            "connect call failed ('::1', 8876, 0, 0)",
+            "connect call failed ('<address>', 8876, 0, 0)",
+        ),
+        ("refused by [fe80::1]:8876 and 10.0.0.5:80", "refused by <address> and <address>"),
+        ("hub.example:8876 timed out; localhost:9 too", "<address> timed out; <address> too"),
+        ("Core 0.99.50 at 12:30:45, pool team:gpu", "Core 0.99.50 at 12:30:45, pool team:gpu"),
+    ],
+)
+def test_the_export_redaction_removes_every_endpoint_and_keeps_the_rest(
+    detail: str | None, expected: str | None
+) -> None:
+    assert ops_view.redact_detail(detail) == expected

@@ -167,3 +167,27 @@ async def test_ops_live_reads_the_reservation_balance_of_each_linked_pool(
     broken["licence_file"] = str(tmp_path / "missing.licence.json")
     config.write_text(json.dumps(broken), encoding="utf-8")
     assert cli.main(["ops", "--config", str(config), "--live"]) == 2
+
+
+async def test_the_export_of_an_unreachable_owner_names_the_pool_but_not_its_endpoint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spend = ledger(tmp_path)
+    hub, _signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        config = _config(tmp_path, uri)
+    export = tmp_path / "exports" / "ops.json"
+    live = ["ops", "--config", str(config), "--live", "--attempts", "1"]
+    code = await asyncio.to_thread(
+        cli.main, [*live, "--json", "--export", str(export), "--source-id", "s1"]
+    )
+    printed = json.loads(capsys.readouterr().out)
+    written = export.read_text(encoding="utf-8")
+    exported = json.loads(written)
+    host_port = uri.removeprefix("ws://")
+    assert code == 1
+    shown = [c["detail"] for c in printed["checks"] if c["name"] == "reservation_balance"]
+    saved = [c["detail"] for c in exported["checks"] if c["name"] == "reservation_balance"]
+    assert any(uri in detail for detail in shown)  # the operator's terminal keeps it
+    assert saved[0] == "pool pool-a: the pool owner at '<uri>' did not answer a status read"
+    assert uri not in written and host_port not in written

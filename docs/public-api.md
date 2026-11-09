@@ -202,8 +202,11 @@ export error.
 `--export FILE --source-id ID` also writes one owner-only document, schema
 `synapse.fleet.ops.v1`, with the time, the source label, the Fleet and Core
 versions, the checks and the total, outside the state directory. It holds
-states, counts, ids and times only; a peer's last error is kept with every URI
-replaced by `<uri>`.
+states, counts, ids and times only. Every check's detail, a live reservation
+failure included, is written with each URI replaced by `<uri>` and each network
+address (IPv4 or IPv6, bare or with a port, and `host:port`) by `<address>`, so
+the export names what failed without the endpoints the operator configured. The
+terminal output keeps the full detail for the operator.
 
 ## Observed peer status
 
