@@ -50,6 +50,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `synapse-fleet ops --config FILE` reports each operational check on its own:
+  daemon alive, peer authenticated and replication fresh per configured peer.
+  Each check is ok, failed, unknown (no evidence) or not applicable, with its
+  evidence and time; the total is never green while a check failed or has no
+  evidence, and older failures are history, not the current state. `--export
+  FILE --source-id ID` writes an owner-only `synapse.fleet.ops.v1` document
+  (time, source label, versions, checks) with no secrets or addresses.
 - `synapse-fleet pools --live --config FILE` adds each linked pool's live
   headroom from its owner beside the advertised options. A new optional
   `pool_links` config section holds the operator's {peer, alias, pool} links,

@@ -18,6 +18,7 @@ from synapse_fleet.forward_backlog import DEFAULT_FORWARD_BACKLOG_WARN_SECONDS
 from synapse_fleet.incident_cli import add_incident_parser
 from synapse_fleet.journal_cli import configure_journal_parser
 from synapse_fleet.maintenance_cli import configure_maintenance_parser
+from synapse_fleet.ops_cli import configure_ops_parser
 from synapse_fleet.otel_cli import configure_otel_parser
 from synapse_fleet.spend_cli import configure_spend_parser
 from synapse_fleet.sync_cli_config import configure_config_parser, configure_sync_config_parser
@@ -66,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     configure_spend_parser(commands)
     configure_otel_parser(commands)
     configure_attachment_parser(commands)
+    configure_ops_parser(commands)
     configure_maintenance_parser(commands)
 
     sync = commands.add_parser("sync", help="durable hub-to-hub synchronisation")

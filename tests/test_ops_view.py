@@ -1,0 +1,297 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — separate operational checks: each state, the aggregate rule and the export
+"""Every check stands alone; missing evidence is unknown, never green; exports hold no secrets."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import socket
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from synapse_channel.core.hub import SynapseHub
+from synapse_channel.core.multihub_transport import network_fetcher
+from synapse_channel.core.persistence import EventStore
+
+from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
+from synapse_fleet import cli
+from synapse_fleet.fleet_config import load_fleet_config
+from synapse_fleet.ops_view import (
+    FAILED,
+    OK,
+    SCHEMA,
+    UNKNOWN,
+    Check,
+    aggregate,
+    build_ops_report,
+    export_ops,
+    render_ops,
+)
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+
+LOCAL = "fleet-a"
+
+
+def _config(tmp_path: Path, peers: dict[str, str]) -> Path:
+    document: dict[str, Any] = {
+        "version": 2,
+        "local_id": LOCAL,
+        "state_dir": str(tmp_path / "state"),
+        "licence_file": "fleet.licence.json",
+        "licence_trust_store": "licence-trust.json",
+        "scheduler": {
+            "max_concurrency": 1,
+            "max_pages": 1,
+            "max_events": 10,
+            "max_peer_seconds": 2.0,
+        },
+        "peers": [
+            {"id": peer_id, "uri": uri, "interval": 1.0, "limit": 10}
+            for peer_id, uri in peers.items()
+        ],
+    }
+    path = tmp_path / "fleet.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+def _states(report_checks: tuple[Check, ...]) -> dict[tuple[str, str | None], str]:
+    return {(check.name, check.peer_id): check.state for check in report_checks}
+
+
+def test_no_snapshot_is_unknown_everywhere_and_never_green(tmp_path: Path) -> None:
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    report = build_ops_report(config, clock=1000.0)
+    assert _states(report.checks) == {
+        ("daemon_alive", None): UNKNOWN,
+        ("authenticated_peer", "hub-a"): UNKNOWN,
+        ("replication_fresh", "hub-a"): UNKNOWN,
+    }
+    assert report.state == UNKNOWN
+    assert (aggregate(()), aggregate((Check("x", OK, "e"),))) == (UNKNOWN, OK)
+
+
+def _snapshot(
+    tmp_path: Path, *peers: PeerSyncStatus, local_id: str = LOCAL, at: float = 1000.0
+) -> None:
+    write_status(
+        tmp_path / "state", SyncStatus(local_id=local_id, written_at=at, peers=list(peers))
+    )
+
+
+def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:
+    peers = {
+        name: "ws://127.0.0.1:1"
+        for name in ("ok", "old-error", "failing", "stale", "behind", "maybe", "absent")
+    }
+    config = load_fleet_config(_config(tmp_path, peers))
+    _snapshot(
+        tmp_path,
+        PeerSyncStatus("ok", 5, last_success_at=990.0, caught_up=True),
+        PeerSyncStatus("old-error", 5, last_success_at=990.0, last_error="timeout", caught_up=True),
+        PeerSyncStatus(
+            "failing", 5, last_success_at=900.0, consecutive_failures=3, last_error="refused\nnow"
+        ),
+        PeerSyncStatus("stale", 5, last_success_at=100.0, caught_up=True),
+        PeerSyncStatus("behind", 5, last_success_at=990.0, caught_up=False),
+        PeerSyncStatus("maybe", 5, last_success_at=990.0, caught_up=None),
+    )
+    report = build_ops_report(config, max_status_age=60.0, clock=1000.0)
+    states = _states(report.checks)
+    assert states[("daemon_alive", None)] == OK
+    assert (states[("authenticated_peer", "ok")], states[("replication_fresh", "ok")]) == (OK, OK)
+    assert states[("authenticated_peer", "failing")] == FAILED
+    assert states[("replication_fresh", "failing")] == FAILED
+    assert (states[("authenticated_peer", "stale")], states[("replication_fresh", "stale")]) == (
+        FAILED,
+        FAILED,
+    )
+    assert (states[("authenticated_peer", "behind")], states[("replication_fresh", "behind")]) == (
+        OK,
+        FAILED,
+    )
+    assert states[("replication_fresh", "maybe")] == UNKNOWN
+    assert (states[("authenticated_peer", "absent")], states[("replication_fresh", "absent")]) == (
+        UNKNOWN,
+        UNKNOWN,
+    )
+    by_key = {(check.name, check.peer_id): check for check in report.checks}
+    assert by_key[("authenticated_peer", "old-error")].history == 1
+    assert by_key[("authenticated_peer", "failing")].detail == "refused now"
+    assert report.state == FAILED
+    text = render_ops(report)
+    assert text.startswith(f"fleet {LOCAL}: failed\n")
+    assert "authenticated_peer old-error [1 earlier failure(s)]" in text
+    assert "replication_fresh behind (the peer has events this hub has not pulled)" in text
+
+
+def test_a_foreign_or_old_snapshot_fails_the_daemon_check(tmp_path: Path) -> None:
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    _snapshot(tmp_path, local_id="someone-else")
+    assert build_ops_report(config, clock=1000.0).checks[0].state == FAILED
+    _snapshot(tmp_path, at=1.0)
+    old = build_ops_report(config, max_status_age=60.0, clock=1000.0).checks[0]
+    assert (old.state, old.detail) == (FAILED, "the snapshot is not within 60 s of now")
+    failing = PeerSyncStatus("hub-a", 1, consecutive_failures=2)
+    _snapshot(tmp_path, failing)
+    auth = build_ops_report(config, clock=1000.0).checks[1]
+    assert (auth.state, auth.detail) == (FAILED, "2 consecutive failures")
+    with pytest.raises(ValueError, match="positive finite"):
+        build_ops_report(config, max_status_age=0)
+
+
+def test_the_export_is_versioned_secret_free_and_outside_the_state_dir(tmp_path: Path) -> None:
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://user-free.example:1"}))
+    _snapshot(tmp_path, PeerSyncStatus("hub-a", 1, last_success_at=990.0, caught_up=True))
+    report = build_ops_report(config, clock=1000.0)
+    out = export_ops(
+        report,
+        tmp_path / "exports" / "ops.json",
+        source_id="lab-1",
+        state_dir=config.state_dir,
+        versions={"fleet": "x", "core": "y"},
+    )
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert (document["schema"], document["source_id"], document["state"]) == (SCHEMA, "lab-1", OK)
+    assert document["versions"] == {"fleet": "x", "core": "y"}
+    assert "example" not in out.read_text(encoding="utf-8")
+    assert out.stat().st_mode & 0o077 == 0
+    with pytest.raises(ValueError, match="outside the Fleet state directory"):
+        export_ops(
+            report,
+            config.state_dir / "x.json",
+            source_id="lab",
+            state_dir=config.state_dir,
+            versions={},
+        )
+    with pytest.raises(ValueError, match="invalid export source id"):
+        export_ops(
+            report,
+            tmp_path / "y.json",
+            source_id="no spaces",
+            state_dir=config.state_dir,
+            versions={},
+        )
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@contextlib.asynccontextmanager
+async def _peer_hub(tmp_path: Path) -> AsyncIterator[str]:
+    store = EventStore(tmp_path / "hub-a.db")
+    material = write_multihub_test_material(tmp_path, hub_id="hub-a", senders=(LOCAL,))
+    hub = SynapseHub(
+        hub_id="hub-a", journal=store, multihub_serving_policy=injected_serving_policy(material)
+    )
+    port = _free_port()
+    serving = asyncio.create_task(hub.serve("127.0.0.1", port))
+    try:
+        for _ in range(300):
+            with contextlib.suppress(OSError):
+                _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                writer.close()
+                await writer.wait_closed()
+                break
+            await asyncio.sleep(0.01)
+        yield f"ws://127.0.0.1:{port}"
+    finally:
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+        store.close()
+
+
+async def test_a_real_cycle_separates_a_live_peer_a_dead_one_and_one_never_pulled(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    async with _peer_hub(tmp_path) as uri:
+        dead = f"ws://127.0.0.1:{_free_port()}"
+        daemon = SyncDaemon(
+            local_id=LOCAL,
+            links=[PeerLink(peer_id="hub-a", uri=uri), PeerLink(peer_id="hub-dead", uri=dead)],
+            journal=PeerJournal(state),
+            fetcher_factory=lambda link: network_fetcher(
+                link.uri, local_id=LOCAL, limit=link.batch_limit
+            ),
+        )
+        write_status(state, await daemon.run_cycle())
+    config = _config(tmp_path, {"hub-a": uri, "hub-dead": dead, "hub-never": dead})
+    code = cli.main(["ops", "--config", str(config), "--json"])
+    document = json.loads(capsys.readouterr().out)
+    states = {(c["name"], c["peer_id"]): c["state"] for c in document["checks"]}
+    assert code == 1 and document["state"] == FAILED
+    assert states[("daemon_alive", None)] == OK
+    assert states[("authenticated_peer", "hub-a")] == OK
+    assert states[("authenticated_peer", "hub-dead")] == FAILED
+    assert states[("replication_fresh", "hub-dead")] == FAILED
+    assert states[("authenticated_peer", "hub-never")] == UNKNOWN
+    # The same snapshot judged later is a stale daemon, whatever the peers said.
+    time.sleep(0.05)
+    assert cli.main(["ops", "--config", str(config), "--max-status-age", "0.01"]) == 1
+    assert "failed         daemon_alive" in capsys.readouterr().out
+    export = tmp_path / "out" / "ops.json"
+    assert (
+        cli.main(["ops", "--config", str(config), "--export", str(export), "--source-id", "s1"])
+        == 1
+    )
+    written = json.loads(export.read_text(encoding="utf-8"))
+    assert written["schema"] == SCHEMA and set(written["versions"]) == {"fleet", "core"}
+    assert "ws://" not in export.read_text(encoding="utf-8")
+    assert "<uri>" in export.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+
+def test_ops_refuses_bad_arguments_and_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _config(tmp_path, {"hub-a": "ws://127.0.0.1:1"})
+    assert cli.main(["ops", "--config", str(config), "--export", str(tmp_path / "x.json")]) == 2
+    assert "used together" in capsys.readouterr().err
+    assert cli.main(["ops", "--config", str(tmp_path / "missing.json")]) == 2
+    assert cli.main(["ops", "--config", str(config), "--max-status-age", "-1"]) == 2
+    write_status(
+        tmp_path / "state",
+        SyncStatus(
+            local_id=LOCAL,
+            written_at=time.time(),
+            peers=[PeerSyncStatus("hub-a", 1, last_success_at=time.time(), caught_up=True)],
+        ),
+    )
+    assert cli.main(["ops", "--config", str(config)]) == 0
+    assert capsys.readouterr().out.startswith(f"fleet {LOCAL}: ok\n")
+
+
+def test_a_peer_never_pulled_yet_is_unknown_and_missing_versions_say_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from importlib.metadata import PackageNotFoundError
+
+    from synapse_fleet import ops_cli
+
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    _snapshot(tmp_path, PeerSyncStatus("hub-a", 0))
+    auth, fresh = build_ops_report(config, clock=1000.0).checks[1:]
+    assert (auth.state, auth.detail) == (UNKNOWN, "no pull yet")
+    assert (fresh.state, fresh.detail) == (UNKNOWN, "no catch-up evidence")
+
+    def missing(_name: str) -> str:
+        raise PackageNotFoundError(_name)
+
+    monkeypatch.setattr(ops_cli, "version", missing)
+    assert ops_cli._versions() == {"fleet": "unknown", "core": "unknown"}

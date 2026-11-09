@@ -157,6 +157,34 @@ information and reserves nothing. A missing or invalid config or licence, or a
 non-positive `--timeout` or `--attempts`, exits `2`. Without `--live` the
 output is unchanged.
 
+## Operational checks
+
+`synapse-fleet ops --config FILE [--max-status-age SECONDS] [--json]
+[--export FILE --source-id ID]` reports each operational check on its own line,
+so a green total cannot hide a failed or missing one. Every check is `ok`,
+`failed`, `unknown` (no evidence) or `not_applicable`, and names its evidence and
+that evidence's time:
+
+- `daemon_alive`: the daemon's status snapshot exists, belongs to this
+  `local_id` and is not older than `--max-status-age` (default 300 s);
+- `authenticated_peer` (per configured peer): the peer accepted a pull within
+  that window and nothing failed since; a current failure is `failed`, a peer
+  never pulled is `unknown`;
+- `replication_fresh` (per configured peer): the peer is caught up and was
+  pulled within the window.
+
+The total is `ok` only when every check is `ok` (or `not_applicable`); any
+`failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A
+failure older than the newest success is counted as history and never decides
+the current state. Exit codes: `0` all ok, `1` a check failed or has no
+evidence, `2` configuration or export error.
+
+`--export FILE --source-id ID` also writes one owner-only document, schema
+`synapse.fleet.ops.v1`, with the time, the source label, the Fleet and Core
+versions, the checks and the total, outside the state directory. It holds
+states, counts, ids and times only; a peer's last error is kept with every URI
+replaced by `<uri>`.
+
 ## Observed peer status
 
 ### Optional Studio export

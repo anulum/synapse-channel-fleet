@@ -79,6 +79,7 @@ from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.maintenance_cli import run_maintenance_command
 from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
+from synapse_fleet.ops_cli import run_ops_command
 from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -741,6 +742,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_otel_command(args)
     if args.command == "attachment":
         return run_attachment_command(args)
+    if args.command == "ops":
+        return run_ops_command(args)
     if args.action == "status":
         return run_sync_status(args.state_dir, json_output=args.json)
 
