@@ -209,7 +209,11 @@ def _status_readiness(
     if not isinstance(local_id, str) or not isinstance(peers, list):
         raise FleetHealthError("Fleet status snapshot is missing its identity or peer array")
     written_at = _finite_number(root.get("written_at"), label="status written_at")
-    age = max(0.0, now - written_at)
+    # Snapshot and readiness read one host's clock: a snapshot written after ``now``
+    # means the clock moved back since, so it proves nothing about the present. Its
+    # age stays negative in the report and the status counts as not current, as
+    # ``doctor`` and ``ops`` rule.
+    age = now - written_at
     status_ids: set[str] = set()
     failing = 0
     uncaught_up = 0
@@ -242,7 +246,7 @@ def _status_readiness(
     return _StatusReadiness(
         present=True,
         age_seconds=age,
-        stale=age > max_status_age,
+        stale=age < 0 or age > max_status_age,
         missing_peers=len(expected - status_ids),
         unexpected_peers=len(status_ids - expected),
         failing_peers=failing,

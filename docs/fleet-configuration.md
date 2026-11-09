@@ -375,7 +375,9 @@ and require `--config`; state-directory mode rejects them instead of silently
 producing a green semantic-only report.
 
 Configured readiness is red when expected journals or status peers are absent,
-unexpected peers are present, the status is absent or stale, the local identity
+unexpected peers are present, the status is absent, stale or dated after the
+clock (the clock moved back since it was written, so it proves nothing about
+now; `status_age_seconds` is then negative and `stale_status` true), the local identity
 does not match, a peer reports failure, or an input cannot be validated. It is
 amber for incomplete drains or missing/warning wire observations. Unpinned peers
 are counted for operator visibility but do not independently change the level,

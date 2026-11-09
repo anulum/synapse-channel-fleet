@@ -14,6 +14,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Configured `health --config` took a status snapshot dated after the clock as
+  zero seconds old, so after the clock moved back a healthy old snapshot could
+  report green. Such a snapshot now counts as not current (red), with its
+  negative age reported, the rule `doctor` and `ops` apply.
 - `synapse-fleet ops` could look healthier than its evidence. A delivery
   receipt still pending counted as acknowledged; it is now `unknown` until it
   resolves. A peer pull or status snapshot dated ahead of the clock (after the

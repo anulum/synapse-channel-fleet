@@ -56,11 +56,8 @@ def test_health_command_renders_text_and_bounds_integrity_errors(
     assert captured.err == "error: injected health refusal\n"
 
 
-def test_health_command_configured_readiness_is_counts_only(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Report configured readiness without disclosing local or peer identities."""
-    now = time.time()
+def _configured_state(tmp_path: Path, *, written_at: float) -> Path:
+    """Write a one-peer configuration and a matching status snapshot; return the config."""
     config = tmp_path / "fleet.json"
     config.write_text(
         json.dumps(
@@ -95,7 +92,7 @@ def test_health_command_configured_readiness_is_counts_only(
         state,
         SyncStatus(
             local_id="secret-local-identity",
-            written_at=now,
+            written_at=written_at,
             peers=[
                 PeerSyncStatus(
                     peer_id="secret-peer-name",
@@ -106,12 +103,20 @@ def test_health_command_configured_readiness_is_counts_only(
                         peer_version=2,
                         effective_version=2,
                         warning=None,
-                        observed_at=now,
+                        observed_at=written_at,
                     ),
                 )
             ],
         ),
     )
+    return config
+
+
+def test_health_command_configured_readiness_is_counts_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Report configured readiness without disclosing local or peer identities."""
+    config = _configured_state(tmp_path, written_at=time.time())
 
     assert cli.main(["health", "--config", str(config), "--json"]) == 0
     encoded = capsys.readouterr().out
@@ -120,6 +125,18 @@ def test_health_command_configured_readiness_is_counts_only(
     assert report["expected_peers"] == 1
     assert "secret-peer-name" not in encoded
     assert "secret-local-identity" not in encoded
+
+
+def test_health_command_status_dated_after_the_clock_is_not_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A snapshot written after now (the clock moved back) never makes health green."""
+    config = _configured_state(tmp_path, written_at=time.time() + 3600.0)
+
+    assert cli.main(["health", "--config", str(config), "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert (report["level"], report["stale_status"]) == ("red", True)
+    assert -3600.0 <= report["status_age_seconds"] < -3500.0
 
 
 def test_health_command_rejects_two_state_sources(tmp_path: Path) -> None:
@@ -156,16 +173,14 @@ def test_health_state_mode_rejects_configured_readiness_options_before_read(
 ) -> None:
     """Reject configured-only health options before touching stored state."""
 
-    def fail_health(_state_dir: str | Path) -> None:
-        """Reject an unexpected health read after invalid CLI mode selection."""
-        pytest.fail("state health must not be read after a mode-contract error")
-
-    monkeypatch.setattr(cli, "build_fleet_health", fail_health)
+    reads: list[str | Path] = []
+    monkeypatch.setattr(cli, "build_fleet_health", reads.append)
 
     code = cli.main(["health", "--state-dir", str(tmp_path), "--json", *extra_args])
 
     captured = capsys.readouterr()
     assert code == 2
+    assert reads == []  # state health is never read after a mode-contract error
     assert captured.out == ""
     assert captured.err == (
         "error: health --state-dir does not accept configured-readiness options: "
