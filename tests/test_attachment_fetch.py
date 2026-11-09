@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import stat
@@ -103,7 +104,7 @@ async def test_a_fresh_fetch_writes_verified_bytes_and_a_receipt(tmp_path: Path)
     assert (receipt["digest"], receipt["length"], receipt["chunks"]) == (DIGEST, len(BODY), 3)
     assert receipt["output"] == str(tmp_path / "object.bin")
     assert stat.S_IMODE(outcome.receipt_path.stat().st_mode) == 0o600
-    assert list(_staging(tmp_path).iterdir()) == []
+    assert list(_staging(tmp_path).iterdir()) == [_staging(tmp_path) / f"{DIGEST}.lock"]
     assert source.calls == [("info", None), ("read", 0), ("read", 40), ("read", 80)]
 
 
@@ -170,7 +171,7 @@ async def test_wrong_bytes_or_a_short_object_discard_the_staging(tmp_path: Path)
     with pytest.raises(AttachmentFetchError, match="does not match") as error:
         await _fetch(tmp_path, forged, request=_request())
     assert error.value.kind == "integrity"
-    assert list(_staging(tmp_path).iterdir()) == []
+    assert list(_staging(tmp_path).iterdir()) == [_staging(tmp_path) / f"{DIGEST}.lock"]
     short = _Source(chunks=[{"offset": 0, "body": BODY[:10], "eof": True}])
     with pytest.raises(AttachmentFetchError, match=r"10 of 105 bytes"):
         await _fetch(tmp_path, short)
@@ -197,7 +198,7 @@ async def test_discard_removes_only_an_existing_staging(tmp_path: Path) -> None:
     with pytest.raises(AttachmentFetchError):
         await _fetch(tmp_path, _Source(refuse_at=CHUNK))
     assert discard_staging(tmp_path / "state", _request()) is True
-    assert list(_staging(tmp_path).iterdir()) == []
+    assert list(_staging(tmp_path).iterdir()) == [_staging(tmp_path) / f"{DIGEST}.lock"]
 
 
 async def test_local_storage_failures_are_local_errors(
@@ -289,3 +290,58 @@ async def test_two_transfers_in_the_same_second_keep_both_receipts(tmp_path: Pat
         str(tmp_path / "one.bin"),
         str(tmp_path / "two.bin"),
     ]
+
+
+class _HeldSource(_Source):
+    """Serves the first chunk, then holds the transfer until ``gate`` opens."""
+
+    def __init__(self, gate: asyncio.Event) -> None:
+        super().__init__()
+        self.gate = gate
+        self.holding = asyncio.Event()
+
+    async def __call__(
+        self, action: str, *, scope: str, digest: str, offset: int | None
+    ) -> dict[str, Any]:
+        if action == "read" and offset == CHUNK:
+            self.holding.set()
+            await self.gate.wait()
+        return await super().__call__(action, scope=scope, digest=digest, offset=offset)
+
+
+async def test_a_second_transfer_of_the_object_is_refused_while_the_first_holds_it(
+    tmp_path: Path,
+) -> None:
+    gate = asyncio.Event()
+    held = _HeldSource(gate)
+    first = asyncio.create_task(_fetch(tmp_path, held, out=tmp_path / "first.bin"))
+    await held.holding.wait()
+    part = _staging(tmp_path) / f"{DIGEST}.part"
+    assert part.read_bytes() == BODY[:CHUNK]
+    other_source = FetchRequest(source_hub_id="hub-c", local_id="hub-b", scope=SCOPE, digest=DIGEST)
+    wrong = _Source(b"W" * len(BODY))  # a second source that would overwrite the staging
+    with pytest.raises(AttachmentFetchError, match="another transfer of this object") as busy:
+        await _fetch(tmp_path, wrong, request=other_source, out=tmp_path / "second.bin")
+    assert busy.value.kind == "local" and wrong.calls == [("info", None)]
+    with pytest.raises(AttachmentFetchError, match="another transfer of this object"):
+        discard_staging(tmp_path / "state", _request())
+    assert part.read_bytes() == BODY[:CHUNK] and not (tmp_path / "second.bin").exists()
+    gate.set()
+    outcome = await first
+    assert (tmp_path / "first.bin").read_bytes() == BODY
+    assert json.loads(outcome.receipt_path.read_text(encoding="utf-8"))["source_hub_id"] == "hub-a"
+    again = await _fetch(tmp_path, _Source(), request=other_source, out=tmp_path / "second.bin")
+    assert (tmp_path / "second.bin").read_bytes() == BODY and again.resumed_from == 0
+    assert list(_staging(tmp_path).iterdir()) == [_staging(tmp_path) / f"{DIGEST}.lock"]
+
+
+async def test_a_lock_file_that_is_a_symbolic_link_is_refused(tmp_path: Path) -> None:
+    staging = _staging(tmp_path)
+    staging.mkdir(parents=True, mode=0o700)
+    for directory in (tmp_path / "state", staging.parent.parent, staging.parent):
+        directory.chmod(0o700)
+    elsewhere = tmp_path / "elsewhere.lock"
+    (staging / f"{DIGEST}.lock").symlink_to(elsewhere)
+    with pytest.raises(AttachmentFetchError, match="attachment staging failed") as refused:
+        await _fetch(tmp_path, _Source())
+    assert refused.value.kind == "local" and not elsewhere.exists()

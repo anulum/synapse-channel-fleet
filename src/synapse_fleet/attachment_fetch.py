@@ -27,22 +27,29 @@ to the consumer. This module does those:
 A source refusal, a transport fault or a refused import leaves the staging in
 place for a later resume. Nothing unverified is ever written to the output path
 or offered to the importer.
+
+One transfer at a time holds an object's staging: from preparation to cleanup
+it keeps the exclusive lock of ``synapse_fleet.attachment_staging_lock``, so a
+second transfer of the same object, from the same source or another, is refused
+instead of replacing bytes the first has already verified.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from synapse_channel.federation_api import AttachmentError, AttachmentStore
 
+from synapse_fleet.attachment_staging_lock import StagingBusyError, staging_custody
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     durable_unlink,
@@ -145,13 +152,17 @@ class _Staging:
     directory: Path
     part: Path
     sidecar: Path
+    lock: Path
 
     @classmethod
     def under(cls, state_dir: Path, request: FetchRequest) -> _Staging:
         """Return the staging paths of ``request`` (scope and digest are validated names)."""
         directory = state_dir / "attachments" / "staging" / request.scope
         return cls(
-            directory, directory / f"{request.digest}.part", directory / f"{request.digest}.json"
+            directory,
+            directory / f"{request.digest}.part",
+            directory / f"{request.digest}.json",
+            directory / f"{request.digest}.lock",
         )
 
 
@@ -171,13 +182,36 @@ def validate_request(request: FetchRequest) -> None:
 
 
 def discard_staging(state_dir: Path, request: FetchRequest) -> bool:
-    """Remove the staged bytes and sidecar of one object; return whether any existed."""
+    """Remove the staged bytes and sidecar of one object; return whether any existed.
+
+    Raises
+    ------
+    AttachmentFetchError
+        With kind ``local`` while a transfer of the object holds its staging.
+    """
     validate_request(request)
     staging = _Staging.under(state_dir, request)
-    existed = any(path.exists() or path.is_symlink() for path in (staging.part, staging.sidecar))
-    if existed:
-        _remove(staging)
+    if not staging.directory.is_dir():
+        return False
+    with _custody(staging):
+        existed = any(
+            path.exists() or path.is_symlink() for path in (staging.part, staging.sidecar)
+        )
+        if existed:
+            _remove(staging)
     return existed
+
+
+def _custody(staging: _Staging) -> contextlib.ExitStack:
+    """Return the held custody of ``staging``; refuse while another transfer holds it."""
+    custody = contextlib.ExitStack()
+    try:
+        custody.enter_context(staging_custody(staging.lock))
+    except StagingBusyError as exc:
+        raise AttachmentFetchError(str(exc), kind="local") from None
+    except OSError as exc:
+        raise AttachmentFetchError(f"attachment staging failed: {exc}", kind="local") from exc
+    return custody
 
 
 async def fetch_attachment(
@@ -227,24 +261,28 @@ async def fetch_attachment(
     started = clock()
     metadata = await _source(read, "info", request)
     staging = _Staging.under(state_dir, request)
-    resumed_from = _prepare_staging(staging, state_dir, request, metadata)
-    chunks = await _download(read, request, staging, int(metadata["length"]), resumed_from)
-    _verify(staging, request, int(metadata["length"]))
-    local_commit = await importer(staging.part, metadata) if importer is not None else None
-    if out is not None:
-        _commit(staging.part, out)
-    receipt = _write_receipt(
-        state_dir,
-        request,
-        metadata,
-        out=out,
-        local_commit=local_commit,
-        chunks=chunks,
-        resumed_from=resumed_from,
-        started=started,
-        finished=clock(),
-    )
-    _remove(staging)
+    with _local_failures():
+        _ensure_directories(staging, state_dir)
+    with _custody(staging):
+        with _local_failures():
+            resumed_from = _prepare_staging(staging, request, metadata)
+        chunks = await _download(read, request, staging, int(metadata["length"]), resumed_from)
+        _verify(staging, request, int(metadata["length"]))
+        local_commit = await importer(staging.part, metadata) if importer is not None else None
+        if out is not None:
+            _commit(staging.part, out)
+        receipt = _write_receipt(
+            state_dir,
+            request,
+            metadata,
+            out=out,
+            local_commit=local_commit,
+            chunks=chunks,
+            resumed_from=resumed_from,
+            started=started,
+            finished=clock(),
+        )
+        _remove(staging)
     return FetchOutcome(
         length=int(metadata["length"]),
         media_type=str(metadata["media_type"]),
@@ -268,10 +306,28 @@ async def _source(
         ) from exc
 
 
-def _prepare_staging(
-    staging: _Staging, state_dir: Path, request: FetchRequest, metadata: dict[str, Any]
-) -> int:
-    """Create the staging directory; return the bytes already staged for this same object."""
+@contextlib.contextmanager
+def _local_failures() -> Iterator[None]:
+    """Report a local storage failure in the block as a ``local`` fetch error."""
+    try:
+        yield
+    except (OSError, JournalIntegrityError) as exc:
+        raise AttachmentFetchError(f"attachment staging failed: {exc}", kind="local") from exc
+
+
+def _ensure_directories(staging: _Staging, state_dir: Path) -> None:
+    """Create the owner-only directories down to the object's staging directory."""
+    for directory in (
+        state_dir,
+        state_dir / "attachments",
+        staging.directory.parent,
+        staging.directory,
+    ):
+        ensure_owner_directory(directory, label="attachment staging directory")
+
+
+def _prepare_staging(staging: _Staging, request: FetchRequest, metadata: dict[str, Any]) -> int:
+    """Return the bytes already staged for this same object, discarding any other object's."""
     sidecar = {
         "schema": STAGING_SCHEMA,
         "source_hub_id": request.source_hub_id,
@@ -279,28 +335,18 @@ def _prepare_staging(
         "digest": request.digest,
         "length": metadata["length"],
     }
-    try:
-        for directory in (
-            state_dir,
-            state_dir / "attachments",
-            staging.directory.parent,
-            staging.directory,
-        ):
-            ensure_owner_directory(directory, label="attachment staging directory")
-        if _read_sidecar(staging.sidecar) != sidecar or staging.part.is_symlink():
-            _remove(staging)
-        staged = staging.part.stat().st_size if staging.part.exists() else 0
-        if staged > int(metadata["length"]):
-            _remove(staging)
-            staged = 0
-        if staged == 0:
-            atomic_replace_bytes(
-                staging.sidecar,
-                json.dumps(sidecar, sort_keys=True).encode("utf-8"),
-                label="attachment staging record",
-            )
-    except (OSError, JournalIntegrityError) as exc:
-        raise AttachmentFetchError(f"attachment staging failed: {exc}", kind="local") from exc
+    if _read_sidecar(staging.sidecar) != sidecar or staging.part.is_symlink():
+        _remove(staging)
+    staged = staging.part.stat().st_size if staging.part.exists() else 0
+    if staged > int(metadata["length"]):
+        _remove(staging)
+        staged = 0
+    if staged == 0:
+        atomic_replace_bytes(
+            staging.sidecar,
+            json.dumps(sidecar, sort_keys=True).encode("utf-8"),
+            label="attachment staging record",
+        )
     return staged
 
 

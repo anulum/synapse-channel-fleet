@@ -408,6 +408,7 @@ jobs:
           python -m pytest -q tests/test_otel_status_platforms.py
           python -m pytest -q tests/test_otel_receipt_platforms.py
           python -m pytest -q tests/test_journal_lock_platforms.py
+          python -m pytest -q tests/test_attachment_staging_lock.py
           python -m pytest -q tests/test_journal_retention_plan_platforms.py
           python -m pytest -q tests/test_journal_checkpoint_platforms.py
           python -m pytest -q tests/test_safe_input_name_platforms.py

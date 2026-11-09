@@ -37,6 +37,13 @@ synapse-fleet attachment fetch --config /etc/synapse-fleet/fleet.json \
   project, digest and length resumes at the staged size; any difference starts
   again. A chunk at an unexpected offset or past the announced length stops the
   fetch.
+- **One transfer per object at a time.** A transfer holds an exclusive lock on
+  `<digest>.lock` beside the staging from preparation to cleanup, through the
+  download, the check, the import, the output and the receipt. A second transfer
+  of the same object, from the same source or another, and `--discard`, are
+  refused (exit `2`) while it runs, so nothing can replace bytes that were
+  already checked. The kernel releases the lock when the holder exits, also after
+  a crash; the small lock file is kept on purpose.
 - **Verification.** At the end the assembled length and SHA-256 must equal the
   object; otherwise the staging is discarded and nothing is written. The output
   is a new owner-only file; an existing path is refused.

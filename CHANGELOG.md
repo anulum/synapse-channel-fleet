@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Two transfers of the same attachment object shared its staging file. While
+  one waited for the local hub to accept its import, another transfer of that
+  object from a different source could replace the staged bytes, and the first
+  would then write those bytes under a verified receipt. A transfer now holds an
+  exclusive lock on the object's staging from preparation to cleanup; a second
+  transfer of the object, and a discard, are refused while it runs.
 - `pools --live` with an identity key file that was missing or not a usable
   Ed25519 key ended in a traceback once the first owner was read. The shared
   identity key is now checked with the configuration, so the command exits `2`
