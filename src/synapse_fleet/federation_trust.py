@@ -19,13 +19,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.core.federation import FederationBundle
-from synapse_channel.core.multihub_federation import (
+from synapse_channel.federation_api import (
+    FederationBundle,
+    MTLSPeerTrustBundle,
+    MTLSTrustedPeer,
     MultiHubAuthorisation,
     MultiHubAuthoriser,
     authorise_multihub_peer,
 )
-from synapse_channel.core.tls import MTLSPeerTrustBundle, MTLSTrustedPeer
 
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,

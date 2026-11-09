@@ -31,7 +31,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.core.multihub_transport import PING_INTERVAL
+from synapse_channel.federation_api import PING_INTERVAL
 from websockets.asyncio.client import ClientConnection, connect
 
 from synapse_fleet.doctor import TlsProber, not_after_from_cert

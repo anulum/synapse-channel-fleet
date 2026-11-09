@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.core.receipt_signing import (
+from synapse_channel.federation_api import (
     check_receipt_merkle_signature,
     load_receipt_verification_key,
 )

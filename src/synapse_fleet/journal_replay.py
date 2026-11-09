@@ -12,10 +12,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from synapse_channel.core.multihub_fold import ObservedState, fold_observed_state
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs, tag_events
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import (
+    EventFetcher,
+    HubEvent,
+    ObservedState,
+    StoredEvent,
+    fold_observed_state,
+    merge_event_logs,
+    tag_events,
+)
 
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError

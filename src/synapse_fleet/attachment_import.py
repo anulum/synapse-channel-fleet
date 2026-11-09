@@ -33,10 +33,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from synapse_channel.client.agent import SynapseAgent
-from synapse_channel.core.attachment_store import MAX_CHUNK_BYTES
-from synapse_channel.core.identity_keys import IdentityKeyError, load_signing_key
-from synapse_channel.core.protocol import MessageType
+from synapse_channel.federation_api import (
+    MAX_CHUNK_BYTES,
+    IdentityKeyError,
+    MessageType,
+    SynapseAgent,
+    load_signing_key,
+)
 from websockets.exceptions import WebSocketException
 
 from synapse_fleet.attachment_fetch import AttachmentFetchError, FetchRequest

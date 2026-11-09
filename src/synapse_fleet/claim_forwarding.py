@@ -22,8 +22,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
 
-from synapse_channel.core.multihub_claim_transport import ClaimForwardError
-from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
+from synapse_channel.federation_api import (
+    ClaimForwardError,
+    ClaimForwardRequest,
+    ClaimForwardResult,
+)
 
 from synapse_fleet.claim_forward_cache import LeaseGrantCache
 from synapse_fleet.claim_forward_protocol import (

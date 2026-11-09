@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
-from synapse_channel.core.journal import EventKind
-from synapse_channel.core.multihub_fold import fold_observed_state
-from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
-from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.core.task_causality import (
+from synapse_channel.federation_api import (
     TASK_CAUSAL_PARENT_FIELD,
+    EventKind,
+    HubEvent,
+    StoredEvent,
+    fold_observed_state,
+    merge_event_logs,
     parse_task_causal_parent,
 )
 

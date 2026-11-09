@@ -31,36 +31,31 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from synapse_channel.core.causality import GRAPH_KINDS, LIFECYCLE
-from synapse_channel.core.causality_federation import (
+from synapse_channel.federation_api import (
+    CORRELATION_CONTRACT,
+    CORRELATION_KINDS,
+    CORRELATION_SCHEMA_URL,
     FEDERATION,
-    FederatedCausalGraph,
-    FederatedNode,
-    HubEventRef,
-    build_federated_graph,
-)
-from synapse_channel.core.causality_otel import (
+    GRAPH_KINDS,
+    LIFECYCLE,
     SERVICE_NAME,
     SPAN_ID_HEX_LENGTH,
     SPAN_STATUS_ERROR,
     SPAN_STATUS_UNSET,
+    CorrelationPoint,
+    FederatedCausalGraph,
+    FederatedNode,
+    HubEventRef,
     OtelProjection,
     OtelSpanRecord,
     SpanLinkRecord,
+    StoredEvent,
+    TaskStatus,
+    build_federated_graph,
+    correlation_points,
     span_id_for_root,
     trace_id_for_task,
 )
-from synapse_channel.core.correlation_contract import (
-    CORRELATION_CONTRACT,
-    CORRELATION_SCHEMA_URL,
-)
-from synapse_channel.core.correlation_points import (
-    CORRELATION_KINDS,
-    CorrelationPoint,
-    correlation_points,
-)
-from synapse_channel.core.lifecycle import TaskStatus
-from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.otel_privacy import (
     SENSITIVE_SPAN_ATTRIBUTES,

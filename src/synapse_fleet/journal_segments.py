@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import StoredEvent
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,

@@ -17,9 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from synapse_channel.core.multihub_fold import ObservedState
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import EventFetcher, ObservedState, StoredEvent
 
 from synapse_fleet.journal_codec import unknown_kinds
 from synapse_fleet.peer_journal import PeerJournal

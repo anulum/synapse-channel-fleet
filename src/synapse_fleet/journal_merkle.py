@@ -13,15 +13,15 @@ import argparse
 import json
 import sys
 
-from synapse_channel.core.merkle import (
+from synapse_channel.federation_api import (
     MerkleRoot,
+    StoredEvent,
     build_root,
     render_root_markdown,
     root_to_json,
     run_root,
     verify_root,
 )
-from synapse_channel.core.persistence import StoredEvent
 
 from synapse_fleet.journal_audit_receipt import verify_source_receipt
 from synapse_fleet.journal_audit_signing import (

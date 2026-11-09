@@ -104,8 +104,7 @@ def _validate_core_seams(
     validate_product_imports: bool,
     exact_wire: bool,
 ) -> None:
-    from synapse_channel.core.federation_store import STORE_VERSION
-    from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION
+    from synapse_channel.federation_api import STORE_VERSION, WIRE_PROTOCOL_VERSION
 
     if exact_wire:
         if WIRE_PROTOCOL_VERSION != contract.wire_versions.hub_protocol:

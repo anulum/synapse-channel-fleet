@@ -29,8 +29,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.core.federation import FederationPeer
-from synapse_channel.core.federation_store import (
+from synapse_channel.federation_api import (
+    FederationPeer,
     FederationRecord,
     load_store,
     save_store,
@@ -89,7 +89,7 @@ def pin_for_certfile(certfile: str | Path) -> str:
         the certificate cannot be read.
     """
     try:
-        from synapse_channel.core.tls import certificate_sha256_pin
+        from synapse_channel.federation_api import certificate_sha256_pin
 
         return certificate_sha256_pin(certfile)
     except ModuleNotFoundError as exc:

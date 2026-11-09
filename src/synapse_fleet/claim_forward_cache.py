@@ -15,7 +15,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from synapse_channel.core.multihub_claim_wire import ClaimForwardResult
+from synapse_channel.federation_api import ClaimForwardResult
 
 from synapse_fleet.claim_forward_protocol import (
     ClaimForwardProtocolError,

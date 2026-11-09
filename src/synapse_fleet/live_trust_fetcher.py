@@ -13,12 +13,14 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, cast
 
-from synapse_channel.core.clock_skew import ClockSkew
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.multihub_transport import network_fetcher
-from synapse_channel.core.peer_identity import PeerRegistrationSigner
-from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.core.protocol import ProtocolNegotiation
+from synapse_channel.federation_api import (
+    ClockSkew,
+    EventFetcher,
+    PeerRegistrationSigner,
+    ProtocolNegotiation,
+    StoredEvent,
+    network_fetcher,
+)
 
 from synapse_fleet.federation_trust import FederationTrust, TrustSnapshot
 from synapse_fleet.pinned_transport import pinned_connector_from_pem

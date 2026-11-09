@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.common.v1.common_pb2 import KeyValue
 from opentelemetry.proto.trace.v1.trace_pb2 import Span, Status
-from synapse_channel.core.causality_otel import (
+from synapse_channel.federation_api import (
+    CONTRACT_RESOURCE_ATTRIBUTE,
     SPAN_STATUS_ERROR,
     SPAN_STATUS_UNSET,
     OtelProjection,
@@ -33,7 +34,6 @@ from synapse_channel.core.causality_otel import (
     SpanAttributeValue,
     SpanLinkRecord,
 )
-from synapse_channel.core.correlation_contract import CONTRACT_RESOURCE_ATTRIBUTE
 
 
 class OtelCaptureError(ValueError):

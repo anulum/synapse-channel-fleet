@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from synapse_channel.core.attachment_transport import request_attachment
+from synapse_channel.federation_api import request_attachment
 
 from synapse_fleet.attachment_fetch import (
     AttachmentFetchError,

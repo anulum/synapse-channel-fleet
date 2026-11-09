@@ -15,24 +15,24 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.49`, including
+Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.50`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.49 is published as an immutable PyPI wheel with SHA-256
-`59929bef4c1752d785c07e32b566ad05eebe7d4b501b71f142a78554995232d9`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.49/json; the wheel
-attestation names tag v0.99.49 and its publish workflow). The pin is the
+Core 0.99.50 is published as an immutable PyPI wheel with SHA-256
+`7a17ac87cde682eed37a597655b21c59a6e02a28c55c709e4dc3a2cdc08e6c85`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.50/json; the wheel
+attestation names tag v0.99.50 and its publish workflow). The pin is the
 latest published SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.49 and the previous
+Compatibility CI exercises the current product Core 0.99.50 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -44,7 +44,7 @@ Core 0.99.5 speaks wire version 2 against the product's version 7. Core moved
 from wire 6 to 7 in 0.99.38 by adding the record-only `native_message_record`
 verb; Fleet sends no such frame, so the move changes the pinned number only.
 
-## Feature profile admitted with the product Core (0.99.49)
+## Feature profile admitted with the product Core (0.99.50)
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -162,8 +162,12 @@ Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
   remain Core-owned until Fleet implements and admits their transfer contract.
 
 The consumed-symbol inventory is derived from production imports and checked
-against the packaged manifest. Any new Core import therefore requires an
-explicit contract update and review rather than silently widening the seam.
+against the packaged manifest. Since Core 0.99.50 every production Core import
+goes through `synapse_channel.federation_api`, Core's one promised import surface
+for federation consumers, and a test refuses any other Core import; Core's own
+guard keeps that surface equal to this inventory, name by name. Any new Core
+import therefore requires an explicit contract update on both sides and review
+rather than silently widening the seam.
 
 ## Receiving-journal adoption in Core 0.99.37
 
@@ -205,7 +209,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.49 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.50 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

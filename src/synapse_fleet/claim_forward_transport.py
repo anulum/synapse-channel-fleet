@@ -13,12 +13,13 @@ import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from synapse_channel.core.multihub_claim_transport import (
+from synapse_channel.federation_api import (
     DEFAULT_FORWARD_TIMEOUT,
     ClaimForwardError,
+    ClaimForwardRequest,
+    ClaimForwardResult,
     forward_claim,
 )
-from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
 from synapse_fleet.token_source import TokenSource, no_token_material, redact_secret
 

@@ -28,10 +28,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from synapse_channel.core.clock_skew import ClockSkew
-from synapse_channel.core.federation_store import FederationRecord, load_store
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import (
+    ClockSkew,
+    EventFetcher,
+    FederationRecord,
+    StoredEvent,
+    load_store,
+)
 
 from synapse_fleet.forward_backlog import (
     DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,

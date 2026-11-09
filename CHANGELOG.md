@@ -25,7 +25,18 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
-- Fleet now requires exactly `synapse-channel==0.99.49`. Core 0.99.49 adds
+- Fleet now requires exactly `synapse-channel==0.99.50` and imports Core only
+  through `synapse_channel.federation_api`, the one import surface Core 0.99.50
+  adds for federation consumers. Every production Core import (109 names) moved
+  there from 37 internal modules; the compatibility manifest lists that one
+  module, and a test refuses any other Core import, so Core can reorganise its
+  internals without breaking Fleet. Core 0.99.50 also lets a mailbox custodian
+  be a role. None of the Core modules Fleet consumes changed; Core keeps hub
+  wire 7 and federation store 1, and its dependencies and extras are unchanged.
+  The compatibility manifest admits every supported capability against 0.99.50;
+  both hash locks, the provenance input and the operator documents name the
+  new wheel digest.
+- Fleet admitted `synapse-channel==0.99.49` on the way to 0.99.50. Core 0.99.49 adds
   role mailboxes, a journalled `role_binding` event, the orphaned-mailbox drain,
   the integrator contract and a read-only pool-headroom answer for grantee peers
   (`spend_request` action `status`). Of the Core modules Fleet consumes, only

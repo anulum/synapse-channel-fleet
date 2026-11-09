@@ -18,9 +18,12 @@ from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from synapse_channel.core.causality import DEFAULT_MAX_GRAPH_NODES
-from synapse_channel.core.causality_otel import OtelProjection
-from synapse_channel.otel_export import DEFAULT_EXPORT_TIMEOUT, push_projection
+from synapse_channel.federation_api import (
+    DEFAULT_EXPORT_TIMEOUT,
+    DEFAULT_MAX_GRAPH_NODES,
+    OtelProjection,
+    push_projection,
+)
 
 from synapse_fleet.federated_otel import build_federated_otel_projection
 from synapse_fleet.journal_codec import JournalIntegrityError

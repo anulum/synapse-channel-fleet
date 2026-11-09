@@ -15,9 +15,13 @@ from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.core.federation import FederationBundle, FederationPeer
-from synapse_channel.core.federation_store import STORE_VERSION, peer_from_dict
-from synapse_channel.core.tls import certificate_sha256_pin_from_der
+from synapse_channel.federation_api import (
+    STORE_VERSION,
+    FederationBundle,
+    FederationPeer,
+    certificate_sha256_pin_from_der,
+    peer_from_dict,
+)
 
 from synapse_fleet.trust_config import (
     FleetTrustError,

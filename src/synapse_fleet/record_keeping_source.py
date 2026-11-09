@@ -21,12 +21,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from synapse_channel.core.at_rest import load_key_file
-from synapse_channel.core.event_row_mac import RowMacKey, row_mac_key_path
-from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.core.persistence_sqlcipher import (
+from synapse_channel.federation_api import (
+    RowMacKey,
+    StoredEvent,
     apply_sqlcipher_key,
     import_sqlcipher_module,
+    load_key_file,
+    row_mac_key_path,
 )
 
 DEFAULT_MAX_EVENTS = 100_000

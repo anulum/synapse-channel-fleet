@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from synapse_channel.core.merkle import MerkleRoot, root_to_json
-from synapse_channel.core.receipt_signing import (
+from synapse_channel.federation_api import (
+    MerkleRoot,
     load_receipt_signing_key,
+    root_to_json,
     sign_merkle_commitment,
 )
 

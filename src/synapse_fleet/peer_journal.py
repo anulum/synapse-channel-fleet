@@ -19,7 +19,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal, cast
 
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import StoredEvent
 
 from synapse_fleet.journal_atomic import (
     ensure_owner_directory,

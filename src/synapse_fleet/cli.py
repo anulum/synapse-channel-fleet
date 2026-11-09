@@ -25,10 +25,12 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
-from synapse_channel.core.federation_store import FederationRecord
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.multihub_transport import network_fetcher
-from synapse_channel.core.peer_identity import PeerRegistrationSigner
+from synapse_channel.federation_api import (
+    EventFetcher,
+    FederationRecord,
+    PeerRegistrationSigner,
+    network_fetcher,
+)
 
 from synapse_fleet.attachment_cli import run_attachment_command
 from synapse_fleet.cert_lifecycle import (

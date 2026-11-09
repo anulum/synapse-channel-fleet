@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.core.spend_transport import Connector as SpendConnector
+from synapse_channel.federation_api import Connector as SpendConnector
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError

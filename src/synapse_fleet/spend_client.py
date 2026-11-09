@@ -40,14 +40,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from synapse_channel.core.peer_identity import PeerRegistrationSigner
-from synapse_channel.core.spend_epoch import OwnerRevocation, usable_grant
-from synapse_channel.core.spend_transport import (
+from synapse_channel.federation_api import (
     DEFAULT_SPEND_TIMEOUT,
     Connector,
+    OwnerRevocation,
+    PeerRegistrationSigner,
     SpendTransportError,
     SpendTransportTimeoutError,
     request_spend,
+    usable_grant,
 )
 
 from synapse_fleet.claim_forwarding import RetryPolicy

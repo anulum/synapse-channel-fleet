@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.core.event_row_mac import (
+from synapse_channel.federation_api import (
     RowMacKey,
     load_or_create_row_mac_key,
     row_mac_key_path,

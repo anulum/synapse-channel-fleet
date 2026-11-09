@@ -23,8 +23,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.core.multihub_fold import ObservedBoardConflict, ObservedBoardProvenance
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import (
+    ObservedBoardConflict,
+    ObservedBoardProvenance,
+    StoredEvent,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_replay import JournalReplayFollower

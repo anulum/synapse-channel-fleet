@@ -11,11 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from synapse_channel.core.clock_skew import ClockSkew
-from synapse_channel.core.multihub_follower import EventFetcher
-from synapse_channel.core.peer_identity import PeerRegistrationSigner
-from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.core.protocol import ProtocolNegotiation
+from synapse_channel.federation_api import (
+    ClockSkew,
+    EventFetcher,
+    PeerRegistrationSigner,
+    ProtocolNegotiation,
+    StoredEvent,
+)
 
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.token_source import (

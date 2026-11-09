@@ -23,13 +23,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 
-from synapse_channel.core.event_row_mac import load_or_create_row_mac_key
-from synapse_channel.core.merkle import MerkleRoot, RunningRoot, root_to_json
-from synapse_channel.core.record_keeping import (
+from synapse_channel.federation_api import (
     GENERAL_RECORD,
     OPERATION_RECORD,
     RISK_INDICATOR,
+    MerkleRoot,
+    RunningRoot,
+    load_or_create_row_mac_key,
     purpose_for_kind,
+    root_to_json,
 )
 
 from synapse_fleet.record_keeping_source import (

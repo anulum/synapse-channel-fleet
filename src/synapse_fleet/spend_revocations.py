@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.core.spend_epoch import (
+from synapse_channel.federation_api import (
     OwnerRevocation,
     SpendEpochError,
     verify_owner_revocation,

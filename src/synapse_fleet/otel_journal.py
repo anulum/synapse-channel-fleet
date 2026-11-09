@@ -30,9 +30,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.core.causality import DEFAULT_MAX_GRAPH_NODES, GRAPH_KINDS
-from synapse_channel.core.merkle import build_root
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import (
+    DEFAULT_MAX_GRAPH_NODES,
+    GRAPH_KINDS,
+    StoredEvent,
+    build_root,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at

@@ -24,9 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.core.fleet_health import build_local_fleet_health
-from synapse_channel.core.journal import EventKind
-from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import EventKind, StoredEvent, build_local_fleet_health
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, load_fleet_config

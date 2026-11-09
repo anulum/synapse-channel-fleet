@@ -18,8 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.core.multihub_claim_transport import forward_claim
-from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
+from synapse_channel.federation_api import ClaimForwardRequest, ClaimForwardResult, forward_claim
 
 from synapse_fleet.claim_forward_protocol import (
     MAX_FORWARD_JSON_BYTES,

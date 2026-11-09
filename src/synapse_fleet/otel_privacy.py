@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from synapse_channel.core.causality_otel import OtelProjection
+from synapse_channel.federation_api import OtelProjection
 
 
 class OtelAttributeProfile(str, Enum):

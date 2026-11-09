@@ -35,9 +35,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.core.entitlement_advert import EntitlementAdvertError, validate_advert
-from synapse_channel.core.journal import EventKind
-from synapse_channel.core.multihub_merge import HubEvent
+from synapse_channel.federation_api import (
+    EntitlementAdvertError,
+    EventKind,
+    HubEvent,
+    validate_advert,
+)
 
 from synapse_fleet.peer_journal import PeerJournal
 
