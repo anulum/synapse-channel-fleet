@@ -14,10 +14,10 @@ of the Fleet config. Each option then carries one of:
 
 - ``found``: the owner's reading (bound, settled, outstanding, headroom, unit,
   window, reading time), for a grantee hub of the pool;
-- ``not_found``: the owner gave no reading (not a grantee, unknown pool, or an
-  owner older than the action);
+- ``not_found``: the owner gave no reading (not a grantee or an unknown pool);
 - ``unavailable``: the owner could not be read, with the reason; never shown as
-  zero;
+  zero. An owner older than the status action refuses it as unknown, so it is
+  reported here;
 - ``not_linked``: the operator has not linked this alias.
 
 One read is made per (peer, pool), however many windows share it. Readings are

@@ -610,6 +610,9 @@ def _write_pools_live(args: argparse.Namespace, advice: PoolAdvice) -> int:
         verify_licence(
             config.licence_file, config.licence_trust_store, required_hubs=len(config.peers) + 1
         )
+        # Every owner read signs with the one configured identity: an unusable key is a
+        # configuration refusal here, not a failure of each pool's owner.
+        configured_signer(config)
     except (FleetConfigError, LicenceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

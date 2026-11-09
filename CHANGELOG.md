@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- `pools --live` with an identity key file that was missing or not a usable
+  Ed25519 key ended in a traceback once the first owner was read. The shared
+  identity key is now checked with the configuration, so the command exits `2`
+  with the reason and reads no owner. The documentation also said an owner older
+  than Core 0.99.49 gives `not_found`; it refuses the read, which is reported as
+  `unavailable`, and the text now says so.
 - The `ops --export` document replaced URIs only in a peer's last error. A live
   reservation failure carried the pool owner's URI into the export, and bare
   socket addresses survived everywhere. Every check's detail in the export now

@@ -191,3 +191,21 @@ async def test_the_export_of_an_unreachable_owner_names_the_pool_but_not_its_end
     assert any(uri in detail for detail in shown)  # the operator's terminal keeps it
     assert saved[0] == "pool pool-a: the pool owner at '<uri>' did not answer a status read"
     assert uri not in written and host_port not in written
+
+
+@pytest.mark.parametrize("key", [None, b"-----BEGIN PRIVATE KEY-----\nnot a key\n"])
+def test_an_unusable_identity_key_is_a_configuration_refusal_before_any_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: bytes | None
+) -> None:
+    state = tmp_path / "state"
+    _mirror(state)
+    config = _config(tmp_path, "ws://127.0.0.1:1")
+    key_file = tmp_path / "fleet-a-identity.pem"
+    if key is not None:
+        key_file.write_bytes(key)
+        key_file.chmod(0o600)
+    code = cli.main([*_pools(state), "--live", "--config", str(config), "--attempts", "1"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.err.startswith("error: identity key_file is unusable")
+    assert "not a key" not in captured.err and captured.out == ""

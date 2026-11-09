@@ -146,15 +146,17 @@ and every option gets a `live` entry:
 
 - `found` with the owner's reading (bound, settled, outstanding, headroom,
   unit, window and reading time), for a grantee hub of the pool;
-- `not_found` when the owner gives no reading (not a grantee, an unknown pool,
-  or an owner older than Core 0.99.49);
+- `not_found` when the owner gives no reading (not a grantee or an unknown
+  pool);
 - `unavailable` with the reason when the owner cannot be read, never shown as
-  zero;
+  zero; an owner older than Core 0.99.49 refuses the read as an unknown action
+  and is reported here too;
 - `not_linked` when the alias has no link.
 
 The ranking, filters and exit codes stay as above; `--live` only adds
-information and reserves nothing. A missing or invalid config or licence, or a
-non-positive `--timeout` or `--attempts`, exits `2`. Without `--live` the
+information and reserves nothing. A missing or invalid config or licence, an
+identity key that is missing or not a usable Ed25519 key, or a non-positive
+`--timeout` or `--attempts`, exits `2` before any owner is read. Without `--live` the
 output is unchanged.
 
 ## Operational checks
