@@ -193,13 +193,13 @@ def _free_port() -> int:
 
 
 @contextlib.asynccontextmanager
-async def _peer_hub(tmp_path: Path) -> AsyncIterator[str]:
+async def _peer_hub(tmp_path: Path, port: int | None = None) -> AsyncIterator[str]:
     store = EventStore(tmp_path / "hub-a.db")
     material = write_multihub_test_material(tmp_path, hub_id="hub-a", senders=(LOCAL,))
     hub = SynapseHub(
         hub_id="hub-a", journal=store, multihub_serving_policy=injected_serving_policy(material)
     )
-    port = _free_port()
+    port = port or _free_port()
     serving = asyncio.create_task(hub.serve("127.0.0.1", port))
     try:
         for _ in range(300):
@@ -295,3 +295,38 @@ def test_a_peer_never_pulled_yet_is_unknown_and_missing_versions_say_so(
 
     monkeypatch.setattr(ops_cli, "version", missing)
     assert ops_cli._versions() == {"fleet": "unknown", "core": "unknown"}
+
+
+async def test_a_peer_that_comes_back_turns_its_checks_ok_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / "state"
+    port = _free_port()
+    uri = f"ws://127.0.0.1:{port}"
+    daemon = SyncDaemon(
+        local_id=LOCAL,
+        links=[PeerLink(peer_id="hub-a", uri=uri)],
+        journal=PeerJournal(state),
+        fetcher_factory=lambda link: network_fetcher(
+            link.uri, local_id=LOCAL, limit=link.batch_limit
+        ),
+    )
+    first = await daemon.run_cycle()
+    write_status(state, first)
+    config = _config(tmp_path, {"hub-a": uri})
+    assert cli.main(["ops", "--config", str(config), "--json"]) == 1
+    down = json.loads(capsys.readouterr().out)
+    # The daemon backs off a failing peer; the next pull waits for next_attempt_at.
+    retry_at = first.peers[0].next_attempt_at or time.time()
+    assert retry_at - time.time() < 30
+    async with _peer_hub(tmp_path, port):
+        await asyncio.sleep(max(0.0, retry_at - time.time()) + 0.1)
+        write_status(state, await daemon.run_cycle())
+    assert cli.main(["ops", "--config", str(config), "--json"]) == 0
+    back = json.loads(capsys.readouterr().out)
+    before = {(c["name"], c["peer_id"]): c for c in down["checks"]}
+    after = {(c["name"], c["peer_id"]): c for c in back["checks"]}
+    assert before[("authenticated_peer", "hub-a")]["state"] == FAILED
+    assert after[("authenticated_peer", "hub-a")]["state"] == OK
+    assert after[("replication_fresh", "hub-a")]["state"] == OK
+    assert back["state"] == OK
