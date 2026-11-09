@@ -165,7 +165,10 @@ The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Since Core 0.99.50 every production Core import
 goes through `synapse_channel.federation_api`, Core's one promised import surface
 for federation consumers, and a test refuses any other Core import; Core's own
-guard keeps that surface equal to this inventory, name by name. Any new Core
+guard keeps that surface equal to this inventory, name by name. The one
+exception is the compatibility validator itself: it reads Core's wire and
+federation-store versions from the modules that define them, because the
+diagnostic N-1 Core predates the interface. Any new Core
 import therefore requires an explicit contract update on both sides and review
 rather than silently widening the seam.
 

@@ -89,12 +89,13 @@ def test_pin_for_certfile_matches_the_core(tmp_path):
 
 
 def test_missing_cryptography_is_reported(tmp_path, monkeypatch):
-    import synapse_channel.core.tls as core_tls
+    # Patch the name where Fleet looks it up: the federation interface.
+    from synapse_channel import federation_api
 
     def raise_missing(_certfile):
         raise ModuleNotFoundError("No module named 'cryptography'")
 
-    monkeypatch.setattr(core_tls, "certificate_sha256_pin", raise_missing)
+    monkeypatch.setattr(federation_api, "certificate_sha256_pin", raise_missing)
     with pytest.raises(CertLifecycleError, match=r"synapse-channel-fleet\[mtls\]"):
         pin_for_certfile(tmp_path / "peer.pem")
 

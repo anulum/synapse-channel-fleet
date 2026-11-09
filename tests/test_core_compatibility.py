@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from importlib import import_module
@@ -688,6 +689,21 @@ def test_diagnostic_validator_accepts_an_older_wire_but_never_a_newer_one(
     else:
         with pytest.raises(CoreCompatibilityError, match="hub wire version"):
             validate_diagnostic_core_compatibility(contract)
+
+
+def test_diagnostic_validator_runs_on_a_core_without_the_federation_interface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The N-1 member predates ``synapse_channel.federation_api``; its seams still validate."""
+    contract = load_core_compatibility()
+    monkeypatch.setitem(sys.modules, "synapse_channel.federation_api", None)
+    monkeypatch.setattr(
+        runtime, "_installed_core_version", lambda _contract: contract.test_window.n_minus_1
+    )
+    monkeypatch.setattr(runtime, "_validate_imported_core_provenance", lambda _version: None)
+    assert validate_diagnostic_core_compatibility(contract) is contract
+    with pytest.raises(ImportError):
+        import_module("synapse_channel.federation_api")
 
 
 def test_diagnostic_validator_accepts_only_the_explicit_n_minus_1_boundary(

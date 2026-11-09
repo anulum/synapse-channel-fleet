@@ -91,10 +91,26 @@ def _validate_symbol_inventory(
             raise CoreCompatibilityError(f"{context} lacks symbols {missing!r}")
 
 
+_SEAM_MODULES = {
+    "WIRE_PROTOCOL_VERSION": "synapse_channel.core.protocol",
+    "STORE_VERSION": "synapse_channel.core.federation_store",
+}
+
+
 def _version_key(value: str) -> tuple[int, int, int]:
     """Return the manifest-validated semantic version as an ordered tuple."""
     major, minor, patch = value.split(".")
     return int(major), int(minor), int(patch)
+
+
+def _core_seam(name: str) -> int:
+    """Return one of Core's version seams from the module that defines it.
+
+    This validator inspects the installed Core itself, including the diagnostic N-1
+    member, which predates ``synapse_channel.federation_api``. Every supported Core
+    defines the seams in these modules, so they are read where they are defined.
+    """
+    return int(getattr(import_module(_SEAM_MODULES[name]), name))
 
 
 def _validate_core_seams(
@@ -104,16 +120,15 @@ def _validate_core_seams(
     validate_product_imports: bool,
     exact_wire: bool,
 ) -> None:
-    from synapse_channel.federation_api import STORE_VERSION, WIRE_PROTOCOL_VERSION
-
+    wire = _core_seam("WIRE_PROTOCOL_VERSION")
     if exact_wire:
-        if WIRE_PROTOCOL_VERSION != contract.wire_versions.hub_protocol:
+        if wire != contract.wire_versions.hub_protocol:
             raise CoreCompatibilityError("installed Core hub wire version disagrees with manifest")
-    elif WIRE_PROTOCOL_VERSION > contract.wire_versions.hub_protocol:
+    elif wire > contract.wire_versions.hub_protocol:
         # The diagnostic N-1 member may predate the product's wire version: Core's
         # peers negotiate down to the older version. A newer wire is never N-1.
         raise CoreCompatibilityError("installed Core hub wire version disagrees with manifest")
-    if STORE_VERSION != contract.wire_versions.federation_store:
+    if _core_seam("STORE_VERSION") != contract.wire_versions.federation_store:
         raise CoreCompatibilityError(
             "installed Core federation-store version disagrees with manifest"
         )
