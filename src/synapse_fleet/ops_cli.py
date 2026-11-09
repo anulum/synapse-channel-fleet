@@ -22,6 +22,7 @@ from pathlib import Path
 
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.ops_mirror import DEFAULT_WINDOW_SECONDS, with_mirror_checks
 from synapse_fleet.ops_view import (
     DEFAULT_MAX_STATUS_AGE_SECONDS,
     OK,
@@ -44,7 +45,8 @@ def configure_ops_parser(commands: argparse._SubParsersAction[argparse.ArgumentP
         Top-level fleet subparsers.
     """
     ops = commands.add_parser(
-        "ops", help="each operational check on its own (daemon, peer authentication, replication)"
+        "ops",
+        help="each operational check on its own (daemon, peers, participants, messages, tasks)",
     )
     ops.add_argument("--config", required=True, help="versioned Fleet configuration")
     ops.add_argument("--credentials-dir", default=None, help=argparse.SUPPRESS)
@@ -54,6 +56,13 @@ def configure_ops_parser(commands: argparse._SubParsersAction[argparse.ArgumentP
         default=DEFAULT_MAX_STATUS_AGE_SECONDS,
         metavar="SECONDS",
         help="age after which the snapshot or a peer's last pull is not current (default: 300)",
+    )
+    ops.add_argument(
+        "--window",
+        type=float,
+        default=DEFAULT_WINDOW_SECONDS,
+        metavar="SECONDS",
+        help="mirror evidence that decides participant, message and task checks (default: 3600)",
     )
     ops.add_argument("--json", action="store_true", help="print one JSON document")
     ops.add_argument("--export", help="also write the owner-only diagnostic document here")
@@ -77,7 +86,11 @@ def run_ops_command(args: argparse.Namespace) -> int:
         if (args.export is None) != (args.source_id is None):
             raise ValueError("--export and --source-id are used together")
         config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
-        report = build_ops_report(config, max_status_age=args.max_status_age)
+        report = with_mirror_checks(
+            build_ops_report(config, max_status_age=args.max_status_age),
+            config,
+            window=args.window,
+        )
         if args.export is not None:
             export_ops(
                 report,

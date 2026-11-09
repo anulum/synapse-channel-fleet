@@ -159,8 +159,8 @@ output is unchanged.
 
 ## Operational checks
 
-`synapse-fleet ops --config FILE [--max-status-age SECONDS] [--json]
-[--export FILE --source-id ID]` reports each operational check on its own line,
+`synapse-fleet ops --config FILE [--max-status-age SECONDS] [--window SECONDS]
+[--json] [--export FILE --source-id ID]` reports each operational check on its own line,
 so a green total cannot hide a failed or missing one. Every check is `ok`,
 `failed`, `unknown` (no evidence) or `not_applicable`, and names its evidence and
 that evidence's time:
@@ -171,7 +171,19 @@ that evidence's time:
   that window and nothing failed since; a current failure is `failed`, a peer
   never pulled is `unknown`;
 - `replication_fresh` (per configured peer): the peer is caught up and was
-  pulled within the window.
+  pulled within the window;
+- `participant_reachable` (per peer, from the mirror within `--window`, default
+  one hour): a participant acted (claim, task update, mail acknowledgement,
+  operation record, …) → `ok`; else a message that could not reach its
+  recipient → `failed`; else nothing needed reaching → `not_applicable`;
+- `message_acknowledged` (per peer): Core's delivery receipts judged by each
+  message's latest receipt, as Core's attention view reads them: expired or
+  undelivered → `failed`; all resolved → `ok` (pending receipts are counted); no
+  receipt in the window → `not_applicable`;
+- `task_outcome` (per peer): tasks whose newest operation record is in the
+  window, judged by the incident timeline's rules: an outcome that needs
+  inquiry → `failed`; all known (happened, or verified absent) → `ok`; none →
+  `not_applicable`. Readiness to retry stays with `incident timeline`.
 
 The total is `ok` only when every check is `ok` (or `not_applicable`); any
 `failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A

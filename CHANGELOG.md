@@ -51,7 +51,9 @@ SYNAPSE Fleet — change history
 ### Added
 
 - `synapse-fleet ops --config FILE` reports each operational check on its own:
-  daemon alive, peer authenticated and replication fresh per configured peer.
+  daemon alive and, per configured peer, peer authenticated, replication fresh,
+  participant reachable, message acknowledged and task outcome (the last three
+  from the mirror within `--window`, default one hour).
   Each check is ok, failed, unknown (no evidence) or not applicable, with its
   evidence and time; the total is never green while a check failed or has no
   evidence, and older failures are history, not the current state. `--export

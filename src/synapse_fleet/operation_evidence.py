@@ -46,6 +46,8 @@ OPERATION_OUTCOME = "operation_outcome"
 OPERATION_VERIFIED = "operation_verified"
 OPERATION_KINDS = frozenset({OPERATION_DECLARED, OPERATION_OUTCOME, OPERATION_VERIFIED})
 CLAIM_KIND = "claim"
+FRESHNESS_NOT_CHECKED = "peer freshness not checked"
+"""Evidence of a task whose effect was verified absent, judged without the peer's freshness."""
 
 
 @dataclass
@@ -230,7 +232,7 @@ def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
         if cursor > tail:
             return UNKNOWN_INQUIRE, None, f"cursor {cursor} is ahead of tail {tail}"
     if not peer.cursors:
-        return UNKNOWN_INQUIRE, evidence_seq, "peer freshness not checked"
+        return UNKNOWN_INQUIRE, evidence_seq, FRESHNESS_NOT_CHECKED
     return (
         SAFE_TO_RETRY,
         evidence_seq,
