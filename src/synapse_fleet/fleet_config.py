@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import os
@@ -359,6 +360,43 @@ def _websocket_uri(value: object, label: str) -> str:
     return uri
 
 
+def require_secure_local_hub_uri(uri: str, label: str = "local_hub uri") -> None:
+    """Refuse a plaintext ``ws://`` local hub that is not on this machine's loopback.
+
+    The import session sends the hub token and the attachment bytes over this
+    connection. Message signatures authenticate frames but encrypt nothing, so
+    outside loopback only ``wss://`` (verified against the system trust store)
+    is accepted, the rule Core applies to attachment sources.
+
+    Parameters
+    ----------
+    uri : str
+        An absolute ``ws://`` or ``wss://`` URI.
+    label : str, optional
+        Names the setting in the refusal.
+
+    Raises
+    ------
+    FleetConfigError
+        For ``ws://`` with a host other than ``localhost`` or a loopback address.
+    """
+    parsed = urlsplit(uri)
+    if parsed.scheme == "wss":
+        return
+    host = parsed.hostname or ""
+    if host == "localhost":
+        return
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return
+    except ValueError:
+        pass
+    raise FleetConfigError(
+        f"{label} must use wss:// outside loopback; ws:// would send the hub token "
+        "and the attachment bytes in plaintext"
+    )
+
+
 def _resolve_path(value: object, label: str, *, base: Path) -> Path:
     """Resolve one non-empty path relative to the configuration directory."""
     configured = Path(_nonempty_string(value, label)).expanduser()
@@ -537,8 +575,10 @@ def _parse_local_hub(
         raise FleetConfigError(
             "local_hub agent must match [A-Za-z0-9][A-Za-z0-9._-]* with at most 64 characters"
         )
+    uri = _websocket_uri(local["uri"], "local_hub uri")
+    require_secure_local_hub_uri(uri)
     return LocalHubConfig(
-        uri=_websocket_uri(local["uri"], "local_hub uri"),
+        uri=uri,
         agent=agent,
         message_auth_key_file=_resolve_credential_file(
             local["message_auth_key_file"],

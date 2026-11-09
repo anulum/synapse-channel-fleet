@@ -100,6 +100,8 @@ _VALID = {"uri": "ws://127.0.0.1:8876", "agent": "fleet-import", "message_auth_k
         ({**_VALID, "uri": "http://127.0.0.1:1"}, "local_hub uri must be absolute ws://"),
         ({**_VALID, "uri": "ws://u:p@127.0.0.1:1"}, "local_hub uri must be absolute ws://"),
         ({**_VALID, "uri": "ws://[broken"}, "local_hub uri is malformed"),
+        ({**_VALID, "uri": "ws://hub.example:8876"}, "must use wss:// outside loopback"),
+        ({**_VALID, "uri": "ws://10.0.0.5:8876"}, "must use wss:// outside loopback"),
         ({**_VALID, "message_auth_key_file": ""}, "message_auth_key_file must be a non-empty"),
         ({**_VALID, "token_file": "credential:"}, "token_file credential reference"),
         ({**_VALID, "identity": "k.pem"}, "local_hub identity must be an object"),
@@ -112,3 +114,14 @@ def test_the_section_is_exact_and_never_echoes_a_secret(
     with pytest.raises(FleetConfigError, match=match) as refused:
         _parse(tmp_path, change, credentials=tmp_path)
     assert "s3cret" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["ws://localhost:8876", "ws://127.5.0.1:8876", "ws://[::1]:8876", "wss://hub.example:8876"],
+)
+def test_plaintext_is_kept_for_loopback_and_tls_for_every_other_host(
+    tmp_path: Path, uri: str
+) -> None:
+    config = _parse(tmp_path, {**_VALID, "uri": uri}, credentials=tmp_path)
+    assert config.local_hub is not None and config.local_hub.uri == uri

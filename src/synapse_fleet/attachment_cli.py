@@ -52,7 +52,13 @@ from synapse_fleet.attachment_import import (
     read_local_hub_credentials,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
-from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
+from synapse_fleet.fleet_config import (
+    FleetConfig,
+    FleetConfigError,
+    PeerConfig,
+    load_fleet_config,
+    require_secure_local_hub_uri,
+)
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_ssl_context_from_pem
@@ -239,11 +245,13 @@ def local_importer(config: FleetConfig, request: FetchRequest, *, timeout: float
     AttachmentCommandError
         When the configuration has no ``local_hub`` section.
     FleetConfigError
-        When a local-hub credential file is missing, unsafe or malformed.
+        When a local-hub credential file is missing, unsafe or malformed, or the
+        local hub is a plaintext ``ws://`` endpoint outside loopback.
     """
     local = config.local_hub
     if local is None:
         raise AttachmentCommandError("--import needs a local_hub section in the fleet config")
+    require_secure_local_hub_uri(local.uri)
     credentials = read_local_hub_credentials(local)
     identity = local.identity_for(request.scope)
 

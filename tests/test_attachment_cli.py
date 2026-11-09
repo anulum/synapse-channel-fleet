@@ -44,6 +44,9 @@ from synapse_channel.core.tls import MTLSPeerTrustBundle
 from claim_forward_test_support import running_hub
 from licence_test_support import write_licence_material
 from synapse_fleet import attachment_cli, cli
+from synapse_fleet.attachment_fetch import FetchRequest
+from synapse_fleet.attachment_import import local_hub_session, read_local_hub_credentials
+from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from trust_test_support import make_certificate, make_federation_store, write_trust_file
 
 # The trust helpers are shared, untyped test fixtures; give them the types these tests use.
@@ -523,3 +526,35 @@ async def test_a_wrong_message_key_send_failure_or_silent_hub_is_an_import_failu
     assert "cannot take the attachment: hub does not advertise" in send_failed_err
     assert "sent no result for attachment_begin" in no_result_err
     assert "not-the-key" not in wrong_key_err
+
+
+def test_a_plaintext_local_hub_off_loopback_is_refused_before_anything_is_sent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote = "ws://hub.example:8876"
+    config = _with_local_hub(_config(tmp_path, "ws://127.0.0.1:1"), remote, None)
+    assert cli.main(_argv(config, "--import")) == attachment_cli.EXIT_LOCAL
+    error = capsys.readouterr().err
+    assert "local_hub uri must use wss:// outside loopback" in error
+    assert LOCAL_TOKEN not in error
+    assert not (tmp_path / "state" / "attachments").exists()
+
+
+async def test_the_import_helpers_refuse_a_plaintext_remote_hub_built_in_code(
+    tmp_path: Path,
+) -> None:
+    import dataclasses
+
+    path = _with_local_hub(_config(tmp_path, "ws://127.0.0.1:1"), "ws://127.0.0.1:1", None)
+    loaded = load_fleet_config(path)
+    assert loaded.local_hub is not None
+    remote = dataclasses.replace(loaded.local_hub, uri="ws://hub.example:8876")
+    request = FetchRequest(source_hub_id=SOURCE, local_id=RECIPIENT, scope=SCOPE, digest=DIGEST)
+    with pytest.raises(FleetConfigError, match="must use wss:// outside loopback"):
+        attachment_cli.local_importer(
+            dataclasses.replace(loaded, local_hub=remote), request, timeout=1.0
+        )
+    credentials = read_local_hub_credentials(loaded.local_hub)
+    session = local_hub_session(remote, credentials, IMPORTER, timeout=1.0)
+    with pytest.raises(FleetConfigError, match="must use wss:// outside loopback"):
+        await session.__aenter__()  # refused before any connection is opened

@@ -155,7 +155,7 @@ The optional root `local_hub` object tells `synapse-fleet attachment fetch
 
 | Field | Contract |
 | --- | --- |
-| `uri` | This hub's `ws://` or `wss://` URI, without userinfo, query or fragment. A `wss://` hub must present a certificate the system trust store accepts. |
+| `uri` | This hub's `wss://` URI, or `ws://` only for `localhost` or a loopback address; without userinfo, query or fragment. The import sends the hub token and the attachment bytes over this connection, so a plaintext `ws://` hub elsewhere is refused before any credential is read. A `wss://` hub must present a certificate the system trust store accepts. |
 | `agent` | Name part of the importing identity, `[A-Za-z0-9][A-Za-z0-9._-]*`, at most 64 characters. |
 | `message_auth_key_file` | Owner-only file with one `KEY_ID:SECRET` line; a path or `credential:NAME`. Required: Core accepts attachment writes only with a per-message key. |
 | `token_file` | Optional owner-only bearer token file; a path or `credential:NAME`. |

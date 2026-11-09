@@ -43,7 +43,11 @@ from synapse_channel.federation_api import (
 from websockets.exceptions import WebSocketException
 
 from synapse_fleet.attachment_fetch import AttachmentFetchError, FetchRequest
-from synapse_fleet.fleet_config import FleetConfigError, LocalHubConfig
+from synapse_fleet.fleet_config import (
+    FleetConfigError,
+    LocalHubConfig,
+    require_secure_local_hub_uri,
+)
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
 
 MAX_LOCAL_LIFETIME_SECONDS = 365 * 86400
@@ -226,7 +230,11 @@ async def local_hub_session(
     AttachmentFetchError
         With kind ``import`` when the hub does not accept the identity, the
         connection drops, or a result does not arrive in time.
+    FleetConfigError
+        Before any connection, when ``local`` is a plaintext ``ws://`` endpoint
+        outside loopback (the token and the bytes would travel unencrypted).
     """
+    require_secure_local_hub_uri(local.uri)
     frames: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     async def collect(frame: dict[str, Any]) -> None:

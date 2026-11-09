@@ -14,6 +14,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- `attachment fetch --import` accepted a plaintext `ws://` local hub on another
+  host and sent the hub token and the attachment bytes to it unencrypted. A
+  `local_hub` outside loopback must now use `wss://`; a `ws://` one is refused
+  when the configuration loads and again before any import session opens.
 - Two attachment transfers of one object that finished in the same second wrote
   the same receipt name, so the second replaced the first. Receipt names now end
   in a random suffix and a receipt is never replaced.

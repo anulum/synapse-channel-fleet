@@ -7,8 +7,11 @@
 # SYNAPSE Fleet — shared real trust-test material
 """Create real certificates and versioned trust inputs for focused tests."""
 
+from __future__ import annotations
+
 import json
 import subprocess  # nosec B404
+from pathlib import Path
 
 from synapse_channel.core.federation import FederationPeer, ScopeGrant
 from synapse_channel.core.federation_store import (
@@ -24,7 +27,7 @@ KEY_ID = "key-b"
 NOW = 1_000_000.0
 
 
-def make_certificate(tmp_path, name="peer"):
+def make_certificate(tmp_path: Path, name: str = "peer") -> Path:
     """Create a real self-signed certificate with OpenSSL."""
     path = tmp_path / f"{name}.pem"
     key = tmp_path / f"{name}.key"
@@ -51,7 +54,7 @@ def make_certificate(tmp_path, name="peer"):
     return path
 
 
-def make_federation_store(tmp_path, certfile):
+def make_federation_store(tmp_path: Path, certfile: Path) -> Path:
     """Write a valid versioned federation store for the real certificate."""
     peer = FederationPeer(
         domain_id=DOMAIN,
@@ -70,17 +73,17 @@ def make_federation_store(tmp_path, certfile):
 
 
 def write_trust_file(
-    tmp_path,
-    certfile,
+    tmp_path: Path,
+    certfile: Path,
     *,
-    peer_id="hub-b",
-    revoked=False,
-    drop=None,
-    signing_key_ids=None,
-    certfiles=None,
-):
+    peer_id: str = "hub-b",
+    revoked: bool = False,
+    drop: str | None = None,
+    signing_key_ids: list[str] | None = None,
+    certfiles: list[Path] | None = None,
+) -> Path:
     """Write a valid versioned trust config with optional targeted changes."""
-    entry = {
+    entry: dict[str, object] = {
         "domain_id": DOMAIN,
         "namespace": NAMESPACE,
         "signing_key_ids": [KEY_ID] if signing_key_ids is None else signing_key_ids,
