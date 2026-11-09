@@ -14,6 +14,18 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- `synapse-fleet ops` could look healthier than its evidence. A delivery
+  receipt still pending counted as acknowledged; it is now `unknown` until it
+  resolves. A peer pull or status snapshot dated ahead of the clock (after the
+  clock moved back) counted as current; it is now `unknown` for a peer and
+  `failed` for the snapshot, the rule `doctor` already applies. A message's latest receipt was
+  chosen by wall-clock time, so a resolution journaled after a clock step back
+  was ignored; it is now chosen by journal sequence. A task whose effect was
+  verified absent became an unknown outcome once a later claim fenced it; the
+  outcome check now judges the effect alone. A participant seen before with no
+  current evidence was `not_applicable`; it is now `unknown`. Two failing pools
+  of one owner shared one alert key; each reservation check now names its pool
+  as `subject`, which is part of the key (other checks keep their keys).
 - Two transfers of the same attachment object shared its staging file. While
   one waited for the local hub to accept its import, another transfer of that
   object from a different source could replace the staged bytes, and the first

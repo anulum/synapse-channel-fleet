@@ -191,6 +191,34 @@ def decide(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
     """
     if not facts.present:
         return None
+    effect = _effect(facts)
+    return effect if effect is not None else _retry(facts, peer)
+
+
+def effect_unknown(facts: OperationFacts) -> bool:
+    """Return whether the task's external effect is unknown, leaving the retry decision aside.
+
+    A task whose every declared operation was verified absent has a known effect
+    (it did not happen), even when a later claim fenced its declaration, its budget
+    is spent or the peer's freshness was not checked: those decide only whether a
+    retry is allowed.
+
+    Parameters
+    ----------
+    facts : OperationFacts
+        The task's operation evidence.
+
+    Returns
+    -------
+    bool
+        ``True`` when the records leave the effect unknown and an inquiry is needed.
+    """
+    effect = _effect(facts) if facts.present else None
+    return effect is not None and effect[0] == UNKNOWN_INQUIRE
+
+
+def _effect(facts: OperationFacts) -> tuple[str, int | None, str] | None:
+    """Return the verdict on the effect alone, or ``None`` when every operation is absent."""
     if facts.malformed:
         seq, text = facts.malformed[0]
         return UNKNOWN_INQUIRE, seq, text
@@ -211,7 +239,7 @@ def decide(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
             return UNKNOWN_INQUIRE, entry.unknown[0], "the effect could not be observed"
         if not entry.checked:
             return UNKNOWN_INQUIRE, entry.declared_seq, "operation declared, effect not verified"
-    return _retry(facts, peer)
+    return None
 
 
 def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]:

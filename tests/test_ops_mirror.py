@@ -70,8 +70,12 @@ def test_participant_reachability_follows_recent_activity_or_failed_delivery() -
         "participant_reachable",
     )
     assert unreached.state == FAILED
+    # A participant seen before, with no current evidence either way, is not known reachable.
     idle = _check([_row(1, EventKind.CLAIM, NOW - 7200)], "participant_reachable")
-    assert (idle.state, idle.evidence_at) == (NOT_APPLICABLE, NOW - 7200)
+    assert (idle.state, idle.evidence_at) == (UNKNOWN, NOW - 7200)
+    # A peer on which no participant was ever seen has nobody to reach.
+    nobody = _check([_row(1, EventKind.CHAT, NOW - 10)], "participant_reachable")
+    assert (nobody.state, nobody.evidence_at) == (NOT_APPLICABLE, None)
 
 
 def test_messages_are_judged_by_their_latest_receipt() -> None:
@@ -85,10 +89,11 @@ def test_messages_are_judged_by_their_latest_receipt() -> None:
         _row(6, EventKind.CHAT, NOW - 10, message_seq=9),
         _row(7, EventKind.DELIVERY_RECEIPT_EXPIRED, NOW - 9000, message_seq=4),
     ]
+    # A receipt still pending is not an acknowledgement: unknown until it resolves.
     acknowledged = _check(events, "message_acknowledged")
     assert (acknowledged.state, acknowledged.detail, acknowledged.history) == (
-        OK,
-        "1 receipt(s) pending",
+        UNKNOWN,
+        "1 receipt(s) still pending",
         1,
     )
     resolved = _check(events[:3], "message_acknowledged")
@@ -199,3 +204,77 @@ def test_a_receipt_read_out_of_order_does_not_replace_a_later_one() -> None:
     later = _row(2, EventKind.DELIVERY_RECEIPT_DEFERRED, NOW - 10, message_seq=1)
     earlier = _row(1, EventKind.DELIVERY_RECEIPT_EXPIRED, NOW - 20, message_seq=1)
     assert _check([later, earlier], "message_acknowledged").state == OK
+
+
+def test_a_later_journaled_resolution_wins_over_an_earlier_clock() -> None:
+    # Core reopens an immediate non-delivery and settles it later; after a clock step
+    # back, the settlement's wall-clock time is earlier, but its sequence is later.
+    events = [
+        _row(10, EventKind.DELIVERY_RECEIPT_IMMEDIATE, NOW - 10, message_seq=3, delivered=False),
+        _row(11, EventKind.DELIVERY_RECEIPT_DEFERRED, NOW - 20, message_seq=3),
+    ]
+    settled = _check(events, "message_acknowledged")
+    assert (settled.state, settled.evidence_at) == (OK, NOW - 20)
+    shuffled = _check(list(reversed(events)), "message_acknowledged")
+    assert shuffled.state == OK
+    assert _check(events[:1], "message_acknowledged").state == FAILED
+
+
+def test_an_effect_verified_absent_stays_known_after_a_later_claim_fences_it() -> None:
+    events = [
+        _row(1, EventKind.CLAIM, NOW - 300, task_id="t-fenced", epoch=1),
+        _declared(2, NOW - 290, "t-fenced", "op-f"),
+        _verified(3, NOW - 280, "t-fenced", "op-f", "absent", "not_verified"),
+        _row(4, EventKind.CLAIM, NOW - 270, task_id="t-fenced", epoch=2),
+    ]
+    outcome = _check(events, "task_outcome")
+    assert (outcome.state, outcome.evidence_at) == (OK, NOW - 280)
+    undeclared = [*events, _verified(5, NOW - 260, "t-open", "op-o", "unknown", "not_checked")]
+    assert _check(undeclared, "task_outcome").state == FAILED
+
+
+def test_ops_through_a_real_mirror_keeps_unresolved_evidence_unknown_and_order_causal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _config(tmp_path)
+    state = tmp_path / "state"
+    now = time.time()
+    immediate, deferred = EventKind.DELIVERY_RECEIPT_IMMEDIATE, EventKind.DELIVERY_RECEIPT_DEFERRED
+    rows = [
+        StoredEvent(1, now - 7200, EventKind.CLAIM, {"task_id": "t-f", "epoch": 1}),
+        StoredEvent(2, now - 60, immediate, {"message_seq": 4, "delivered": False}),
+        StoredEvent(3, now - 90, deferred, {"message_seq": 4}),  # clock stepped back
+        StoredEvent(4, now - 50, EventKind.DELIVERY_RECEIPT_REQUESTED, {"message_seq": 5}),
+        StoredEvent(
+            5,
+            now - 40,
+            EventKind.OPERATION_DECLARED,
+            {"task_id": "t-f", "operation_id": "op-f", "snapshot_epoch": 1},
+        ),
+        StoredEvent(
+            6,
+            now - 30,
+            EventKind.OPERATION_VERIFIED,
+            {
+                "task_id": "t-f",
+                "operation_id": "op-f",
+                "effect": "absent",
+                "result": "not_verified",
+            },
+        ),
+    ]
+    PeerJournal(state).append_events("hub-a", rows)
+    PeerJournal(state).append_events(
+        "hub-a", [StoredEvent(7, now - 20, EventKind.CLAIM, {"task_id": "t-f", "epoch": 2})]
+    )
+    write_status(
+        state, SyncStatus("fleet-a", now, [PeerSyncStatus("hub-a", 7, now, caught_up=True)])
+    )
+    code = cli.main(["ops", "--config", str(config), "--json"])
+    document = json.loads(capsys.readouterr().out)
+    checks = {(c["name"], c["peer_id"]): c for c in document["checks"]}
+    assert checks[("task_outcome", "hub-a")]["state"] == OK  # verified absent, then fenced
+    assert checks[("message_acknowledged", "hub-a")]["state"] == UNKNOWN  # message 5 pending
+    assert checks[("message_acknowledged", "hub-a")]["detail"] == "1 receipt(s) still pending"
+    assert checks[("participant_reachable", "hub-a")]["state"] == OK  # the fencing claim
+    assert (code, document["state"]) == (1, UNKNOWN)

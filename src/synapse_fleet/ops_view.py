@@ -56,6 +56,7 @@ SCHEMA = "synapse.fleet.ops.v1"
 DEFAULT_MAX_STATUS_AGE_SECONDS = 300.0
 """Default age after which the daemon's snapshot, or a peer's last pull, is not current."""
 
+
 _SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _URI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"]+")
 _BRACKETED_ADDRESS = re.compile(r"\[[0-9A-Fa-f:.]+\](?::\d{1,5})?")
@@ -126,6 +127,9 @@ class Check:
         A short operator reason; never a secret or a payload.
     history : int
         Earlier failures that no longer decide the state.
+    subject : str or None
+        The resource the check is about within its peer, such as a spend pool id;
+        part of the alert key.
     """
 
     name: str
@@ -135,19 +139,24 @@ class Check:
     evidence_at: float | None = None
     detail: str | None = None
     history: int = 0
+    subject: str | None = None
 
     @property
     def alert_key(self) -> str | None:
         """Return a key that stays the same while this check stays failed or unknown.
 
-        It covers the check, the peer and the state, not times or detail text, so a
-        monitor that polls ``ops`` raises one alert per condition, not one per poll,
-        and a new key when the condition changes. ``ok`` and ``not_applicable``
-        checks have no key.
+        It covers the check, the peer, the subject (when the check has one) and the
+        state, not times or detail text, so a monitor that polls ``ops`` raises one
+        alert per condition, not one per poll, and a new key when the condition
+        changes. Two pools of one peer failing at once keep two keys. ``ok`` and
+        ``not_applicable`` checks have no key.
         """
         if self.state not in (FAILED, UNKNOWN):
             return None
-        identity = "\0".join((self.name, self.peer_id or "", self.state)).encode()
+        parts = [self.name, self.peer_id or "", self.state]
+        if self.subject is not None:
+            parts.append(self.subject)
+        identity = "\0".join(parts).encode()
         return hashlib.sha256(identity).hexdigest()[:16]
 
     def to_dict(self, *, redact: bool = False) -> dict[str, object]:
@@ -161,6 +170,7 @@ class Check:
             "evidence_at": self.evidence_at,
             "detail": redact_detail(self.detail) if redact else self.detail,
             "history": self.history,
+            "subject": self.subject,
         }
 
 
@@ -213,7 +223,12 @@ def _detail(value: object) -> str | None:
 def _daemon_alive(
     status: Mapping[str, object] | None, local_id: str, *, now: float, max_age: float
 ) -> Check:
-    """Check the daemon's snapshot: present, for this hub, and recent."""
+    """Check the daemon's snapshot: present, for this hub, and recent.
+
+    The snapshot and this report read one host's clock, so a snapshot written after
+    ``now`` means the clock moved back since: it says nothing about the present,
+    as ``doctor`` also rules. A time ``t`` is current when ``now - max_age <= t <= now``.
+    """
     if status is None:
         return Check("daemon_alive", UNKNOWN, "status snapshot", detail="no status snapshot")
     written = _number(status.get("written_at"))
@@ -225,7 +240,15 @@ def _daemon_alive(
             evidence_at=written,
             detail="the snapshot belongs to another local_id",
         )
-    if written is None or now - written > max_age or written - now > max_age:
+    if written is not None and written > now:
+        return Check(
+            "daemon_alive",
+            FAILED,
+            "status snapshot",
+            evidence_at=written,
+            detail=f"the snapshot is dated {written - now:.1f} s in the future",
+        )
+    if written is None or now - written > max_age:
         return Check(
             "daemon_alive",
             FAILED,
@@ -259,6 +282,12 @@ def _peer_checks(
             Check("replication_fresh", UNKNOWN, "peer status", peer_id, detail=missing),
         )
     success = _number(row.get("last_success_at"))
+    if success is not None and success > now:
+        future = f"the last pull is dated {success - now:.1f} s in the future"
+        return (
+            Check("authenticated_peer", UNKNOWN, "peer status", peer_id, success, detail=future),
+            Check("replication_fresh", UNKNOWN, "peer status", peer_id, success, detail=future),
+        )
     failures = row.get("consecutive_failures")
     failing = isinstance(failures, int) and not isinstance(failures, bool) and failures > 0
     recent = success is not None and now - success <= max_age

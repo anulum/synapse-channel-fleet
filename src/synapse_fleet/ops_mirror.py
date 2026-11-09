@@ -34,15 +34,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from synapse_channel.federation_api import EventKind, HubEvent
 
 from synapse_fleet.fleet_config import FleetConfig
-from synapse_fleet.incident_verdicts import UNKNOWN_INQUIRE
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.operation_evidence import (
-    FRESHNESS_NOT_CHECKED,
     OPERATION_KINDS,
     OperationFacts,
-    PeerView,
     collect,
-    decide,
+    effect_unknown,
 )
 from synapse_fleet.ops_view import FAILED, NOT_APPLICABLE, OK, UNKNOWN, Check, OpsReport
 from synapse_fleet.pool_adverts import mirrored_events
@@ -88,7 +85,12 @@ def _receipt_state(event: HubEvent) -> str | None:
 
 
 def _latest_receipts(events: Sequence[HubEvent]) -> dict[int, tuple[str, float]]:
-    """Return each message's latest receipt state and time, keyed by message sequence."""
+    """Return each message's latest receipt state and its time, keyed by message sequence.
+
+    The latest row is the one with the highest journal sequence: the hub appends a
+    receipt's transitions in order, so the sequence is the causal order. A row's
+    wall-clock time can run backwards after a clock step and decides only its age.
+    """
     latest: dict[int, tuple[str, float, int]] = {}
     for event in events:
         state = _receipt_state(event)
@@ -96,7 +98,7 @@ def _latest_receipts(events: Sequence[HubEvent]) -> dict[int, tuple[str, float]]
         if state is None or type(message) is not int:
             continue
         previous = latest.get(message)
-        if previous is None or (event.ts, event.seq) >= (previous[1], previous[2]):
+        if previous is None or event.seq >= previous[2]:
             latest[message] = (state, event.ts, event.seq)
     return {message: (state, ts) for message, (state, ts, _seq) in latest.items()}
 
@@ -128,16 +130,17 @@ def _acknowledged(peer_id: str, events: Sequence[HubEvent], since: float) -> Che
             detail=f"{open_count} message(s) expired or undelivered",
             history=history,
         )
-    detail = f"{pending} receipt(s) pending" if pending else None
-    return Check(
-        "message_acknowledged",
-        OK,
-        "delivery receipts",
-        peer_id,
-        newest,
-        detail=detail,
-        history=history,
-    )
+    if pending:
+        return Check(
+            "message_acknowledged",
+            UNKNOWN,
+            "delivery receipts",
+            peer_id,
+            newest,
+            detail=f"{pending} receipt(s) still pending",
+            history=history,
+        )
+    return Check("message_acknowledged", OK, "delivery receipts", peer_id, newest, history=history)
 
 
 def _reachable(peer_id: str, events: Sequence[HubEvent], since: float) -> Check:
@@ -158,10 +161,21 @@ def _reachable(peer_id: str, events: Sequence[HubEvent], since: float) -> Check:
             max(failed),
             detail="a message could not reach its participant and none was active",
         )
-    last = max(activity, default=None)
-    detail = "no participant activity or failed delivery in the window"
+    if not activity:
+        return Check(
+            "participant_reachable",
+            NOT_APPLICABLE,
+            "participant activity",
+            peer_id,
+            detail="no participant of this peer has been seen",
+        )
     return Check(
-        "participant_reachable", NOT_APPLICABLE, "participant activity", peer_id, last, detail
+        "participant_reachable",
+        UNKNOWN,
+        "participant activity",
+        peer_id,
+        max(activity),
+        detail="participants were seen before, but none acted or failed in the window",
     )
 
 
@@ -179,10 +193,10 @@ def _outcomes(peer_id: str, events: Sequence[HubEvent], since: float) -> Check:
     unknown_now: list[str] = []
     history = 0
     for task, at in newest.items():
-        # Every task here has an operation record, so a verdict always exists; a task
-        # whose effect was verified absent is known, whatever the peer's freshness.
-        verdict = decide(facts[task], PeerView())
-        if verdict and verdict[0] == UNKNOWN_INQUIRE and verdict[2] != FRESHNESS_NOT_CHECKED:
+        # The outcome check asks only whether the effect is known. A task whose effect
+        # was verified absent is known even when a later claim fenced it or a retry is
+        # not allowed; retry permission is the incident timeline's decision.
+        if effect_unknown(facts[task]):
             if at >= since:
                 unknown_now.append(task)
             else:

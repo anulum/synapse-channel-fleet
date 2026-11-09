@@ -168,36 +168,46 @@ so a green total cannot hide a failed or missing one. Every check is `ok`,
 that evidence's time:
 
 - `daemon_alive`: the daemon's status snapshot exists, belongs to this
-  `local_id` and is not older than `--max-status-age` (default 300 s);
+  `local_id`, is not older than `--max-status-age` (default 300 s) and not
+  dated after the clock (a later time means the clock moved back, so it says
+  nothing about now; `doctor` rules the same);
 - `authenticated_peer` (per configured peer): the peer accepted a pull within
   that window and nothing failed since; a current failure is `failed`, a peer
-  never pulled is `unknown`;
+  never pulled, or one whose last pull is dated after the clock, is `unknown`;
 - `replication_fresh` (per configured peer): the peer is caught up and was
   pulled within the window;
 - `participant_reachable` (per peer, from the mirror within `--window`, default
   one hour): a participant acted (claim, task update, mail acknowledgement,
   operation record, …) → `ok`; else a message that could not reach its
-  recipient → `failed`; else nothing needed reaching → `not_applicable`;
+  recipient → `failed`; else, when participants were seen before, `unknown`
+  (no current evidence either way); a peer on which no participant was ever
+  seen → `not_applicable`;
 - `message_acknowledged` (per peer): Core's delivery receipts judged by each
-  message's latest receipt, as Core's attention view reads them: expired or
-  undelivered → `failed`; all resolved → `ok` (pending receipts are counted); no
-  receipt in the window → `not_applicable`;
+  message's latest receipt, as Core's attention view reads them; "latest" is
+  the highest journal sequence, so a resolution journaled after a clock step
+  back still wins: expired or undelivered → `failed`; any receipt still pending
+  → `unknown` until it resolves; all resolved → `ok`; no receipt in the window
+  → `not_applicable`;
 - `task_outcome` (per peer): tasks whose newest operation record is in the
-  window, judged by the incident timeline's rules: an outcome that needs
-  inquiry → `failed`; all known (happened, or verified absent) → `ok`; none →
+  window, judged by the incident timeline's rules on the effect alone: an
+  effect that needs inquiry → `failed`; all known (happened, or verified
+  absent, even when a later claim fenced the declaration) → `ok`; none →
   `not_applicable`. Readiness to retry stays with `incident timeline`;
 - `reservation_balance` (with `--live [--timeout S] [--attempts N]`, per
   linked pool of `pool_links`): the owner's `spend status` reading → `ok` with
-  the headroom; no reading (not a grantee, unknown pool, or an owner older than
-  Core 0.99.49) → `failed`; an owner that cannot be read → `unknown`. Without
+  the headroom; no reading (not a grantee or an unknown pool) → `failed`; an
+  owner that cannot be read, or one older than Core 0.99.49, → `unknown`. Each
+  of these checks names its pool as `subject`. Without
   `--live` it is one `not_applicable` check; `--live` also verifies the licence.
 
 The total is `ok` only when every check is `ok` (or `not_applicable`); any
 `failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A
 failure older than the newest success is counted as history and never decides
 the current state. Every failed or unknown check carries an `alert_key` built
-from the check, the peer and the state only, so a monitor that polls `ops`
-raises one alert per lasting condition and a new one when it changes. Exit
+from the check, the peer, its `subject` when it has one (a pool) and the state
+only, so a monitor that polls `ops` raises one alert per lasting condition, two
+failing pools of one owner stay two alerts, and a new key comes when a
+condition changes. Exit
 codes: `0` all ok, `1` a check failed or has no evidence, `2` configuration or
 export error.
 

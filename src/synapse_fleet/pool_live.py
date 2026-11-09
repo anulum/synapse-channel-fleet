@@ -325,7 +325,13 @@ async def reservation_checks(links: Sequence[PoolLinkConfig], read: StatusRead) 
             detail = f"{where}: headroom {status.get('headroom')} {status.get('unit', '')}".strip()
             checks.append(
                 Check(
-                    "reservation_balance", OK, "spend status", link.peer_id, _as_of(status), detail
+                    "reservation_balance",
+                    OK,
+                    "spend status",
+                    link.peer_id,
+                    _as_of(status),
+                    detail,
+                    subject=link.pool_id,
                 )
             )
         elif reading.state == NOT_FOUND:
@@ -335,7 +341,8 @@ async def reservation_checks(links: Sequence[PoolLinkConfig], read: StatusRead) 
                     FAILED,
                     "spend status",
                     link.peer_id,
-                    detail=f"{where}: no reading (not a grantee, unknown pool or older owner)",
+                    detail=f"{where}: no reading (not a grantee or unknown pool)",
+                    subject=link.pool_id,
                 )
             )
         else:
@@ -346,6 +353,7 @@ async def reservation_checks(links: Sequence[PoolLinkConfig], read: StatusRead) 
                     "spend status",
                     link.peer_id,
                     detail=f"{where}: {reading.reason}",
+                    subject=link.pool_id,
                 )
             )
     return checks

@@ -209,3 +209,39 @@ def test_an_unusable_identity_key_is_a_configuration_refusal_before_any_read(
     assert code == 2
     assert captured.err.startswith("error: identity key_file is unusable")
     assert "not a key" not in captured.err and captured.out == ""
+
+
+async def test_two_failing_pools_of_one_owner_are_two_conditions_that_recover_apart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spend = ledger(tmp_path)
+    hub, _signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        config = _config(tmp_path, uri)
+        document = json.loads(config.read_text(encoding="utf-8"))
+        document["pool_links"] = [
+            {"peer": OWNER, "alias": "gpu-a", "pool": "pool-y"},
+            {"peer": OWNER, "alias": "gpu-b", "pool": "pool-z"},
+        ]
+        config.write_text(json.dumps(document), encoding="utf-8")
+        command = ["ops", "--config", str(config), "--live", "--json"]
+        await asyncio.to_thread(cli.main, command)
+        both = json.loads(capsys.readouterr().out)
+        document["pool_links"][0]["pool"] = "pool-a"  # gpu-a now names a pool it can read
+        config.write_text(json.dumps(document), encoding="utf-8")
+        await asyncio.to_thread(cli.main, command)
+        after = json.loads(capsys.readouterr().out)
+
+    def keys(report: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+        return {
+            c["subject"]: (c["state"], c["alert_key"])
+            for c in report["checks"]
+            if c["name"] == "reservation_balance"
+        }
+
+    failing = keys(both)
+    assert {state for state, _key in failing.values()} == {"failed"}
+    assert failing["pool-y"][1] != failing["pool-z"][1]
+    recovered = keys(after)
+    assert recovered["pool-a"] == ("ok", None)
+    assert recovered["pool-z"] == failing["pool-z"]

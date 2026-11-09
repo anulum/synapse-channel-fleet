@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import socket
 import time
@@ -388,3 +389,55 @@ def test_the_export_redaction_removes_every_endpoint_and_keeps_the_rest(
     detail: str | None, expected: str | None
 ) -> None:
     assert ops_view.redact_detail(detail) == expected
+
+
+@pytest.mark.parametrize(
+    ("written", "state"),
+    [(1000.0, OK), (1000.5, FAILED), (940.0, OK), (939.5, FAILED)],
+)
+def test_the_snapshot_time_is_current_only_within_its_exact_bounds(
+    tmp_path: Path, written: float, state: str
+) -> None:
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    _snapshot(tmp_path, at=written)
+    daemon = build_ops_report(config, max_status_age=60.0, clock=1000.0).checks[0]
+    assert (daemon.name, daemon.state) == ("daemon_alive", state)
+    if written > 1000.0:
+        assert daemon.detail == "the snapshot is dated 0.5 s in the future"
+
+
+def test_a_pull_dated_in_the_future_is_not_current_evidence(tmp_path: Path) -> None:
+    config = load_fleet_config(
+        _config(tmp_path, {"ahead": "ws://127.0.0.1:1", "edge": "ws://127.0.0.1:1"})
+    )
+    _snapshot(
+        tmp_path,
+        # The clock moved back an hour after a healthy pull was recorded.
+        PeerSyncStatus("ahead", 5, last_success_at=4600.0, caught_up=True),
+        PeerSyncStatus("edge", 5, last_success_at=1000.0, caught_up=True),
+    )
+    report = build_ops_report(config, max_status_age=300.0, clock=1000.0)
+    states = _states(report.checks)
+    assert (states[("authenticated_peer", "ahead")], states[("replication_fresh", "ahead")]) == (
+        UNKNOWN,
+        UNKNOWN,
+    )
+    assert (states[("authenticated_peer", "edge")], states[("replication_fresh", "edge")]) == (
+        OK,
+        OK,
+    )
+    ahead = {(c.name, c.peer_id): c for c in report.checks}[("authenticated_peer", "ahead")]
+    assert ahead.detail == "the last pull is dated 3600.0 s in the future"
+    assert report.state == UNKNOWN
+
+
+def test_two_failed_pools_of_one_peer_keep_two_alert_keys() -> None:
+    first = Check("reservation_balance", FAILED, "spend status", "owner", subject="pool-x")
+    second = Check("reservation_balance", FAILED, "spend status", "owner", subject="pool-y")
+    plain = Check("reservation_balance", FAILED, "spend status", "owner")
+    assert len({first.alert_key, second.alert_key, plain.alert_key}) == 3
+    unchanged = Check("authenticated_peer", FAILED, "peer status", "owner")
+    assert (
+        unchanged.alert_key == hashlib.sha256(b"authenticated_peer\0owner\0failed").hexdigest()[:16]
+    )
+    assert first.to_dict()["subject"] == "pool-x"
