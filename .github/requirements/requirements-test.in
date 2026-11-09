@@ -20,6 +20,5 @@ PyYAML==6.0.3
 ruff==0.17.3
 setuptools==84.2.1
 synapse-channel==0.99.50
-tomli==2.5.0 ; python_version < "3.11"
 types-PyYAML==6.0.12.20261030
 wheel==0.48.0
