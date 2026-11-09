@@ -195,3 +195,42 @@ async def test_two_aliases_linked_to_one_pool_share_one_read() -> None:
     readings = await read_advice_live(advice, links, owners)
     assert owners.reads == [("hub-a", "pool-a")]
     assert readings[("hub-a", "gpu-a")] is readings[("hub-a", "gpu-alias")]
+
+
+async def test_reservation_checks_follow_each_linked_pools_reading() -> None:
+    from synapse_fleet.ops_view import FAILED, NOT_APPLICABLE, OK, UNKNOWN
+    from synapse_fleet.pool_live import reservation_checks
+
+    owners = Owners()
+    links = (
+        *LINKS,
+        PoolLinkConfig("hub-a", "gpu-a-again", "pool-a"),
+    )
+    checks = await reservation_checks(links, owners)
+    assert owners.reads == [("hub-a", "pool-a"), ("hub-a", "pool-z"), ("hub-down", "pool-c")]
+    assert [(c.state, c.peer_id) for c in checks] == [
+        (OK, "hub-a"),
+        (FAILED, "hub-a"),
+        (UNKNOWN, "hub-down"),
+    ]
+    assert checks[0].detail == "pool pool-a: headroom 30 USD"
+    assert checks[0].evidence_at is not None
+    assert "did not answer" in str(checks[2].detail)
+    assert [(c.state, c.detail) for c in await reservation_checks((), owners)] == [
+        (NOT_APPLICABLE, "no pool_links")
+    ]
+
+    async def odd_time(peer_id: str, pool_id: str) -> Mapping[str, object]:
+        return {"found": True, "status": {"headroom": "1", "as_of": "yesterday"}}
+
+    odd = await reservation_checks(LINKS[:1], odd_time)
+    assert (odd[0].state, odd[0].evidence_at, odd[0].detail) == (
+        OK,
+        None,
+        "pool pool-a: headroom 1",
+    )
+
+    async def no_time(peer_id: str, pool_id: str) -> Mapping[str, object]:
+        return {"found": True, "status": {"headroom": "1", "unit": "USD"}}
+
+    assert (await reservation_checks(LINKS[:1], no_time))[0].evidence_at is None

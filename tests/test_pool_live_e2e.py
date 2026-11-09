@@ -137,3 +137,33 @@ def test_live_needs_a_config_a_licence_and_a_sane_budget(
     broken["licence_file"] = str(tmp_path / "fleet.licence.json")
     config.write_text(json.dumps(broken), encoding="utf-8")
     assert cli.main([*_pools(state), "--live", "--config", str(config)]) == 2
+
+
+async def test_ops_live_reads_the_reservation_balance_of_each_linked_pool(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spend = ledger(tmp_path)
+    hub, _signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        config = _config(tmp_path, uri)
+        code = await asyncio.to_thread(
+            cli.main, ["ops", "--config", str(config), "--live", "--json"]
+        )
+        document = json.loads(capsys.readouterr().out)
+    reservations = [c for c in document["checks"] if c["name"] == "reservation_balance"]
+    expected = spend.status("pool-a", now=datetime.now(UTC))["headroom"]
+    assert code == 1  # no daemon snapshot yet, so the total is not ok
+    assert [(c["state"], c["peer_id"]) for c in reservations] == [("ok", OWNER), ("failed", OWNER)]
+    assert reservations[0]["detail"] == f"pool pool-a: headroom {expected} USD"
+    plain = cli.main(["ops", "--config", str(config), "--json"])
+    without = json.loads(capsys.readouterr().out)
+    assert plain == 1
+    assert [c["state"] for c in without["checks"] if c["name"] == "reservation_balance"] == [
+        "not_applicable"
+    ]
+    for bad in (["--attempts", "0"], ["--timeout", "0"]):
+        assert cli.main(["ops", "--config", str(config), "--live", *bad]) == 2
+    broken = json.loads(config.read_text(encoding="utf-8"))
+    broken["licence_file"] = str(tmp_path / "missing.licence.json")
+    config.write_text(json.dumps(broken), encoding="utf-8")
+    assert cli.main(["ops", "--config", str(config), "--live"]) == 2

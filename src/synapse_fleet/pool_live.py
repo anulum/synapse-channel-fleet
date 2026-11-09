@@ -30,11 +30,13 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import cast
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, PoolLinkConfig
+from synapse_fleet.ops_view import FAILED, NOT_APPLICABLE, OK, UNKNOWN, Check
 from synapse_fleet.pinned_transport import PinnedTransportError
 from synapse_fleet.pool_adverts import PoolAdvice, PoolOption, render_pool_advice
 from synapse_fleet.spend_cli import spend_client_for
@@ -273,3 +275,86 @@ def live_report(
     if as_json:
         return json.dumps(live_document(advice, readings), sort_keys=True) + "\n"
     return render_pool_advice(advice) + "\n".join(render_live_lines(advice, readings)) + "\n"
+
+
+def _as_of(status: Mapping[str, object]) -> float | None:
+    """Return the reading's ``as_of`` as a POSIX time, or ``None``."""
+    value = status.get("as_of")
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+async def reservation_checks(links: Sequence[PoolLinkConfig], read: StatusRead) -> list[Check]:
+    """Return one ``reservation_balance`` check per linked pool, each read once.
+
+    ``found`` is ``ok`` with the headroom; ``not_found`` is ``failed`` (this hub is
+    not a grantee, the pool is unknown, or the owner is older than the action);
+    an owner that cannot be read is ``unknown``. Without links the single check is
+    ``not_applicable``.
+
+    Parameters
+    ----------
+    links : Sequence[PoolLinkConfig]
+        The operator's alias-to-pool links.
+    read : StatusRead
+        The owner read.
+
+    Returns
+    -------
+    list[Check]
+        The reservation checks.
+    """
+    if not links:
+        return [
+            Check("reservation_balance", NOT_APPLICABLE, "spend status", detail="no pool_links")
+        ]
+    checks: list[Check] = []
+    seen: set[tuple[str, str]] = set()
+    for link in links:
+        if (link.peer_id, link.pool_id) in seen:
+            continue
+        seen.add((link.peer_id, link.pool_id))
+        reading = await _read_one(read, link.peer_id, link.pool_id)
+        where = f"pool {link.pool_id}"
+        if reading.state == FOUND and reading.status is not None:
+            status = reading.status
+            detail = f"{where}: headroom {status.get('headroom')} {status.get('unit', '')}".strip()
+            checks.append(
+                Check(
+                    "reservation_balance", OK, "spend status", link.peer_id, _as_of(status), detail
+                )
+            )
+        elif reading.state == NOT_FOUND:
+            checks.append(
+                Check(
+                    "reservation_balance",
+                    FAILED,
+                    "spend status",
+                    link.peer_id,
+                    detail=f"{where}: no reading (not a grantee, unknown pool or older owner)",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    "reservation_balance",
+                    UNKNOWN,
+                    "spend status",
+                    link.peer_id,
+                    detail=f"{where}: {reading.reason}",
+                )
+            )
+    return checks
+
+
+def live_reservation_checks(config: FleetConfig, *, timeout: float, attempts: int) -> list[Check]:
+    """Read every linked pool once and return its ``reservation_balance`` check."""
+    return asyncio.run(
+        reservation_checks(
+            config.pool_links, owner_reader(config, timeout=timeout, attempts=attempts)
+        )
+    )

@@ -160,7 +160,7 @@ output is unchanged.
 ## Operational checks
 
 `synapse-fleet ops --config FILE [--max-status-age SECONDS] [--window SECONDS]
-[--json] [--export FILE --source-id ID]` reports each operational check on its own line,
+[--live] [--json] [--export FILE --source-id ID]` reports each operational check on its own line,
 so a green total cannot hide a failed or missing one. Every check is `ok`,
 `failed`, `unknown` (no evidence) or `not_applicable`, and names its evidence and
 that evidence's time:
@@ -183,7 +183,12 @@ that evidence's time:
 - `task_outcome` (per peer): tasks whose newest operation record is in the
   window, judged by the incident timeline's rules: an outcome that needs
   inquiry → `failed`; all known (happened, or verified absent) → `ok`; none →
-  `not_applicable`. Readiness to retry stays with `incident timeline`.
+  `not_applicable`. Readiness to retry stays with `incident timeline`;
+- `reservation_balance` (with `--live [--timeout S] [--attempts N]`, per
+  linked pool of `pool_links`): the owner's `spend status` reading → `ok` with
+  the headroom; no reading (not a grantee, unknown pool, or an owner older than
+  Core 0.99.49) → `failed`; an owner that cannot be read → `unknown`. Without
+  `--live` it is one `not_applicable` check; `--live` also verifies the licence.
 
 The total is `ok` only when every check is `ok` (or `not_applicable`); any
 `failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A
