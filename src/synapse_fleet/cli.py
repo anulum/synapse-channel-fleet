@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -72,7 +73,7 @@ from synapse_fleet.forward_backlog import render_forward_backlog
 from synapse_fleet.forward_backlog_probes import configured_backlog_probers
 from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
-from synapse_fleet.licence_gate import LicenceError
+from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.maintenance_cli import run_maintenance_command
@@ -83,11 +84,13 @@ from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_tls_prober_from_pem
 from synapse_fleet.pool_adverts import (
+    PoolAdvice,
     advise_pools,
     fold_pool_adverts,
     mirrored_events,
     render_pool_advice,
 )
+from synapse_fleet.pool_live import live_report
 from synapse_fleet.spend_cli import run_spend_command
 from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
@@ -563,7 +566,8 @@ def _run_pools(args: argparse.Namespace) -> int:
     -------
     int
         ``0`` after rendering, ``1`` when journal integrity prevents a trustworthy
-        view, or ``2`` for an invalid ``--max-age``.
+        view, or ``2`` for an invalid ``--max-age`` or, with ``--live``, an
+        invalid configuration, licence or read budget.
     """
     try:
         fold = fold_pool_adverts(mirrored_events(args.state_dir))
@@ -583,10 +587,34 @@ def _run_pools(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.live:
+        return _write_pools_live(args, advice)
     if args.json:
         print(json.dumps(advice.to_dict(), sort_keys=True))
     else:
         sys.stdout.write(render_pool_advice(advice))
+    return 0
+
+
+def _write_pools_live(args: argparse.Namespace, advice: PoolAdvice) -> int:
+    """Render the advice with the owners' live readings of the linked pools."""
+    try:
+        if not args.config:
+            raise FleetConfigError("--live needs --config, which holds the peers and pool_links")
+        if isinstance(args.attempts, bool) or args.attempts < 1:
+            raise FleetConfigError("--attempts must be at least 1")
+        if not math.isfinite(args.timeout) or args.timeout <= 0:
+            raise FleetConfigError("--timeout must be a positive number")
+        config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
+        verify_licence(
+            config.licence_file, config.licence_trust_store, required_hubs=len(config.peers) + 1
+        )
+    except (FleetConfigError, LicenceError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    sys.stdout.write(
+        live_report(advice, config, timeout=args.timeout, attempts=args.attempts, as_json=args.json)
+    )
     return 0
 
 

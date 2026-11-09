@@ -228,6 +228,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds after which an advertisement is stale (default: 86400)",
     )
     pools.add_argument("--json", action="store_true", help="raw JSON output")
+    pools.add_argument(
+        "--live",
+        action="store_true",
+        help="add each linked pool's live headroom from its owner (needs --config pool_links)",
+    )
+    pools.add_argument("--config", help="versioned Fleet configuration (with --live)")
+    pools.add_argument("--credentials-dir", default=None, help=argparse.SUPPRESS)
+    pools.add_argument("--timeout", type=float, default=10.0, help="seconds per live read attempt")
+    pools.add_argument("--attempts", type=int, default=2, help="transport attempts per live read")
 
     federation = commands.add_parser(
         "federation", help="key/certificate lifecycle for the federation store"

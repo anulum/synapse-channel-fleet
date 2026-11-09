@@ -35,12 +35,13 @@ _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
         "peers",
     }
 )
-_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity", "local_hub"}
+_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity", "local_hub", "pool_links"}
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
 _IDENTITY_FIELDS = frozenset({"key_file", "key_id"})
 _LOCAL_HUB_FIELDS = frozenset({"uri", "agent", "token_file", "message_auth_key_file", "identity"})
 _REQUIRED_LOCAL_HUB_FIELDS = frozenset({"uri", "agent", "message_auth_key_file"})
+_POOL_LINK_FIELDS = frozenset({"peer", "alias", "pool"})
 _PEER_FIELDS = frozenset(
     {
         "id",
@@ -60,6 +61,9 @@ _HEALTH_FIELDS = frozenset({"token_file"})
 _INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
 _PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _AGENT_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Core's entitlement-advert alias rule and spend pool id rule.
+_POOL_ALIAS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_POOL_ID_PATTERN = re.compile(r"[A-Za-z0-9._:/@-]{1,128}")
 
 
 class FleetConfigError(RuntimeError):
@@ -156,6 +160,25 @@ class LocalHubConfig:
 
 
 @dataclass(frozen=True)
+class PoolLinkConfig:
+    """An operator's link from one peer's advertised pool alias to its spend pool id.
+
+    Parameters
+    ----------
+    peer_id : str
+        The configured peer that owns the pool and advertises the alias.
+    alias : str
+        The alias of the peer's entitlement advertisement.
+    pool_id : str
+        The spend pool id the owner answers ``status`` reads for.
+    """
+
+    peer_id: str
+    alias: str
+    pool_id: str
+
+
+@dataclass(frozen=True)
 class PeerConfig:
     """Strict configuration for one followed peer.
 
@@ -222,6 +245,8 @@ class FleetConfig:
         Optional identity key signing every peer's pull frames.
     local_hub : LocalHubConfig | None
         Optional local Core endpoint for committing fetched attachments.
+    pool_links : tuple[PoolLinkConfig, ...]
+        Operator links from advertised pool aliases to spend pool ids.
     """
 
     path: Path
@@ -234,6 +259,7 @@ class FleetConfig:
     peers: tuple[PeerConfig, ...]
     identity: IdentityKeyConfig | None = None
     local_hub: LocalHubConfig | None = None
+    pool_links: tuple[PoolLinkConfig, ...] = ()
 
 
 def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -543,6 +569,38 @@ def _parse_local_hub(
     )
 
 
+def _parse_pool_links(value: object, *, peer_ids: frozenset[str]) -> tuple[PoolLinkConfig, ...]:
+    """Parse the operator's alias-to-pool links; each (peer, alias) appears once."""
+    if not isinstance(value, list):
+        raise FleetConfigError("pool_links must be a list")
+    links: list[PoolLinkConfig] = []
+    seen: set[tuple[str, str]] = set()
+    for index, item in enumerate(value):
+        label = f"pool_links entry {index}"
+        if not isinstance(item, dict):
+            raise FleetConfigError(f"{label} must be an object")
+        entry = cast("dict[str, object]", item)
+        _require_fields(entry, allowed=_POOL_LINK_FIELDS, required=_POOL_LINK_FIELDS, label=label)
+        peer_id = _nonempty_string(entry["peer"], f"{label} peer")
+        if peer_id not in peer_ids:
+            raise FleetConfigError(f"{label} names peer {peer_id!r}, which is not configured")
+        alias = _nonempty_string(entry["alias"], f"{label} alias")
+        if _POOL_ALIAS_PATTERN.fullmatch(alias) is None:
+            raise FleetConfigError(
+                f"{label} alias must match [A-Za-z0-9._-] with 1 to 64 characters"
+            )
+        pool_id = _nonempty_string(entry["pool"], f"{label} pool")
+        if _POOL_ID_PATTERN.fullmatch(pool_id) is None:
+            raise FleetConfigError(
+                f"{label} pool must match [A-Za-z0-9._:/@-] with 1 to 128 characters"
+            )
+        if (peer_id, alias) in seen:
+            raise FleetConfigError(f"{label} repeats peer {peer_id!r} alias {alias!r}")
+        seen.add((peer_id, alias))
+        links.append(PoolLinkConfig(peer_id=peer_id, alias=alias, pool_id=pool_id))
+    return tuple(links)
+
+
 def _parse_peer(
     value: object,
     *,
@@ -721,6 +779,11 @@ def parse_fleet_config(
             )
             if "local_hub" in document
             else None
+        ),
+        pool_links=(
+            _parse_pool_links(document["pool_links"], peer_ids=frozenset(seen))
+            if "pool_links" in document
+            else ()
         ),
     )
 

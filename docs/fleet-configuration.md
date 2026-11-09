@@ -68,6 +68,7 @@ The root object has exactly these fields:
 | `journal` | Optional exact rotation limits; bounded defaults apply when omitted. |
 | `identity` | Optional follower identity key, described below. |
 | `local_hub` | Optional local Core endpoint for committing fetched attachments, described below. |
+| `pool_links` | Optional operator links from advertised pool aliases to spend pool ids, described below. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
 
 `scheduler` requires positive `max_concurrency`, `max_pages`, `max_events`,
@@ -167,6 +168,21 @@ enrol each such identity for the token and the per-message key, grant it the
 `P`. The credential files are read, and the identity key is checked, before the
 transfer starts; a missing, shared-mode or malformed file exits 2 and names the
 file, never its content.
+
+## Pool links
+
+The optional root `pool_links` list tells `synapse-fleet pools --live` which
+spend pool an advertised alias stands for. Each entry has exactly three fields:
+
+| Field | Contract |
+| --- | --- |
+| `peer` | A configured peer id: the hub that owns the pool and advertises the alias. |
+| `alias` | The advertised alias, `[A-Za-z0-9._-]`, 1 to 64 characters (Core's advert rule). |
+| `pool` | The spend pool id on that owner, `[A-Za-z0-9._:/@-]`, 1 to 128 characters (Core's rule). |
+
+A (peer, alias) pair may appear once. The link is the operator's statement;
+Fleet cannot verify it from the advert, which never carries a pool id, and it is
+never sent to other hubs.
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,

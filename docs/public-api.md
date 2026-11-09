@@ -133,6 +133,30 @@ checkpoint keeps the latest advertisement per hub and alias, so pruning the
 mirror does not lose it. The command exits `1` when the mirror fails
 verification and `2` for a non-positive `--max-age`.
 
+### Live headroom beside the options
+
+`synapse-fleet pools … --live --config FILE [--timeout S] [--attempts N]` adds
+the owner's live reading to each option whose alias the operator linked to a
+spend pool in the config's `pool_links` (see
+[Fleet configuration](fleet-configuration.md#pool-links)). An advert never
+carries a pool id, so only the operator can say which alias is which pool. Each
+linked pool is read once through the same spend client as `spend status` (the
+peer's token, the identity key and the pinned connector, with bounded retries),
+and every option gets a `live` entry:
+
+- `found` with the owner's reading (bound, settled, outstanding, headroom,
+  unit, window and reading time), for a grantee hub of the pool;
+- `not_found` when the owner gives no reading (not a grantee, an unknown pool,
+  or an owner older than Core 0.99.49);
+- `unavailable` with the reason when the owner cannot be read, never shown as
+  zero;
+- `not_linked` when the alias has no link.
+
+The ranking, filters and exit codes stay as above; `--live` only adds
+information and reserves nothing. A missing or invalid config or licence, or a
+non-positive `--timeout` or `--attempts`, exits `2`. Without `--live` the
+output is unchanged.
+
 ## Observed peer status
 
 ### Optional Studio export

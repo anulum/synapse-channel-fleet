@@ -152,12 +152,38 @@ def _connector(peer: PeerConfig) -> SpendConnector | None:
     )
 
 
-def _client(args: argparse.Namespace) -> ResilientSpendClient:
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
-        raise SpendCommandError("--timeout must be a positive number")
-    retry = RetryPolicy(attempts=args.attempts, initial_backoff=args.initial_backoff)
-    config, peer = _peer(args)
-    store = RevocationStore(args.revocations) if args.revocations else None
+def spend_client_for(
+    config: FleetConfig,
+    peer: PeerConfig,
+    *,
+    retry: RetryPolicy,
+    timeout: float,
+    max_clock_skew: float = 30.0,
+    revocations: str | None = None,
+) -> ResilientSpendClient:
+    """Return the spend client that reaches ``peer`` with its configured credentials.
+
+    Parameters
+    ----------
+    config : FleetConfig
+        Validated Fleet configuration (``local_id`` and identity key).
+    peer : PeerConfig
+        The pool owner.
+    retry : RetryPolicy
+        Bounded transport retries.
+    timeout : float
+        Seconds per attempt.
+    max_clock_skew : float, optional
+        Seconds before expiry within which a grant is not usable.
+    revocations : str or None, optional
+        Owner revocation store directory, read again at classification time.
+
+    Returns
+    -------
+    ResilientSpendClient
+        A client using the peer's token, the identity signer and the pinned connector.
+    """
+    store = RevocationStore(revocations) if revocations else None
     token = (
         TokenFileSource(peer.token_file, peer.peer_id).read().value
         if peer.token_file is not None
@@ -174,8 +200,23 @@ def _client(args: argparse.Namespace) -> ResilientSpendClient:
         retry=retry,
         # Read and verify the store again at classification time, after any delay (R3).
         revocations=store.load if store is not None else tuple,
+        timeout=timeout,
+        max_clock_skew_seconds=max_clock_skew,
+    )
+
+
+def _client(args: argparse.Namespace) -> ResilientSpendClient:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise SpendCommandError("--timeout must be a positive number")
+    retry = RetryPolicy(attempts=args.attempts, initial_backoff=args.initial_backoff)
+    config, peer = _peer(args)
+    return spend_client_for(
+        config,
+        peer,
+        retry=retry,
         timeout=args.timeout,
-        max_clock_skew_seconds=args.max_clock_skew,
+        max_clock_skew=args.max_clock_skew,
+        revocations=args.revocations,
     )
 
 

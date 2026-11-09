@@ -50,6 +50,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `synapse-fleet pools --live --config FILE` adds each linked pool's live
+  headroom from its owner beside the advertised options. A new optional
+  `pool_links` config section holds the operator's {peer, alias, pool} links,
+  because an advert never carries a pool id. Each linked pool is read once
+  through the `spend status` client; every option is labelled `found` (with the
+  owner's reading), `not_found`, `unavailable` (with the reason, never zero) or
+  `not_linked`. Ranking and exit codes are unchanged, and nothing is reserved.
 - `synapse-fleet spend status --peer OWNER --pool ID` reads one shared pool's
   headroom (bound, settled, outstanding, headroom, epoch, window, reading time)
   from its owner hub through the same peer credentials as `spend reserve`, with
