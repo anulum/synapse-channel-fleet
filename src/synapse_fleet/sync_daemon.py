@@ -571,37 +571,16 @@ class SyncDaemon:
         if bool(observed_export_file) != bool(observed_source_id):
             raise ValueError("export file and source id must be supplied together")
         with self._journal.writer_lock(self._local_id) as lease:
-            owner_task = asyncio.current_task()
-            if owner_task is None:  # pragma: no cover - run executes in a task
-                raise AssertionError("sync daemon has no owning task")
             detached: JournalLockError | None = None
 
-            async def watch_root() -> None:
-                """Interrupt an idle or in-flight cycle after root detachment."""
-                nonlocal detached
-                while True:
-                    await asyncio.sleep(0.5)
-                    try:
-                        lease.check_attached()
-                    except JournalLockError as exc:
-                        detached = exc
-                        owner_task.cancel()
-                        return
-
-            watcher = asyncio.create_task(watch_root())
-            try:
+            async def serve() -> None:
+                """Replay, restore, then publish one status per cycle until ``stop``."""
                 await self.replay()
                 with lease.borrow_root() as root_descriptor:
                     self._restore_last_observations(state_dir, state_descriptor=root_descriptor)
-                identity = lease.root_identity
-                generation = lease.generation
-                if identity is None or generation is None:  # pragma: no cover - acquired lease
-                    raise AssertionError("writer lease has no root identity")
+                writer_generation = self._journal.writer_generation
                 while True:
-                    snapshot = replace(
-                        await self.run_cycle(),
-                        writer_generation=(identity[0], identity[1], generation),
-                    )
+                    snapshot = replace(await self.run_cycle(), writer_generation=writer_generation)
                     with lease.borrow_root() as root_descriptor:
                         write_status_at(root_descriptor, snapshot)
                     if observed_export_file is not None and observed_source_id is not None:
@@ -616,6 +595,24 @@ class SyncDaemon:
                     if stop():
                         return
                     await sleeper(self.next_cycle_delay())
+
+            serving = asyncio.create_task(serve())
+
+            async def watch_root() -> None:
+                """Interrupt an idle or in-flight cycle after root detachment."""
+                nonlocal detached
+                while True:
+                    await asyncio.sleep(0.5)
+                    try:
+                        lease.check_attached()
+                    except JournalLockError as exc:
+                        detached = exc
+                        serving.cancel()
+                        return
+
+            watcher = asyncio.create_task(watch_root())
+            try:
+                await serving
             except asyncio.CancelledError:
                 if detached is not None:
                     raise detached from None

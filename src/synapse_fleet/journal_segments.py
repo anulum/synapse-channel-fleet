@@ -9,9 +9,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
-from collections.abc import Callable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from synapse_fleet.journal_atomic import (
     seal_read_only_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError, decode_journal
+from synapse_fleet.journal_directories import require_owner_directory, require_owner_subdirectory
 from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_policy import JournalPolicy
@@ -104,9 +106,7 @@ def _read_owned_bytes(
     """Read one bounded single-link owner file through a held descriptor."""
     try:
         if os.name == "nt":
-            directory = open_owner_directory_nofollow(path.parent, label=f"{label} directory")
-            if directory is None:
-                raise AssertionError("required segment directory was not opened")
+            directory = require_owner_directory(path.parent, label=f"{label} directory")
             try:
                 return read_owner_only_file_at(
                     directory,
@@ -250,15 +250,18 @@ def _build_segment_state(
     manifest: SegmentManifest,
     manifest_data: bytes,
     peer_id: str,
-    read_segment: Callable[[SegmentRecord], bytes],
+    sealed: Iterable[tuple[SegmentRecord, bytes]],
     active_data: bytes,
 ) -> SegmentState:
-    """Validate captured sealed and active bytes into one segment state."""
+    """Validate captured sealed and active bytes into one segment state.
+
+    ``sealed`` yields each manifest record with its bytes in manifest order; it
+    is consumed lazily, so a record is read only after the previous one passed.
+    """
     sealed_events: list[StoredEvent] = []
     previous_last = manifest.base_last_seq
     retained_bytes = len(manifest_data)
-    for record in manifest.segments:
-        data = read_segment(record)
+    for record, data in sealed:
         retained_bytes += len(data)
         if len(data) != record.byte_count:
             raise JournalIntegrityError(f"sealed segment {record.filename!r} byte count changed")
@@ -318,21 +321,24 @@ def read_segment_state(active_path: Path, segment_dir: Path, peer_id: str) -> Se
     directory_descriptor = _open_segment_directory(segment_dir, peer_id=peer_id)
     try:
         _validate_segment_entries(directory_descriptor, manifest, peer_id)
-
-        def read_segment(record: SegmentRecord) -> bytes:
-            return _read_owned_bytes(
-                segment_dir / record.filename,
-                label=f"sealed segment {record.filename!r}",
-                expected_mode=0o400,
-                max_bytes=MAX_SEALED_SEGMENT_BYTES,
+        sealed = (
+            (
+                record,
+                _read_owned_bytes(
+                    segment_dir / record.filename,
+                    label=f"sealed segment {record.filename!r}",
+                    expected_mode=0o400,
+                    max_bytes=MAX_SEALED_SEGMENT_BYTES,
+                ),
             )
-
+            for record in manifest.segments
+        )
         active_data = read_journal(active_path, peer_id)
         return _build_segment_state(
             manifest,
             manifest_data,
             peer_id,
-            read_segment,
+            sealed,
             active_data,
         )
     finally:
@@ -340,75 +346,64 @@ def read_segment_state(active_path: Path, segment_dir: Path, peer_id: str) -> Se
             os.close(directory_descriptor)
 
 
+def _sealed_segments_at(
+    directory_descriptor: int, manifest: SegmentManifest
+) -> Iterator[tuple[SegmentRecord, bytes]]:
+    """Yield each sealed record with its bytes, read through the held directory."""
+    for record in manifest.segments:
+        try:
+            data = read_owner_only_file_at(
+                directory_descriptor,
+                record.filename,
+                label=f"sealed segment {record.filename!r}",
+                max_bytes=MAX_SEALED_SEGMENT_BYTES,
+                expected_posix_mode=0o400,
+                require_single_link=True,
+                require_read_only=True,
+            )
+        except UnsafeInputFileError as exc:
+            raise JournalIntegrityError(
+                f"sealed segment {record.filename!r} is unreadable: {exc}"
+            ) from exc
+        yield record, data
+
+
 def read_segment_state_at(state_descriptor: int, peer_id: str) -> SegmentState:
     """Read one complete peer state beneath a held validated state root."""
-    journal_descriptor = open_owner_subdirectory_nofollow(
-        state_descriptor,
-        "journal",
-        label="peer-journal directory",
-    )
-    if journal_descriptor is None:  # pragma: no cover - missing_ok is false
-        raise AssertionError("required peer-journal directory was not opened")
-    segment_root_descriptor = -1
-    segment_descriptor = -1
-    try:
-        opened_segment_root = open_owner_subdirectory_nofollow(
+    with contextlib.ExitStack() as custody:
+        journal_descriptor = require_owner_subdirectory(
+            state_descriptor,
+            "journal",
+            label="peer-journal directory",
+        )
+        custody.callback(os.close, journal_descriptor)
+        segment_descriptor: int | None = None
+        segment_root_descriptor = open_owner_subdirectory_nofollow(
             journal_descriptor,
             "segments",
             label="journal segment root",
             missing_ok=True,
         )
-        if opened_segment_root is not None:
-            segment_root_descriptor = opened_segment_root
-            opened_segment = open_owner_subdirectory_nofollow(
+        if segment_root_descriptor is not None:
+            custody.callback(os.close, segment_root_descriptor)
+            segment_descriptor = open_owner_subdirectory_nofollow(
                 segment_root_descriptor,
                 peer_id,
                 label=f"segment directory for {peer_id!r}",
                 missing_ok=True,
             )
-            if opened_segment is not None:
-                segment_descriptor = opened_segment
-        if segment_descriptor >= 0:
-            manifest, manifest_data = _read_manifest_at(segment_descriptor, peer_id)
-            held_segment_descriptor: int | None = segment_descriptor
-        else:
+            if segment_descriptor is not None:
+                custody.callback(os.close, segment_descriptor)
+        sealed: Iterable[tuple[SegmentRecord, bytes]]
+        if segment_descriptor is None:
             manifest, manifest_data = SegmentManifest(peer_id=peer_id), b""
-            held_segment_descriptor = None
-        _validate_segment_entries(held_segment_descriptor, manifest, peer_id)
-
-        def read_segment(record: SegmentRecord) -> bytes:
-            """Read one sealed record through the held directory with read-only custody."""
-            if held_segment_descriptor is None:  # pragma: no cover - manifest is empty
-                raise AssertionError("manifest record has no segment directory")
-            try:
-                return read_owner_only_file_at(
-                    held_segment_descriptor,
-                    record.filename,
-                    label=f"sealed segment {record.filename!r}",
-                    max_bytes=MAX_SEALED_SEGMENT_BYTES,
-                    expected_posix_mode=0o400,
-                    require_single_link=True,
-                    require_read_only=True,
-                )
-            except UnsafeInputFileError as exc:
-                raise JournalIntegrityError(
-                    f"sealed segment {record.filename!r} is unreadable: {exc}"
-                ) from exc
-
+            sealed = ()
+        else:
+            manifest, manifest_data = _read_manifest_at(segment_descriptor, peer_id)
+            sealed = _sealed_segments_at(segment_descriptor, manifest)
+        _validate_segment_entries(segment_descriptor, manifest, peer_id)
         active_data = read_journal_at(journal_descriptor, f"{peer_id}.jsonl", peer_id)
-        return _build_segment_state(
-            manifest,
-            manifest_data,
-            peer_id,
-            read_segment,
-            active_data,
-        )
-    finally:
-        if segment_descriptor >= 0:  # pragma: no branch - assigned together after validated opens
-            os.close(segment_descriptor)
-        if segment_root_descriptor >= 0:  # pragma: no branch - child of validated journal
-            os.close(segment_root_descriptor)
-        os.close(journal_descriptor)
+        return _build_segment_state(manifest, manifest_data, peer_id, sealed, active_data)
 
 
 def seal_active_segment(
@@ -494,31 +489,25 @@ def seal_active_segment_at(
         data=state.active_data,
         previous_chain_sha256=manifest.head_chain_sha256,
     )
-    journal_descriptor = -1
-    segment_root_descriptor = -1
-    segment_descriptor = -1
-    try:
-        opened_journal = open_owner_subdirectory_nofollow(
+    with contextlib.ExitStack() as custody:
+        journal_descriptor = require_owner_subdirectory(
             state_descriptor,
             "journal",
             label="peer-journal directory",
         )
-        if opened_journal is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required peer-journal directory was not opened")
-        journal_descriptor = opened_journal
-        opened_segment_root = open_owner_subdirectory_nofollow(
+        custody.callback(os.close, journal_descriptor)
+        segment_root_descriptor = require_owner_subdirectory(
             journal_descriptor,
             "segments",
             label="journal segment root",
         )
-        if opened_segment_root is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required journal segment root was not opened")
-        segment_root_descriptor = opened_segment_root
+        custody.callback(os.close, segment_root_descriptor)
         segment_descriptor = ensure_owner_subdirectory(
             segment_root_descriptor,
             peer_id,
             label=f"segment directory for {peer_id!r}",
         )
+        custody.callback(os.close, segment_descriptor)
         try:
             stat_at(segment_descriptor, record.filename)
         except FileNotFoundError:
@@ -548,10 +537,3 @@ def seal_active_segment_at(
             label=f"segment manifest for {peer_id!r}",
         )
         return read_segment_state_at(state_descriptor, peer_id)
-    finally:
-        if segment_descriptor >= 0:  # pragma: no branch - assigned after both parent opens
-            os.close(segment_descriptor)
-        if segment_root_descriptor >= 0:  # pragma: no branch - required before peer child
-            os.close(segment_root_descriptor)
-        if journal_descriptor >= 0:
-            os.close(journal_descriptor)
