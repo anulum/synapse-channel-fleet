@@ -31,6 +31,7 @@ last error is kept with every URI replaced by ``<uri>``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -94,11 +95,26 @@ class Check:
     detail: str | None = None
     history: int = 0
 
+    @property
+    def alert_key(self) -> str | None:
+        """Return a key that stays the same while this check stays failed or unknown.
+
+        It covers the check, the peer and the state, not times or detail text, so a
+        monitor that polls ``ops`` raises one alert per condition, not one per poll,
+        and a new key when the condition changes. ``ok`` and ``not_applicable``
+        checks have no key.
+        """
+        if self.state not in (FAILED, UNKNOWN):
+            return None
+        identity = "\0".join((self.name, self.peer_id or "", self.state)).encode()
+        return hashlib.sha256(identity).hexdigest()[:16]
+
     def to_dict(self) -> dict[str, object]:
         """Return the JSON form of the check."""
         return {
             "name": self.name,
             "state": self.state,
+            "alert_key": self.alert_key,
             "peer_id": self.peer_id,
             "evidence": self.evidence,
             "evidence_at": self.evidence_at,

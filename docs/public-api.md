@@ -193,8 +193,11 @@ that evidence's time:
 The total is `ok` only when every check is `ok` (or `not_applicable`); any
 `failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A
 failure older than the newest success is counted as history and never decides
-the current state. Exit codes: `0` all ok, `1` a check failed or has no
-evidence, `2` configuration or export error.
+the current state. Every failed or unknown check carries an `alert_key` built
+from the check, the peer and the state only, so a monitor that polls `ops`
+raises one alert per lasting condition and a new one when it changes. Exit
+codes: `0` all ok, `1` a check failed or has no evidence, `2` configuration or
+export error.
 
 `--export FILE --source-id ID` also writes one owner-only document, schema
 `synapse.fleet.ops.v1`, with the time, the source label, the Fleet and Core

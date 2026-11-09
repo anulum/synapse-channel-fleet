@@ -330,3 +330,29 @@ async def test_a_peer_that_comes_back_turns_its_checks_ok_again(
     assert after[("authenticated_peer", "hub-a")]["state"] == OK
     assert after[("replication_fresh", "hub-a")]["state"] == OK
     assert back["state"] == OK
+
+
+def test_a_lasting_condition_keeps_one_alert_key_and_a_new_one_gets_a_new_key(
+    tmp_path: Path,
+) -> None:
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    failing = PeerSyncStatus(
+        "hub-a", 1, last_success_at=900.0, consecutive_failures=1, last_error="x"
+    )
+    _snapshot(tmp_path, failing)
+    first = build_ops_report(config, clock=1000.0).checks[1]
+    _snapshot(
+        tmp_path, PeerSyncStatus("hub-a", 1, consecutive_failures=2, last_error="y"), at=1010.0
+    )
+    second = build_ops_report(config, clock=1010.0).checks[1]
+    assert first.alert_key == second.alert_key is not None
+    assert first.detail != second.detail
+    _snapshot(
+        tmp_path, PeerSyncStatus("hub-a", 1, last_success_at=1019.0, caught_up=True), at=1020.0
+    )
+    healed = build_ops_report(config, clock=1020.0).checks[1]
+    assert (healed.state, healed.alert_key) == (OK, None)
+    _snapshot(tmp_path, at=1030.0)
+    unknown = build_ops_report(config, clock=1030.0).checks[1]
+    assert unknown.alert_key not in (None, first.alert_key)
+    assert unknown.to_dict()["alert_key"] == unknown.alert_key
