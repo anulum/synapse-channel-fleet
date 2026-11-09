@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- After a peer recovered, `synapse-fleet ops` showed no trace of its outage: a
+  successful pull cleared the only error the view counted, so `history` was
+  always zero. The daemon's status now keeps `earlier_failures` for each peer
+  (failures that a later success or a daemon restart ended; never cleared) and
+  `ops` reports that count as the peer's history. A snapshot written before
+  this field existed reads as zero.
 - Configured `health --config` took a status snapshot dated after the clock as
   zero seconds old, so after the clock moved back a healthy old snapshot could
   report green. Such a snapshot now counts as not current (red), with its

@@ -202,9 +202,12 @@ that evidence's time:
 
 The total is `ok` only when every check is `ok` (or `not_applicable`); any
 `failed` check makes it `failed`, otherwise any `unknown` makes it `unknown`. A
-failure older than the newest success is counted as history and never decides
-the current state. Every failed or unknown check carries an `alert_key` built
-from the check, the peer, its `subject` when it has one (a pool) and the state
+peer's earlier failures — runs of failures that a later success or a daemon
+restart ended, kept in the daemon's status as `earlier_failures` — are reported
+as `history` on its `authenticated_peer` check and never decide the current
+state; the current run of failures is not history. Every failed or unknown
+check carries an `alert_key` built from the check, the peer, its `subject` when
+it has one (a pool) and the state
 only, so a monitor that polls `ops` raises one alert per lasting condition, two
 failing pools of one owner stay two alerts, and a new key comes when a
 condition changes. Exit

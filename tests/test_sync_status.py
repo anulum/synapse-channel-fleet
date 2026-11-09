@@ -41,6 +41,7 @@ def _snapshot() -> SyncStatus:
                 peer_id="hub-b",
                 cursor=42,
                 last_success_at=12340.0,
+                earlier_failures=2,
                 next_attempt_at=12345.0,
                 wire_compatibility=WireCompatibility(
                     local_version=2,
@@ -79,6 +80,7 @@ def test_round_trip_preserves_every_field(tmp_path: Path) -> None:
                 "cursor": 42,
                 "last_success_at": 12340.0,
                 "consecutive_failures": 0,
+                "earlier_failures": 2,
                 "last_error": None,
                 "next_attempt_at": 12345.0,
                 "clock_skew_seconds": None,
@@ -100,6 +102,7 @@ def test_round_trip_preserves_every_field(tmp_path: Path) -> None:
                 "cursor": 0,
                 "last_success_at": None,
                 "consecutive_failures": 3,
+                "earlier_failures": 0,
                 "last_error": "ConnectionError: refused",
                 "next_attempt_at": 12400.0,
                 "clock_skew_seconds": None,
@@ -288,7 +291,6 @@ def test_reader_maps_status_metadata_failure_to_integrity_error(
     status = tmp_path / "status.json"
     status.write_text("{}", encoding="utf-8")
     status.chmod(0o600)
-    original_stat = os.stat
 
     def refuse_metadata(
         path: int | str | os.PathLike[str],
@@ -296,10 +298,9 @@ def test_reader_maps_status_metadata_failure_to_integrity_error(
         dir_fd: int | None = None,
         follow_symlinks: bool = True,
     ) -> os.stat_result:
-        """Refuse exactly the status metadata operation and preserve other host reads."""
-        if path == STATUS_FILE_NAME:
-            raise PermissionError("metadata denied")
-        return original_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        """Refuse the status metadata operation, the only stat the reader makes."""
+        assert path == STATUS_FILE_NAME and dir_fd is not None and not follow_symlinks
+        raise PermissionError("metadata denied")
 
     monkeypatch.setattr(os, "stat", refuse_metadata)
     with pytest.raises(JournalIntegrityError, match="unavailable"):

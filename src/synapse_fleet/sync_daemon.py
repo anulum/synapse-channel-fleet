@@ -310,9 +310,16 @@ class SyncDaemon:
                 or not math.isfinite(clock_skew_seconds)
             ):
                 clock_skew_seconds = None
+            # A restart ends the saved run of failures; it stays as earlier failures.
+            earlier = sum(
+                count
+                for count in (row.get("earlier_failures"), row.get("consecutive_failures"))
+                if isinstance(count, int) and not isinstance(count, bool) and count > 0
+            )
             self._states[peer_id] = PeerSyncStatus(
                 peer_id=peer_id,
                 cursor=durable_cursor,
+                earlier_failures=earlier,
                 last_success_at=(
                     current.last_success_at
                     if current.last_success_at is not None
@@ -428,6 +435,7 @@ class SyncDaemon:
             cursor=self._journal.cursor(link.peer_id),
             last_success_at=state.last_success_at,
             consecutive_failures=failures,
+            earlier_failures=state.earlier_failures,
             last_error=reason[:200],
             next_attempt_at=self._clock() + delay,
             clock_skew_seconds=state.clock_skew_seconds,
@@ -474,6 +482,7 @@ class SyncDaemon:
                 cursor=self._journal.cursor(link.peer_id),
                 last_success_at=finished_at,
                 consecutive_failures=0,
+                earlier_failures=state.earlier_failures + state.consecutive_failures,
                 last_error=None,
                 next_attempt_at=finished_at + link.poll_interval,
                 clock_skew_seconds=(

@@ -132,6 +132,11 @@ def _validate_status_document(document: object) -> dict[str, object]:
             )
         if last_error is not None and not isinstance(last_error, str):
             raise JournalIntegrityError(f"sync status peer {peer_id!r} has an invalid last_error")
+        earlier = peer.get("earlier_failures", 0)
+        if isinstance(earlier, bool) or not isinstance(earlier, int) or earlier < 0:
+            raise JournalIntegrityError(
+                f"sync status peer {peer_id!r} has an invalid earlier failure count"
+            )
     return root
 
 
@@ -153,6 +158,11 @@ class PeerSyncStatus:
     consecutive_failures : int
         Failed polls since the last success, counting transport errors and
         no-response drains alike.
+    earlier_failures : int
+        Failed polls before the current run of failures: those a later success
+        ended, and those a daemon restart ended. Never cleared, so an outage
+        stays visible as history after the peer recovers. A snapshot written
+        before this field existed reads as zero.
     last_error : str | None
         Bounded reason of the most recent failure, cleared on success. A
         no-response drain reads ``no peer response within <budget>s
@@ -193,6 +203,7 @@ class PeerSyncStatus:
     cursor: int
     last_success_at: float | None = None
     consecutive_failures: int = 0
+    earlier_failures: int = 0
     last_error: str | None = None
     next_attempt_at: float | None = None
     clock_skew_seconds: float | None = None
@@ -240,6 +251,7 @@ class SyncStatus:
                     "cursor": peer.cursor,
                     "last_success_at": peer.last_success_at,
                     "consecutive_failures": peer.consecutive_failures,
+                    "earlier_failures": peer.earlier_failures,
                     "last_error": peer.last_error,
                     "next_attempt_at": peer.next_attempt_at,
                     "clock_skew_seconds": peer.clock_skew_seconds,

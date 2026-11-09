@@ -101,9 +101,14 @@ def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:
     _snapshot(
         tmp_path,
         PeerSyncStatus("ok", 5, last_success_at=990.0, caught_up=True),
-        PeerSyncStatus("old-error", 5, last_success_at=990.0, last_error="timeout", caught_up=True),
+        PeerSyncStatus("old-error", 5, last_success_at=990.0, earlier_failures=2, caught_up=True),
         PeerSyncStatus(
-            "failing", 5, last_success_at=900.0, consecutive_failures=3, last_error="refused\nnow"
+            "failing",
+            5,
+            last_success_at=900.0,
+            consecutive_failures=3,
+            earlier_failures=1,
+            last_error="refused\nnow",
         ),
         PeerSyncStatus("stale", 5, last_success_at=100.0, caught_up=True),
         PeerSyncStatus("behind", 5, last_success_at=990.0, caught_up=False),
@@ -129,12 +134,14 @@ def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:
         UNKNOWN,
     )
     by_key = {(check.name, check.peer_id): check for check in report.checks}
-    assert by_key[("authenticated_peer", "old-error")].history == 1
+    assert by_key[("authenticated_peer", "old-error")].history == 2
+    assert by_key[("authenticated_peer", "failing")].history == 1  # the current run is not history
+    assert by_key[("authenticated_peer", "ok")].history == 0
     assert by_key[("authenticated_peer", "failing")].detail == "refused now"
     assert report.state == FAILED
     text = render_ops(report)
     assert text.startswith(f"fleet {LOCAL}: failed\n")
-    assert "authenticated_peer old-error [1 earlier failure(s)]" in text
+    assert "authenticated_peer old-error [2 earlier failure(s)]" in text
     assert "replication_fresh behind (the peer has events this hub has not pulled)" in text
 
 

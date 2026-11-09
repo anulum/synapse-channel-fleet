@@ -22,9 +22,11 @@ This module covers the checks the daemon's own status snapshot can prove:
 - ``replication_fresh`` (per configured peer): the peer is caught up and was pulled
   within the window.
 
-A failure older than the newest success is history, reported as a count, never as
-the current state. The diagnostic export is one owner-only JSON document with a
-schema, the time, the source label and versions; it holds states, counts, ids and
+Earlier failures of a peer — those a later success or a daemon restart ended, kept in
+the daemon's status as ``earlier_failures`` — are history, reported as a count on the
+peer's authentication check, never as the current state. The diagnostic export is one
+owner-only JSON document with a schema, the time, the source label and versions; it
+holds states, counts, ids and
 times, never tokens, keys, addresses, payload bodies or transcript text; a peer's
 last error is kept with every URI replaced by ``<uri>``.
 """
@@ -292,6 +294,8 @@ def _peer_checks(
     failing = isinstance(failures, int) and not isinstance(failures, bool) and failures > 0
     recent = success is not None and now - success <= max_age
     error = _detail(row.get("last_error"))
+    earlier = row.get("earlier_failures")
+    history = earlier if isinstance(earlier, int) and not isinstance(earlier, bool) else 0
     if failing:
         auth = Check(
             "authenticated_peer",
@@ -300,6 +304,7 @@ def _peer_checks(
             peer_id,
             success,
             detail=error or f"{failures} consecutive failures",
+            history=history,
         )
     elif success is None:
         auth = Check("authenticated_peer", UNKNOWN, "peer status", peer_id, detail="no pull yet")
@@ -311,16 +316,10 @@ def _peer_checks(
             peer_id,
             success,
             detail=f"no successful pull within {max_age:g} s",
+            history=history,
         )
     else:
-        auth = Check(
-            "authenticated_peer",
-            OK,
-            "peer status",
-            peer_id,
-            success,
-            history=1 if error is not None else 0,
-        )
+        auth = Check("authenticated_peer", OK, "peer status", peer_id, success, history=history)
     caught_up = row.get("caught_up")
     if failing or (success is not None and not recent):
         fresh_state, why = FAILED, "the last pull is not current"
