@@ -172,7 +172,6 @@ def test_health_state_mode_rejects_configured_readiness_options_before_read(
     expected_options: str,
 ) -> None:
     """Reject configured-only health options before touching stored state."""
-
     reads: list[str | Path] = []
     monkeypatch.setattr(cli, "build_fleet_health", reads.append)
 
