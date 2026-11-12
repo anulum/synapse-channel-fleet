@@ -78,7 +78,10 @@ SYNAPSE Fleet — change history
   `safe_input_files.py` load `synapse_channel.core.secure_path` for the
   Windows owner-only check, because Core does not yet offer that proof on the
   federation surface. The test names those calls and refuses any other literal
-  dynamic Core import. Moving the Windows calls onto a Core seam stays open. Core can still reorganise the static imports
+  dynamic Core import. It also records each Core module name a source holds as
+  a string outside an import call: the two modules the compatibility runtime
+  reads Core's wire and store versions from are named, and any other is
+  refused. Moving the Windows calls onto a Core seam stays open. Core can still reorganise the static imports
   without breaking Fleet. Core 0.99.50 also lets a mailbox custodian be a role.
   None of the Core modules Fleet consumes changed; Core keeps hub wire 7 and
   federation store 1, and its dependencies and extras are unchanged.

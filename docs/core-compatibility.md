@@ -174,9 +174,14 @@ on the federation surface, so the test allow-lists those calls and refuses any
 other literal dynamic Core import. Offering the proof on the federation
 surface, then moving the Windows calls, stays open. The compatibility validator also
 reads Core's wire and federation-store versions from the modules that define
-them, because the diagnostic N-1 Core predates the interface. Any new Core
-import therefore requires an explicit contract update on both sides and review
-rather than silently widening the seam.
+them, because the diagnostic N-1 Core predates the interface. It keeps those
+two module names, `synapse_channel.core.protocol` and
+`synapse_channel.core.federation_store`, in a table and imports through it.
+The test therefore also records every Core module name a production source
+holds as a string outside an import call, allow-lists exactly those two, and
+refuses any other. A module name assembled at run time is outside what the
+test can see. Any new Core import therefore requires an explicit contract
+update on both sides and review rather than silently widening the seam.
 
 ## Receiving-journal adoption in Core 0.99.37
 

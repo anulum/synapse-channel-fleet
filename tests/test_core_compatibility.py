@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -18,7 +19,7 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import NamedTuple, cast
 
 import pytest
 
@@ -36,6 +37,20 @@ from synapse_fleet.core_compatibility_runtime import (
 
 ROOT = Path(__file__).parents[1]
 MANIFEST = ROOT / "src/synapse_fleet/core_compatibility.json"
+_CORE_MODULE_NAME = re.compile(r"synapse_channel(\.[A-Za-z_][A-Za-z0-9_]*)*")
+
+
+class CoreImports(NamedTuple):
+    """What the packaged Fleet sources import, or could import, from Core."""
+
+    static: dict[str, tuple[str, ...]]
+    """Statically imported Core module -> the symbols taken from it."""
+
+    dynamic: dict[str, tuple[str, ...]]
+    """Source path -> Core modules it names literally in an import call."""
+
+    named: dict[str, tuple[str, ...]]
+    """Source path -> Core module names it holds as strings outside an import call."""
 
 
 def _payload() -> dict[str, object]:
@@ -63,20 +78,30 @@ def _dynamic_import_target(call: ast.Call) -> str | None:
     return _literal_call_argument(call.args[0])
 
 
-def _core_imports(root: Path) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
-    """Return static Core imports and literal dynamic Core imports under ``root``.
+def _core_imports(root: Path) -> CoreImports:
+    """Return every way the sources under ``root`` name a Core module.
 
     Static imports keep the symbol names the manifest compares. Dynamic imports
     are recorded by source path because a literal ``import_module`` call does
-    not name the symbols it will load.
+    not name the symbols it will load. A Core module name held as a string
+    anywhere else (an import table, for one) is recorded by source path too:
+    such a string can reach an import call through a variable, which the call
+    scan cannot follow.
     """
     found: dict[str, set[str]] = {}
     dynamic: dict[str, set[str]] = {}
+    named: dict[str, set[str]] = {}
     package = root / "src/synapse_fleet"
     for path in sorted(package.glob("*.py")):
         relative = path.relative_to(root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
+        nodes = list(ast.walk(tree))
+        in_import_call = {
+            id(node.args[0])
+            for node in nodes
+            if isinstance(node, ast.Call) and _dynamic_import_target(node) is not None
+        }
+        for node in nodes:
             if isinstance(node, ast.ImportFrom) and node.module:
                 if node.module.startswith("synapse_channel"):
                     found.setdefault(node.module, set()).update(alias.name for alias in node.names)
@@ -86,19 +111,25 @@ def _core_imports(root: Path) -> tuple[dict[str, tuple[str, ...]], dict[str, tup
                         found.setdefault(alias.name, set())
             elif isinstance(node, ast.Call):
                 target = _dynamic_import_target(node)
-                if target is not None and (
-                    target == "synapse_channel" or target.startswith("synapse_channel.")
-                ):
+                if target is not None and _CORE_MODULE_NAME.fullmatch(target):
                     dynamic.setdefault(relative, set()).add(target)
-    static = {module: tuple(sorted(symbols)) for module, symbols in sorted(found.items())}
-    dynamic_imports = {path: tuple(sorted(modules)) for path, modules in sorted(dynamic.items())}
-    return static, dynamic_imports
+            elif (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in in_import_call
+                and _CORE_MODULE_NAME.fullmatch(node.value)
+            ):
+                named.setdefault(relative, set()).add(node.value)
+    return CoreImports(
+        static={module: tuple(sorted(symbols)) for module, symbols in sorted(found.items())},
+        dynamic={path: tuple(sorted(modules)) for path, modules in sorted(dynamic.items())},
+        named={path: tuple(sorted(modules)) for path, modules in sorted(named.items())},
+    )
 
 
 def _production_core_imports() -> dict[str, tuple[str, ...]]:
     """Return the static Core imports of the packaged Fleet sources."""
-    static_imports, _dynamic_imports = _core_imports(ROOT)
-    return static_imports
+    return _core_imports(ROOT).static
 
 
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
@@ -131,28 +162,47 @@ def test_manifest_exactly_covers_production_core_imports() -> None:
 
 
 def test_production_code_imports_core_only_through_the_federation_interface() -> None:
-    """Keep static Core imports on the federation surface and name the one dynamic exception.
+    """Keep static Core imports on the federation surface and name every other Core module.
 
     Three literal dynamic imports stay, each named here. The compatibility
-    runtime loads ``synapse_channel`` to bind provenance, and reads wire
-    versions from the modules that define them; those seam lookups are not
-    literals. ``nt_file_security.py`` and ``safe_input_files.py`` load
-    ``synapse_channel.core.secure_path`` for the Windows SID/DACL proof.
-    Owner: fleet. Reason: Core does not yet offer that proof on
-    ``synapse_channel.federation_api``. Any other literal dynamic Core import
-    fails this comparison.
+    runtime loads ``synapse_channel`` to bind provenance. ``nt_file_security.py``
+    and ``safe_input_files.py`` load ``synapse_channel.core.secure_path`` for the
+    Windows SID/DACL proof. Owner: fleet. Reason: Core does not yet offer that
+    proof on ``synapse_channel.federation_api``.
+
+    Two Core modules are named in the compatibility runtime's table of version
+    seams and imported through it: ``synapse_channel.core.protocol`` (the wire
+    version) and ``synapse_channel.core.federation_store`` (the store version).
+    Owner: fleet. Reason: the validator also inspects the diagnostic N-1 Core,
+    which predates ``synapse_channel.federation_api``, so both versions are read
+    where every supported Core defines them.
+
+    Any other Core module, named in an import call or held as a string, fails
+    this comparison. A module name assembled at run time is outside what the
+    scan can see.
     """
-    static_imports, dynamic_imports = _core_imports(ROOT)
-    assert set(static_imports) == {"synapse_channel.federation_api"}
-    assert dynamic_imports == {
+    imports = _core_imports(ROOT)
+    assert set(imports.static) == {"synapse_channel.federation_api"}
+    assert imports.dynamic == {
         "src/synapse_fleet/core_compatibility_runtime.py": ("synapse_channel",),
         "src/synapse_fleet/nt_file_security.py": ("synapse_channel.core.secure_path",),
         "src/synapse_fleet/safe_input_files.py": ("synapse_channel.core.secure_path",),
     }
+    assert imports.named == {
+        "src/synapse_fleet/core_compatibility_runtime.py": (
+            "synapse_channel.core.federation_store",
+            "synapse_channel.core.protocol",
+        ),
+    }
 
 
-def test_a_new_literal_dynamic_core_import_is_outside_the_allow_list(tmp_path: Path) -> None:
-    """Show that a fresh literal dynamic Core import is not the named Windows entry."""
+def test_a_new_core_module_name_is_outside_the_allow_list(tmp_path: Path) -> None:
+    """Show that a fresh Core module, in an import call or in a table, is recorded.
+
+    A string that only resembles a module name (a file path, a pattern, a
+    distribution name, prose) is not recorded, and the literal of an import
+    call is recorded once, as that call.
+    """
     package = tmp_path / "src" / "synapse_fleet"
     package.mkdir(parents=True)
     (package / "extra.py").write_text(
@@ -174,22 +224,31 @@ def test_a_new_literal_dynamic_core_import_is_outside_the_allow_list(tmp_path: P
                 "os.path.join('synapse_channel')",
                 "print('synapse_channel')",
                 "(loader)('synapse_channel')",
+                "SEAMS = {'WIRE': 'synapse_channel.core.in_a_table'}",
+                "NAMES = ('synapse_channel.core.in_a_tuple', 'synapse_channel/__init__.py')",
+                "OTHER = ['synapse_channel(?:x)', 'synapse-channel', 'see synapse_channel.core']",
+                "import_module(SEAMS['WIRE'])",
                 "",
             )
         ),
         encoding="utf-8",
     )
-    static_imports, dynamic_imports = _core_imports(tmp_path)
+    imports = _core_imports(tmp_path)
     relative = "src/synapse_fleet/extra.py"
-    assert static_imports["synapse_channel.federation_api"] == ()
-    assert "path" not in static_imports
-    assert dynamic_imports[relative] == (
-        "synapse_channel",
-        "synapse_channel.core.other",
-        "synapse_channel.core.secure_path",
-    )
-    assert dynamic_imports != {
-        "src/synapse_fleet/safe_input_files.py": ("synapse_channel.core.secure_path",),
+    assert imports.static == {"synapse_channel.federation_api": ()}
+    assert imports.dynamic == {
+        relative: (
+            "synapse_channel",
+            "synapse_channel.core.other",
+            "synapse_channel.core.secure_path",
+        )
+    }
+    assert imports.named == {
+        relative: (
+            "synapse_channel",
+            "synapse_channel.core.in_a_table",
+            "synapse_channel.core.in_a_tuple",
+        )
     }
 
 
