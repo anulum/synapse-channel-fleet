@@ -68,14 +68,20 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
-- Fleet now requires exactly `synapse-channel==0.99.50` and imports Core only
-  through `synapse_channel.federation_api`, the one import surface Core 0.99.50
-  adds for federation consumers. Every production Core import (109 names) moved
-  there from 37 internal modules; the compatibility manifest lists that one
-  module, and a test refuses any other Core import, so Core can reorganise its
-  internals without breaking Fleet. Core 0.99.50 also lets a mailbox custodian
-  be a role. None of the Core modules Fleet consumes changed; Core keeps hub
-  wire 7 and federation store 1, and its dependencies and extras are unchanged.
+- Fleet now requires exactly `synapse-channel==0.99.50`. Static production
+  imports of Core go through `synapse_channel.federation_api`, the one import
+  surface Core 0.99.50 adds for federation consumers. Those static imports
+  (109 names) moved there from 37 internal modules; the compatibility manifest
+  lists that one module, and a test refuses any other static Core import.
+  Three literal dynamic imports remain. The compatibility runtime loads
+  `synapse_channel` to bind provenance. `nt_file_security.py` and
+  `safe_input_files.py` load `synapse_channel.core.secure_path` for the
+  Windows owner-only check, because Core does not yet offer that proof on the
+  federation surface. The test names those calls and refuses any other literal
+  dynamic Core import. Moving the Windows calls onto a Core seam stays open. Core can still reorganise the static imports
+  without breaking Fleet. Core 0.99.50 also lets a mailbox custodian be a role.
+  None of the Core modules Fleet consumes changed; Core keeps hub wire 7 and
+  federation store 1, and its dependencies and extras are unchanged.
   The compatibility manifest admits every supported capability against 0.99.50;
   both hash locks, the provenance input and the operator documents name the
   new wheel digest.

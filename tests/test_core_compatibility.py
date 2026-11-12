@@ -42,9 +42,39 @@ def _payload() -> dict[str, object]:
     return cast(dict[str, object], json.loads(MANIFEST.read_text(encoding="utf-8")))
 
 
-def _production_core_imports() -> dict[str, tuple[str, ...]]:
+def _literal_call_argument(node: ast.expr) -> str | None:
+    """Return a call argument when it is a string literal."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _dynamic_import_target(call: ast.Call) -> str | None:
+    """Return the literal module passed to ``import_module`` or ``__import__``."""
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        called = func.attr
+    elif isinstance(func, ast.Name):
+        called = func.id
+    else:
+        return None
+    if called not in {"import_module", "__import__"} or not call.args:
+        return None
+    return _literal_call_argument(call.args[0])
+
+
+def _core_imports(root: Path) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    """Return static Core imports and literal dynamic Core imports under ``root``.
+
+    Static imports keep the symbol names the manifest compares. Dynamic imports
+    are recorded by source path because a literal ``import_module`` call does
+    not name the symbols it will load.
+    """
     found: dict[str, set[str]] = {}
-    for path in sorted((ROOT / "src/synapse_fleet").glob("*.py")):
+    dynamic: dict[str, set[str]] = {}
+    package = root / "src/synapse_fleet"
+    for path in sorted(package.glob("*.py")):
+        relative = path.relative_to(root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
@@ -54,7 +84,21 @@ def _production_core_imports() -> dict[str, tuple[str, ...]]:
                 for alias in node.names:
                     if alias.name.startswith("synapse_channel"):
                         found.setdefault(alias.name, set())
-    return {module: tuple(sorted(symbols)) for module, symbols in sorted(found.items())}
+            elif isinstance(node, ast.Call):
+                target = _dynamic_import_target(node)
+                if target is not None and (
+                    target == "synapse_channel" or target.startswith("synapse_channel.")
+                ):
+                    dynamic.setdefault(relative, set()).add(target)
+    static = {module: tuple(sorted(symbols)) for module, symbols in sorted(found.items())}
+    dynamic_imports = {path: tuple(sorted(modules)) for path, modules in sorted(dynamic.items())}
+    return static, dynamic_imports
+
+
+def _production_core_imports() -> dict[str, tuple[str, ...]]:
+    """Return the static Core imports of the packaged Fleet sources."""
+    static_imports, _dynamic_imports = _core_imports(ROOT)
+    return static_imports
 
 
 def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
@@ -87,8 +131,66 @@ def test_manifest_exactly_covers_production_core_imports() -> None:
 
 
 def test_production_code_imports_core_only_through_the_federation_interface() -> None:
-    """Keep every production Core import on Core's one promised federation surface."""
-    assert set(_production_core_imports()) == {"synapse_channel.federation_api"}
+    """Keep static Core imports on the federation surface and name the one dynamic exception.
+
+    Three literal dynamic imports stay, each named here. The compatibility
+    runtime loads ``synapse_channel`` to bind provenance, and reads wire
+    versions from the modules that define them; those seam lookups are not
+    literals. ``nt_file_security.py`` and ``safe_input_files.py`` load
+    ``synapse_channel.core.secure_path`` for the Windows SID/DACL proof.
+    Owner: fleet. Reason: Core does not yet offer that proof on
+    ``synapse_channel.federation_api``. Any other literal dynamic Core import
+    fails this comparison.
+    """
+    static_imports, dynamic_imports = _core_imports(ROOT)
+    assert set(static_imports) == {"synapse_channel.federation_api"}
+    assert dynamic_imports == {
+        "src/synapse_fleet/core_compatibility_runtime.py": ("synapse_channel",),
+        "src/synapse_fleet/nt_file_security.py": ("synapse_channel.core.secure_path",),
+        "src/synapse_fleet/safe_input_files.py": ("synapse_channel.core.secure_path",),
+    }
+
+
+def test_a_new_literal_dynamic_core_import_is_outside_the_allow_list(tmp_path: Path) -> None:
+    """Show that a fresh literal dynamic Core import is not the named Windows entry."""
+    package = tmp_path / "src" / "synapse_fleet"
+    package.mkdir(parents=True)
+    (package / "extra.py").write_text(
+        "\n".join(
+            (
+                "import importlib",
+                "import os",
+                "import synapse_channel.federation_api",
+                "from os import path",
+                "from . import local_helper",
+                "import_module('synapse_channel.core.other')",
+                "import_module('synapse_channel')",
+                "import_module('json')",
+                "import_module(module_name)",
+                "import_module(1)",
+                "import_module()",
+                "__import__('synapse_channel.core.secure_path')",
+                "importlib.import_module('synapse_channel.core.secure_path')",
+                "os.path.join('synapse_channel')",
+                "print('synapse_channel')",
+                "(loader)('synapse_channel')",
+                "",
+            )
+        ),
+        encoding="utf-8",
+    )
+    static_imports, dynamic_imports = _core_imports(tmp_path)
+    relative = "src/synapse_fleet/extra.py"
+    assert static_imports["synapse_channel.federation_api"] == ()
+    assert "path" not in static_imports
+    assert dynamic_imports[relative] == (
+        "synapse_channel",
+        "synapse_channel.core.other",
+        "synapse_channel.core.secure_path",
+    )
+    assert dynamic_imports != {
+        "src/synapse_fleet/safe_input_files.py": ("synapse_channel.core.secure_path",),
+    }
 
 
 def test_capability_contract_binds_promotions_to_released_core() -> None:
@@ -584,6 +686,7 @@ def test_runtime_validator_rejects_imported_core_version_drift(
         return import_module(name)
 
     monkeypatch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_shadow)
+    assert isinstance(runtime._core_seam("STORE_VERSION"), int)
 
     with pytest.raises(CoreCompatibilityError, match="imported Core version disagrees"):
         validate_installed_core_compatibility()
@@ -640,6 +743,7 @@ def test_runtime_validators_reject_core_source_shadowing(
 
     monkeypatch.setattr("synapse_fleet.core_compatibility_runtime.import_module", import_shadow)
     monkeypatch.setattr(runtime, "_installed_core_version", lambda _contract: metadata_version)
+    assert isinstance(runtime._core_seam("WIRE_PROTOCOL_VERSION"), int)
 
     with pytest.raises(CoreCompatibilityError, match="does not come from installed distribution"):
         validator()

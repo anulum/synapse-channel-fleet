@@ -162,13 +162,19 @@ Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
   remain Core-owned until Fleet implements and admits their transfer contract.
 
 The consumed-symbol inventory is derived from production imports and checked
-against the packaged manifest. Since Core 0.99.50 every production Core import
-goes through `synapse_channel.federation_api`, Core's one promised import surface
-for federation consumers, and a test refuses any other Core import; Core's own
-guard keeps that surface equal to this inventory, name by name. The one
-exception is the compatibility validator itself: it reads Core's wire and
-federation-store versions from the modules that define them, because the
-diagnostic N-1 Core predates the interface. Any new Core
+against the packaged manifest. Since Core 0.99.50 every static production Core
+import goes through `synapse_channel.federation_api`, Core's one promised import
+surface for federation consumers, and a test refuses any other static Core
+import. Core's own guard keeps that surface equal to this inventory, name by
+name. Three literal dynamic imports remain, owned by Fleet. The compatibility
+runtime calls `import_module("synapse_channel")` to bind provenance. `nt_file_security.py`
+and `safe_input_files.py` call `import_module("synapse_channel.core.secure_path")`
+for the Windows owner-only SID/DACL check. Core does not yet offer that proof
+on the federation surface, so the test allow-lists those calls and refuses any
+other literal dynamic Core import. Offering the proof on the federation
+surface, then moving the Windows calls, stays open. The compatibility validator also
+reads Core's wire and federation-store versions from the modules that define
+them, because the diagnostic N-1 Core predates the interface. Any new Core
 import therefore requires an explicit contract update on both sides and review
 rather than silently widening the seam.
 
