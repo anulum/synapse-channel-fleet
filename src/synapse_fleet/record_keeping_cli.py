@@ -18,9 +18,16 @@ import json
 import sys
 import time
 
-from synapse_fleet.record_keeping import build_export, export_to_json, render_human
-from synapse_fleet.record_keeping_source import DEFAULT_MAX_EVENTS, DEFAULT_MAX_PAYLOAD_BYTES
-from synapse_fleet.record_retention import assess_retention, render_retention, retention_to_json
+from synapse_channel.federation_api import (
+    DEFAULT_MAX_EVENTS,
+    DEFAULT_MAX_PAYLOAD_BYTES,
+    assess_retention,
+    build_export,
+    export_to_json,
+    render_human,
+    render_retention,
+    retention_to_json,
+)
 
 _REFUSAL = "Record observation refused; check the journal, keys, clock and export budgets."
 

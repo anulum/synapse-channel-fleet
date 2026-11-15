@@ -25,8 +25,10 @@ from pathlib import Path
 
 from synapse_channel.federation_api import (
     RowMacKey,
+    iter_record_source,
     load_or_create_row_mac_key,
     row_mac_key_path,
+    utc_event_time,
 )
 
 from synapse_fleet.authority_profile import decide_authority
@@ -39,8 +41,6 @@ from synapse_fleet.operation_evidence import CLAIM_KIND, OPERATION_KINDS, Operat
 from synapse_fleet.operation_evidence import collect as collect_operation
 from synapse_fleet.operation_evidence import decide as decide_operations
 from synapse_fleet.peer_journal import PeerJournal
-from synapse_fleet.record_keeping import utc_event_time
-from synapse_fleet.record_keeping_source import iter_record_source
 from synapse_fleet.recovery_adapter import (
     assess_deployment,
     assess_migration,

@@ -18,9 +18,7 @@ from synapse_channel.core.at_rest import KEY_BYTES
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key, row_mac_key_path
 from synapse_channel.core.persistence import EventStore
 from synapse_channel.core.persistence_sqlcipher import SqlCipherUnavailableError
-
-from synapse_fleet.record_keeping import build_export
-from synapse_fleet.record_keeping_source import iter_record_source
+from synapse_channel.federation_api import build_export, iter_record_source
 
 
 def _journal(path: Path) -> None:
@@ -224,7 +222,7 @@ def test_key_file_selects_the_encrypted_driver(
     driver so the shipped key-application call still runs, then reads the row.
     """
     monkeypatch.setattr(
-        "synapse_fleet.record_keeping_source.import_sqlcipher_module",
+        "synapse_channel.core.record_keeping_source.import_sqlcipher_module",
         lambda: sqlite3,
     )
     path = tmp_path / "driver.db"

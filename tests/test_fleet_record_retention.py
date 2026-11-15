@@ -14,9 +14,12 @@ from pathlib import Path
 
 import pytest
 from synapse_channel.core.persistence import EventStore
-
-from synapse_fleet.record_keeping import build_export
-from synapse_fleet.record_retention import assess_retention, render_retention, retention_to_json
+from synapse_channel.federation_api import (
+    assess_retention,
+    build_export,
+    render_retention,
+    retention_to_json,
+)
 
 
 @pytest.mark.parametrize(

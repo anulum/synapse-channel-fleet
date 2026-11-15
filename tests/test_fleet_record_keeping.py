@@ -15,14 +15,13 @@ import pytest
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key, row_mac_key_path
 from synapse_channel.core.merkle import EMPTY_ROOT, build_root
 from synapse_channel.core.persistence import EventStore
-
-from synapse_fleet.record_keeping import (
+from synapse_channel.federation_api import (
     build_export,
     export_to_json,
+    iter_record_source,
     render_human,
     utc_event_time,
 )
-from synapse_fleet.record_keeping_source import iter_record_source
 
 
 def test_export_matches_journal_reader_and_hides_payload(tmp_path: Path) -> None:
@@ -124,10 +123,10 @@ def test_utc_event_time_rejects_unrepresentable_values(timestamp: float) -> None
     ],
 )
 def test_fleet_categorises_every_kind_exactly_as_core_does(kind: str, purpose: str) -> None:
-    """Fleet takes Core's categories, so kinds Core added since are not left as general."""
+    """Fleet exports with Core's own record keeping, so it categorises as Core does."""
     from synapse_channel.core import record_keeping as core_record_keeping
 
-    from synapse_fleet import record_keeping as fleet_record_keeping
+    from synapse_fleet import record_keeping_cli
 
-    assert fleet_record_keeping.purpose_for_kind(kind) == purpose
+    assert record_keeping_cli.build_export is core_record_keeping.build_export
     assert core_record_keeping.purpose_for_kind(kind) == purpose

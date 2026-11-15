@@ -68,6 +68,26 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet now requires exactly `synapse-channel==0.99.52`; 0.99.51 was not
+  admitted. `synapse-fleet journal export` and `journal retention` call Core's
+  own record keeping through `synapse_channel.federation_api`, which offers it
+  from 0.99.52 (`build_export`, `iter_record_source`, `assess_retention` and
+  their renderers). Fleet's three copies of those modules are removed:
+  `record_keeping.py`, `record_keeping_source.py` and `record_retention.py`.
+  They differed from Core's only in their imports, so the schema, budgets,
+  notices and output are unchanged.
+  The surface no longer offers the eight lower-level names only those copies
+  needed, nor `WIRE_PROTOCOL_VERSION`, which the compatibility check already
+  read from `synapse_channel.core.protocol`. The manifest's inventory is the
+  surface's 110 names.
+  Core keeps hub wire 7 and federation store 1, and its dependencies are
+  unchanged. Its new requests and journal kinds need no Fleet change: Fleet
+  sends none of those requests and keeps the new kinds as ordinary events.
+  A Core hub can now read its outbound peer tokens from files it re-reads at
+  every attempt; the partition drill names `--multihub-watch-token-file`.
+  The compatibility manifest admits every supported capability against
+  0.99.52. Both hash locks, the provenance input and the operator documents
+  name the new wheel digest.
 - Fleet now requires exactly `synapse-channel==0.99.50`. Static production
   imports of Core go through `synapse_channel.federation_api`, the one import
   surface Core 0.99.50 adds for federation consumers. Those static imports
