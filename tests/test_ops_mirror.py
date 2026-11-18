@@ -41,17 +41,28 @@ def _declared(seq: int, ts: float, task: str, operation: str) -> HubEvent:
         ts,
         task_id=task,
         operation_id=operation,
+        sender="PROJ/worker",
         snapshot_epoch=1,
     )
 
 
-def _verified(seq: int, ts: float, task: str, operation: str, effect: str, result: str) -> HubEvent:
+def _verified(
+    seq: int,
+    ts: float,
+    task: str,
+    operation: str,
+    effect: str,
+    result: str,
+    *,
+    sender: str = "OTHER/checker",
+) -> HubEvent:
     return _row(
         seq,
         EventKind.OPERATION_VERIFIED,
         ts,
         task_id=task,
         operation_id=operation,
+        sender=sender,
         effect=effect,
         result=result,
     )
@@ -121,6 +132,18 @@ def test_task_outcomes_need_inquiry_only_when_unknown_and_recent() -> None:
     assert (known.state, known.history, known.evidence_at) == (OK, 1, NOW - 260)
     pending = _check([*events, _declared(8, NOW - 5, "t-new", "op-4")], "task_outcome")
     assert (pending.state, pending.detail) == (
+        FAILED,
+        "1 task(s) with an unknown outcome need inquiry",
+    )
+    self_verified = _check(
+        [
+            *events,
+            _declared(8, NOW - 8, "t-self", "op-5"),
+            _verified(9, NOW - 5, "t-self", "op-5", "observed", "verified", sender="PROJ/worker"),
+        ],
+        "task_outcome",
+    )
+    assert (self_verified.state, self_verified.detail) == (
         FAILED,
         "1 task(s) with an unknown outcome need inquiry",
     )
@@ -249,7 +272,12 @@ def test_ops_through_a_real_mirror_keeps_unresolved_evidence_unknown_and_order_c
             5,
             now - 40,
             EventKind.OPERATION_DECLARED,
-            {"task_id": "t-f", "operation_id": "op-f", "snapshot_epoch": 1},
+            {
+                "task_id": "t-f",
+                "operation_id": "op-f",
+                "sender": "PROJ/worker",
+                "snapshot_epoch": 1,
+            },
         ),
         StoredEvent(
             6,
@@ -258,6 +286,7 @@ def test_ops_through_a_real_mirror_keeps_unresolved_evidence_unknown_and_order_c
             {
                 "task_id": "t-f",
                 "operation_id": "op-f",
+                "sender": "OTHER/checker",
                 "effect": "absent",
                 "result": "not_verified",
             },

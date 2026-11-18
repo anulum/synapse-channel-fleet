@@ -14,6 +14,19 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- `synapse-fleet incident timeline` and `synapse-fleet ops` treated any
+  `operation_verified` row as independent evidence, including a verification
+  sent by the operation's own declarer, and did not read
+  `operation_attempt_answered` or `operation_sealed` rows. A declarer's own
+  verification could therefore report `ALREADY_HAPPENED` or `SAFE_TO_RETRY`,
+  and an early `absent` observation taken while an opened attempt was still in
+  flight or ended without a later observation could report `SAFE_TO_RETRY`.
+  Only verifications from an identity other than the operation's declarer now
+  count (declarations or verifications missing a sender stay
+  `UNKNOWN_INQUIRE`), `ALREADY_HAPPENED` continues to hold on an independent
+  `observed` and `verified` reading, and `SAFE_TO_RETRY` additionally requires
+  every opened attempt on the task to be either `sealed` or reconciled by an
+  independent observation recorded after the attempt ended.
 - After a peer recovered, `synapse-fleet ops` showed no trace of its outage: a
   successful pull cleared the only error the view counted, so `history` was
   always zero. The daemon's status now keeps `earlier_failures` for each peer

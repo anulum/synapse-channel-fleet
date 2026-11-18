@@ -42,27 +42,36 @@ without its key.
 
 ## Operation records from a Core hub
 
-A Core hub that serves `operation_record` journals, per claimed task, the
-operations declared on it (`operation_declared`), their outcomes
-(`operation_outcome`) and their verifications (`operation_verified`). When a
-task has such rows, its verdict follows them:
+A Core hub that serves `operation_record` and `operation_attempt` journals, per
+claimed task, the operations declared on it (`operation_declared`), the answers
+to requests to open attempts (`operation_attempt_answered`), their outcomes
+(`operation_outcome`), their seals (`operation_sealed`) and their verifications
+(`operation_verified`). Only a verification sent by an identity other than the
+operation's declarer counts; a verification sent by the declarer is ignored, as
+in Core's ledger (excluding a separate executor awaits attempt-bound observer
+records in Core). When a task has operation rows, its verdict follows them:
 
-- any verification with effect `observed` and result `verified` is
+- any independent verification with effect `observed` and result `verified` is
   `ALREADY_HAPPENED`, with the evidence `verified by <verifier>: <observation>`.
-  A partial effect on another operation of the task, a later claim epoch or a
-  zero budget does not undo it;
-- `observed`+`verified` and `absent` on the same operation disagree:
-  `UNKNOWN_INQUIRE`;
+  A partial effect on another operation of the task, an unreconciled attempt, a
+  later claim epoch or a zero budget does not undo it;
+- independent `observed`+`verified` and independent `absent` on the same
+  operation disagree: `UNKNOWN_INQUIRE`;
 - an effect that is present but not the requested result, an effect that could
-  not be observed, a declaration without a verification, a record without a
-  declaration, or a malformed operation row is `UNKNOWN_INQUIRE`;
-- when every declared operation was verified `absent`, the task can be
-  `SAFE_TO_RETRY` only if no later claim epoch passed the declaration's
-  `snapshot_epoch`, the declared budget is not zero (an omitted budget is not
-  zero), and the peer cursor equals its tail. A cursor behind its tail is
-  `STALE_NODE`.
+  not be observed, a declaration without an independent verification, a record
+  without a declaration, or a malformed operation row (including a missing
+  sender on a declaration or verification) is `UNKNOWN_INQUIRE`;
+- when every declared operation was independently verified `absent`, the task
+  can be `SAFE_TO_RETRY` only if every opened attempt (`approved_fresh`) on the
+  task is either `sealed` (`operation_sealed`) or reconciled by an independent
+  observation recorded after the attempt ended, no later claim epoch passed the
+  declaration's `snapshot_epoch`, the declared budget is not zero (an omitted
+  budget is not zero), and the peer cursor equals its tail. A cursor behind its
+  tail is `STALE_NODE`.
 
-Outcome rows are listed but decide nothing: an exit is not an effect. A Core
+Outcome rows end an open attempt of the reporting executor on a terminal state
+so a later independent observation can reconcile it, and otherwise decide
+nothing: an exit is not an effect. A Core
 hub's rows do not name their hub, so name it with `--peer-id` (the hub's peer
 id in `--state-dir`) to have its freshness read. `--second-journal`
 confirmation still needs tails in both journals, which a Core hub does not
