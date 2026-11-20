@@ -81,7 +81,24 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
-- Fleet now requires exactly `synapse-channel==0.99.52`; 0.99.51 was not
+- Fleet now requires exactly `synapse-channel==0.99.59` (including the `otel`
+  extra); 0.99.53 to 0.99.58 are admitted on the way to 0.99.59.
+  `synapse_channel.federation_api` keeps its 110 names, hub wire 7, federation
+  store 1 and Core's dependencies unchanged. `synapse-fleet incident timeline`
+  and `synapse-fleet ops` now read Core 0.99.55–0.99.57's scope stops
+  (`operation_stopped`), resumes (`operation_resumed`) and listed stop
+  read-backs (`operation_stop_readback`): a listed `sealed` read-back whose
+  `synapse.attempt-marker.v1` Git blob recomputes against the declared intent
+  digest seals the attempt, a recomputed `applied` read-back disagrees with an
+  `absent` verification (`UNKNOWN_INQUIRE`), and any standing stop on a scope
+  containing a task's declared operation holds `incident timeline` at
+  `UNKNOWN_INQUIRE` until the scope is resumed. `synapse-fleet ops` counts
+  participant-sent operation, stop and level rows as participant activity while
+  excluding hub-emitted stop-state and watcher-trigger rows. The compatibility
+  manifest admits every supported capability against 0.99.59, and both hash
+  locks, the provenance input and the operator documents name the 0.99.59 wheel
+  digest.
+- Fleet admitted `synapse-channel==0.99.52`; 0.99.51 was not
   admitted. `synapse-fleet journal export` and `journal retention` call Core's
   own record keeping through `synapse_channel.federation_api`, which offers it
   from 0.99.52 (`build_export`, `iter_record_source`, `assess_retention` and

@@ -399,7 +399,17 @@ def run_lock(
 def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
     """Record one real producer completion and dependent consumer claim."""
     commands = (
-        run_synapse(hub_a, "agent-a", "task", "declare", "producer", "--title", "producer"),
+        run_synapse(
+            hub_a,
+            "agent-a",
+            "task",
+            "declare",
+            "producer",
+            "--project",
+            "fleet-otel",
+            "--title",
+            "producer",
+        ),
         run_lock(hub_a, "agent-a", "producer", "src/a.py"),
         run_synapse(
             hub_a,
@@ -416,6 +426,8 @@ def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
             "task",
             "declare",
             "consumer",
+            "--project",
+            "fleet-otel",
             "--title",
             "consumer",
             "--depends-on",

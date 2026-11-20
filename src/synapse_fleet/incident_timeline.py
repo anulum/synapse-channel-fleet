@@ -37,7 +37,13 @@ from synapse_fleet.incident_verdicts import SAFE_TO_RETRY as SAFE_TO_RETRY
 from synapse_fleet.incident_verdicts import STALE_NODE as STALE_NODE
 from synapse_fleet.incident_verdicts import UNKNOWN_INQUIRE as UNKNOWN_INQUIRE
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.operation_evidence import CLAIM_KIND, OPERATION_KINDS, OperationFacts, PeerView
+from synapse_fleet.operation_evidence import (
+    CLAIM_KIND,
+    OPERATION_KINDS,
+    SCOPE_STOP_KINDS,
+    OperationFacts,
+    PeerView,
+)
 from synapse_fleet.operation_evidence import collect as collect_operation
 from synapse_fleet.operation_evidence import decide as decide_operations
 from synapse_fleet.peer_journal import PeerJournal
@@ -318,6 +324,9 @@ def _facts_for(
     try:
         for item in source:
             event = item.event
+            if event.kind in SCOPE_STOP_KINDS:
+                collect_operation(event.kind, event.seq, event.payload, facts.operations)
+                continue
             if event.seq not in wanted:
                 continue
             payload = event.payload

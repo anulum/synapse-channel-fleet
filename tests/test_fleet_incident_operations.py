@@ -21,7 +21,9 @@ from synapse_channel.core.acl import (
     CLAIM,
     MESSAGE,
     OPERATION_EVIDENCE,
+    OPERATION_RESUME,
     OPERATION_SEAL,
+    OPERATION_STOP,
     AclPolicy,
     AclRule,
 )
@@ -56,7 +58,13 @@ from journal_test_support import cursor_path, event
 from synapse_fleet.cli import main
 from synapse_fleet.operation_evidence import (
     APPROVED_FRESH,
+    CLOSING_READBACKS,
     OBSERVED_EFFECTS,
+    READBACK_APPLIED,
+    READBACK_SEALED,
+    READBACK_UNREAD,
+    READBACK_UNSEALABLE,
+    SCOPE_STOP_KINDS,
     TERMINAL_OUTCOME_STATES,
     OperationFacts,
     PeerView,
@@ -588,12 +596,11 @@ async def test_a_declarers_self_verification_in_a_real_core_journal_counts_for_n
 
 async def _read_reply(sock: Any, message_type: str) -> dict[str, Any]:
     """Read frames on ``sock`` until one carries ``message_type``."""
-    for _ in range(200):
+    while True:
         raw = await asyncio.wait_for(sock.recv(), timeout=5.0)
         msg = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         if isinstance(msg, dict) and msg.get("type") == message_type:
             return msg
-    raise TimeoutError(f"message type {message_type!r} did not arrive")
 
 
 async def _post_note(sock: Any, sender: str, task_id: str, kind: str, text: str) -> None:
@@ -606,7 +613,7 @@ async def _post_note(sock: Any, sender: str, task_id: str, kind: str, text: str)
         kind=kind,
         text=text,
     )
-    for _ in range(200):
+    while True:
         raw = await asyncio.wait_for(sock.recv(), timeout=5.0)
         msg = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         note = msg.get("note") if isinstance(msg, dict) else None
@@ -617,7 +624,6 @@ async def _post_note(sock: Any, sender: str, task_id: str, kind: str, text: str)
             and note.get("text") == text
         ):
             return
-    raise TimeoutError(f"ledger note {(task_id, kind)!r} did not arrive")
 
 
 async def _open_governed_attempt(
@@ -628,11 +634,12 @@ async def _open_governed_attempt(
     task_id: str,
     op_id: str,
     key: str,
+    effect: str = "file",
 ) -> tuple[str, str]:
     """Claim, declare with intent, review, approve and open one attempt on a real hub."""
-    intent_doc = {
+    intent_doc: dict[str, object] = {
         "schema": INTENT_SCHEMA,
-        "pre_state": "absent",
+        "pre_state": "b" * 40 if effect == "git_publication" else "absent",
         "recovery_class": "reversible",
         "deadline": int(time.time()) + 600,
         "budget": "not_applicable",
@@ -642,6 +649,13 @@ async def _open_governed_attempt(
         "rule_generation": "prose-rules:2026-11-12T06:16:35Z",
         "required_assurance": "cooperative",
     }
+    if effect == "git_publication":
+        intent_doc["changed_files"] = [{"path": "README.md", "mode": "100644"}]
+    target = (
+        {"repository": "repo", "branch": "main", "revision": "a" * 40}
+        if effect == "git_publication"
+        else {"path": "out/result.txt", "sha256": "c" * 64}
+    )
     await send(worker, sender="P/worker", type="claim", task_id=task_id, description="test")
     granted = await _read_reply(worker, MessageType.CLAIM_GRANTED)
     epoch = int(granted["epoch"])
@@ -653,8 +667,8 @@ async def _open_governed_attempt(
         task_id=task_id,
         operation_id=op_id,
         epoch=epoch,
-        effect="file",
-        effect_target={"path": "out/result.txt", "sha256": "c" * 64},
+        effect=effect,
+        effect_target=target,
         intent=intent_doc,
     )
     dec = await _read_reply(worker, MessageType.OPERATION_RECORD_RESULT)
@@ -921,3 +935,611 @@ async def test_an_open_or_unreconciled_attempt_in_a_real_core_journal_blocks_saf
     assert v4["verdict"] == "SAFE_TO_RETRY"
     v5 = _core_hub_verdict(journal, "T5", capsys, state=peer)
     assert v5["verdict"] == "ALREADY_HAPPENED"
+
+
+async def test_scope_stops_resumes_and_stop_readbacks_in_a_real_core_journal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Seal ended attempts via stop_readback, hold retry under standing stops and lift on resume."""
+    journal = tmp_path / "core_stops.db"
+    store = EventStore(journal)
+    key = load_or_create_row_mac_key(
+        row_mac_key_path(journal), current_max_seq=0, log_has_macs=False
+    )
+    assert store.enable_row_mac(key) == ()
+    policy = AclPolicy(
+        [
+            AclRule(CLAIM, "claim", "*", "", "anyone may claim"),
+            AclRule(MESSAGE, "agent", "*", "", "anyone may message"),
+            AclRule(OPERATION_EVIDENCE, "claim", "S*", "P", "executor reports outcomes"),
+            AclRule(OPERATION_EVIDENCE, "claim", "S*", "Q", "checker observes"),
+            AclRule(OPERATION_SEAL, "claim", "S*", "R", "recovery records stop readbacks"),
+            AclRule(OPERATION_STOP, "stop-scope", "*", "R", "recovery stops scopes"),
+            AclRule(OPERATION_RESUME, "stop-scope", "*", "S", "operator resumes scopes"),
+        ]
+    )
+    hub = SynapseHub(
+        hub_id="syn-stops",
+        journal=store,
+        acl_policy=policy,
+        verdict_gate_enabled=True,
+    )
+    try:
+        async with running_hub(hub) as uri:
+            worker = await connect_client(uri, "P/worker")
+            reviewer = await connect_client(uri, "P/reviewer")
+            approver = await connect_client(uri, "P/approver")
+            checker = await connect_client(uri, "Q/checker")
+            recovery = await connect_client(uri, "R/recovery")
+            operator = await connect_client(uri, "S/operator")
+            try:
+                # S1: absent while open, then ended, then stopped -> stop_readback seals it!
+                d1, a1 = await _open_governed_attempt(
+                    worker,
+                    reviewer,
+                    approver,
+                    task_id="S1",
+                    op_id="op-rb-seal",
+                    key="ks1",
+                    effect="git_publication",
+                )
+                await send(
+                    checker,
+                    sender="Q/checker",
+                    type=MessageType.OPERATION_RECORD,
+                    record="verification",
+                    task_id="S1",
+                    operation_id="op-rb-seal",
+                    verification=ResultVerification(
+                        "op-rb-seal",
+                        "git_publication",
+                        "confirmed_done",
+                        "absent",
+                        "not_checked",
+                        "pre",
+                    ).to_json(),
+                )
+                assert (await _read_reply(checker, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+                await send(
+                    worker,
+                    sender="P/worker",
+                    type=MessageType.OPERATION_RECORD,
+                    record="outcome",
+                    task_id="S1",
+                    operation_id="op-rb-seal",
+                    report=ExecutionOutcome(
+                        "op-rb-seal", "worker_process", OutcomeState.CONFIRMED_FAILED, "crashed"
+                    ).to_json(),
+                )
+                assert (await _read_reply(worker, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+
+                # S2: attempt ends, stopped, stop_readback reads applied marker + absent check
+                d2, a2 = await _open_governed_attempt(
+                    worker,
+                    reviewer,
+                    approver,
+                    task_id="S2",
+                    op_id="op-rb-applied",
+                    key="ks2",
+                    effect="git_publication",
+                )
+                await send(
+                    worker,
+                    sender="P/worker",
+                    type=MessageType.OPERATION_RECORD,
+                    record="outcome",
+                    task_id="S2",
+                    operation_id="op-rb-applied",
+                    report=ExecutionOutcome(
+                        "op-rb-applied", "worker_process", OutcomeState.CONFIRMED_FAILED, "timeout"
+                    ).to_json(),
+                )
+                assert (await _read_reply(worker, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+
+                # Stop project:P, listing both S1 and S2's ended-but-unreconciled attempts
+                await send(
+                    recovery,
+                    sender="R/recovery",
+                    type=MessageType.OPERATION_STOP,
+                    scope="project:P",
+                    reason="halt project P",
+                    idem_key="stop-p-1",
+                )
+                stopped = await _read_reply(recovery, MessageType.OPERATION_STOP_RESULT)
+                assert stopped["answer"] == "stop_recorded"
+                stop_seq = int(stopped["seq"])
+
+                # Record sealed stop_readback for S1 (no operation_sealed row!)
+                m1 = AttemptMarker("op-rb-seal", a1, d1)
+                await send(
+                    recovery,
+                    sender="R/recovery",
+                    type=MessageType.OPERATION_RECORD,
+                    record="stop_readback",
+                    task_id="S1",
+                    operation_id="op-rb-seal",
+                    readback={
+                        "stop_seq": stop_seq,
+                        "attempt_id": a1,
+                        "result": READBACK_SEALED,
+                        "marker_ref": m1.ref,
+                        "object_format": "sha1",
+                        "marker_object": m1.objects("sha1").sealed,
+                    },
+                )
+                assert (await _read_reply(recovery, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+
+                # Record applied stop_readback for S2, then an absent check -> disagreement!
+                m2 = AttemptMarker("op-rb-applied", a2, d2)
+                await send(
+                    recovery,
+                    sender="R/recovery",
+                    type=MessageType.OPERATION_RECORD,
+                    record="stop_readback",
+                    task_id="S2",
+                    operation_id="op-rb-applied",
+                    readback={
+                        "stop_seq": stop_seq,
+                        "attempt_id": a2,
+                        "result": READBACK_APPLIED,
+                        "marker_ref": m2.ref,
+                        "object_format": "sha1",
+                        "marker_object": m2.objects("sha1").applied,
+                    },
+                )
+                assert (await _read_reply(recovery, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+                await send(
+                    checker,
+                    sender="Q/checker",
+                    type=MessageType.OPERATION_RECORD,
+                    record="verification",
+                    task_id="S2",
+                    operation_id="op-rb-applied",
+                    verification=ResultVerification(
+                        "op-rb-applied",
+                        "git_publication",
+                        "confirmed_done",
+                        "absent",
+                        "not_verified",
+                        "branch moved",
+                    ).to_json(),
+                )
+                assert (await _read_reply(checker, MessageType.OPERATION_RECORD_RESULT))[
+                    "status"
+                ] == "accepted"
+
+                peer = _fresh_peer(tmp_path / "peer-before-resume")
+                # While project:P is stopped, S1's attempt is sealed via stop_readback,
+                # yet retry stays blocked by the standing stop!
+                s1_stopped = _core_hub_verdict(journal, "S1", capsys, state=peer)
+                assert s1_stopped == {
+                    "task_id": "S1",
+                    "verdict": "UNKNOWN_INQUIRE",
+                    "evidence_seq": stop_seq,
+                    "evidence": "scope project:P is stopped",
+                }
+                s2_disagree = _core_hub_verdict(journal, "S2", capsys, state=peer)
+                assert s2_disagree["verdict"] == "UNKNOWN_INQUIRE"
+                assert "disagree" in str(s2_disagree["evidence"])
+
+                # Now S/operator resumes project:P -> S1 becomes SAFE_TO_RETRY, S2 stays UNKNOWN
+                await send(
+                    operator,
+                    sender="S/operator",
+                    type=MessageType.OPERATION_RESUME,
+                    scope="project:P",
+                    reason="cleared after marker readback",
+                    case="another_person",
+                    idem_key="resume-p-1",
+                )
+                resumed = await _read_reply(operator, MessageType.OPERATION_STOP_RESULT)
+                assert resumed["answer"] == "resumed"
+            finally:
+                for sock in (worker, reviewer, approver, checker, recovery, operator):
+                    await sock.close()
+
+        core_ledger = AttemptLedger(store)
+        by_task: dict[str, OperationFacts] = {"S1": OperationFacts(), "S2": OperationFacts()}
+        for stored in store.iter_events():
+            if stored.kind in SCOPE_STOP_KINDS:
+                for tf in by_task.values():
+                    collect(stored.kind, stored.seq, stored.payload, tf)
+                continue
+            tid = stored.payload.get("task_id")
+            if isinstance(tid, str) and tid in by_task:
+                collect(stored.kind, stored.seq, stored.payload, by_task[tid])
+        for tid, oid in (("S1", "op-rb-seal"), ("S2", "op-rb-applied")):
+            core_attempts = core_ledger.operations[oid].attempts
+            fleet_attempts = attempt_states(by_task[tid], oid)
+            assert [
+                (a.attempt_id, a.executor, a.ended, a.sealed, a.reconciled) for a in fleet_attempts
+            ] == [
+                (a.attempt_id, a.executor, a.ended, a.sealed, a.reconciled) for a in core_attempts
+            ]
+    finally:
+        store.close()
+
+    peer_after = _fresh_peer(tmp_path / "peer-after-resume")
+    s1_resumed = _core_hub_verdict(journal, "S1", capsys, state=peer_after)
+    assert s1_resumed["verdict"] == "SAFE_TO_RETRY"
+    s2_after = _core_hub_verdict(journal, "S2", capsys, state=peer_after)
+    assert s2_after["verdict"] == "UNKNOWN_INQUIRE"
+    assert "disagree" in str(s2_after["evidence"])
+
+
+def test_stop_scopes_readback_transitions_and_malformed_stop_rows() -> None:
+    """Cover scope hierarchy, unread-to-closing transitions, sha256 markers and malformed rows."""
+    from synapse_channel.core.operation_stop_readbacks import CLOSING_RESULTS as CORE_CLOSING
+
+    assert CLOSING_READBACKS == CORE_CLOSING
+    attempt_id = "ab" * 16
+    other_attempt = "cd" * 16
+    digest = "ef" * 32
+    marker_256 = AttemptMarker("op-git", attempt_id, digest)
+    peer = PeerView(cursors=((10, 10),))
+
+    # unread superseded by sha256 sealed read-back; a second attempt in the same operation
+    # stays untouched by the first's read-back; closed read-back is not overwritten by unread.
+    base_rows: list[Row] = [
+        _claim("T", 1),
+        _declared("T", "op-git", 1, effect="git_publication", intent_sha256=digest),
+        (
+            "operation_attempt_answered",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "sender": "P/worker",
+                "answer": "approved_fresh",
+                "attempt_id": attempt_id,
+            },
+        ),
+        (
+            "operation_attempt_answered",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "sender": "P/other",
+                "answer": "approved_fresh",
+                "attempt_id": other_attempt,
+            },
+        ),
+        _verified("T", "op-git", "absent", "not_checked", "pre"),
+        _outcome("T", "op-git", state="confirmed_failed"),
+        _outcome("T", "op-git", sender="P/other", state="not_started"),
+        (
+            "operation_stopped",
+            {
+                "scope": "effect:git_publication",
+                "listed": [
+                    {"operation_id": "op-git", "attempt_id": attempt_id},
+                    {"operation_id": "op-git", "attempt_id": other_attempt},
+                ],
+            },
+        ),
+        (
+            "operation_stop_readback",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "stop_seq": 8,
+                "attempt_id": attempt_id,
+                "result": READBACK_UNREAD,
+                "reason": "not_reached",
+            },
+        ),
+        (
+            "operation_stop_readback",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "stop_seq": 8,
+                "attempt_id": attempt_id,
+                "result": READBACK_SEALED,
+                "marker_ref": marker_256.ref,
+                "object_format": "sha256",
+                "marker_object": marker_256.objects("sha256").sealed,
+            },
+        ),
+        (
+            "operation_stop_readback",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "stop_seq": 8,
+                "attempt_id": other_attempt,
+                "result": READBACK_UNSEALABLE,
+            },
+        ),
+    ]
+    facts = OperationFacts()
+    for seq, (kind, payload) in enumerate(base_rows, start=1):
+        collect(kind, seq, payload, facts)
+    # other_attempt had unsealable (not sealed or reconciled), so attempt guard fires first
+    assert decide(facts, peer) == (
+        "UNKNOWN_INQUIRE",
+        4,
+        f"attempt {other_attempt} of op-git is neither sealed nor reconciled",
+    )
+    # Reconcile other_attempt via post-end absent check; effect:git_publication stop now blocks
+    collect(
+        "operation_verified", 12, _verified("T", "op-git", "absent", "not_verified", "ok")[1], facts
+    )
+    assert decide(facts, peer) == ("UNKNOWN_INQUIRE", 8, "scope effect:git_publication is stopped")
+
+    # Resume effect:git_publication, stop installation, then resume installation -> SAFE_TO_RETRY
+    collect("operation_resumed", 13, {"scope": "effect:git_publication"}, facts)
+    collect("operation_stopped", 14, {"scope": "installation"}, facts)
+    assert decide(facts, peer) == ("UNKNOWN_INQUIRE", 14, "scope installation is stopped")
+    collect("operation_resumed", 15, {"scope": "installation"}, facts)
+    verdict = decide(facts, peer)
+    assert verdict is not None and verdict[0] == "SAFE_TO_RETRY"
+
+    # Declaration without optional effect field still checks operation/project/installation scopes
+    no_effect = OperationFacts()
+    collect(
+        "operation_declared",
+        1,
+        {"task_id": "T", "operation_id": "op", "sender": "P/w", "snapshot_epoch": 1},
+        no_effect,
+    )
+    collect(
+        "operation_verified",
+        2,
+        _verified("T", "op", "absent", "not_verified", "gone")[1],
+        no_effect,
+    )
+    collect("operation_stopped", 3, {"scope": "operation:op"}, no_effect)
+    assert decide(no_effect, peer) == ("UNKNOWN_INQUIRE", 3, "scope operation:op is stopped")
+
+    # Applied read-back kept first is not overwritten by a later unread read-back
+    applied_facts = OperationFacts()
+    collect(
+        "operation_declared",
+        1,
+        _declared("T", "op-git", 1, effect="git_publication", intent_sha256=digest)[1],
+        applied_facts,
+    )
+    collect(
+        "operation_attempt_answered",
+        2,
+        {
+            "task_id": "T",
+            "operation_id": "op-git",
+            "sender": "P/worker",
+            "answer": "approved_fresh",
+            "attempt_id": attempt_id,
+        },
+        applied_facts,
+    )
+    collect(
+        "operation_stopped",
+        3,
+        {
+            "scope": "operation:op-git",
+            "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+        },
+        applied_facts,
+    )
+    collect(
+        "operation_stop_readback",
+        4,
+        {
+            "task_id": "T",
+            "operation_id": "op-git",
+            "stop_seq": 3,
+            "attempt_id": attempt_id,
+            "result": READBACK_APPLIED,
+            "marker_ref": marker_256.ref,
+            "object_format": "sha256",
+            "marker_object": marker_256.objects("sha256").applied,
+        },
+        applied_facts,
+    )
+    collect(
+        "operation_stop_readback",
+        5,
+        {
+            "task_id": "T",
+            "operation_id": "op-git",
+            "stop_seq": 3,
+            "attempt_id": attempt_id,
+            "result": READBACK_UNREAD,
+        },
+        applied_facts,
+    )
+    assert applied_facts.stop_readbacks[(3, attempt_id)] == READBACK_APPLIED
+    # An unsealable read-back kept first is not overwritten by a later applied read-back
+    unsealable_first = OperationFacts()
+    collect(
+        "operation_declared",
+        1,
+        _declared("T", "op-git", 1, effect="git_publication", intent_sha256=digest)[1],
+        unsealable_first,
+    )
+    collect(
+        "operation_stopped",
+        2,
+        {
+            "scope": "operation:op-git",
+            "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+        },
+        unsealable_first,
+    )
+    collect(
+        "operation_stop_readback",
+        3,
+        {
+            "task_id": "T",
+            "operation_id": "op-git",
+            "stop_seq": 2,
+            "attempt_id": attempt_id,
+            "result": READBACK_UNSEALABLE,
+        },
+        unsealable_first,
+    )
+    collect(
+        "operation_stop_readback",
+        4,
+        {
+            "task_id": "T",
+            "operation_id": "op-git",
+            "stop_seq": 2,
+            "attempt_id": attempt_id,
+            "result": READBACK_APPLIED,
+            "marker_ref": marker_256.ref,
+            "object_format": "sha256",
+            "marker_object": marker_256.objects("sha256").applied,
+        },
+        unsealable_first,
+    )
+    assert unsealable_first.stop_readbacks[(2, attempt_id)] == READBACK_UNSEALABLE
+    assert unsealable_first.operations["op-git"].applied_readbacks == []
+
+    # Every malformed stop / stop_readback shape fails closed to UNKNOWN_INQUIRE
+    malformed_cases: list[tuple[list[Row], str]] = [
+        (
+            [_declared("T", "op", 1), ("operation_stopped", {"scope": ""})],
+            "names no scope",
+        ),
+        (
+            [
+                _declared("T", "op", 1),
+                ("operation_stopped", {"scope": "installation", "listed": "bad"}),
+            ],
+            "unusable listed field",
+        ),
+        (
+            [
+                _declared("T", "op", 1),
+                ("operation_stopped", {"scope": "installation", "listed": ["bad"]}),
+            ],
+            "malformed listed entry",
+        ),
+        (
+            [
+                _declared("T", "op", 1),
+                (
+                    "operation_stopped",
+                    {"scope": "installation", "listed": [{"operation_id": "op"}]},
+                ),
+            ],
+            "incomplete listed entry",
+        ),
+        (
+            [
+                _declared("T", "op", 1),
+                (
+                    "operation_stop_readback",
+                    {"task_id": "T", "operation_id": "op", "stop_seq": True},
+                ),
+            ],
+            "unusable stop, attempt or result",
+        ),
+        (
+            [
+                _declared("T", "op", 1),
+                (
+                    "operation_stop_readback",
+                    {
+                        "task_id": "T",
+                        "operation_id": "op",
+                        "stop_seq": 1,
+                        "attempt_id": attempt_id,
+                        "result": READBACK_UNREAD,
+                    },
+                ),
+            ],
+            "did not list",
+        ),
+        (
+            [
+                _declared("T", "op-git", 1, intent_sha256=digest),
+                (
+                    "operation_stopped",
+                    {
+                        "scope": "installation",
+                        "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+                    },
+                ),
+                (
+                    "operation_stop_readback",
+                    {
+                        "task_id": "T",
+                        "operation_id": "op-git",
+                        "stop_seq": 2,
+                        "attempt_id": attempt_id,
+                        "result": READBACK_SEALED,
+                    },
+                ),
+            ],
+            "lacks marker fields",
+        ),
+        (
+            [
+                _declared("T", "op-git", 1, intent_sha256=digest),
+                (
+                    "operation_stopped",
+                    {
+                        "scope": "installation",
+                        "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+                    },
+                ),
+                (
+                    "operation_stop_readback",
+                    {
+                        "task_id": "T",
+                        "operation_id": "op-git",
+                        "stop_seq": 2,
+                        "attempt_id": attempt_id,
+                        "result": READBACK_SEALED,
+                        "marker_ref": marker_256.ref,
+                        "object_format": "sha256",
+                        "marker_object": "0" * 64,
+                    },
+                ),
+            ],
+            "does not match",
+        ),
+        (
+            [
+                _declared("T", "op-git", 1),
+                (
+                    "operation_stopped",
+                    {
+                        "scope": "installation",
+                        "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+                    },
+                ),
+                (
+                    "operation_stop_readback",
+                    {
+                        "task_id": "T",
+                        "operation_id": "op-git",
+                        "stop_seq": 2,
+                        "attempt_id": attempt_id,
+                        "result": READBACK_SEALED,
+                        "marker_ref": marker_256.ref,
+                        "object_format": "md5",
+                        "marker_object": "0" * 40,
+                    },
+                ),
+            ],
+            "does not match",
+        ),
+    ]
+    for rows, expected in malformed_cases:
+        f = OperationFacts()
+        for seq, (kind, payload) in enumerate(rows, start=1):
+            collect(kind, seq, payload, f)
+        res = decide(f, peer)
+        assert res is not None and res[0] == "UNKNOWN_INQUIRE" and expected in res[2]

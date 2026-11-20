@@ -10,36 +10,44 @@
 A Core hub journals, per claimed task, the operations declared on it
 (``operation_declared``), the answers to requests to open attempts
 (``operation_attempt_answered``), their outcomes (``operation_outcome``),
-their seals (``operation_sealed``) and their verifications
-(``operation_verified``). This module reads those rows and applies the task
-rule of the recovery console design:
+their seals (``operation_sealed``), their stop read-backs
+(``operation_stop_readback``) and their verifications (``operation_verified``),
+together with scope stops (``operation_stopped``) and resumes
+(``operation_resumed``). This module reads those rows and applies the task rule
+of the recovery console design:
 
 * only a verification from an identity other than the operation's declarer
   counts; a verification sent by the declarer is ignored, matching Core's
   ledger;
 * any independent verification with effect ``observed`` and result ``verified``
   makes the task ``ALREADY_HAPPENED``; a partial effect on another operation,
-  an unreconciled attempt, a later fence or a zero budget does not undo it;
-* independent ``observed`` and ``verified`` together with independent
-  ``absent`` on the same operation is a disagreement, ``UNKNOWN_INQUIRE``;
+  an unreconciled attempt, a standing stop, a later fence or a zero budget does
+  not undo it;
+* independent ``observed`` and ``verified`` (or a recomputed ``applied`` stop
+  read-back marker) together with independent ``absent`` on the same operation
+  is a disagreement, ``UNKNOWN_INQUIRE``;
 * an effect that is present but not the requested result, an effect that could
   not be observed, or a declaration without an independent verification is
   ``UNKNOWN_INQUIRE``;
 * only when every declared operation was independently verified ``absent`` can
-  the task be retried: every opened attempt must be either ``sealed`` or
-  reconciled by an independent observation recorded after the attempt ended,
-  the declaration's ``snapshot_epoch`` must not be below a later claim epoch on
-  the task, the declared budget must not be zero (an omitted budget is not
-  zero), and the peer cursor must equal its tail.
+  the task be retried: every opened attempt must be either ``sealed`` (by
+  ``operation_sealed`` or by a listed ``operation_stop_readback`` whose marker
+  recomputes to ``sealed``) or reconciled by an independent observation
+  recorded after the attempt ended, no scope containing a declared operation of
+  the task may have a standing stop, the declaration's ``snapshot_epoch`` must
+  not be below a later claim epoch on the task, the declared budget must not be
+  zero (an omitted budget is not zero), and the peer cursor must equal its tail.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
 so a later independent observation can reconcile it, and otherwise decide
-nothing: an exit is not an effect. Malformed operation rows make the task
-``UNKNOWN_INQUIRE``.
+nothing: an exit is not an effect. Malformed operation or stop rows make the
+task ``UNKNOWN_INQUIRE``.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -55,6 +63,7 @@ OPERATION_OUTCOME = "operation_outcome"
 OPERATION_VERIFIED = "operation_verified"
 OPERATION_ATTEMPT_ANSWERED = "operation_attempt_answered"
 OPERATION_SEALED = "operation_sealed"
+OPERATION_STOP_READBACK = "operation_stop_readback"
 OPERATION_KINDS = frozenset(
     {
         OPERATION_DECLARED,
@@ -62,14 +71,35 @@ OPERATION_KINDS = frozenset(
         OPERATION_VERIFIED,
         OPERATION_ATTEMPT_ANSWERED,
         OPERATION_SEALED,
+        OPERATION_STOP_READBACK,
     }
 )
+OPERATION_STOPPED = "operation_stopped"
+OPERATION_RESUMED = "operation_resumed"
+SCOPE_STOP_KINDS = frozenset({OPERATION_STOPPED, OPERATION_RESUMED})
 CLAIM_KIND = "claim"
 APPROVED_FRESH = "approved_fresh"
 TERMINAL_OUTCOME_STATES = frozenset({"not_started", "confirmed_done", "confirmed_failed"})
 OBSERVED_EFFECTS = frozenset({"observed", "absent"})
+READBACK_SEALED = "sealed"
+READBACK_APPLIED = "applied"
+READBACK_UNSEALABLE = "unsealable"
+READBACK_UNREAD = "unread"
+CLOSING_READBACKS = frozenset({READBACK_SEALED, READBACK_APPLIED})
+READBACK_RESULTS = frozenset(
+    {READBACK_SEALED, READBACK_APPLIED, READBACK_UNSEALABLE, READBACK_UNREAD}
+)
+MARKER_FORMAT = "synapse.attempt-marker.v1"
+MARKER_NAMESPACE = "refs/synapse/attempts/"
+MARKER_OBJECT_LENGTHS = {"sha1": 40, "sha256": 64}
+SCOPE_INSTALLATION = "installation"
 FRESHNESS_NOT_CHECKED = "peer freshness not checked"
 """Evidence of a task whose effect was verified absent, judged without the peer's freshness."""
+
+_OPERATION_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+_ATTEMPT_ID_RE = re.compile(r"[0-9a-f]{32}")
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+_HEX_RE = re.compile(r"[0-9a-f]+")
 
 
 @dataclass
@@ -87,7 +117,8 @@ class AttemptState:
     ended : bool
         Whether a terminal outcome from its executor or a seal ended it.
     sealed : bool
-        Whether a kept ``operation_sealed`` record ended the open attempt.
+        Whether ``operation_sealed`` or a verified ``sealed`` stop read-back
+        sealed the attempt.
     reconciled : bool
         Whether an independent ``observed`` or ``absent`` verification was
         recorded after the attempt ended.
@@ -109,7 +140,10 @@ class _Operation:
     snapshot_epoch: int | None = None
     budget: int | None = None
     declarer: str | None = None
+    effect: str | None = None
+    intent_sha256: str | None = None
     attempts: list[AttemptState] = field(default_factory=list)
+    applied_readbacks: list[int] = field(default_factory=list)
     verified: list[tuple[int, str, str, str]] = field(default_factory=list)
     partial: list[tuple[int, str]] = field(default_factory=list)
     absent: list[tuple[int, str]] = field(default_factory=list)
@@ -153,6 +187,10 @@ class OperationFacts:
     operations: dict[str, _Operation] = field(default_factory=dict)
     claim_epochs: list[int] = field(default_factory=list)
     malformed: list[tuple[int, str]] = field(default_factory=list)
+    scope_malformed: list[tuple[int, str]] = field(default_factory=list)
+    standing_stops: dict[str, int] = field(default_factory=dict)
+    stop_listed: dict[int, frozenset[tuple[str, str]]] = field(default_factory=dict)
+    stop_readbacks: dict[tuple[int, str], str] = field(default_factory=dict)
 
     @property
     def present(self) -> bool:
@@ -205,8 +243,67 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _scopes_of(operation_id: str, declarer: str, effect: str | None) -> tuple[str, ...]:
+    """Return every scope containing a declared operation, narrowest first."""
+    scopes = [f"operation:{operation_id}"]
+    if effect:
+        scopes.append(f"effect:{effect}")
+    scopes.append(f"project:{declarer.split('/', 1)[0]}")
+    scopes.append(SCOPE_INSTALLATION)
+    return tuple(scopes)
+
+
+def _git_blob_id(
+    kind: str, operation_id: str, attempt_id: str, intent_sha256: str, object_format: str
+) -> str:
+    """Compute the ``synapse.attempt-marker.v1`` Git blob object id."""
+    data = (
+        f"{MARKER_FORMAT}\n"
+        f"kind {kind}\n"
+        f"operation {operation_id}\n"
+        f"attempt {attempt_id}\n"
+        f"intent {intent_sha256}\n"
+    ).encode("ascii")
+    digest = hashlib.new(object_format, usedforsecurity=False)
+    digest.update(b"blob %d\0" % len(data) + data)
+    return digest.hexdigest()
+
+
+def _recompute_marker_kind(
+    *,
+    operation_id: str,
+    attempt_id: str,
+    intent_sha256: str | None,
+    marker_ref: str,
+    object_format: str,
+    marker_object: str,
+) -> str | None:
+    """Recompute ``sealed`` or ``applied`` from a read-back's marker fields, or ``None``."""
+    expected_length = MARKER_OBJECT_LENGTHS.get(object_format)
+    if (
+        intent_sha256 is None
+        or expected_length is None
+        or _OPERATION_ID_RE.fullmatch(operation_id) is None
+        or _ATTEMPT_ID_RE.fullmatch(attempt_id) is None
+        or _DIGEST_RE.fullmatch(intent_sha256) is None
+        or marker_ref != MARKER_NAMESPACE + attempt_id
+        or len(marker_object) != expected_length
+        or _HEX_RE.fullmatch(marker_object) is None
+    ):
+        return None
+    if marker_object == _git_blob_id(
+        READBACK_SEALED, operation_id, attempt_id, intent_sha256, object_format
+    ):
+        return READBACK_SEALED
+    if marker_object == _git_blob_id(
+        READBACK_APPLIED, operation_id, attempt_id, intent_sha256, object_format
+    ):
+        return READBACK_APPLIED
+    return None
+
+
 def collect(kind: str, seq: int, payload: Mapping[str, object], facts: OperationFacts) -> None:
-    """Add one journal row of the task to its operation evidence.
+    """Add one journal row of the task or of an operation scope to ``facts``.
 
     Parameters
     ----------
@@ -224,6 +321,9 @@ def collect(kind: str, seq: int, payload: Mapping[str, object], facts: Operation
         if epoch:
             facts.claim_epochs.append(epoch)
         return
+    if kind in SCOPE_STOP_KINDS:
+        _scope_stop(kind, seq, payload, facts)
+        return
     if kind not in OPERATION_KINDS:
         return
     operation_id = _text(payload.get("operation_id"))
@@ -239,8 +339,37 @@ def collect(kind: str, seq: int, payload: Mapping[str, object], facts: Operation
         _verified(seq, payload, entry, facts)
     elif kind == OPERATION_ATTEMPT_ANSWERED:
         _attempt_answered(seq, payload, entry, facts)
-    else:
+    elif kind == OPERATION_SEALED:
         _sealed(seq, payload, entry, facts)
+    else:
+        _stop_readback(seq, operation_id, payload, entry, facts)
+
+
+def _scope_stop(kind: str, seq: int, payload: Mapping[str, object], facts: OperationFacts) -> None:
+    scope = _text(payload.get("scope"))
+    if scope is None:
+        facts.scope_malformed.append((seq, "a scope stop record names no scope"))
+        return
+    if kind == OPERATION_RESUMED:
+        facts.standing_stops.pop(scope, None)
+        return
+    listed_raw = payload.get("listed")
+    if listed_raw is not None and not isinstance(listed_raw, list):
+        facts.scope_malformed.append((seq, "a stop record has an unusable listed field"))
+        return
+    pairs: set[tuple[str, str]] = set()
+    for item in listed_raw or ():
+        if not isinstance(item, Mapping):
+            facts.scope_malformed.append((seq, "a stop record carries a malformed listed entry"))
+            return
+        op_id = _text(item.get("operation_id"))
+        att_id = _text(item.get("attempt_id"))
+        if op_id is None or att_id is None:
+            facts.scope_malformed.append((seq, "a stop record carries an incomplete listed entry"))
+            return
+        pairs.add((op_id, att_id))
+    facts.standing_stops[scope] = seq
+    facts.stop_listed[seq] = frozenset(pairs)
 
 
 def _declared(
@@ -265,6 +394,8 @@ def _declared(
         entry.snapshot_epoch = epoch
         entry.budget = budget
         entry.declarer = sender
+        entry.effect = _text(payload.get("effect"))
+        entry.intent_sha256 = _text(payload.get("intent_sha256"))
 
 
 def _outcome(payload: Mapping[str, object], entry: _Operation) -> None:
@@ -304,6 +435,59 @@ def _sealed(
     for attempt in entry.attempts:
         if attempt.attempt_id == attempt_id and not attempt.ended:
             attempt.ended = attempt.sealed = True
+
+
+def _stop_readback(
+    seq: int,
+    operation_id: str,
+    payload: Mapping[str, object],
+    entry: _Operation,
+    facts: OperationFacts,
+) -> None:
+    stop_seq = payload.get("stop_seq")
+    attempt_id = _text(payload.get("attempt_id"))
+    result = _text(payload.get("result"))
+    if (
+        isinstance(stop_seq, bool)
+        or not isinstance(stop_seq, int)
+        or stop_seq <= 0
+        or attempt_id is None
+        or result not in READBACK_RESULTS
+    ):
+        facts.malformed.append((seq, "a stop read-back has an unusable stop, attempt or result"))
+        return
+    listed = facts.stop_listed.get(stop_seq)
+    if listed is None or (operation_id, attempt_id) not in listed:
+        facts.malformed.append((seq, "a stop read-back names an attempt the stop did not list"))
+        return
+    if result in CLOSING_READBACKS:
+        marker_ref = _text(payload.get("marker_ref"))
+        object_format = _text(payload.get("object_format"))
+        marker_object = _text(payload.get("marker_object"))
+        if marker_ref is None or object_format is None or marker_object is None:
+            facts.malformed.append((seq, "a closing stop read-back lacks marker fields"))
+            return
+        recomputed = _recompute_marker_kind(
+            operation_id=operation_id,
+            attempt_id=attempt_id,
+            intent_sha256=entry.intent_sha256,
+            marker_ref=marker_ref,
+            object_format=object_format,
+            marker_object=marker_object,
+        )
+        if recomputed != result:
+            facts.malformed.append((seq, "a stop read-back marker does not match the declaration"))
+            return
+    key = (stop_seq, attempt_id)
+    current = facts.stop_readbacks.get(key)
+    if current is None or (current == READBACK_UNREAD and result in CLOSING_READBACKS):
+        facts.stop_readbacks[key] = result
+    if result == READBACK_SEALED:
+        for attempt in entry.attempts:
+            if attempt.attempt_id == attempt_id:
+                attempt.ended = attempt.sealed = True
+    elif result == READBACK_APPLIED and facts.stop_readbacks.get(key) == READBACK_APPLIED:
+        entry.applied_readbacks.append(seq)
 
 
 def _verified(
@@ -366,9 +550,9 @@ def effect_unknown(facts: OperationFacts) -> bool:
 
     A task whose every declared operation was independently verified absent has
     a known effect (it did not happen), even when an attempt has not yet been
-    reconciled, a later claim fenced its declaration, its budget is spent or
-    the peer's freshness was not checked: those decide only whether a retry is
-    allowed.
+    reconciled, a scope containing the operation is stopped, a later claim
+    fenced its declaration, its budget is spent or the peer's freshness was not
+    checked: those decide only whether a retry is allowed.
 
     Parameters
     ----------
@@ -389,11 +573,14 @@ def _effect(facts: OperationFacts) -> tuple[str, int | None, str] | None:
     if facts.malformed:
         seq, text = facts.malformed[0]
         return UNKNOWN_INQUIRE, seq, text
+    if facts.scope_malformed:
+        seq, text = facts.scope_malformed[0]
+        return UNKNOWN_INQUIRE, seq, text
     operations = facts.operations
     for operation_id, entry in operations.items():
         if entry.declared_seq is None:
             return UNKNOWN_INQUIRE, None, f"{operation_id} has records but no declaration"
-        if entry.independent_verified() and entry.independent_absent():
+        if entry.independent_absent() and (entry.independent_verified() or entry.applied_readbacks):
             return (
                 UNKNOWN_INQUIRE,
                 entry.independent_absent()[0],
@@ -428,6 +615,12 @@ def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
                         "is neither sealed nor reconciled"
                     ),
                 )
+    for operation_id, entry in facts.operations.items():
+        assert entry.declarer is not None
+        for scope in _scopes_of(operation_id, entry.declarer, entry.effect):
+            stop_seq = facts.standing_stops.get(scope)
+            if stop_seq is not None:
+                return UNKNOWN_INQUIRE, stop_seq, f"scope {scope} is stopped"
     latest_claim = max(facts.claim_epochs, default=0)
     entries = list(facts.operations.values())
     for entry in entries:

@@ -307,3 +307,78 @@ def test_ops_through_a_real_mirror_keeps_unresolved_evidence_unknown_and_order_c
     assert checks[("message_acknowledged", "hub-a")]["detail"] == "1 receipt(s) still pending"
     assert checks[("participant_reachable", "hub-a")]["state"] == OK  # the fencing claim
     assert (code, document["state"]) == (1, UNKNOWN)
+
+
+def test_ops_mirror_tracks_stop_activity_excludes_hub_timers_and_reads_stop_readbacks() -> None:
+    attempt_id = "12" * 16
+    digest = "34" * 32
+    from synapse_channel.core.attempt_markers import AttemptMarker
+
+    marker = AttemptMarker("op-stop", attempt_id, digest)
+    # Participant-sent stop/level rows count as activity; hub-emitted stop_state / trigger do not
+    assert (
+        _check(
+            [_row(1, EventKind.OPERATION_STOPPED, NOW - 10, scope="installation")],
+            "participant_reachable",
+        ).state
+        == OK
+    )
+    assert (
+        _check(
+            [_row(1, EventKind.OPERATION_LEVEL, NOW - 10, scope="installation")],
+            "participant_reachable",
+        ).state
+        == OK
+    )
+    assert (
+        _check([_row(1, EventKind.OPERATION_STOP_STATE, NOW - 10)], "participant_reachable").state
+        == NOT_APPLICABLE
+    )
+    assert (
+        _check([_row(1, EventKind.OPERATION_TRIGGER, NOW - 10)], "participant_reachable").state
+        == NOT_APPLICABLE
+    )
+
+    # Scope stop recorded both before a later task and after an existing task propagates to both
+    events = [
+        _row(1, EventKind.OPERATION_STOPPED, NOW - 100, scope="installation"),
+        _row(
+            2,
+            EventKind.OPERATION_DECLARED,
+            NOW - 90,
+            task_id="t-applied",
+            operation_id="op-stop",
+            sender="PROJ/worker",
+            effect="git_publication",
+            intent_sha256=digest,
+            snapshot_epoch=1,
+        ),
+        _row(
+            3,
+            EventKind.OPERATION_STOPPED,
+            NOW - 80,
+            scope="operation:op-stop",
+            listed=[{"operation_id": "op-stop", "attempt_id": attempt_id}],
+        ),
+        _row(
+            4,
+            EventKind.OPERATION_STOP_READBACK,
+            NOW - 70,
+            task_id="t-applied",
+            operation_id="op-stop",
+            sender="REC/sealer",
+            stop_seq=3,
+            attempt_id=attempt_id,
+            result="applied",
+            marker_ref=marker.ref,
+            object_format="sha1",
+            marker_object=marker.objects("sha1").applied,
+        ),
+        _verified(5, NOW - 60, "t-applied", "op-stop", "absent", "not_verified"),
+    ]
+    # Applied marker read-back + absent check is a disagreement -> unknown outcome -> FAILED
+    disagreement = _check(events, "task_outcome")
+    assert (disagreement.state, disagreement.detail) == (
+        FAILED,
+        "1 task(s) with an unknown outcome need inquiry",
+    )

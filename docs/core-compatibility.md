@@ -15,26 +15,26 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.52`, including
+Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.59`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.52 is published as an immutable PyPI wheel with SHA-256
-`1bb12e7054145de57c7e12fbfa3ced88114388d04df68382d8456dd03b0f11b1`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.52/json; the wheel
-attestation names tag v0.99.52, its publish workflow and source commit
-`306d38aa2665931c6464708679ba54b88518337e`). The pin is the latest published
-SYNAPSE-CHANNEL release at verification time. Core 0.99.51 was published but
-never admitted.
+Core 0.99.59 is published as an immutable PyPI wheel with SHA-256
+`dc3d6f727d584d77eac879cd78d0d8cbd5d279f2388e9d599ee0c447f2db1646`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.59/json; the wheel
+attestation names tag v0.99.59, its publish workflow and source commit
+`4f27efe2b95bf6344b9091202c95427a3f341991`). The pin is the latest published
+SYNAPSE-CHANNEL release at verification time. Core 0.99.53 to 0.99.58 were
+published between Fleet's 0.99.52 and 0.99.59 admissions and are covered below.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.52 and the previous
+Compatibility CI exercises the current product Core 0.99.59 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -46,7 +46,7 @@ Core 0.99.5 speaks wire version 2 against the product's version 7. Core moved
 from wire 6 to 7 in 0.99.38 by adding the record-only `native_message_record`
 verb; Fleet sends no such frame, so the move changes the pinned number only.
 
-## Feature profile admitted with the product Core (0.99.52)
+## Feature profile admitted with the product Core (0.99.59)
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -260,6 +260,52 @@ the changes of 0.99.51 and 0.99.52 are:
   dashboard, the MCP tools, the notification outbox storage, the Windows fixes
   and the linter target are Core-local and add no Fleet import or frame.
 
+## Scope stops, stop read-backs and task project names, admitted with 0.99.59
+
+Fleet admits Core 0.99.59 from 0.99.52. For each surface Fleet reads, the
+changes of 0.99.53 to 0.99.59 are:
+
+- **The federation surface (unchanged).** `synapse_channel.federation_api`
+  still holds the same 110 names as in 0.99.52, matching the manifest's
+  inventory name by name.
+- **Wire and store (no effect).** Hub wire 7 and federation store 1 are
+  unchanged. Core's new operation-stop and autonomy-level requests
+  (`operation_stop`, `operation_resume`, `operation_level_set`,
+  `operation_level_raise`, `operation_level_lower`) are Core-local; Fleet sends
+  none of them.
+- **Governed operation stops and read-backs (affects Fleet).** Core 0.99.55 to
+  0.99.57 journal scope stops (`operation_stopped`), resumes
+  (`operation_resumed`), and system-of-record read-backs
+  (`operation_stop_readback`) for listed attempts. When an attempt has already
+  ended before a stop seals its marker, Core journals `operation_stop_readback`
+  rather than `operation_sealed`, and recomputes its
+  `synapse.attempt-marker.v1` Git blob before marking the attempt sealed.
+  `synapse-fleet incident timeline` and `synapse-fleet ops` now read those rows:
+  a listed `sealed` read-back whose marker recomputes against the declared
+  intent digest seals the attempt, a recomputed `applied` read-back disagrees
+  with an `absent` verification (`UNKNOWN_INQUIRE`), and any standing stop on a
+  scope containing a task's declared operation (`operation:<id>`,
+  `effect:<kind>`, `project:<namespace>`, or `installation`) holds
+  `incident timeline` at `UNKNOWN_INQUIRE` until the scope is resumed.
+  `synapse-fleet ops` also counts participant-sent operation, stop and level
+  rows as participant activity, while leaving hub-emitted stop-state and
+  watcher-trigger rows out of participant reachability.
+- **Default project on `synapse task declare` (CLI callers).** Core 0.99.59
+  sends the prefix of a `PROJECT/name` identity as the create-only default
+  project when `--project` is omitted, keeps the existing scope on a
+  re-declaration without `--project`, and leaves a bare identity unscoped.
+  [`demos/cross-hub/dependency_unblock.sh`](../demos/cross-hub/dependency_unblock.sh)
+  uses `PROJECT/name` identities, and Fleet's OTel fixture passes `--project`
+  explicitly.
+- **Record-keeping categories and cockpit mirror (no code change).** Core's
+  `build_export` (already called through `synapse_channel.federation_api`)
+  categorises 0.99.55 and 0.99.56's `*_audit_overflow` and operation stop/level
+  rows automatically. Core 0.99.55's cockpit reads Fleet's unchanged v1
+  `observed --export-file` document as an advisory `scope=fleet` view.
+- **Everything else (no effect).** Per-seat mailboxes, hub-local liveness,
+  MCP attention/acknowledge, file-lifecycle provenance and architecture
+  documents are Core-local and add no Fleet import or frame.
+
 ## Capability ownership and release state
 
 The current manifest schema is v3. It names the four evidence profiles by
@@ -273,7 +319,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.52 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.59 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

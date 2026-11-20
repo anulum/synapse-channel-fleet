@@ -37,6 +37,7 @@ from synapse_fleet.fleet_config import FleetConfig
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.operation_evidence import (
     OPERATION_KINDS,
+    SCOPE_STOP_KINDS,
     OperationFacts,
     collect,
     effect_unknown,
@@ -61,6 +62,16 @@ _ACTIVITY_KINDS = frozenset(
         EventKind.OPERATION_DECLARED,
         EventKind.OPERATION_OUTCOME,
         EventKind.OPERATION_VERIFIED,
+        EventKind.OPERATION_ATTEMPT_ANSWERED,
+        EventKind.OPERATION_SEALED,
+        EventKind.OPERATION_STOPPED,
+        EventKind.OPERATION_RESUMED,
+        EventKind.OPERATION_STOP_ANSWERED,
+        EventKind.OPERATION_STOP_READBACK,
+        EventKind.OPERATION_LEVEL,
+        EventKind.OPERATION_LEVEL_ANSWERED,
+        EventKind.LEVEL_CRITERIA,
+        EventKind.LEVEL_JUDGEMENT,
     }
 )
 _RESOLVED = "resolved"
@@ -181,13 +192,25 @@ def _reachable(peer_id: str, events: Sequence[HubEvent], since: float) -> Check:
 
 def _outcomes(peer_id: str, events: Sequence[HubEvent], since: float) -> Check:
     """Judge the outcomes of the peer's tasks whose newest operation record is in the window."""
-    facts: dict[str, OperationFacts] = defaultdict(OperationFacts)
+    facts: dict[str, OperationFacts] = {}
+    scope_rows: list[tuple[str, int, Mapping[str, object]]] = []
     newest: dict[str, float] = {}
     for event in sorted(events, key=lambda item: item.seq):
+        if event.kind in SCOPE_STOP_KINDS:
+            scope_rows.append((event.kind, event.seq, event.payload))
+            for existing in facts.values():
+                collect(event.kind, event.seq, event.payload, existing)
+            continue
         task = event.payload.get("task_id")
         if not isinstance(task, str) or not task:
             continue
-        collect(event.kind, event.seq, event.payload, facts[task])
+        task_facts: OperationFacts | None = facts.get(task)
+        if task_facts is None:
+            task_facts = OperationFacts()
+            for kind, seq, payload in scope_rows:
+                collect(kind, seq, payload, task_facts)
+            facts[task] = task_facts
+        collect(event.kind, event.seq, event.payload, task_facts)
         if event.kind in OPERATION_KINDS:
             newest[task] = max(newest.get(task, event.ts), event.ts)
     unknown_now: list[str] = []
