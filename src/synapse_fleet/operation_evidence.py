@@ -142,6 +142,7 @@ class _Operation:
     declarer: str | None = None
     effect: str | None = None
     intent_sha256: str | None = None
+    scopes: tuple[str, ...] = ()
     attempts: list[AttemptState] = field(default_factory=list)
     applied_readbacks: list[int] = field(default_factory=list)
     verified: list[tuple[int, str, str, str]] = field(default_factory=list)
@@ -332,7 +333,7 @@ def collect(kind: str, seq: int, payload: Mapping[str, object], facts: Operation
         return
     entry = facts.operations.setdefault(operation_id, _Operation())
     if kind == OPERATION_DECLARED:
-        _declared(seq, payload, entry, facts)
+        _declared(seq, payload, entry, facts, operation_id)
     elif kind == OPERATION_OUTCOME:
         _outcome(payload, entry)
     elif kind == OPERATION_VERIFIED:
@@ -373,7 +374,11 @@ def _scope_stop(kind: str, seq: int, payload: Mapping[str, object], facts: Opera
 
 
 def _declared(
-    seq: int, payload: Mapping[str, object], entry: _Operation, facts: OperationFacts
+    seq: int,
+    payload: Mapping[str, object],
+    entry: _Operation,
+    facts: OperationFacts,
+    operation_id: str,
 ) -> None:
     epoch = _epoch(payload.get("snapshot_epoch"))
     if epoch is None:
@@ -396,6 +401,7 @@ def _declared(
         entry.declarer = sender
         entry.effect = _text(payload.get("effect"))
         entry.intent_sha256 = _text(payload.get("intent_sha256"))
+        entry.scopes = _scopes_of(operation_id, sender, entry.effect)
 
 
 def _outcome(payload: Mapping[str, object], entry: _Operation) -> None:
@@ -615,9 +621,8 @@ def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
                         "is neither sealed nor reconciled"
                     ),
                 )
-    for operation_id, entry in facts.operations.items():
-        assert entry.declarer is not None
-        for scope in _scopes_of(operation_id, entry.declarer, entry.effect):
+    for entry in facts.operations.values():
+        for scope in entry.scopes:
             stop_seq = facts.standing_stops.get(scope)
             if stop_seq is not None:
                 return UNKNOWN_INQUIRE, stop_seq, f"scope {scope} is stopped"
