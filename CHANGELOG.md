@@ -82,10 +82,11 @@ SYNAPSE Fleet — change history
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.59` (including the `otel`
-  extra); 0.99.53 to 0.99.58 are admitted on the way to 0.99.59.
-  `synapse_channel.federation_api` keeps its 110 names, hub wire 7, federation
-  store 1 and Core's dependencies unchanged. `synapse-fleet incident timeline`
-  and `synapse-fleet ops` now read Core 0.99.55–0.99.57's scope stops
+  extra). Fleet moves from 0.99.52 directly to 0.99.59; 0.99.53 to 0.99.58
+  were not admitted. `synapse_channel.federation_api` keeps its 110 names, hub
+  wire 7, federation store 1 and Core's dependencies unchanged.
+  `synapse-fleet incident timeline` and `synapse-fleet ops` now read scope
+  stops from Core 0.99.55
   (`operation_stopped`), resumes (`operation_resumed`) and listed stop
   read-backs (`operation_stop_readback`): a listed `sealed` read-back whose
   `synapse.attempt-marker.v1` Git blob recomputes against the declared intent
