@@ -9,17 +9,22 @@
 
 from __future__ import annotations
 
+import os
 import subprocess  # nosec B404
+import sys
 from pathlib import Path
 
+import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
+import otel_test_support
 from otel_test_support import (
     FLEET_BIN,
     HUB_A,
     HUB_B,
     ROOT,
     capturing_collector,
+    run_synapse,
     running_hub,
     seed_cross_hub_dependency,
     write_live_fleet_config,
@@ -175,3 +180,55 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
         read_export_receipt(diagnostic_receipt_path).attribute_profile
         is OtelAttributeProfile.DIAGNOSTIC
     )
+
+
+def test_running_hub_reports_early_exit_and_escalates_sigterm_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    invalid_dir = tmp_path / "invalid"
+    invalid_dir.mkdir()
+    with pytest.raises(AssertionError, match=r"hub hub-invalid did not become ready"):
+        running_hub(
+            invalid_dir,
+            "hub-invalid",
+            hub_arguments=("--unknown-hub-option",),
+        ).__enter__()
+
+    ignoring_dir = tmp_path / "ignoring"
+    ignoring_dir.mkdir()
+    ignoring_bin = ignoring_dir / "ignoring-synapse"
+    ignoring_bin.write_text(
+        f"#!{sys.executable}\n"
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print('Synapse Hub running on wss://127.0.0.1:49151', flush=True)\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    ignoring_bin.chmod(0o700)
+    monkeypatch.setattr(otel_test_support, "SYNAPSE_BIN", ignoring_bin)
+    with running_hub(ignoring_dir, "hub-ignoring") as hub:
+        spawned_pid = hub.pid
+        assert hub.uri == "wss://localhost:49151"
+    with pytest.raises(ProcessLookupError):
+        os.kill(spawned_pid, 0)
+
+
+def test_seed_cross_hub_dependency_fails_when_the_producer_project_conflicts(
+    tmp_path: Path,
+) -> None:
+    with running_hub(tmp_path, HUB_A) as hub_a:
+        declared = run_synapse(
+            hub_a,
+            "agent-a",
+            "task",
+            "declare",
+            "producer",
+            "--project",
+            "other-project",
+            "--title",
+            "producer",
+        )
+        assert declared.returncode == 0, declared.stdout + declared.stderr
+        with pytest.raises(AssertionError):
+            seed_cross_hub_dependency(hub_a, hub_a)

@@ -9,18 +9,31 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from synapse_channel.core.federation_store import load_store, save_store
+from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_follower import EventFetcher
+from synapse_channel.core.persistence import EventStore
 
 from cli_offline_runtime_support import object_map
-from doctor_live_process_support import LOCAL_ID, PEER_ID, live_diagnostic, peer_finding
+from doctor_live_process_support import (
+    LOCAL_ID,
+    PEER_ID,
+    await_hub_ready,
+    executable_for_prefix,
+    live_diagnostic,
+    peer_finding,
+    terminate_expired_child,
+)
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.doctor import diagnose
 from synapse_fleet.federation_trust import FederationTrust
@@ -325,3 +338,127 @@ async def test_live_doctor_classifies_current_peering_policy(tmp_path: Path) -> 
                 assert "peering " + state in finding.warnings
             if state in {"expired", "revoked"}:
                 assert finding.error == "Peer probe failed."
+
+
+async def test_live_doctor_measures_exchange_deadline_from_hub_contact(
+    tmp_path: Path,
+) -> None:
+    """Measure the live exchange budget from TLS contact while exposing refusals and hangs."""
+    async with live_diagnostic(tmp_path / "deadline-boundary") as runtime:
+        # Local CLI refusal exits immediately before contacting the hub (zero retry).
+        refused = await runtime.invoke(["doctor", "--max-status-age", "-1"], 2)
+        assert refused["exit_code"] == 2 and refused["deadline_exceeded"] is False
+
+        host_port = runtime.uri.removeprefix("wss://")
+        host, port_text = host_port.split(":", 1)
+        ca_path = str(runtime.material.server_certificate)
+        cert_path = str(runtime.material.client_certificate)
+        key_path = str(runtime.material.client_key)
+
+        # Cold startup delay (0.35 s) exceeds exchange_deadline (0.20 s) yet succeeds
+        # because exchange_deadline starts only when the hub observes TLS contact.
+        cold_script = (
+            "import socket, ssl, sys, time\n"
+            "time.sleep(0.35)\n"
+            "ctx = ssl.create_default_context(cafile=sys.argv[3])\n"
+            "ctx.load_cert_chain(sys.argv[4], sys.argv[5])\n"
+            "with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=5) as raw:\n"
+            "    with ctx.wrap_socket(raw, server_hostname=sys.argv[1]):\n"
+            "        pass\n"
+        )
+        cold = await runtime.invoke(
+            [],
+            0,
+            command=[
+                sys.executable,
+                "-c",
+                cold_script,
+                host,
+                port_text,
+                ca_path,
+                cert_path,
+                key_path,
+            ],
+            startup_timeout=5.0,
+            exchange_deadline=0.20,
+        )
+        assert cold["exit_code"] == 0 and cold["deadline_exceeded"] is False
+
+        # Post-contact hang exceeds exchange_deadline and is terminated cleanly.
+        post_hang_script = (
+            "import socket, ssl, sys, time\n"
+            "ctx = ssl.create_default_context(cafile=sys.argv[3])\n"
+            "ctx.load_cert_chain(sys.argv[4], sys.argv[5])\n"
+            "with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=5) as raw:\n"
+            "    with ctx.wrap_socket(raw, server_hostname=sys.argv[1]):\n"
+            "        time.sleep(5)\n"
+        )
+        with pytest.raises(AssertionError, match="deadline_exceeded"):
+            await runtime.invoke(
+                [],
+                0,
+                command=[
+                    sys.executable,
+                    "-c",
+                    post_hang_script,
+                    host,
+                    port_text,
+                    ca_path,
+                    cert_path,
+                    key_path,
+                ],
+                startup_timeout=5.0,
+                exchange_deadline=0.10,
+            )
+        assert runtime.calls[-1]["deadline_exceeded"] is True
+
+        # Pre-contact hang exceeds startup_timeout and is terminated cleanly.
+        with pytest.raises(AssertionError, match="deadline_exceeded"):
+            await runtime.invoke(
+                [],
+                0,
+                command=[sys.executable, "-c", "import time; time.sleep(5)"],
+                startup_timeout=0.10,
+                exchange_deadline=5.0,
+            )
+        assert runtime.calls[-1]["deadline_exceeded"] is True
+
+
+async def test_live_doctor_readiness_and_termination_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Expose early server stops without retry and cover POSIX/NT child termination."""
+    assert executable_for_prefix(tmp_path, "posix") == tmp_path / "bin/synapse-fleet"
+    assert executable_for_prefix(tmp_path, "nt") == tmp_path / "Scripts/synapse-fleet.exe"
+
+    events = EventStore(":memory:")
+    try:
+        hub = SynapseHub(hub_id="early-stop", journal=events)
+
+        async def _stop_immediately() -> None:
+            return None
+
+        stopped_task = asyncio.create_task(_stop_immediately())
+        with pytest.raises(AssertionError, match="stopped before readiness"):
+            await await_hub_ready(hub, stopped_task, startup_timeout=5.0)
+    finally:
+        events.close()
+
+    exited = await asyncio.create_subprocess_exec(sys.executable, "-c", "raise SystemExit(0)")
+    await exited.wait()
+    terminate_expired_child(exited, os_name="posix")
+
+    sleeper = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import time; time.sleep(5)"
+    )
+    observed_commands: list[list[str]] = []
+
+    def _fake_taskkill(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        observed_commands.append(cmd)
+        sleeper.kill()
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr("doctor_live_process_support.subprocess.run", _fake_taskkill)
+    terminate_expired_child(sleeper, os_name="nt")
+    await sleeper.wait()
+    assert observed_commands == [["taskkill.exe", "/PID", str(sleeper.pid), "/T", "/F"]]

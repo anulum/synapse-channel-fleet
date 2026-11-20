@@ -15,8 +15,10 @@ import shlex
 import shutil
 import stat
 import subprocess  # nosec B404
+import sys
 from pathlib import Path
 
+import pytest
 from synapse_channel.core.persistence import EventStore
 
 from cross_hub_dependency_test_support import (
@@ -29,6 +31,8 @@ from cross_hub_dependency_test_support import (
     offline_args,
     run,
     running_hub,
+    stop_hub_process,
+    wait_for_hub_ready,
 )
 
 
@@ -277,3 +281,53 @@ def test_usage_token_clock_and_existing_output_guards_fail_before_query(tmp_path
     assert existing.returncode == 2
     assert "output path must not already exist" in existing.stderr
     assert protected.read_text(encoding="utf-8") == "preserve"
+
+
+def test_hub_readiness_guard_exposes_early_refusal_timeout_and_sigkill_escalation(
+    tmp_path: Path,
+) -> None:
+    """Fail immediately on hub startup refusals without retry and bound shutdown."""
+    missing_token = tmp_path / "missing.token"
+    context = running_hub(
+        tmp_path,
+        hub_id="hub-refused",
+        db_path=tmp_path / "refused.db",
+        token_file=missing_token,
+    )
+    with pytest.raises(AssertionError):
+        context.__enter__()
+
+    silent_log = tmp_path / "silent.log"
+    silent_log.write_text("", encoding="utf-8")
+    silent = subprocess.Popen(  # nosec B603
+        [sys.executable, "-c", "import time; time.sleep(5)"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        with pytest.raises(AssertionError, match="did not emit ready signal"):
+            wait_for_hub_ready(silent, silent_log, timeout=0.08)
+    finally:
+        stop_hub_process(silent)
+    # Calling stop_hub_process on an already-stopped process is a no-op.
+    stop_hub_process(silent)
+
+    ignoring = subprocess.Popen(  # nosec B603
+        [
+            sys.executable,
+            "-c",
+            "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print('ready', flush=True); time.sleep(5)",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    assert ignoring.stdout is not None
+    try:
+        assert ignoring.stdout.readline().strip() == "ready"
+        stop_hub_process(ignoring, wait_timeout=0.05)
+        assert ignoring.poll() is not None
+    finally:
+        ignoring.stdout.close()

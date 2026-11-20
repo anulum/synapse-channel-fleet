@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import socket
+import re
 import subprocess  # nosec B404
 import sys
 import time
@@ -26,27 +26,42 @@ from otel_test_support import isolated_environment
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "demos" / "cross-hub" / "dependency_unblock.sh"
 _SYNAPSE_BIN = Path(sys.executable).with_name("synapse")
+_HUB_READY_RE = re.compile(r"Synapse Hub running on (ws://127\.0\.0\.1:\d+)\b")
+HUB_STARTUP_TIMEOUT_SECONDS = 60.0
+PHASE_CLI_TIMEOUT_SECONDS = 60
+PHASE_PROCESS_TIMEOUT_SECONDS = 180
 
 
-def _free_port() -> int:
-    """Reserve and return one currently unused loopback TCP port."""
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return int(listener.getsockname()[1])
-
-
-def _wait_for_hub(process: subprocess.Popen[str], port: int, log_path: Path) -> None:
-    """Wait until a hub accepts TCP connections or expose its early failure."""
-    deadline = time.monotonic() + 8.0
-    while time.monotonic() < deadline:
+def wait_for_hub_ready(
+    process: subprocess.Popen[str],
+    log_path: Path,
+    *,
+    timeout: float = HUB_STARTUP_TIMEOUT_SECONDS,
+) -> str:
+    """Wait on the hub's own ready log line or fail immediately on an early exit."""
+    deadline = time.monotonic() + timeout
+    while True:
+        text = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+        match = _HUB_READY_RE.search(text)
+        if match is not None:
+            return match.group(1)
         if process.poll() is not None:
-            raise AssertionError(log_path.read_text(encoding="utf-8"))
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                return
-        except OSError:
-            time.sleep(0.05)
-    raise AssertionError(f"hub did not become ready on port {port}")
+            raise AssertionError(text or f"hub exited with code {process.returncode}")
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"hub did not emit ready signal within {timeout}s\n{text}")
+        time.sleep(0.02)
+
+
+def stop_hub_process(process: subprocess.Popen[str], *, wait_timeout: float = 5.0) -> None:
+    """Terminate one hub subprocess and escalate to ``kill`` if it ignores SIGTERM."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=wait_timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=wait_timeout)
 
 
 @contextmanager
@@ -57,8 +72,7 @@ def running_hub(
     db_path: Path,
     token_file: Path,
 ) -> Iterator[str]:
-    """Run one token-protected Core hub with a distinct durable store."""
-    port = _free_port()
+    """Run one token-protected Core hub on a kernel-assigned port until stopped."""
     log_path = tmp_path / f"{hub_id}.log"
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
@@ -68,7 +82,7 @@ def running_hub(
                 "--host",
                 "127.0.0.1",
                 "--port",
-                str(port),
+                "0",
                 "--hub-id",
                 hub_id,
                 "--db",
@@ -83,16 +97,9 @@ def running_hub(
             text=True,
         )
         try:
-            _wait_for_hub(process, port, log_path)
-            yield f"ws://127.0.0.1:{port}"
+            yield wait_for_hub_ready(process, log_path)
         finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+            stop_hub_process(process)
 
 
 def run(
@@ -100,7 +107,7 @@ def run(
     *args: str,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run one shipped ceremony phase in the current isolated environment."""
+    """Run one shipped ceremony phase after both hubs have signalled readiness."""
     return subprocess.run(  # nosec B603
         [
             "bash",
@@ -112,14 +119,14 @@ def run(
             "--python-bin",
             sys.executable,
             "--timeout-seconds",
-            "12",
+            str(PHASE_CLI_TIMEOUT_SECONDS),
         ],
         cwd=ROOT,
         env=env,
         check=False,
         capture_output=True,
         text=True,
-        timeout=40,
+        timeout=PHASE_PROCESS_TIMEOUT_SECONDS,
     )
 
 

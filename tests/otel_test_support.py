@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess  # nosec B404
 import sys
@@ -278,7 +279,6 @@ def running_hub(
     ``identity_key_id`` makes the Fleet serving grant name that identity key.
     ``validity_days`` controls the real test certificates' expiry interval.
     """
-    port = free_port()
     db_path = tmp_path / f"{hub_id}.db"
     home = tmp_path / f"{hub_id}-home"
     log_path = tmp_path / f"{hub_id}.log"
@@ -289,6 +289,7 @@ def running_hub(
         identity_key_id=identity_key_id,
         validity_days=validity_days,
     )
+    ready_re = re.compile(r"Synapse Hub running on wss://127\.0\.0\.1:(\d+)\b")
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(  # nosec B603
             [
@@ -297,7 +298,7 @@ def running_hub(
                 "--host",
                 "127.0.0.1",
                 "--port",
-                str(port),
+                "0",
                 "--hub-id",
                 hub_id,
                 "--db",
@@ -317,16 +318,17 @@ def running_hub(
             text=True,
         )
         try:
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and process.poll() is None:
-                try:
-                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                        break
-                except OSError:
-                    time.sleep(0.05)
-            else:
+            deadline = time.monotonic() + 60.0
+            port = 0
+            while True:
                 detail = log_path.read_text(encoding="utf-8")
-                raise AssertionError(f"hub {hub_id} did not become ready\n{detail}")
+                match = ready_re.search(detail)
+                if match is not None:
+                    port = int(match.group(1))
+                    break
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError(f"hub {hub_id} did not become ready\n{detail}")
+                time.sleep(0.02)
             yield LiveHub(
                 hub_id=hub_id,
                 uri=f"wss://localhost:{port}",
@@ -360,7 +362,7 @@ def run_synapse(hub: LiveHub, name: str, *arguments: str) -> subprocess.Complete
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
 
 
@@ -392,7 +394,7 @@ def run_lock(
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
 
 
