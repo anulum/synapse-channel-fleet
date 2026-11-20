@@ -382,3 +382,44 @@ def test_ops_mirror_tracks_stop_activity_excludes_hub_timers_and_reads_stop_read
         FAILED,
         "1 task(s) with an unknown outcome need inquiry",
     )
+
+
+def test_a_malformed_stop_before_a_later_task_holds_that_task_unknown() -> None:
+    """A stop with no scope, recorded before the task, holds every later task unknown."""
+    events = [
+        _row(1, EventKind.OPERATION_STOPPED, NOW - 30),
+        _declared(2, NOW - 20, "t-later", "op-later"),
+        _verified(3, NOW - 10, "t-later", "op-later", "absent", "not_verified"),
+    ]
+    outcome = _check(events, "task_outcome")
+    assert (outcome.state, outcome.detail) == (
+        FAILED,
+        "1 task(s) with an unknown outcome need inquiry",
+    )
+
+
+def test_a_listed_unsealable_readback_after_declaration_stays_resolved() -> None:
+    """A stop after the declaration makes its listed unsealable read-back well formed."""
+    attempt_id = "12" * 16
+    events = [
+        _declared(1, NOW - 40, "t-held", "op-held"),
+        _row(
+            2,
+            EventKind.OPERATION_STOPPED,
+            NOW - 30,
+            scope="operation:op-held",
+            listed=[{"operation_id": "op-held", "attempt_id": attempt_id}],
+        ),
+        _row(
+            3,
+            EventKind.OPERATION_STOP_READBACK,
+            NOW - 20,
+            task_id="t-held",
+            operation_id="op-held",
+            stop_seq=2,
+            attempt_id=attempt_id,
+            result="unsealable",
+        ),
+        _verified(4, NOW - 10, "t-held", "op-held", "absent", "not_verified"),
+    ]
+    assert _check(events, "task_outcome").state == OK

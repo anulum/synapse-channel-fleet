@@ -1543,3 +1543,62 @@ def test_stop_scopes_readback_transitions_and_malformed_stop_rows() -> None:
             collect(kind, seq, payload, f)
         res = decide(f, peer)
         assert res is not None and res[0] == "UNKNOWN_INQUIRE" and expected in res[2]
+
+
+def test_an_applied_readback_after_unread_still_disagrees_with_absent() -> None:
+    """Upgrading unread to applied keeps the disagreement with an independent absent check."""
+    attempt_id = "ab" * 16
+    digest = "ef" * 32
+    marker = AttemptMarker("op-git", attempt_id, digest)
+    peer = PeerView(cursors=((20, 20),))
+    rows: list[Row] = [
+        _declared("T", "op-git", 1, effect="git_publication", intent_sha256=digest),
+        (
+            "operation_attempt_answered",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "sender": "P/worker",
+                "answer": APPROVED_FRESH,
+                "attempt_id": attempt_id,
+            },
+        ),
+        _outcome("T", "op-git", state="confirmed_failed"),
+        (
+            "operation_stopped",
+            {
+                "scope": "operation:op-git",
+                "listed": [{"operation_id": "op-git", "attempt_id": attempt_id}],
+            },
+        ),
+        (
+            "operation_stop_readback",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "stop_seq": 4,
+                "attempt_id": attempt_id,
+                "result": READBACK_UNREAD,
+            },
+        ),
+        (
+            "operation_stop_readback",
+            {
+                "task_id": "T",
+                "operation_id": "op-git",
+                "stop_seq": 4,
+                "attempt_id": attempt_id,
+                "result": READBACK_APPLIED,
+                "marker_ref": marker.ref,
+                "object_format": "sha256",
+                "marker_object": marker.objects("sha256").applied,
+            },
+        ),
+        ("operation_resumed", {"scope": "operation:op-git"}),
+        _verified("T", "op-git", "absent", "not_verified", "gone"),
+    ]
+    facts = OperationFacts()
+    for seq, (kind, payload) in enumerate(rows, start=1):
+        collect(kind, seq, payload, facts)
+    verdict = decide(facts, peer)
+    assert verdict is not None and verdict[0] == "UNKNOWN_INQUIRE" and "disagree" in verdict[2]
