@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- `synapse-fleet doctor` and `synapse-fleet sync status` refused a snapshot
+  the daemon had atomically replaced while it was being read, because the
+  held inode then had no links. That replacement is now its own error, and
+  the status readers try again a bounded number of times so they return the
+  newer snapshot. A held unlinked inode is still not accepted, an in-place
+  write is still refused, and a writer that never leaves a stable snapshot
+  ends in the replacement error instead of hanging. The claim-forward status
+  reader uses the same bound.
 - `synapse-fleet incident timeline` and `synapse-fleet ops` treated any
   `operation_verified` row as independent evidence, including a verification
   sent by the operation's own declarer, and did not read

@@ -46,6 +46,14 @@ class ForwardStatusError(RuntimeError):
     """Claim-forward status is inaccessible, corrupt, or has an invalid schema."""
 
 
+class ForwardStatusReplacedError(ForwardStatusError):
+    """The held status inode was unlinked by an atomic replacement."""
+
+
+_REPLACEMENT_ATTEMPTS = 8
+"""Reads of one counter snapshot before a replacement is reported."""
+
+
 class ForwardStatusCommitAmbiguousError(ForwardStatusError):
     """Status may have committed before durability or descriptor cleanup failed."""
 
@@ -161,7 +169,11 @@ def _status_identity(metadata: os.stat_result) -> tuple[int, ...]:
 
 
 def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
-    """Read strict status relative to one held owner-directory descriptor."""
+    """Read strict status relative to one held owner-directory descriptor.
+
+    A replacement that unlinks the held inode is tried again, up to
+    ``_REPLACEMENT_ATTEMPTS``. Any other refusal stops at once.
+    """
     if os.name == "nt":
         from synapse_fleet.claim_forward_status_windows import read_status_bytes
 
@@ -176,52 +188,72 @@ def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
     if not nofollow:
         raise ForwardStatusError("claim-forward status no-follow open is unavailable")
     flags = os.O_RDONLY | nofollow | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = -1
-    try:
-        descriptor = os.open(FORWARD_STATUS_NAME, flags, dir_fd=directory_descriptor)
-    except FileNotFoundError:
-        return None
-    except OSError:
-        raise ForwardStatusError("claim-forward status is unavailable") from None
-    try:
-        metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode):
-            raise ForwardStatusError("claim-forward status must be a regular file")
-        if metadata.st_nlink != 1:
-            raise ForwardStatusError(
-                f"claim-forward status must have exactly one link, found {metadata.st_nlink}"
-            )
-        if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
-            raise ForwardStatusError("claim-forward status has the wrong owner")
-        mode = stat.S_IMODE(metadata.st_mode)
-        if mode != 0o600:
-            raise ForwardStatusError(f"claim-forward status mode must be 0600, got {mode:04o}")
-        if metadata.st_size > MAX_FORWARD_STATUS_BYTES:
-            raise ForwardStatusError(
-                f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
-            )
-        chunks: list[bytes] = []
-        total = 0
-        while total <= MAX_FORWARD_STATUS_BYTES:
-            chunk = os.read(descriptor, MAX_FORWARD_STATUS_BYTES + 1 - total)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            total += len(chunk)
-        raw = b"".join(chunks)
-        if len(raw) > MAX_FORWARD_STATUS_BYTES:
-            raise ForwardStatusError(
-                f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
-            )
-        if _status_identity(metadata) != _status_identity(os.fstat(descriptor)):
-            raise ForwardStatusError("claim-forward status changed while it was being read")
-    except ForwardStatusError:
-        raise
-    except OSError:
-        raise ForwardStatusError("claim-forward status is unreadable") from None
-    finally:
-        _close_descriptor(descriptor, label="claim-forward status")
-    return _decode_status(raw)
+    error = ForwardStatusReplacedError("claim-forward status was replaced while it was being read")
+    for _attempt in range(_REPLACEMENT_ATTEMPTS):
+        descriptor = -1
+        try:
+            try:
+                descriptor = os.open(FORWARD_STATUS_NAME, flags, dir_fd=directory_descriptor)
+            except FileNotFoundError:
+                return None
+            except OSError:
+                raise ForwardStatusError("claim-forward status is unavailable") from None
+            try:
+                metadata = os.fstat(descriptor)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise ForwardStatusError("claim-forward status must be a regular file")
+                if metadata.st_nlink == 0:
+                    raise ForwardStatusReplacedError(
+                        "claim-forward status was replaced while it was being read"
+                    )
+                if metadata.st_nlink != 1:
+                    found = metadata.st_nlink
+                    raise ForwardStatusError(
+                        f"claim-forward status must have exactly one link, found {found}"
+                    )
+                if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                    raise ForwardStatusError("claim-forward status has the wrong owner")
+                mode = stat.S_IMODE(metadata.st_mode)
+                if mode != 0o600:
+                    raise ForwardStatusError(
+                        f"claim-forward status mode must be 0600, got {mode:04o}"
+                    )
+                if metadata.st_size > MAX_FORWARD_STATUS_BYTES:
+                    raise ForwardStatusError(
+                        f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
+                    )
+                chunks: list[bytes] = []
+                total = 0
+                while total <= MAX_FORWARD_STATUS_BYTES:
+                    chunk = os.read(descriptor, MAX_FORWARD_STATUS_BYTES + 1 - total)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                raw = b"".join(chunks)
+                if len(raw) > MAX_FORWARD_STATUS_BYTES:
+                    raise ForwardStatusError(
+                        f"claim-forward status exceeds {MAX_FORWARD_STATUS_BYTES} bytes"
+                    )
+                after = os.fstat(descriptor)
+                if after.st_nlink == 0:
+                    raise ForwardStatusReplacedError(
+                        "claim-forward status was replaced while it was being read"
+                    )
+                if _status_identity(metadata) != _status_identity(after):
+                    raise ForwardStatusError("claim-forward status changed while it was being read")
+            except ForwardStatusReplacedError as exc:
+                error = exc
+                continue
+            except ForwardStatusError:
+                raise
+            except OSError:
+                raise ForwardStatusError("claim-forward status is unreadable") from None
+            return _decode_status(raw)
+        finally:
+            if descriptor >= 0:
+                _close_descriptor(descriptor, label="claim-forward status")
+    raise error
 
 
 def _read_snapshot(path: Path) -> dict[str, Any] | None:

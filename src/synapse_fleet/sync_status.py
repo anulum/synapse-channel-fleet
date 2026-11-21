@@ -31,12 +31,15 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.safe_input_files import (
+    InputReplacedError,
     UnsafeInputFileError,
     read_owner_only_file_at,
 )
 from synapse_fleet.wire_compatibility import WireCompatibility
 
 STATUS_FILE_NAME = "status.json"
+_REPLACEMENT_ATTEMPTS = 8
+"""Reads of one snapshot name before a replacement is reported to the operator."""
 
 MAX_STATUS_BYTES = 1_048_576
 """Maximum encoded bytes accepted for one daemon status snapshot."""
@@ -356,27 +359,8 @@ def read_status(state_dir: str | Path) -> dict[str, object] | None:
         os.close(directory_descriptor)
 
 
-def read_status_at(state_descriptor: int) -> dict[str, object] | None:
-    """Read daemon status from a held, validated state-root descriptor.
-
-    Metadata and data reads stay relative to the same retained root on POSIX
-    and Windows. Initial absence does not create state or a snapshot.
-
-    Parameters
-    ----------
-    state_descriptor : int
-        Caller-owned descriptor for the validated state-root generation.
-
-    Returns
-    -------
-    dict[str, object] | None
-        Validated status document, or ``None`` before the first snapshot.
-
-    Raises
-    ------
-    JournalIntegrityError
-        Metadata, owner custody, data bounds or the status schema are invalid.
-    """
+def _read_status_once(state_descriptor: int) -> dict[str, object] | None:
+    """Read one snapshot, or raise when the held inode was already replaced."""
     try:
         stat_at(state_descriptor, STATUS_FILE_NAME, allow_replacement=True)
         raw = read_owner_only_file_at(
@@ -388,6 +372,8 @@ def read_status_at(state_descriptor: int) -> dict[str, object] | None:
             require_single_link=True,
             allow_replacement=True,
         )
+    except InputReplacedError:
+        raise
     except FileNotFoundError:
         return None
     except OSError:
@@ -405,3 +391,37 @@ def read_status_at(state_descriptor: int) -> dict[str, object] | None:
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
         raise JournalIntegrityError("sync status snapshot is invalid") from None
     return _validate_status_document(document)
+
+
+def read_status_at(state_descriptor: int) -> dict[str, object] | None:
+    """Read daemon status from a held, validated state-root descriptor.
+
+    Metadata and data reads stay relative to the same retained root on POSIX
+    and Windows. Initial absence does not create state or a snapshot. A
+    snapshot the daemon replaces during the read is tried again, up to
+    ``_REPLACEMENT_ATTEMPTS``, and then refused. The unlinked inode is never
+    returned.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Caller-owned descriptor for the validated state-root generation.
+
+    Returns
+    -------
+    dict[str, object] | None
+        Validated status document, or ``None`` before the first snapshot.
+
+    Raises
+    ------
+    JournalIntegrityError
+        Metadata, owner custody, data bounds or the status schema are invalid,
+        or every attempt found a replacement in progress.
+    """
+    error = InputReplacedError("sync status snapshot was replaced while it was being read")
+    for _attempt in range(_REPLACEMENT_ATTEMPTS):
+        try:
+            return _read_status_once(state_descriptor)
+        except InputReplacedError as exc:
+            error = exc
+    raise JournalIntegrityError(f"sync status snapshot is invalid: {error}") from None

@@ -88,7 +88,9 @@ def test_public_snapshot_read_reconciles_real_namespace_change(
 
     A profile observer pauses at the admitted descriptor boundary. It invokes
     the real publisher or creates a real alias; all reader and kernel calls
-    remain unchanged. Only native snapshot replacement admits the old bytes.
+    remain unchanged. Only a native snapshot replacement admits the bytes it
+    already held. A POSIX replacement is read again and returns the snapshot
+    the publisher installed. An alias made during the read is still refused.
     """
     state = tmp_path / "public-reader-race"
     first = SyncStatus("public-reader-race", 1.0)
@@ -119,11 +121,13 @@ def test_public_snapshot_read_reconciles_real_namespace_change(
     assert previous is None
     sys.setprofile(observe)
     try:
-        if os.name == "nt" and mutation == "replace":
-            assert read_status(state) == first.to_dict()
-        else:
+        if mutation == "hardlink":
             with pytest.raises(JournalIntegrityError, match="changed while it was being read"):
                 read_status(state)
+        elif os.name == "nt":
+            assert read_status(state) == first.to_dict()
+        else:
+            assert read_status(state) == second.to_dict()
     finally:
         sys.setprofile(previous)
     assert changed

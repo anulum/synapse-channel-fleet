@@ -34,6 +34,15 @@ class UnsafeInputFileError(RuntimeError):
     """An operator input path is missing, not a regular file, or unreadable."""
 
 
+class InputReplacedError(UnsafeInputFileError):
+    """The held leaf was unlinked by an atomic replacement.
+
+    The bytes on this descriptor are not the file now at that name. Callers
+    that publish by rename may retry against the new leaf. An in-place write
+    does not raise this error.
+    """
+
+
 def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
     """Use the product Core's Windows SID/DACL proof, failing closed if absent.
 
@@ -358,6 +367,8 @@ def _read_regular_file(
             if writable:
                 raise UnsafeInputFileError(f"{label} must be read-only")
         if require_single_link and metadata.st_nlink != 1:
+            if allow_replacement and os.name != "nt" and metadata.st_nlink == 0:
+                raise InputReplacedError(f"{label} was replaced while it was being read")
             raise UnsafeInputFileError(
                 f"{label} must have exactly one link, found {metadata.st_nlink}"
             )
@@ -375,6 +386,8 @@ def _read_regular_file(
         if len(raw) > max_bytes:
             raise UnsafeInputFileError(f"{label} exceeds {max_bytes} bytes")
         after = os.fstat(descriptor)
+        if allow_replacement and os.name != "nt" and require_single_link and after.st_nlink == 0:
+            raise InputReplacedError(f"{label} was replaced while it was being read")
         identity = (
             _snapshot_metadata_identity
             if allow_replacement and os.name == "nt"
@@ -499,7 +512,9 @@ def read_owner_only_file_at(
     read-only attribute on that same descriptor before and after the read.
     ``allow_replacement`` permits a native operator snapshot to be unlinked
     while held. Native in-place writes remain excluded, and custody and byte
-    identity remain checked. Other platforms keep the full metadata checks.
+    identity remain checked. On other platforms a held inode with no remaining
+    links raises :class:`InputReplacedError` and its bytes are not returned.
+    An in-place change is still refused.
     """
     return _read_regular_file(
         Path(name),
