@@ -81,6 +81,15 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The commit-message hook (`tools/check_commit_trailers.py`) now also refuses
+  internal coordination identifiers anywhere outside the `Seat:` and authorship
+  trailers: an agent seat identifier, a coordination record name, the internal
+  reviewer's name and a hub event citation. A record name is matched by its
+  shape (a capitalised prefix of one or more segments, then `_` and a dashed
+  date or a compact UTC stamp), the same rule as Core's commit body policy,
+  version 2. The hook checks each new message, so earlier commits are not
+  judged by it.
+
 - Fleet now requires exactly `synapse-channel==0.99.59` (including the `otel`
   extra). Fleet moves from 0.99.52 directly to 0.99.59; 0.99.53 to 0.99.58
   were not admitted. `synapse_channel.federation_api` keeps its 110 names, hub

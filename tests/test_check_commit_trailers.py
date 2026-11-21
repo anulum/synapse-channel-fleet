@@ -122,6 +122,81 @@ def test_prose_naming_a_third_party_product_is_allowed() -> None:
     assert TOOL.message_violations(message) == []
 
 
+@pytest.mark.parametrize(
+    ("text", "label", "name"),
+    [
+        ("Found while gating for claude-f636.", "agent seat identifier", "claude-f636"),
+        ("Routed by GROK-157251.", "agent seat identifier", "GROK-157251"),
+        (
+            "See HANDOVER_20261118T181923Z.",
+            "coordination record name",
+            "HANDOVER_20261118T181923Z",
+        ),
+        ("See REVIEW_2026-11-20 for the verdict.", "coordination record name", "REVIEW_2026-11-20"),
+        (
+            "Per LANDING_2026-11-21T1342Z.",
+            "coordination record name",
+            "LANDING_2026-11-21T1342Z",
+        ),
+        (
+            "As NOTE_FROM_GROK_20261120T212421Z says.",
+            "coordination record name",
+            "NOTE_FROM_GROK_20261120T212421Z",
+        ),
+        ("Approved by RIGOR.", "internal reviewer name", "RIGOR"),
+        ("Asked on hub 399765.", "hub event citation", "hub 399765"),
+        ("Answered in seq #401897.", "hub event citation", "seq #401897"),
+        ("Recorded as event 12345.", "hub event citation", "event 12345"),
+    ],
+)
+def test_an_internal_identifier_in_the_body_is_rejected(text: str, label: str, name: str) -> None:
+    assert TOOL.message_violations(_message(text)) == [f"{label} in the message: {name}"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Runs on Python 3.12 and keeps PEP_8 names.",
+        "Reads the snapshot_2026-11-20 fixture and the UTF_8 codec.",
+        "Retries seq 4321 and event 999, below the citation width.",
+        "A rigorous check, and the claude-code integration.",
+        "Pins the wheel digest 9e4e4d08 of HANDOVER and REVIEW forms.",
+    ],
+)
+def test_text_that_only_resembles_an_identifier_is_allowed(text: str) -> None:
+    assert TOOL.message_violations(_message(text)) == []
+
+
+def test_an_identifier_in_the_subject_is_rejected() -> None:
+    message = _message().replace("a truthful subject", "land REVIEW_20261121T133713Z")
+
+    assert TOOL.message_violations(message) == [
+        "coordination record name in the message: REVIEW_20261121T133713Z"
+    ]
+
+
+def test_each_identifier_is_reported_once_in_first_order() -> None:
+    message = _message("hub 400312, then claude-b0f9, hub 400312 again and claude-b0f9.")
+
+    assert TOOL.message_violations(message) == [
+        "agent seat identifier in the message: claude-b0f9",
+        "hub event citation in the message: hub 400312",
+    ]
+
+
+def test_an_identifier_in_a_git_comment_line_is_ignored() -> None:
+    message = _message() + "# Drafted from HANDOVER_20261118T181923Z on hub 399765\n"
+
+    assert TOOL.message_violations(message) == []
+
+
+def test_the_seat_trailer_is_judged_by_its_own_rule_only() -> None:
+    # A seat-shaped suffix is refused once, as a vendor-named Seat:, not again as an identifier.
+    assert TOOL.message_violations(_message(seat="Seat: claude-f636")) == [
+        "vendor-named `Seat:` trailer is forbidden"
+    ]
+
+
 def test_a_self_applied_quality_label_in_the_subject_is_rejected() -> None:
     message = _message().replace("a truthful subject", "a comprehensive robust refactor")
 

@@ -19,6 +19,15 @@ exception permits it where technically necessary.
 
 Subject lines additionally may not carry self-applied quality labels, which the
 anti-slop policy forbids in public tracked content.
+
+Internal coordination identifiers stay in the private coordination records: no
+line of the message outside its ``Seat:`` and authorship trailers may name an
+agent seat identifier, a coordination record, the internal reviewer or a hub
+event. A record name is matched by its shape, a capitalised prefix of one or
+more segments followed by ``_`` and a dashed date or a compact UTC stamp, so a
+new record prefix needs no list update. The rule is Core's commit body policy,
+version 2. It applies to commits made from the commit that introduces it on;
+nothing audits older history against it.
 """
 
 from __future__ import annotations
@@ -56,6 +65,22 @@ FORBIDDEN_TRAILER_RE = re.compile(
     r"^\s*(Co-Authored-By|Co-Authored-by|Claude-Session|Signed-Off-By-Agent"
     r"|Generated with \[?Claude|\N{ROBOT FACE} Generated with)",
     re.IGNORECASE | re.MULTILINE,
+)
+# Internal identifiers a message may not carry, each with the label it is reported under.
+IDENTIFIER_RULES = (
+    (
+        "agent seat identifier",
+        re.compile(r"\b(?:claude|codex|grok|gemini|kimi|qwen|llama)-[0-9a-f]{4,}\b", re.IGNORECASE),
+    ),
+    (
+        "coordination record name",
+        re.compile(
+            r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*"
+            r"_(?:\d{4}-\d{2}-\d{2}(?:T\d{4,6}Z?)?|\d{8}T\d{4,6}Z?)"
+        ),
+    ),
+    ("internal reviewer name", re.compile(r"\bRIGOR\b")),
+    ("hub event citation", re.compile(r"\b(?:hub|event|seq)\s+#?\d{5,}\b", re.IGNORECASE)),
 )
 
 
@@ -95,6 +120,34 @@ def _subject(lines: list[str]) -> str:
         The subject, or an empty string for an empty message.
     """
     return next((line.strip() for line in lines if line.strip()), "")
+
+
+def _identifier_violations(lines: list[str]) -> list[str]:
+    """Return one violation per kind of internal identifier the message names.
+
+    Parameters
+    ----------
+    lines : list of str
+        Comment-stripped message lines; the ``Seat:`` and authorship trailers
+        are left out, because their own rules check them.
+
+    Returns
+    -------
+    list of str
+        ``"<label> in the message: <names>"`` for each rule that matches, each
+        name listed once in the order it first appears.
+    """
+    text = "\n".join(
+        line
+        for line in lines
+        if not SEAT_PREFIX_RE.match(line) and line.strip() != REQUIRED_AUTHORSHIP_LINE
+    )
+    violations: list[str] = []
+    for label, pattern in IDENTIFIER_RULES:
+        found = list(dict.fromkeys(match.group(0) for match in pattern.finditer(text)))
+        if found:
+            violations.append(f"{label} in the message: {', '.join(found)}")
+    return violations
 
 
 def message_violations(message: str) -> list[str]:
@@ -141,6 +194,8 @@ def message_violations(message: str) -> list[str]:
     )
     if injected:
         violations.append(f"vendor-injected trailer is forbidden: {', '.join(injected)}")
+
+    violations += _identifier_violations(lines)
 
     labels = list(
         dict.fromkeys(
