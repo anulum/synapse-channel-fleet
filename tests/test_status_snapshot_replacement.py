@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -29,28 +30,24 @@ from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.sync_status import SyncStatus, read_status, write_status
 from synapse_fleet.sync_status_cli import run_sync_status
 
+_BOUND = 8
+"""Product retry bound. Assert this literal; do not read it back from the module."""
+
 _WRITER = """
 import os
 import sys
+import time
 from pathlib import Path
 
 path = Path(sys.argv[1])
 stop = Path(sys.argv[2])
-kind = sys.argv[3]
 payload = path.read_bytes()
-if kind == "replace":
-    while not stop.exists():
-        temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        temporary.write_bytes(payload)
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
-else:
-    descriptor = os.open(path, os.O_WRONLY)
-    try:
-        while not stop.exists():
-            os.pwrite(descriptor, payload, 0)
-    finally:
-        os.close(descriptor)
+while not stop.exists():
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary.write_bytes(payload)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+    time.sleep(0.005)
 """
 
 _ZERO = {
@@ -74,13 +71,13 @@ def _environment() -> dict[str, str]:
     return environment
 
 
-def _start_writer(path: Path, kind: str) -> tuple[subprocess.Popen[bytes], Path]:
-    """Start a process that keeps publishing ``path`` until a stop file appears."""
-    stop = path.parent / f".stop-{kind}-{path.name}"
-    script = path.parent / f".writer-{kind}-{path.name}.py"
+def _start_writer(path: Path) -> tuple[subprocess.Popen[bytes], Path]:
+    """Start a process that replaces ``path`` every 5 ms until a stop file appears."""
+    stop = path.parent / f".stop-{path.name}"
+    script = path.parent / f".writer-{path.name}.py"
     script.write_text(_WRITER, encoding="utf-8")
     process = subprocess.Popen(  # test-owned writer; argv is the script path
-        [sys.executable, str(script), str(path), str(stop), kind]
+        [sys.executable, str(script), str(path), str(stop)]
     )
     return process, stop
 
@@ -109,10 +106,14 @@ def _fleet(*arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_cli_reads_a_snapshot_a_writer_keeps_replacing(tmp_path: Path) -> None:
-    """Doctor and sync status return the newest snapshot while a writer replaces it."""
+    """Doctor and sync status return the snapshot while a writer replaces it every 5 ms.
+
+    Five milliseconds is still far faster than the daemon's status cadence, and
+    it leaves a stable file between publications so eight attempts are enough.
+    """
     state = tmp_path / "state"
     write_status(state, SyncStatus(local_id="fleet-a", written_at=time.time()))
-    process, stop = _start_writer(state / "status.json", "replace")
+    process, stop = _start_writer(state / "status.json")
     try:
         time.sleep(0.02)
         for _ in range(24):
@@ -139,13 +140,14 @@ def test_cli_reads_a_snapshot_a_writer_keeps_replacing(tmp_path: Path) -> None:
             combined = command.stdout + command.stderr
             assert "exactly one link" not in combined
             assert "was replaced" not in combined
+            assert "changed while it was being read" not in combined
             assert command.returncode in {0, 1}
     finally:
         _stop_writer(process, stop)
 
 
 def _during(
-    function: str, module: str, call: object, action: Callable[[], None]
+    function: str, module: str, call: object, action: Callable[[], object]
 ) -> Callable[[FrameType, str, object], None]:
     """Return a profile that runs ``action`` once at one real reader call."""
     fired = False
@@ -166,27 +168,97 @@ def _during(
     return observe
 
 
-def test_one_attempt_reports_a_replacement_and_returns(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A replacement before the first stat is reported once and does not loop."""
-    monkeypatch.setattr(sync_status, "_REPLACEMENT_ATTEMPTS", 1)
+def _replace_on_stat(
+    function: str,
+    module: str,
+    publish: Callable[[int], None],
+    *,
+    stop_after: int | None,
+) -> tuple[Callable[[FrameType, str, object], None], list[int]]:
+    """Replace on each real stat until ``stop_after`` publications, counting both.
+
+    ``seen`` is ``[stat calls, publications]``. A failed attempt stats once.
+    The attempt that is allowed to finish stats twice, so a stop after seven
+    publications is nine stat calls.
+    """
+    seen = [0, 0]
+
+    def observe(frame: FrameType, event: str, argument: object) -> None:
+        """Publish the next generation when this stat is still inside the bound."""
+        if (
+            event != "c_call"
+            or argument is not os.fstat
+            or frame.f_code.co_name != function
+            or frame.f_globals.get("__name__") != module
+        ):
+            return
+        seen[0] += 1
+        if stop_after is not None and seen[1] >= stop_after:
+            return
+        seen[1] += 1
+        publish(seen[1])
+
+    return observe, seen
+
+
+def _publish_sync(state: Path, generation: int) -> None:
+    """Replace the daemon snapshot with generation ``generation`` and return nothing."""
+    write_status(state, SyncStatus(local_id="fleet-a", written_at=float(generation)))
+
+
+def _publish_forward(path: Path, generation: int) -> None:
+    """Replace the counter snapshot with generation ``generation``."""
+    body = (
+        json.dumps(
+            {"counters": _ZERO, "version": 1, "written_at": float(generation)},
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode()
+    temporary = path.with_name(f".{path.name}.{generation}.tmp")
+    temporary.write_bytes(body)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def test_sync_status_refuses_after_eight_replacements(tmp_path: Path) -> None:
+    """Eight replacements, one per attempt, are refused and the ninth is not tried."""
     state = tmp_path / "state"
     write_status(state, SyncStatus(local_id="fleet-a", written_at=1.0))
-    observe = _during(
+    observe, seen = _replace_on_stat(
         "_read_regular_file",
         "synapse_fleet.safe_input_files",
-        os.fstat,
-        lambda: write_status(state, SyncStatus(local_id="fleet-a", written_at=2.0)),
+        lambda generation: _publish_sync(state, generation),
+        stop_after=None,
     )
     sys.setprofile(observe)
     try:
-        started = time.monotonic()
         with pytest.raises(JournalIntegrityError, match="was replaced while it was being read"):
             read_status(state)
-        assert time.monotonic() - started < 2
     finally:
         sys.setprofile(None)
+    assert seen == [_BOUND, _BOUND]
+
+
+def test_sync_status_returns_the_snapshot_published_on_attempt_seven(tmp_path: Path) -> None:
+    """A replacement that stops on attempt seven is returned by attempt eight."""
+    state = tmp_path / "state"
+    write_status(state, SyncStatus(local_id="fleet-a", written_at=1.0))
+    observe, seen = _replace_on_stat(
+        "_read_regular_file",
+        "synapse_fleet.safe_input_files",
+        lambda generation: _publish_sync(state, generation),
+        stop_after=7,
+    )
+    sys.setprofile(observe)
+    try:
+        snapshot = read_status(state)
+    finally:
+        sys.setprofile(None)
+    assert seen == [9, 7]
+    assert snapshot is not None
+    assert snapshot["written_at"] == 7.0
 
 
 def test_an_in_place_write_is_still_refused(tmp_path: Path) -> None:
@@ -218,9 +290,9 @@ def test_an_in_place_write_is_still_refused(tmp_path: Path) -> None:
 
 
 def test_claim_forward_status_survives_a_replacing_writer(tmp_path: Path) -> None:
-    """The counter reader returns the published snapshot while another process replaces it."""
+    """The counter reader returns the snapshot while a writer replaces it every 5 ms."""
     record_forward_metrics(tmp_path, _ZERO, clock=lambda: 5.0)
-    process, stop = _start_writer(tmp_path / FORWARD_STATUS_NAME, "replace")
+    process, stop = _start_writer(tmp_path / FORWARD_STATUS_NAME)
     try:
         time.sleep(0.02)
         for _ in range(40):
@@ -231,35 +303,48 @@ def test_claim_forward_status_survives_a_replacing_writer(tmp_path: Path) -> Non
         _stop_writer(process, stop)
 
 
-def test_claim_forward_status_reports_a_replacement_that_does_not_settle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One attempt that meets a real replacement returns that error and does not loop."""
-    monkeypatch.setattr(claim_forward_status, "_REPLACEMENT_ATTEMPTS", 1)
+def test_claim_forward_status_refuses_after_eight_replacements(tmp_path: Path) -> None:
+    """Eight counter replacements, one per attempt, are refused and do not loop on."""
     record_forward_metrics(tmp_path, _ZERO, clock=lambda: 5.0)
     path = tmp_path / FORWARD_STATUS_NAME
-    payload = path.read_bytes()
-
-    def replace() -> None:
-        """Install a new inode with the same published bytes."""
-        temporary = path.with_name(f".{path.name}.once.tmp")
-        temporary.write_bytes(payload)
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
-
-    sys.setprofile(
-        _during("_read_from_directory", "synapse_fleet.claim_forward_status", os.fstat, replace)
+    observe, seen = _replace_on_stat(
+        "_read_from_directory",
+        "synapse_fleet.claim_forward_status",
+        lambda generation: _publish_forward(path, generation),
+        stop_after=None,
     )
+    sys.setprofile(observe)
     try:
-        started = time.monotonic()
         with pytest.raises(
             claim_forward_status.ForwardStatusReplacedError,
             match="was replaced while it was being read",
         ):
             read_forward_status(tmp_path)
-        assert time.monotonic() - started < 2
     finally:
         sys.setprofile(None)
+    assert seen == [_BOUND, _BOUND]
+
+
+def test_claim_forward_status_returns_the_snapshot_published_on_attempt_seven(
+    tmp_path: Path,
+) -> None:
+    """A counter replacement that stops on attempt seven is returned by attempt eight."""
+    record_forward_metrics(tmp_path, _ZERO, clock=lambda: 5.0)
+    path = tmp_path / FORWARD_STATUS_NAME
+    observe, seen = _replace_on_stat(
+        "_read_from_directory",
+        "synapse_fleet.claim_forward_status",
+        lambda generation: _publish_forward(path, generation),
+        stop_after=7,
+    )
+    sys.setprofile(observe)
+    try:
+        snapshot = read_forward_status(tmp_path)
+    finally:
+        sys.setprofile(None)
+    assert seen == [9, 7]
+    assert snapshot is not None
+    assert snapshot["written_at"] == 7.0
 
 
 def test_claim_forward_status_reads_the_snapshot_a_replacement_published(
