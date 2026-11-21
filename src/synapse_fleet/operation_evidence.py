@@ -37,6 +37,8 @@ of the recovery console design:
   the task may have a standing stop, the declaration's ``snapshot_epoch`` must
   not be below a later claim epoch on the task, the declared budget must not be
   zero (an omitted budget is not zero), and the peer cursor must equal its tail.
+  An attempt ended by a recomputed ``applied`` stop read-back is never
+  ``SAFE_TO_RETRY``.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
 so a later independent observation can reconcile it, and otherwise decide
@@ -115,10 +117,14 @@ class AttemptState:
     seq : int
         Journal sequence at which the attempt was opened.
     ended : bool
-        Whether a terminal outcome from its executor or a seal ended it.
+        Whether a terminal outcome from its executor, a seal, or a recomputed
+        ``applied`` stop read-back ended it.
     sealed : bool
         Whether ``operation_sealed`` or a verified ``sealed`` stop read-back
         sealed the attempt.
+    applied : bool
+        Whether a listed stop read-back whose marker recomputes to ``applied``
+        ended the attempt. Never set together with ``sealed``.
     reconciled : bool
         Whether an independent ``observed`` or ``absent`` verification was
         recorded after the attempt ended.
@@ -129,6 +135,7 @@ class AttemptState:
     seq: int
     ended: bool = False
     sealed: bool = False
+    applied: bool = False
     reconciled: bool = False
 
 
@@ -490,10 +497,13 @@ def _stop_readback(
         facts.stop_readbacks[key] = result
     if result == READBACK_SEALED:
         for attempt in entry.attempts:
-            if attempt.attempt_id == attempt_id:
+            if attempt.attempt_id == attempt_id and not attempt.applied:
                 attempt.ended = attempt.sealed = True
     elif result == READBACK_APPLIED and facts.stop_readbacks.get(key) == READBACK_APPLIED:
         entry.applied_readbacks.append(seq)
+        for attempt in entry.attempts:
+            if attempt.attempt_id == attempt_id and not attempt.sealed:
+                attempt.ended = attempt.applied = True
 
 
 def _verified(
@@ -612,6 +622,12 @@ def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
     """Decide a task whose every declared operation was independently verified absent."""
     for operation_id, entry in facts.operations.items():
         for attempt in entry.attempts:
+            if attempt.applied:
+                return (
+                    UNKNOWN_INQUIRE,
+                    attempt.seq,
+                    f"attempt {attempt.attempt_id} of {operation_id} is applied",
+                )
             if not (attempt.sealed or attempt.reconciled):
                 return (
                     UNKNOWN_INQUIRE,

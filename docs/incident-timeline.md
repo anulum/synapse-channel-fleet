@@ -70,7 +70,9 @@ records in Core). When a task has operation rows, its verdict follows them:
   can be `SAFE_TO_RETRY` only if every opened attempt (`approved_fresh`) on the
   task is either `sealed` (`operation_sealed` or a listed
   `operation_stop_readback` whose marker recomputes to `sealed`) or reconciled
-  by an independent observation recorded after the attempt ended, no scope
+  by an independent observation recorded after the attempt ended. An attempt
+  ended by a read-back whose marker recomputes to `applied` is never
+  `SAFE_TO_RETRY`, whether or not a later observation reconciled it. No scope
   containing a declared operation of the task (`operation:<id>`,
   `effect:<kind>`, `project:<namespace>`, or `installation`) has a standing
   stop, no later claim epoch passed the declaration's `snapshot_epoch`, the

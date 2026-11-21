@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- A stop read-back whose marker recomputes to `applied` left that attempt
+  open. The attempt now ends as `applied` (not `sealed`), and a later `sealed`
+  read-back does not replace it, nor does `applied` replace `sealed`. An
+  independent observation reconciles the ended attempt. The effect verdict is
+  unchanged: `applied` together with independent `absent` stays
+  `UNKNOWN_INQUIRE`, and independent `verified` stays `ALREADY_HAPPENED`. An
+  `applied` attempt cannot become `SAFE_TO_RETRY`.
 - `synapse-fleet doctor` and `synapse-fleet sync status` refused a snapshot
   the daemon had atomically replaced while it was being read, because the
   held inode then had no links. That replacement is now its own error, and
