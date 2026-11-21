@@ -184,7 +184,7 @@ def test_a_readback_whose_marker_does_not_recompute_ends_nothing() -> None:
 
 def test_a_seal_record_is_not_replaced_by_a_later_applied_readback() -> None:
     """An attempt already sealed by its seal record stays sealed."""
-    seal = (
+    seal: tuple[str, dict[str, object]] = (
         "operation_sealed",
         {"task_id": "T", "operation_id": "op-git", "attempt_id": _ATTEMPT},
     )
