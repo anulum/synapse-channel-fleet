@@ -137,6 +137,24 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet now requires exactly `synapse-channel==0.99.61` (including the `otel`
+  extra). Fleet moves from 0.99.59 directly to 0.99.61; 0.99.60 was not
+  admitted. `synapse_channel.federation_api` keeps its 110 names, hub wire 7,
+  federation store 1 and Core's dependencies unchanged. Core 0.99.60 adds an
+  event-log store format floor (format 1) and read-only `EventLogReader` while
+  Fleet's journal readers continue to read Core logs read-only through
+  `iter_record_source`. Core 0.99.61 delivers the stop-stranding chain (`applied`
+  read-backs ending their attempt, marker-bound order-independent
+  reconciliation, and per-bucket reserves beyond the 32-row executor limit),
+  declared migrations for older app-task queues and spend ledgers, strict
+  hub-bound `sender` chat attribution, software-only operation effects, and
+  pinned non-authority for chat frames; Fleet's read-side parity for `applied`
+  read-backs and marker-bound reconciliation is already on `main`. Fleet's
+  opposing-marker contradiction follows Core `main`'s next release and is
+  stricter than a 0.99.61 hub, while its executor-claim contradictions match
+  0.99.61. The compatibility manifest admits every supported capability against
+  0.99.61, and both hash locks, the provenance input and the operator documents
+  name the 0.99.61 wheel digest.
 - The commit-message hook (`tools/check_commit_trailers.py`) now also refuses
   internal coordination identifiers anywhere outside the `Seat:` and authorship
   trailers: an agent seat identifier, a coordination record name, the internal
@@ -146,7 +164,7 @@ SYNAPSE Fleet — change history
   version 2. The hook checks each new message, so earlier commits are not
   judged by it.
 
-- Fleet now requires exactly `synapse-channel==0.99.59` (including the `otel`
+- Fleet admitted `synapse-channel==0.99.59` (including the `otel`
   extra). Fleet moves from 0.99.52 directly to 0.99.59; 0.99.53 to 0.99.58
   were not admitted. `synapse_channel.federation_api` keeps its 110 names, hub
   wire 7, federation store 1 and Core's dependencies unchanged.
