@@ -32,18 +32,32 @@ of the recovery console design:
 * only when every declared operation was independently verified ``absent`` can
   the task be retried: every opened attempt must be either ``sealed`` (by
   ``operation_sealed`` or by a listed ``operation_stop_readback`` whose marker
-  recomputes to ``sealed``) or reconciled by an independent observation
-  recorded after the attempt ended, no scope containing a declared operation of
-  the task may have a standing stop, the declaration's ``snapshot_epoch`` must
-  not be below a later claim epoch on the task, the declared budget must not be
-  zero (an omitted budget is not zero), and the peer cursor must equal its tail.
-  An attempt ended by a recomputed ``applied`` stop read-back is never
-  ``SAFE_TO_RETRY``.
+  recomputes to ``sealed``) or reconciled by an independent observation. An
+  independent ``observed`` or ``absent`` verification reconciles in one of
+  three cases, matching Core's ledger:
+
+  - **unscoped** (no non-empty ``marker_object`` in ``evidence``): reconciles
+    every attempt that has already ended, and never pre-reconciles an open one;
+  - **matched** (``marker_object`` recomputes from ``(operation_id, attempt_id,
+    intent_sha256)`` to one attempt's ``applied`` blob, or to its ``sealed``
+    blob with ``effect == "absent"``): binds exclusively to that attempt,
+    marking it reconciled immediately if ended or remembering the observation
+    without ending or sealing it so it reconciles the instant any end record
+    arrives, and never reconciling another attempt;
+  - **mismatched** (``marker_object`` is present yet fails recomputation, names
+    another attempt's blob, or pairs a ``sealed`` blob with ``observed``):
+    reconciles nothing, with no fallback to the blanket rule.
+
+  No scope containing a declared operation of the task may have a standing
+  stop, the declaration's ``snapshot_epoch`` must not be below a later claim
+  epoch on the task, the declared budget must not be zero (an omitted budget is
+  not zero), and the peer cursor must equal its tail. An attempt ended by a
+  recomputed ``applied`` stop read-back is never ``SAFE_TO_RETRY``.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
-so a later independent observation can reconcile it, and otherwise decide
-nothing: an exit is not an effect. Malformed operation or stop rows make the
-task ``UNKNOWN_INQUIRE``.
+so an independent observation can reconcile it, and otherwise decide nothing:
+an exit is not an effect. Malformed operation or stop rows make the task
+``UNKNOWN_INQUIRE``.
 """
 
 from __future__ import annotations
@@ -94,6 +108,10 @@ READBACK_RESULTS = frozenset(
 MARKER_FORMAT = "synapse.attempt-marker.v1"
 MARKER_NAMESPACE = "refs/synapse/attempts/"
 MARKER_OBJECT_LENGTHS = {"sha1": 40, "sha256": 64}
+_MARKER_FORMATS_BY_LENGTH = {length: fmt for fmt, length in MARKER_OBJECT_LENGTHS.items()}
+_MARKER_UNSCOPED = "unscoped"
+_MARKER_MATCHED = "matched"
+_MARKER_MISMATCHED = "mismatched"
 SCOPE_INSTALLATION = "installation"
 FRESHNESS_NOT_CHECKED = "peer freshness not checked"
 """Evidence of a task whose effect was verified absent, judged without the peer's freshness."""
@@ -126,8 +144,9 @@ class AttemptState:
         Whether a listed stop read-back whose marker recomputes to ``applied``
         ended the attempt. Never set together with ``sealed``.
     reconciled : bool
-        Whether an independent ``observed`` or ``absent`` verification was
-        recorded after the attempt ended.
+        Whether the attempt has ended and been reconciled by an unscoped
+        independent observation after its end or by an independent observation
+        whose marker recomputes to this attempt in either order.
     """
 
     attempt_id: str
@@ -151,6 +170,7 @@ class _Operation:
     intent_sha256: str | None = None
     scopes: tuple[str, ...] = ()
     attempts: list[AttemptState] = field(default_factory=list)
+    marker_observed: set[str] = field(default_factory=set)
     applied_readbacks: list[int] = field(default_factory=list)
     verified: list[tuple[int, str, str, str]] = field(default_factory=list)
     partial: list[tuple[int, str]] = field(default_factory=list)
@@ -310,6 +330,90 @@ def _recompute_marker_kind(
     return None
 
 
+def _mark_ended(entry: _Operation, attempt: AttemptState) -> None:
+    """Mark ``attempt`` ended and reconcile it if its marker was already observed."""
+    attempt.ended = True
+    if attempt.attempt_id in entry.marker_observed:
+        attempt.reconciled = True
+
+
+def _marker_object_format(marker_object: str) -> str | None:
+    """Return ``sha1`` or ``sha256`` for a valid marker object id, else ``None``."""
+    if _HEX_RE.fullmatch(marker_object) is None:
+        return None
+    return _MARKER_FORMATS_BY_LENGTH.get(len(marker_object))
+
+
+def _attempt_matches_marker(
+    operation_id: str,
+    attempt_id: str,
+    intent_sha256: str,
+    *,
+    object_format: str,
+    marker_object: str,
+    effect: str,
+) -> bool:
+    """Return whether ``marker_object`` recomputes to ``attempt_id``'s marker for ``effect``.
+
+    An ``applied`` blob matches either ``observed`` or ``absent`` (branch moved);
+    a ``sealed`` blob matches only ``absent``, never ``observed``.
+    """
+    if (
+        _OPERATION_ID_RE.fullmatch(operation_id) is None
+        or _ATTEMPT_ID_RE.fullmatch(attempt_id) is None
+        or _DIGEST_RE.fullmatch(intent_sha256) is None
+    ):
+        return False
+    if marker_object == _git_blob_id(
+        READBACK_APPLIED, operation_id, attempt_id, intent_sha256, object_format
+    ):
+        return True
+    return effect == "absent" and marker_object == _git_blob_id(
+        READBACK_SEALED, operation_id, attempt_id, intent_sha256, object_format
+    )
+
+
+def _match_marker_attempt(
+    entry: _Operation,
+    operation_id: str,
+    effect: str,
+    evidence: Mapping[str, object] | None,
+) -> tuple[str, AttemptState | None]:
+    """Classify ``evidence`` as ``unscoped``, ``matched`` (one attempt) or ``mismatched``.
+
+    When ``evidence`` carries ``attempt_id``, only that attempt is checked so a
+    blob belonging to another attempt is ``mismatched``. When ``attempt_id`` is
+    absent (rows written before ``0.99.59`` carried 32-hex attempt ids in
+    evidence), every attempt of ``entry`` is checked; at most one can match
+    because the marker blob hashes the attempt id.
+    """
+    if evidence is None:
+        return _MARKER_UNSCOPED, None
+    raw_marker = evidence.get("marker_object")
+    if not isinstance(raw_marker, str) or not raw_marker:
+        return _MARKER_UNSCOPED, None
+    intent_sha256 = entry.intent_sha256
+    object_format = _marker_object_format(raw_marker)
+    if intent_sha256 is None or object_format is None:
+        return _MARKER_MISMATCHED, None
+    raw_attempt = evidence.get("attempt_id")
+    if raw_attempt is not None:
+        candidates = [attempt for attempt in entry.attempts if attempt.attempt_id == raw_attempt]
+    else:
+        candidates = list(entry.attempts)
+    for attempt in candidates:
+        if _attempt_matches_marker(
+            operation_id,
+            attempt.attempt_id,
+            intent_sha256,
+            object_format=object_format,
+            marker_object=raw_marker,
+            effect=effect,
+        ):
+            return _MARKER_MATCHED, attempt
+    return _MARKER_MISMATCHED, None
+
+
 def collect(kind: str, seq: int, payload: Mapping[str, object], facts: OperationFacts) -> None:
     """Add one journal row of the task or of an operation scope to ``facts``.
 
@@ -344,7 +448,7 @@ def collect(kind: str, seq: int, payload: Mapping[str, object], facts: Operation
     elif kind == OPERATION_OUTCOME:
         _outcome(payload, entry)
     elif kind == OPERATION_VERIFIED:
-        _verified(seq, payload, entry, facts)
+        _verified(seq, operation_id, payload, entry, facts)
     elif kind == OPERATION_ATTEMPT_ANSWERED:
         _attempt_answered(seq, payload, entry, facts)
     elif kind == OPERATION_SEALED:
@@ -418,7 +522,7 @@ def _outcome(payload: Mapping[str, object], entry: _Operation) -> None:
         return
     for attempt in entry.attempts:
         if not attempt.ended and attempt.executor == sender:
-            attempt.ended = True
+            _mark_ended(entry, attempt)
 
 
 def _attempt_answered(
@@ -447,7 +551,8 @@ def _sealed(
         return
     for attempt in entry.attempts:
         if attempt.attempt_id == attempt_id and not attempt.ended:
-            attempt.ended = attempt.sealed = True
+            attempt.sealed = True
+            _mark_ended(entry, attempt)
 
 
 def _stop_readback(
@@ -498,16 +603,22 @@ def _stop_readback(
     if result == READBACK_SEALED:
         for attempt in entry.attempts:
             if attempt.attempt_id == attempt_id and not attempt.applied:
-                attempt.ended = attempt.sealed = True
+                attempt.sealed = True
+                _mark_ended(entry, attempt)
     elif result == READBACK_APPLIED and facts.stop_readbacks.get(key) == READBACK_APPLIED:
         entry.applied_readbacks.append(seq)
         for attempt in entry.attempts:
             if attempt.attempt_id == attempt_id and not attempt.sealed:
-                attempt.ended = attempt.applied = True
+                attempt.applied = True
+                _mark_ended(entry, attempt)
 
 
 def _verified(
-    seq: int, payload: Mapping[str, object], entry: _Operation, facts: OperationFacts
+    seq: int,
+    operation_id: str,
+    payload: Mapping[str, object],
+    entry: _Operation,
+    facts: OperationFacts,
 ) -> None:
     effect, result = payload.get("effect"), payload.get("result")
     non_verified = {"not_verified", "not_checked"}
@@ -535,9 +646,17 @@ def _verified(
     else:
         entry.unknown.append((seq, sender))
     if entry.declarer is not None and sender != entry.declarer and effect in OBSERVED_EFFECTS:
-        for attempt in entry.attempts:
-            if attempt.ended:
-                attempt.reconciled = True
+        raw_evidence = payload.get("evidence")
+        evidence = raw_evidence if isinstance(raw_evidence, Mapping) else None
+        match_kind, matched = _match_marker_attempt(entry, operation_id, str(effect), evidence)
+        if matched is not None:
+            entry.marker_observed.add(matched.attempt_id)
+            if matched.ended:
+                matched.reconciled = True
+        elif match_kind == _MARKER_UNSCOPED:
+            for attempt in entry.attempts:
+                if attempt.ended:
+                    attempt.reconciled = True
 
 
 def decide(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str] | None:

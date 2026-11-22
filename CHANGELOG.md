@@ -14,6 +14,19 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- An independent `operation_verified` row reconciled every already-ended
+  attempt of its operation as a blanket rule and dropped marker-bearing
+  verifications recorded before an attempt ended. `operation_evidence` now
+  matches Core's marker-bound reconciliation: a `marker_object` that recomputes
+  to one attempt's `applied` blob (for `observed` or `absent`) or `sealed` blob
+  (for `absent` only, scoped to `evidence.attempt_id` when present) binds
+  exclusively to that attempt, remembers the observation while the attempt is
+  open without ending or sealing it, reconciles it as soon as any terminal
+  outcome, seal, or closing stop read-back ends it, and never reconciles a
+  sibling attempt. A mismatched `marker_object` reconciles nothing with no
+  blanket fallback, an unscoped verification keeps the end-first rule, and
+  verdicts stay fail-closed (`applied`, open, or unreconciled attempts never
+  become `SAFE_TO_RETRY`).
 - A stop read-back whose marker recomputes to `applied` left that attempt
   open. The attempt now ends as `applied` (not `sealed`), and a later `sealed`
   read-back does not replace it, nor does `applied` replace `sealed`. An

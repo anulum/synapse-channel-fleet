@@ -70,9 +70,22 @@ records in Core). When a task has operation rows, its verdict follows them:
   can be `SAFE_TO_RETRY` only if every opened attempt (`approved_fresh`) on the
   task is either `sealed` (`operation_sealed` or a listed
   `operation_stop_readback` whose marker recomputes to `sealed`) or reconciled
-  by an independent observation recorded after the attempt ended. An attempt
-  ended by a read-back whose marker recomputes to `applied` is never
-  `SAFE_TO_RETRY`, whether or not a later observation reconciled it. No scope
+  by an independent observation. An independent `observed` or `absent`
+  verification reconciles attempts in one of three cases, matching Core's
+  ledger:
+  - without a non-empty `marker_object` in `evidence` (unscoped), it reconciles
+    every attempt that has already ended and never pre-reconciles an open one;
+  - with a `marker_object` that recomputes from `(operation_id, attempt_id,
+    intent_sha256)` to one attempt's `applied` blob — or to its `sealed` blob
+    when `effect` is `absent` — it binds exclusively to that attempt (scoped to
+    `evidence.attempt_id` when present), reconciling it immediately if ended or
+    remembering the observation without ending or sealing it so it reconciles
+    the instant any end record arrives, and never reconciling another attempt;
+  - with a `marker_object` that fails recomputation, names another attempt's
+    blob, or pairs a `sealed` blob with `observed` (mismatched), it reconciles
+    nothing, with no fallback to the blanket rule.
+  An attempt ended by a read-back whose marker recomputes to `applied` is never
+  `SAFE_TO_RETRY`, whether or not an observation reconciled it. No scope
   containing a declared operation of the task (`operation:<id>`,
   `effect:<kind>`, `project:<namespace>`, or `installation`) has a standing
   stop, no later claim epoch passed the declaration's `snapshot_epoch`, the
@@ -80,7 +93,7 @@ records in Core). When a task has operation rows, its verdict follows them:
   cursor equals its tail. A cursor behind its tail is `STALE_NODE`.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
-so a later independent observation can reconcile it, and otherwise decide
+so an independent observation can reconcile it, and otherwise decide
 nothing: an exit is not an effect. A Core
 hub's rows do not name their hub, so name it with `--peer-id` (the hub's peer
 id in `--state-dir`) to have its freshness read. `--second-journal`
