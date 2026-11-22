@@ -15,27 +15,27 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.61`, including
+Fleet 0.11.0 currently requires exactly `synapse-channel==0.99.63`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.61 is published as an immutable PyPI wheel with SHA-256
-`ed5e053929d9db8ca9965385a609074aaaed3d4ab22f7dd9a9633371a9b736de`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.61/json; the wheel
-attestation names tag v0.99.61, its publish workflow and source commit
-`fb40c49d726df4d07111b7a4347c41c52dbf7966`). The pin is the latest published
-SYNAPSE-CHANNEL release at verification time. Core 0.99.60 was published
-between Fleet's 0.99.59 and 0.99.61 admissions and was not admitted on its own;
+Core 0.99.63 is published as an immutable PyPI wheel with SHA-256
+`355564dd05e03a11c695d376fa95fd855ea47905dd5a78fcfa32fd5b28d4c651`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.63/json; the wheel
+attestation names tag v0.99.63, its publish workflow and source commit
+`d3162378f3e91427af3ebadf1f813f2bb37cf71e`). The pin is the latest published
+SYNAPSE-CHANNEL release at verification time. Core 0.99.62 was published
+between Fleet's 0.99.61 and 0.99.63 admissions and was not admitted on its own;
 its changes are covered below.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.61 and the previous
+Compatibility CI exercises the current product Core 0.99.63 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -47,7 +47,7 @@ Core 0.99.5 speaks wire version 2 against the product's version 7. Core moved
 from wire 6 to 7 in 0.99.38 by adding the record-only `native_message_record`
 verb; Fleet sends no such frame, so the move changes the pinned number only.
 
-## Feature profile admitted with the product Core (0.99.61)
+## Feature profile admitted with the product Core (0.99.63)
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -350,6 +350,48 @@ own. For each surface Fleet reads, the changes of 0.99.60 and 0.99.61 are:
   waiter anchor and offline Core report readers are Core-local and add no Fleet
   import or frame.
 
+## Release sidecar, version-one mirror erratum and internal refactors, admitted with 0.99.63
+
+Fleet moves from 0.99.61 directly to 0.99.63; 0.99.62 was not admitted on its
+own. For each surface Fleet reads, the changes of 0.99.62 and 0.99.63 are:
+
+- **The federation surface (unchanged).** `synapse_channel.federation_api`
+  still holds the exact same 110 names as in 0.99.61, matching the manifest's
+  inventory name by name, and hub wire 7, federation store 1 and Core's base
+  dependencies are unchanged. The internal private-access and ownership
+  refactors across Core 0.99.62 and 0.99.63 (`FederationBundle.peers()`,
+  public `ProtectedPathDescriptors` fields, `ergonomics.cwd_basename()`,
+  `SynapseState`'s public publication, epoch and expiry port, and dedicated
+  client capacity, takeover and session owners) change no `federation_api`
+  name, wire frame or journal format.
+- **Release sidecar and `RELEASE` row `via` (Core 0.99.62; Fleet display
+  separate).** Core 0.99.62 lets a connected seat release its own claims
+  through a `<seat>-release` sidecar connection (`release_sidecar` advertised
+  in welcome). A sidecar `RELEASE` journal row records `owner` and `via`
+  alongside `task_id`, while a release from the seat's own socket remains
+  `{"task_id": ...}` only. Fleet's journal readers continue to read and
+  preserve Core `RELEASE` rows safely; surfacing `via` on Fleet display views
+  is a separate later unit.
+- **Version-one mirror `writer_generation` erratum (Core 0.99.63; v1 closed).**
+  Core 0.99.63 accepts a matching `writer_generation` record (`version: 1`,
+  uint64 `device` and `inode`, 32 lowercase hex `marker`) as the sole optional
+  extra key in both the envelope and `snapshot` of
+  `synapse_channel.fleet_mirror_contract.parse_mirror` (dated v1 erratum,
+  2026-11-22). Core's dashboard mirror feed now reads journal-leased
+  sync-daemon exports carrying `writer_generation` alongside non-leased exports
+  without it, every other extra key remains refused at both levels, and version
+  one is now closed (any further mirror field requires a version bump).
+- **Opposing-marker contradiction parity (Core 0.99.62).** Core 0.99.62
+  contradicts opposing `applied` and `sealed` markers on the same attempt,
+  bringing Core 0.99.63 into full parity with Fleet's opposing-marker
+  contradiction rule and closing the gap noted under 0.99.61.
+- **Everything else (no effect).** Core 0.99.62's opt-in approval-load policy
+  (`--approval-load-policy`, `approval_load_policy` and
+  `approval_load_admitted` journal kinds, `approval_fast_decision` and
+  `approval_batch_oversized` attention flags), the git-hook no-identity guard
+  and structure-budget schema 3 are Core-local and add no Fleet import or
+  frame.
+
 ## Capability ownership and release state
 
 The current manifest schema is v3. It names the four evidence profiles by
@@ -363,7 +405,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.61 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.63 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

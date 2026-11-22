@@ -137,7 +137,24 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
-- Fleet now requires exactly `synapse-channel==0.99.61` (including the `otel`
+- Fleet now requires exactly `synapse-channel==0.99.63` (including the `otel`
+  extra). Fleet moves from 0.99.61 directly to 0.99.63; 0.99.62 was not
+  admitted. `synapse_channel.federation_api` keeps its 110 names unchanged
+  across the Core 0.99.62 and 0.99.63 internal private-access and ownership
+  refactors, and hub wire 7, federation store 1 and Core's dependencies are
+  unchanged. Core 0.99.62 adds the `<seat>-release` claim-release sidecar
+  whose `RELEASE` journal rows record `owner` and `via` alongside `task_id`
+  (Fleet preserves these rows and leaves surfacing `via` on Fleet display views
+  to a separate later unit), opposing `applied`/`sealed` marker contradiction
+  (bringing Core 0.99.63 into full parity with Fleet's opposing-marker rule),
+  and the Core-local opt-in approval-load policy. Core 0.99.63 closes version
+  one of `synapse_channel.fleet_mirror_contract.parse_mirror` under its dated
+  erratum accepting matching `writer_generation` records at both envelope and
+  `snapshot` levels so Core's dashboard mirror feed reads Fleet's
+  journal-leased sync-daemon exports. The compatibility manifest admits every
+  supported capability against 0.99.63, and both hash locks, the provenance
+  input and the operator documents name the 0.99.63 wheel digest.
+- Fleet admitted `synapse-channel==0.99.61` (including the `otel`
   extra). Fleet moves from 0.99.59 directly to 0.99.61; 0.99.60 was not
   admitted. `synapse_channel.federation_api` keeps its 110 names, hub wire 7,
   federation store 1 and Core's dependencies unchanged. Core 0.99.60 adds an
