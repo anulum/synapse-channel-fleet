@@ -12,7 +12,7 @@ import json
 import os
 import socket
 import ssl
-import subprocess  # nosec B404
+import subprocess
 import time
 
 import pytest
@@ -45,7 +45,7 @@ def _make_cert(tmp_path, name):
     """Create a localhost certificate and key with the real OpenSSL CLI."""
     certfile = tmp_path / f"{name}.pem"
     keyfile = tmp_path / f"{name}.key"
-    subprocess.run(  # nosec B603 B607 -- fixed test-only command
+    subprocess.run(
         [
             "openssl",
             "req",

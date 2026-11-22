@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-import subprocess  # nosec B404
+import subprocess
 from pathlib import Path
 
 from synapse_channel.core.federation import FederationPeer, ScopeGrant
@@ -31,7 +31,7 @@ def make_certificate(tmp_path: Path, name: str = "peer") -> Path:
     """Create a real self-signed certificate with OpenSSL."""
     path = tmp_path / f"{name}.pem"
     key = tmp_path / f"{name}.key"
-    subprocess.run(  # nosec B603 B607 -- fixed test-only command
+    subprocess.run(
         [
             "openssl",
             "req",

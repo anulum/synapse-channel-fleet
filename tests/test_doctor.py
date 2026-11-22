@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import ssl
-import subprocess  # nosec B404
+import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypedDict
@@ -473,7 +473,7 @@ async def test_default_tls_prober_reads_a_local_trusted_certificate(
     """Exercise the default prober through a real loopback TLS handshake."""
     certificate = tmp_path / "doctor.pem"
     key = tmp_path / "doctor.key"
-    subprocess.run(  # nosec B603 B607 -- fixed test-only command
+    subprocess.run(
         [
             "openssl",
             "req",

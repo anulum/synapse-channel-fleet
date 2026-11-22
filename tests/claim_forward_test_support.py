@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import json
 import socket
-import subprocess  # nosec B404
+import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -38,7 +38,7 @@ EDGE = "syn-edge"
 CLI = "syn-cli"
 ALICE = "OWNED/alice"
 BOB = "OWNED/bob"
-TOKEN = "owner-token"  # nosec B105
+TOKEN = "owner-token"
 
 _DOMAIN = "domain-owner"
 _SIGNING_KEY = "OWNED:main:2026-06"
@@ -146,7 +146,7 @@ def write_peer_certificate(tmp_path: Path) -> tuple[str, bytes]:
     certfile = tmp_path / "edge-cert.pem"
     keyfile = tmp_path / "edge-key.pem"
     # Fixed test-only OpenSSL command; shell expansion is disabled.
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

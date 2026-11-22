@@ -16,7 +16,7 @@ import os
 import signal
 import socket
 import stat
-import subprocess  # nosec B404
+import subprocess
 import sys
 import sysconfig
 import threading
@@ -73,7 +73,7 @@ def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> 
     journal = PeerJournal(state)
 
     with journal.writer_lock("parent-daemon"):
-        denied = subprocess.run(  # nosec B603
+        denied = subprocess.run(
             [sys.executable, "-c", _child_script(), str(state)],
             check=False,
             capture_output=True,
@@ -83,7 +83,7 @@ def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> 
         assert denied.returncode == 3
         assert "live writer" in denied.stderr
 
-    acquired = subprocess.run(  # nosec B603
+    acquired = subprocess.run(
         [sys.executable, "-c", _child_script(), str(state)],
         check=False,
         capture_output=True,
@@ -98,7 +98,7 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> 
     state = tmp_path / "state"
     PeerJournal(state)
     marker = tmp_path / "locked"
-    process = subprocess.Popen(  # nosec B603
+    process = subprocess.Popen(
         [sys.executable, "-c", _child_script(), str(state), str(marker)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -283,7 +283,7 @@ def test_exec_child_does_not_keep_identity_mutex_after_parent_release(tmp_path: 
     state = tmp_path / "state"
     PeerJournal(state)
     with StateDirectoryLock(state, "parent"):
-        child = subprocess.Popen(  # nosec B603
+        child = subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(5)"],
             close_fds=False,
         )
@@ -397,7 +397,7 @@ finally:
         time.sleep(0.005)
     print(json.dumps({"cleanup_complete": True}), flush=True)
 '''
-    supervisor = subprocess.Popen(  # nosec B603
+    supervisor = subprocess.Popen(
         [sys.executable, "-c", supervisor_script, str(state), str(marker)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -605,7 +605,7 @@ print(message)
 with StateDirectoryLock(sys.argv[1], "replacement"):
     pass
 """
-    failed = subprocess.run(  # nosec B603
+    failed = subprocess.run(
         [sys.executable, "-c", child, str(state)],
         check=False,
         capture_output=True,
@@ -691,7 +691,7 @@ finally:
     lock_path = state / ".synapse-fleet.writer.lock"
     lock_path.write_text("original owner metadata", encoding="ascii")
     lock_path.chmod(0o600)
-    denied = subprocess.run(  # nosec B603
+    denied = subprocess.run(
         [sys.executable, "-c", child, str(state), denied_syscall],
         check=False,
         capture_output=True,

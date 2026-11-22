@@ -32,7 +32,7 @@ _FLEET_BIN = Path(sys.executable).with_name("synapse-fleet")
 
 def _run(phase: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run one shipped demo phase with the current isolated environment."""
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [
             "bash",
             str(_SCRIPT),
@@ -196,7 +196,7 @@ def test_three_phase_script_proves_a_prefix_and_refuses_tampering(tmp_path: Path
 
 
 def test_script_usage_and_output_path_guards_fail_before_writing(tmp_path: Path) -> None:
-    help_result = subprocess.run(  # nosec B603
+    help_result = subprocess.run(
         ["bash", str(_SCRIPT), "--help"],
         cwd=_ROOT,
         check=False,
@@ -207,7 +207,7 @@ def test_script_usage_and_output_path_guards_fail_before_writing(tmp_path: Path)
     assert help_result.returncode == 0
     assert "audit_equality.sh offline" in help_result.stdout
 
-    unknown = subprocess.run(  # nosec B603
+    unknown = subprocess.run(
         ["bash", str(_SCRIPT), "unknown"],
         cwd=_ROOT,
         check=False,

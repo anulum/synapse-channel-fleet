@@ -11,7 +11,7 @@ import json
 import os
 import re
 import signal
-import subprocess  # nosec B404
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -76,7 +76,7 @@ prune_before_checkpoint(PeerJournal(sys.argv[1]))
 """
     # The plan commit precedes both quarantine renames on verified descriptors.
     # Kill before the second quarantine move, without replacing a syscall result.
-    process = subprocess.Popen(  # nosec B603
+    process = subprocess.Popen(
         [
             "strace",
             "-qq",

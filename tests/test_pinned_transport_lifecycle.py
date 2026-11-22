@@ -9,7 +9,7 @@
 
 import asyncio
 import ssl
-import subprocess  # nosec B404
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,7 +23,7 @@ from synapse_fleet.pinned_transport import pinned_connector, pinned_connector_fr
 def certificate(tmp_path: Path) -> tuple[Path, Path]:
     cert = tmp_path / "peer.pem"
     key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

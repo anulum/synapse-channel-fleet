@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import os
-import subprocess  # nosec B404
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,7 +43,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
             state_dir=state_dir,
             hubs=(hub_a, hub_b),
         )
-        synced = subprocess.run(  # nosec B603
+        synced = subprocess.run(
             [str(FLEET_BIN), "sync", "run", "--config", str(config), "--once"],
             cwd=ROOT,
             check=False,
@@ -55,7 +55,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
 
     receipt_path = tmp_path / "otel-receipt.json"
     with capturing_collector() as collector:
-        exported = subprocess.run(  # nosec B603
+        exported = subprocess.run(
             [
                 str(FLEET_BIN),
                 "otel",
@@ -111,7 +111,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
     assert receipt.physical_host_separation_proven is False
     assert receipt.collector_visualisation_proven is False
 
-    verified = subprocess.run(  # nosec B603
+    verified = subprocess.run(
         [
             str(FLEET_BIN),
             "otel",
@@ -136,7 +136,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
 
     diagnostic_receipt_path = tmp_path / "otel-diagnostic-receipt.json"
     with capturing_collector() as diagnostic_collector:
-        diagnostic_export = subprocess.run(  # nosec B603
+        diagnostic_export = subprocess.run(
             [
                 str(FLEET_BIN),
                 "otel",

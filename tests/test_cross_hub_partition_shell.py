@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-import subprocess  # nosec B404
+import subprocess
 from pathlib import Path
 
 from cross_hub_partition_test_support import BASH_BIN, ROOT, run_phase
@@ -27,7 +27,7 @@ def test_script_refuses_secret_and_network_command_injection(tmp_path: Path) -> 
 def test_common_library_refuses_direct_execution() -> None:
     """Keep the sourced safety boundary from becoming a second CLI surface."""
     common = ROOT / "demos" / "cross-hub" / "partition_drill_common.sh"
-    result = subprocess.run(  # nosec B603
+    result = subprocess.run(
         [str(BASH_BIN), str(common)],
         cwd=ROOT,
         check=False,

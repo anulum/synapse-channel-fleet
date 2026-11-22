@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import subprocess  # nosec B404
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -76,7 +76,7 @@ def running_hub(
     """Run one token-protected Core hub on a kernel-assigned port until stopped."""
     log_path = tmp_path / f"{hub_id}.log"
     with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(  # nosec B603
+        process = subprocess.Popen(
             [
                 str(_SYNAPSE_BIN),
                 "hub",
@@ -119,7 +119,7 @@ def run(
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run one shipped ceremony phase after both hubs have signalled readiness."""
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [
             "bash",
             str(SCRIPT),
@@ -144,7 +144,7 @@ def run(
 def git_repo(tmp_path: Path) -> Path:
     """Create a real committed two-file worktree without invoking user hooks."""
     repo = tmp_path / "repo"
-    subprocess.run(  # nosec B603 B607 -- fixed test-only Git commands
+    subprocess.run(
         ["git", "init", "-b", "main", str(repo)],
         check=True,
         capture_output=True,
@@ -152,13 +152,13 @@ def git_repo(tmp_path: Path) -> Path:
     )
     (repo / "producer.txt").write_text("producer\n", encoding="utf-8")
     (repo / "consumer.txt").write_text("consumer\n", encoding="utf-8")
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         ["git", "-C", str(repo), "add", "producer.txt", "consumer.txt"],
         check=True,
         capture_output=True,
         text=True,
     )
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "git",
             "-c",

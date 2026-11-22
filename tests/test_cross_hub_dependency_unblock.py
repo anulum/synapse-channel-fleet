@@ -14,7 +14,7 @@ import os
 import shlex
 import shutil
 import stat
-import subprocess  # nosec B404
+import subprocess
 import sys
 from pathlib import Path
 
@@ -229,7 +229,7 @@ def test_consumer_before_producer_has_no_dependency_cause(tmp_path: Path) -> Non
 
 def test_usage_token_clock_and_existing_output_guards_fail_before_query(tmp_path: Path) -> None:
     """Pin cheap parser and new-only-output refusals without starting a hub."""
-    help_result = subprocess.run(  # nosec B603
+    help_result = subprocess.run(
         ["bash", str(SCRIPT), "--help"],
         cwd=ROOT,
         check=False,
@@ -299,7 +299,7 @@ def test_hub_readiness_guard_exposes_early_refusal_timeout_and_sigkill_escalatio
 
     silent_log = tmp_path / "silent.log"
     silent_log.write_text("", encoding="utf-8")
-    silent = subprocess.Popen(  # nosec B603
+    silent = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(5)"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -313,7 +313,7 @@ def test_hub_readiness_guard_exposes_early_refusal_timeout_and_sigkill_escalatio
     # Calling stop_hub_process on an already-stopped process is a no-op.
     stop_hub_process(silent)
 
-    ignoring = subprocess.Popen(  # nosec B603
+    ignoring = subprocess.Popen(
         [
             sys.executable,
             "-c",

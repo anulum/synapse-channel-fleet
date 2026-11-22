@@ -19,7 +19,7 @@ proxying, and that a wrong pin fails the handshake closed.
 import asyncio
 import socket
 import ssl
-import subprocess  # nosec B404
+import subprocess
 import time
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
@@ -56,7 +56,7 @@ def _make_cert(tmp_path: Path, name: str) -> tuple[Path, Path]:
     """Generate one self-signed EC cert with loopback SANs."""
     cert = tmp_path / f"{name}.pem"
     key = tmp_path / f"{name}.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

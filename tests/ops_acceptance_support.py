@@ -19,7 +19,7 @@ import json
 import os
 import signal
 import socket
-import subprocess  # nosec B404 - fixed argument vectors of the packaged commands
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -103,7 +103,7 @@ class HubService:
     def start(self) -> None:
         """Start the hub on its port and journal; return once it accepts connections."""
         with (self.root / f"{self.hub_id}.log").open("a", encoding="utf-8") as log:
-            self.process = subprocess.Popen(  # nosec B603
+            self.process = subprocess.Popen(
                 [
                     str(SYNAPSE_BIN),
                     "hub",
@@ -147,7 +147,7 @@ class HubService:
         workdir.mkdir()
         environment = isolated_environment(self.root / f"{self.hub_id}-client-home")
         environment["SSL_CERT_FILE"] = str(self.material.server_certificate)
-        result = subprocess.run(  # nosec B603
+        result = subprocess.run(
             [
                 sys.executable,
                 str(ACTIVITY_CLIENT),
@@ -205,7 +205,7 @@ def hub_service(root: Path, hub_id: str) -> Iterator[HubService]:
 def fleet_daemon(config: Path, home: Path) -> Iterator[subprocess.Popen[str]]:
     """Run the real ``synapse-fleet sync run`` daemon; kill it if the body did not stop it."""
     with (home.parent / "daemon.log").open("a", encoding="utf-8") as log:
-        process = subprocess.Popen(  # nosec B603
+        process = subprocess.Popen(
             [str(FLEET_BIN), "sync", "run", "--config", str(config)],
             cwd=ROOT,
             env=isolated_environment(home),
@@ -227,7 +227,7 @@ def stop_daemon(process: subprocess.Popen[str]) -> int:
 
 def ops(config: Path, *extra: str) -> tuple[int, dict[str, Any]]:
     """Run the real ``synapse-fleet ops --json`` command and return its exit and document."""
-    result = subprocess.run(  # nosec B603
+    result = subprocess.run(
         [str(FLEET_BIN), "ops", "--config", str(config), "--json", *extra],
         cwd=ROOT,
         env=os.environ.copy(),

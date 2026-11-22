@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-import subprocess  # nosec B404
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -22,7 +22,7 @@ COMMON = ROOT / "demos" / "cross-hub" / "otel_federated_trace_common.sh"
 
 def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
     """Run one shipped ceremony command without raising on refusal."""
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [str(BASH), str(SCRIPT), *arguments],
         cwd=ROOT,
         check=False,
@@ -45,7 +45,7 @@ def test_script_refuses_secret_and_collector_command_injection(option: str) -> N
 
 def test_common_library_refuses_direct_execution() -> None:
     """Keep the safety library from becoming an unreviewed second CLI."""
-    result = subprocess.run(  # nosec B603
+    result = subprocess.run(
         [str(BASH), str(COMMON)],
         cwd=ROOT,
         check=False,
@@ -59,7 +59,7 @@ def test_common_library_refuses_direct_execution() -> None:
 
 def test_script_refuses_the_former_validator_override_name() -> None:
     """A stale override under the old variable name stops the ceremony instead of vanishing."""
-    result = subprocess.run(  # nosec B603
+    result = subprocess.run(
         [str(BASH), str(SCRIPT), "export"],
         cwd=ROOT,
         check=False,

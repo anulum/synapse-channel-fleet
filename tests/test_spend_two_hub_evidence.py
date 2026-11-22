@@ -23,7 +23,7 @@ import json
 import os
 import shutil
 import signal
-import subprocess  # nosec B404
+import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -109,7 +109,7 @@ def _client(
 
 
 def _operator(*arguments: str) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(  # nosec B603
+    result = subprocess.run(
         [str(SYNAPSE_BIN), "spend", *arguments],
         cwd=ROOT,
         check=False,

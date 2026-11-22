@@ -18,7 +18,7 @@ fires before any socket opens.
 
 import asyncio
 import json
-import subprocess  # nosec B404
+import subprocess
 import time
 
 import pytest
@@ -44,7 +44,7 @@ KEY_ID = "key-b"
 def certfile(tmp_path):
     path = tmp_path / "peer.pem"
     key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

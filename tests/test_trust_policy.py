@@ -9,7 +9,7 @@
 
 import builtins
 import json
-import subprocess  # nosec B404
+import subprocess
 
 import pytest
 
@@ -192,7 +192,7 @@ def test_real_der_certificate_is_normalised_and_invalid_material_is_refused(
     tmp_path, certfile, federation_store
 ):
     der = tmp_path / "peer.der"
-    subprocess.run(  # nosec B603 B607 -- fixed test-only command
+    subprocess.run(
         [
             "openssl",
             "x509",

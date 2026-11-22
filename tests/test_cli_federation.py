@@ -105,14 +105,14 @@ def test_federation_add_pin_from_certfile(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Derive and persist the actual generated certificate fingerprint."""
-    import subprocess  # nosec B404
+    import subprocess
 
     from synapse_channel.core.tls import certificate_sha256_pin
 
     store = _fed_store(tmp_path)
     cert = tmp_path / "peer.pem"
     key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

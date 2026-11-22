@@ -57,11 +57,11 @@ _write_trust_file: Callable[..., Path] = write_trust_file
 RECIPIENT = "hub-recipient"
 SOURCE = "hub-source"
 SCOPE = "PROJECT"
-TOKEN = "source-token"  # nosec B105
+TOKEN = "source-token"
 BODY = b"granted evidence bytes\x00" * 3000
 DIGEST = hashlib.sha256(BODY).hexdigest()
 IMPORTER = f"{SCOPE}/fleet-import"
-LOCAL_TOKEN = "local-token"  # nosec B105
+LOCAL_TOKEN = "local-token"
 LOCAL_KEY = b"local-message-key"
 
 

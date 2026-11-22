@@ -151,7 +151,7 @@ def _pinned_setup(
     domain_id: str = "hub-b",
 ) -> tuple[Path, Path, Path]:
     """Build a matching certificate, federation store, and trust config."""
-    import subprocess  # nosec B404
+    import subprocess
 
     from synapse_channel.core.federation import FederationPeer, ScopeGrant
     from synapse_channel.core.federation_store import (
@@ -163,7 +163,7 @@ def _pinned_setup(
 
     certfile = tmp_path / "peer.pem"
     key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

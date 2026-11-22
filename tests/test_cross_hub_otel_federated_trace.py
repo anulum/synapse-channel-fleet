@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
-import subprocess  # nosec B404
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,7 +43,7 @@ def test_shipped_export_and_offline_phases_bind_real_collector_capture(tmp_path:
                 state_dir=state_dir,
                 hubs=(hub_a, hub_b),
             )
-            exported = subprocess.run(  # nosec B603
+            exported = subprocess.run(
                 [
                     str(BASH),
                     str(SCRIPT),
@@ -82,7 +82,7 @@ def test_shipped_export_and_offline_phases_bind_real_collector_capture(tmp_path:
     assert stat.S_IMODE(capture_path.stat().st_mode) == 0o600
 
     verdict_path = tmp_path / "offline-verdict.json"
-    offline = subprocess.run(  # nosec B603
+    offline = subprocess.run(
         [
             str(BASH),
             str(SCRIPT),

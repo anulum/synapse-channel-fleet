@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import stat
-import subprocess  # nosec B404
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -435,7 +435,7 @@ PeerJournal(state).append_events(
     [StoredEvent(2, 1002.0, EventKind.TASK_UPDATE, {"n": 2})],
 )
 """
-    process = subprocess.Popen(  # nosec B603
+    process = subprocess.Popen(
         [sys.executable, "-c", script, str(state), str(marker)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,

@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-import subprocess  # nosec B404
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,7 +33,7 @@ def _child_view(environment: dict[str, str]) -> dict[str, str | None]:
         "import json, os, sys; "
         "print(json.dumps({name: os.environ.get(name) for name in sys.argv[1:]}))"
     )
-    completed = subprocess.run(  # nosec B603
+    completed = subprocess.run(
         [sys.executable, "-c", script, *names],
         env=environment,
         check=True,

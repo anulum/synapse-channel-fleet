@@ -115,7 +115,7 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(
     # A real authoriser (deny — the peer is not in the store) must stop the
     # poll before the transport is even consulted: the cursor stays at 0.
     """Keep the cursor unchanged when the actual federation grant denies a pull."""
-    import subprocess  # nosec B404
+    import subprocess
 
     from synapse_channel.core.federation import FederationPeer, ScopeGrant
     from synapse_channel.core.federation_store import (
@@ -126,7 +126,7 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(
 
     certfile = tmp_path / "peer.pem"
     key = tmp_path / "peer.key"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

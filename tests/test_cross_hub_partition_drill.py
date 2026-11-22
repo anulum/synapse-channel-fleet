@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-import subprocess  # nosec B404
+import subprocess
 import sys
 from pathlib import Path
 from typing import cast
@@ -243,7 +243,7 @@ def test_partition_phase_releases_an_unexpected_grant(tmp_path: Path) -> None:
             assert not output.exists()
 
     task_id = f"{RUN_ID}.partition-denial"
-    timeline_result = subprocess.run(  # nosec B603
+    timeline_result = subprocess.run(
         [
             str(SYNAPSE_BIN),
             "event-query",

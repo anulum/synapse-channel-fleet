@@ -14,7 +14,7 @@ import multiprocessing
 import select
 import socket
 import socketserver
-import subprocess  # nosec B404
+import subprocess
 import sys
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -103,7 +103,7 @@ def running_peer_hub(
         )
     )
     with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(  # nosec B603
+        process = subprocess.Popen(
             [
                 str(SYNAPSE_BIN),
                 "hub",
@@ -155,7 +155,7 @@ def running_edge_hub(
         )
     )
     with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(  # nosec B603
+        process = subprocess.Popen(
             [
                 str(SYNAPSE_BIN),
                 "hub",
@@ -282,20 +282,20 @@ class TcpRelay:
 def git_repo(tmp_path: Path) -> Path:
     """Create a committed one-file Git worktree without user hooks."""
     repo = tmp_path / "repo"
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         ["git", "init", "-b", "main", str(repo)],
         check=True,
         capture_output=True,
         text=True,
     )
     (repo / "probe.txt").write_text("partition drill\n", encoding="utf-8")
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         ["git", "-C", str(repo), "add", "probe.txt"],
         check=True,
         capture_output=True,
         text=True,
     )
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "git",
             "-c",
@@ -416,7 +416,7 @@ def edge_args(
 
 def run_phase(phase: str, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run one shipped ceremony phase and capture its complete result."""
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [str(BASH_BIN), str(SCRIPT), phase, *arguments],
         cwd=ROOT,
         check=False,

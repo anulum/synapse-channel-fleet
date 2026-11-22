@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import json
 import socket
-import subprocess  # nosec B404
+import subprocess
 
 from synapse_channel.client.agent import SynapseAgent
 from synapse_channel.core.acl import ENTITLEMENT_ADVERTISE, AclPolicy, AclRule
@@ -99,7 +99,7 @@ async def _advertise(uri, signing, adverts):
 
 
 def _fleet(*arguments):
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [str(FLEET_BIN), *arguments],
         cwd=ROOT,
         check=False,

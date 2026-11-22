@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import runpy
 import shutil
-import subprocess  # nosec B404
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -62,7 +62,7 @@ def valid_evidence(tmp_path_factory: pytest.TempPathFactory) -> ValidEvidence:
     receipt = root / "receipt.json"
     capture = root / "request.pb"
     with capturing_collector(capture) as collector:
-        result = subprocess.run(  # nosec B603
+        result = subprocess.run(
             [
                 str(FLEET_BIN),
                 "otel",

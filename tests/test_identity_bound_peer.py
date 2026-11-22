@@ -20,7 +20,7 @@ packaged ``synapse-fleet sync run`` over real mutual TLS.
 
 import asyncio
 import socket
-import subprocess  # nosec B404
+import subprocess
 import time
 
 from synapse_channel.core.hub import SynapseHub
@@ -148,7 +148,7 @@ async def test_a_granted_peer_syncs_and_an_ungranted_name_is_refused(tmp_path):
 
 
 def test_a_multi_seat_hub_refuses_to_start_without_provisioned_identity(tmp_path):
-    started = subprocess.run(  # nosec B603
+    started = subprocess.run(
         [
             str(SYNAPSE_BIN),
             "hub",
@@ -185,7 +185,7 @@ def test_fleet_syncs_a_multi_seat_identity_bound_hub_over_mutual_tls(tmp_path):
     )
     with running_hub(tmp_path, hub_id, hub_arguments=identity_flags) as hub:
         config = write_live_fleet_config(tmp_path, state_dir=state_dir, hubs=(hub,))
-        synced = subprocess.run(  # nosec B603
+        synced = subprocess.run(
             [str(FLEET_BIN), "sync", "run", "--config", str(config), "--once"],
             cwd=ROOT,
             check=False,
@@ -246,7 +246,7 @@ def test_fleet_syncs_with_its_config_identity_key_and_no_client_certificate(tmp_
                 client_certificate=False,
             )
             results.append(
-                subprocess.run(  # nosec B603
+                subprocess.run(
                     [str(FLEET_BIN), "sync", "run", "--config", str(config), "--once"],
                     cwd=ROOT,
                     check=False,

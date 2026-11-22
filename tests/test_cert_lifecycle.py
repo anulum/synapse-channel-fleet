@@ -7,7 +7,7 @@
 # SYNAPSE Fleet — tests for the key/certificate lifecycle
 """Add-new-then-revoke-old rotation on a real federation store."""
 
-import subprocess  # nosec B404
+import subprocess
 
 import pytest
 from synapse_channel.core.federation import FederationPeer, ScopeGrant
@@ -36,7 +36,7 @@ NOW = 1_000_000.0
 
 def _make_cert(path, cn):
     key = path.with_suffix(".key")
-    subprocess.run(  # nosec B603 B607
+    subprocess.run(
         [
             "openssl",
             "req",

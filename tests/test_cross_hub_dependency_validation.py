@@ -24,7 +24,7 @@ _VALIDATOR = _ROOT / "demos" / "cross-hub" / "dependency_unblock_validate.py"
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
     """Run the adjacent validator through its shipped command surface."""
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [sys.executable, str(_VALIDATOR), *args],
         cwd=_ROOT,
         check=False,

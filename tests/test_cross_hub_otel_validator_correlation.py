@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-import subprocess  # nosec B404
+import subprocess
 import time
 from pathlib import Path
 
@@ -30,7 +30,7 @@ def _correlated_evidence(root: Path) -> ValidEvidence:
     receipt = root / "receipt.json"
     capture = root / "request.pb"
     with capturing_collector(capture) as collector:
-        result = subprocess.run(  # nosec B603
+        result = subprocess.run(
             [
                 str(FLEET_BIN),
                 "otel",

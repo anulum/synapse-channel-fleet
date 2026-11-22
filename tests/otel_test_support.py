@@ -13,7 +13,7 @@ import json
 import os
 import re
 import socket
-import subprocess  # nosec B404
+import subprocess
 import sys
 import threading
 import time
@@ -291,7 +291,7 @@ def running_hub(
     )
     ready_re = re.compile(r"Synapse Hub running on wss://127\.0\.0\.1:(\d+)\b")
     with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(  # nosec B603
+        process = subprocess.Popen(
             [
                 str(SYNAPSE_BIN),
                 "hub",
@@ -355,7 +355,7 @@ def run_synapse(hub: LiveHub, name: str, *arguments: str) -> subprocess.Complete
     """Run one packaged Core command against ``hub``."""
     environment = isolated_environment(hub.home)
     environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [str(SYNAPSE_BIN), *arguments, "--uri", hub.uri, "--name", name],
         cwd=ROOT,
         env=environment,
@@ -375,7 +375,7 @@ def run_lock(
     """Run one real lock/release lifecycle around ``true``."""
     environment = isolated_environment(hub.home)
     environment["SSL_CERT_FILE"] = str(hub.ca_certificate)
-    return subprocess.run(  # nosec B603
+    return subprocess.run(
         [
             str(SYNAPSE_BIN),
             "lock",
