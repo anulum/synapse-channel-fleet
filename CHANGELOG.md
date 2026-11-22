@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The cross-hub dependency ceremony measured each Core command's timeout from
+  process start, so interpreter startup under host load could expire it before
+  the command reached the hub or opened its database. `--timeout-seconds` is
+  now the exchange deadline, measured from the command's first connection to
+  the hub, or from the database file being opened when the command does not
+  use a hub. A command that never reaches that event is stopped by a
+  separate startup guard. A refusal still returns at once, with no retry.
+  A `ws://` URI with no port uses 80 and a `wss://` URI uses 443. The waiter
+  reads that Core command's hub URI as `--uri VALUE` or `--uri=VALUE`.
 - An independent `operation_verified` row reconciled every already-ended
   attempt of its operation as a blanket rule and dropped marker-bearing
   verifications recorded before an attempt ended. `operation_evidence` now

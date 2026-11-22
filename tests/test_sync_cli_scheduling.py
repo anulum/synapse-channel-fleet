@@ -231,6 +231,7 @@ def test_cross_hub_assets_have_a_complete_deterministic_wheel_install_path():
     metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     expected = {
         "audit_equality.sh",
+        "command_deadline.sh",
         "dependency_evidence_io.py",
         "dependency_unblock.sh",
         "dependency_unblock_validate.py",

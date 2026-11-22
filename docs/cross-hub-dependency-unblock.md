@@ -210,7 +210,9 @@ following is true:
 - an evidence file is a symlink, non-regular, over 1 MiB, non-UTF-8, malformed,
   contains duplicate keys, or contains a non-finite JSON constant;
 - a token file violates Fleet's owner-only bounded-file policy;
-- a command exceeds its bounded timeout or any Core CLI command fails; or
+- a command never connects to its hub or never opens its database within the
+  startup guard, exceeds the exchange deadline measured from that event, or
+  any Core CLI command fails; or
 - the output path already exists or becomes occupied before publication.
 
 The token value is passed to short-lived Core commands through the

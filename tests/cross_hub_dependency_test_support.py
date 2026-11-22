@@ -28,8 +28,9 @@ SCRIPT = ROOT / "demos" / "cross-hub" / "dependency_unblock.sh"
 _SYNAPSE_BIN = Path(sys.executable).with_name("synapse")
 _HUB_READY_RE = re.compile(r"Synapse Hub running on (ws://127\.0\.0\.1:\d+)\b")
 HUB_STARTUP_TIMEOUT_SECONDS = 60.0
-PHASE_CLI_TIMEOUT_SECONDS = 60
-PHASE_PROCESS_TIMEOUT_SECONDS = 180
+EXCHANGE_DEADLINE_SECONDS = 60
+STARTUP_GUARD_SECONDS = 180.0
+_PHASE_COMMANDS = {"producer": 6, "consumer": 5, "offline": 2}
 
 
 def wait_for_hub_ready(
@@ -102,6 +103,16 @@ def running_hub(
             stop_hub_process(process)
 
 
+def hang_guard(phase: str) -> float:
+    """Return a backstop longer than every command's own readiness deadline.
+
+    Each exchange deadline starts at hub contact, or when a command that does
+    not use a hub opens its database. This backstop only fires when a command
+    ignores that deadline and keeps the phase process alive.
+    """
+    return _PHASE_COMMANDS[phase] * (STARTUP_GUARD_SECONDS + EXCHANGE_DEADLINE_SECONDS)
+
+
 def run(
     phase: str,
     *args: str,
@@ -119,14 +130,14 @@ def run(
             "--python-bin",
             sys.executable,
             "--timeout-seconds",
-            str(PHASE_CLI_TIMEOUT_SECONDS),
+            str(EXCHANGE_DEADLINE_SECONDS),
         ],
         cwd=ROOT,
         env=env,
         check=False,
         capture_output=True,
         text=True,
-        timeout=PHASE_PROCESS_TIMEOUT_SECONDS,
+        timeout=hang_guard(phase),
     )
 
 

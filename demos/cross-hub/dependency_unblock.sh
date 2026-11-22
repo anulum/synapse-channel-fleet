@@ -7,14 +7,19 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — three-phase cross-hub dependency-unblock evidence ceremony
 # Environment overrides: SYNAPSE_BIN, PYTHON_BIN, and COMMAND_TIMEOUT_SECONDS.
+# COMMAND_TIMEOUT_SECONDS is the exchange deadline. It starts at hub contact,
+# or when a command that does not use a hub opens its database file.
 
 set -euo pipefail
 umask 077
 
+source "$(dirname -- "${BASH_SOURCE[0]}")/command_deadline.sh"
+
 SYNAPSE_COMMAND=""
 PYTHON_COMMAND=""
 VALIDATOR=""
-COMMAND_TIMEOUT=""
+EXCHANGE_SECONDS=""
+STARTUP_SECONDS=""
 TOKEN_VALUE=""
 ACTIVE_URI=""
 ACTIVE_NAME=""
@@ -46,6 +51,13 @@ recorded release-to-claim `federation:dependency` edge. It does not claim that
 hub A automatically imports hub B's board or grants work from remote state.
 
 Only --token-file is accepted for secured live hubs; raw tokens are refused.
+
+--timeout-seconds is the exchange deadline. It starts when the command first
+connects to its hub, or when a command that does not use a hub opens its
+database file. A command that never reaches that event is stopped after
+the startup guard. A command that exits before either limit returns at once
+and is not retried. A ws URI with no port uses 80, and a wss URI uses 443.
+The waiter reads the Core command URI as --uri VALUE or --uri=VALUE.
 EOF
 }
 
@@ -83,12 +95,15 @@ configure_commands() {
     SYNAPSE_COMMAND="$synapse_bin"
     PYTHON_COMMAND="$python_bin"
     VALIDATOR="$validator"
-    COMMAND_TIMEOUT="${timeout_seconds}s"
+    EXCHANGE_SECONDS="$timeout_seconds"
+    STARTUP_SECONDS=180
     require_command "$SYNAPSE_COMMAND"
     require_command "$PYTHON_COMMAND"
     [[ -f "$VALIDATOR" && ! -L "$VALIDATOR" ]] \
         || die "validator must be a regular non-symlink file: $VALIDATOR"
-    require_command timeout
+    require_command setsid
+    require_command date
+    require_command awk
 }
 
 load_token() {
@@ -113,10 +128,13 @@ PY
 }
 
 run_synapse() {
+    local uri
+    uri="$(hub_uri_from_arguments "$@")"
     if [[ -n "$TOKEN_VALUE" ]]; then
-        SYNAPSE_TOKEN="$TOKEN_VALUE" timeout "$COMMAND_TIMEOUT" "$SYNAPSE_COMMAND" "$@"
+        SYNAPSE_TOKEN="$TOKEN_VALUE" run_bounded \
+            "$STARTUP_SECONDS" "$EXCHANGE_SECONDS" hub "$uri" "$SYNAPSE_COMMAND" "$@"
     else
-        timeout "$COMMAND_TIMEOUT" "$SYNAPSE_COMMAND" "$@"
+        run_bounded "$STARTUP_SECONDS" "$EXCHANGE_SECONDS" hub "$uri" "$SYNAPSE_COMMAND" "$@"
     fi
 }
 
@@ -138,7 +156,8 @@ verify_timeline() {
     local task="$3"
     local temporary
     temporary="$(mktemp "${TMPDIR:-/tmp}/synapse-cross-hub-timeline.XXXXXX")"
-    if ! timeout "$COMMAND_TIMEOUT" "$SYNAPSE_COMMAND" event-query "$db" \
+    if ! run_bounded "$STARTUP_SECONDS" "$EXCHANGE_SECONDS" file "$db" \
+        "$SYNAPSE_COMMAND" event-query "$db" \
         "task $task timeline" --json >"$temporary"; then
         rm -f -- "$temporary"
         die "$role timeline query failed"
@@ -305,7 +324,8 @@ offline_phase() {
     local consumer_task timeline claim_seq parent base temporary
     consumer_task="${run_id}.consumer"
     timeline="$(mktemp "${TMPDIR:-/tmp}/synapse-cross-hub-consumer.XXXXXX")"
-    if ! timeout "$COMMAND_TIMEOUT" "$SYNAPSE_COMMAND" event-query "$consumer_db" \
+    if ! run_bounded "$STARTUP_SECONDS" "$EXCHANGE_SECONDS" file "$consumer_db" \
+        "$SYNAPSE_COMMAND" event-query "$consumer_db" \
         "task $consumer_task timeline" --json >"$timeline"; then
         rm -f -- "$timeline"
         die "consumer timeline query failed"
@@ -329,7 +349,8 @@ offline_phase() {
     for measurement in "${clock_skew[@]}"; do
         command+=(--clock-skew "$measurement")
     done
-    if ! timeout "$COMMAND_TIMEOUT" "${command[@]}" >"$temporary"; then
+    if ! run_bounded "$STARTUP_SECONDS" "$EXCHANGE_SECONDS" file "$producer_db" \
+        "${command[@]}" >"$temporary"; then
         rm -f -- "$temporary"
         die "federated causality query failed"
     fi
