@@ -12,6 +12,14 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- Added a cross-repo mirror-contract test in `tests/test_observed_export.py`
+  that feeds a real journal-leased sync-daemon observed export (carrying
+  matching `writer_generation` records at both envelope and snapshot levels)
+  and a CLI observed export directly through Core's
+  `synapse_channel.fleet_mirror_contract.parse_mirror`.
+
 ### Fixed
 
 - Opposing `applied` and `sealed` markers or executor claims on the same

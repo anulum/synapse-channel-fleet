@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
+from synapse_channel.fleet_mirror_contract import parse_mirror
 
 from synapse_fleet import observed_export as observed_export_module
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -241,3 +242,56 @@ async def test_oversized_complete_export_preserves_previous(
     with pytest.raises(ValueError, match="limit"):
         await export_observed(state, output, "lab")
     assert output.read_bytes() == before
+
+
+async def test_daemon_export_with_writer_generation_parses_through_core_mirror_contract(
+    tmp_path: Path,
+) -> None:
+    """Feed a real journal-leased daemon export directly to Core's parse_mirror."""
+    state = tmp_path / "state"
+    daemon_output = tmp_path / "export" / "daemon-mirror.json"
+    cli_output = tmp_path / "export" / "cli-mirror.json"
+    journal = PeerJournal(state)
+    store = EventStore(tmp_path / "peer.db")
+    try:
+        store.append("ledger_task", {"task_id": "shared", "status": "open"})
+        journal.append_events(
+            "hub-c",
+            [
+                StoredEvent(
+                    seq=1,
+                    ts=1.0,
+                    kind="ledger_task",
+                    payload={"task_id": "shared", "status": "done"},
+                )
+            ],
+        )
+        daemon = SyncDaemon(
+            local_id="fleet-mirror-parity",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused", batch_limit=1)],
+            journal=journal,
+            fetcher_factory=lambda _: store_fetcher(store),
+            drain_budget=DrainBudget(max_pages=1),
+        )
+        await daemon.run(
+            state_dir=str(state),
+            stop=lambda: True,
+            sleeper=asyncio.sleep,
+            observed_export_file=str(daemon_output),
+            observed_source_id="lab",
+        )
+    finally:
+        store.close()
+
+    raw_daemon = daemon_output.read_text(encoding="utf-8")
+    expected_daemon = json.loads(raw_daemon)
+    assert expected_daemon["version"] == 1
+    assert expected_daemon["writer_generation"] == expected_daemon["snapshot"]["writer_generation"]
+    assert parse_mirror(raw_daemon) == expected_daemon
+
+    await export_observed(state, cli_output, "lab")
+    raw_cli = cli_output.read_text(encoding="utf-8")
+    expected_cli = json.loads(raw_cli)
+    assert "writer_generation" not in expected_cli
+    assert "writer_generation" not in expected_cli["snapshot"]
+    assert parse_mirror(raw_cli) == expected_cli
