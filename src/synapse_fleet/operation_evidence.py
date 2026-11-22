@@ -26,6 +26,17 @@ of the recovery console design:
 * independent ``observed`` and ``verified`` (or a recomputed ``applied`` stop
   read-back marker) together with independent ``absent`` on the same operation
   is a disagreement, ``UNKNOWN_INQUIRE``;
+* opposing ``applied`` and ``sealed`` markers or executor claims on the same
+  attempt — a matched independent verification naming an attempt's ``applied``
+  marker blob, or its executor's ``confirmed_done`` claim (in ``state`` or
+  ``external_effect`` on the sender's latest attempt), paired with a kept
+  ``operation_sealed`` record or recomputed ``sealed`` stop read-back on that
+  attempt; or symmetrically a matched ``absent`` verification naming its
+  ``sealed`` blob, or its executor's ``not_started`` claim (in ``state`` or
+  ``external_effect``), paired with a recomputed ``applied`` stop read-back on
+  that attempt, in either arrival order — are a contradiction,
+  ``UNKNOWN_INQUIRE`` at the first contradicting journal sequence, overriding
+  ``ALREADY_HAPPENED`` and never permitting ``SAFE_TO_RETRY``;
 * an effect that is present but not the requested result, an effect that could
   not be observed, or a declaration without an independent verification is
   ``UNKNOWN_INQUIRE``;
@@ -55,9 +66,11 @@ of the recovery console design:
   recomputed ``applied`` stop read-back is never ``SAFE_TO_RETRY``.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
-so an independent observation can reconcile it, and otherwise decide nothing:
-an exit is not an effect. Malformed operation or stop rows make the task
-``UNKNOWN_INQUIRE``.
+so an independent observation can reconcile it, and surface a contradiction
+when the executor's claim (``confirmed_done`` against a ``sealed`` marker, or
+``not_started`` against an ``applied`` marker) opposes a marker on its latest
+attempt; otherwise they decide nothing: an exit is not an effect. Malformed
+operation or stop rows make the task ``UNKNOWN_INQUIRE``.
 """
 
 from __future__ import annotations
@@ -170,7 +183,12 @@ class _Operation:
     intent_sha256: str | None = None
     scopes: tuple[str, ...] = ()
     attempts: list[AttemptState] = field(default_factory=list)
-    marker_observed: set[str] = field(default_factory=set)
+    marker_observed: set[int] = field(default_factory=set)
+    verified_applied: set[int] = field(default_factory=set)
+    verified_sealed: set[int] = field(default_factory=set)
+    claimed_done: set[int] = field(default_factory=set)
+    claimed_none: set[int] = field(default_factory=set)
+    contradicted_seq: int | None = None
     applied_readbacks: list[int] = field(default_factory=list)
     verified: list[tuple[int, str, str, str]] = field(default_factory=list)
     partial: list[tuple[int, str]] = field(default_factory=list)
@@ -333,8 +351,31 @@ def _recompute_marker_kind(
 def _mark_ended(entry: _Operation, attempt: AttemptState) -> None:
     """Mark ``attempt`` ended and reconcile it if its marker was already observed."""
     attempt.ended = True
-    if attempt.attempt_id in entry.marker_observed:
+    if id(attempt) in entry.marker_observed:
         attempt.reconciled = True
+
+
+def _record_contradiction(entry: _Operation, seq: int) -> None:
+    """Record the first contradiction on ``entry``; refuse a non-positive sequence."""
+    if seq < 1:
+        raise ValueError("a contradiction requires a positive journal sequence")
+    if entry.contradicted_seq is None:
+        entry.contradicted_seq = seq
+
+
+def _note_outcome_claims(
+    entry: _Operation, last: AttemptState, state: str, external_effect: str, seq: int
+) -> None:
+    """Record executor claims on ``last`` and contradict against opposing markers."""
+    attempt_key = id(last)
+    if "confirmed_done" in (state, external_effect):
+        entry.claimed_done.add(attempt_key)
+        if last.sealed:
+            _record_contradiction(entry, seq)
+    if "not_started" in (state, external_effect):
+        entry.claimed_none.add(attempt_key)
+        if last.applied:
+            _record_contradiction(entry, seq)
 
 
 def _marker_object_format(marker_object: str) -> str | None:
@@ -344,7 +385,7 @@ def _marker_object_format(marker_object: str) -> str | None:
     return _MARKER_FORMATS_BY_LENGTH.get(len(marker_object))
 
 
-def _attempt_matches_marker(
+def _attempt_matched_marker(
     operation_id: str,
     attempt_id: str,
     intent_sha256: str,
@@ -352,8 +393,8 @@ def _attempt_matches_marker(
     object_format: str,
     marker_object: str,
     effect: str,
-) -> bool:
-    """Return whether ``marker_object`` recomputes to ``attempt_id``'s marker for ``effect``.
+) -> str | None:
+    """Return ``applied`` or ``sealed`` when ``marker_object`` matches ``attempt_id``.
 
     An ``applied`` blob matches either ``observed`` or ``absent`` (branch moved);
     a ``sealed`` blob matches only ``absent``, never ``observed``.
@@ -363,14 +404,16 @@ def _attempt_matches_marker(
         or _ATTEMPT_ID_RE.fullmatch(attempt_id) is None
         or _DIGEST_RE.fullmatch(intent_sha256) is None
     ):
-        return False
+        return None
     if marker_object == _git_blob_id(
         READBACK_APPLIED, operation_id, attempt_id, intent_sha256, object_format
     ):
-        return True
-    return effect == "absent" and marker_object == _git_blob_id(
+        return READBACK_APPLIED
+    if effect == "absent" and marker_object == _git_blob_id(
         READBACK_SEALED, operation_id, attempt_id, intent_sha256, object_format
-    )
+    ):
+        return READBACK_SEALED
+    return None
 
 
 def _match_marker_attempt(
@@ -378,8 +421,8 @@ def _match_marker_attempt(
     operation_id: str,
     effect: str,
     evidence: Mapping[str, object] | None,
-) -> tuple[str, AttemptState | None]:
-    """Classify ``evidence`` as ``unscoped``, ``matched`` (one attempt) or ``mismatched``.
+) -> tuple[str, AttemptState | None, str | None]:
+    """Classify ``evidence`` as ``unscoped``, ``matched`` (one attempt + blob) or ``mismatched``.
 
     When ``evidence`` carries ``attempt_id``, only that attempt is checked so a
     blob belonging to another attempt is ``mismatched``. When ``attempt_id`` is
@@ -388,30 +431,31 @@ def _match_marker_attempt(
     because the marker blob hashes the attempt id.
     """
     if evidence is None:
-        return _MARKER_UNSCOPED, None
+        return _MARKER_UNSCOPED, None, None
     raw_marker = evidence.get("marker_object")
     if not isinstance(raw_marker, str) or not raw_marker:
-        return _MARKER_UNSCOPED, None
+        return _MARKER_UNSCOPED, None, None
     intent_sha256 = entry.intent_sha256
     object_format = _marker_object_format(raw_marker)
     if intent_sha256 is None or object_format is None:
-        return _MARKER_MISMATCHED, None
+        return _MARKER_MISMATCHED, None, None
     raw_attempt = evidence.get("attempt_id")
     if raw_attempt is not None:
         candidates = [attempt for attempt in entry.attempts if attempt.attempt_id == raw_attempt]
     else:
         candidates = list(entry.attempts)
     for attempt in candidates:
-        if _attempt_matches_marker(
+        blob_kind = _attempt_matched_marker(
             operation_id,
             attempt.attempt_id,
             intent_sha256,
             object_format=object_format,
             marker_object=raw_marker,
             effect=effect,
-        ):
-            return _MARKER_MATCHED, attempt
-    return _MARKER_MISMATCHED, None
+        )
+        if blob_kind is not None:
+            return _MARKER_MATCHED, attempt, blob_kind
+    return _MARKER_MISMATCHED, None, None
 
 
 def collect(kind: str, seq: int, payload: Mapping[str, object], facts: OperationFacts) -> None:
@@ -446,7 +490,7 @@ def collect(kind: str, seq: int, payload: Mapping[str, object], facts: Operation
     if kind == OPERATION_DECLARED:
         _declared(seq, payload, entry, facts, operation_id)
     elif kind == OPERATION_OUTCOME:
-        _outcome(payload, entry)
+        _outcome(seq, payload, entry)
     elif kind == OPERATION_VERIFIED:
         _verified(seq, operation_id, payload, entry, facts)
     elif kind == OPERATION_ATTEMPT_ANSWERED:
@@ -515,10 +559,19 @@ def _declared(
         entry.scopes = _scopes_of(operation_id, sender, entry.effect)
 
 
-def _outcome(payload: Mapping[str, object], entry: _Operation) -> None:
+def _outcome(seq: int, payload: Mapping[str, object], entry: _Operation) -> None:
     sender = _text(payload.get("sender"))
-    state = _text(payload.get("state"))
-    if sender is None or state not in TERMINAL_OUTCOME_STATES:
+    if sender is None:
+        return
+    state = _text(payload.get("state")) or ""
+    external_effect = _text(payload.get("external_effect")) or ""
+    last = next(
+        (attempt for attempt in reversed(entry.attempts) if attempt.executor == sender),
+        None,
+    )
+    if last is not None:
+        _note_outcome_claims(entry, last, state, external_effect, seq)
+    if state not in TERMINAL_OUTCOME_STATES:
         return
     for attempt in entry.attempts:
         if not attempt.ended and attempt.executor == sender:
@@ -553,6 +606,9 @@ def _sealed(
         if attempt.attempt_id == attempt_id and not attempt.ended:
             attempt.sealed = True
             _mark_ended(entry, attempt)
+            attempt_key = id(attempt)
+            if attempt_key in entry.claimed_done or attempt_key in entry.verified_applied:
+                _record_contradiction(entry, seq)
 
 
 def _stop_readback(
@@ -605,12 +661,18 @@ def _stop_readback(
             if attempt.attempt_id == attempt_id and not attempt.applied:
                 attempt.sealed = True
                 _mark_ended(entry, attempt)
+                attempt_key = id(attempt)
+                if attempt_key in entry.claimed_done or attempt_key in entry.verified_applied:
+                    _record_contradiction(entry, seq)
     elif result == READBACK_APPLIED and facts.stop_readbacks.get(key) == READBACK_APPLIED:
         entry.applied_readbacks.append(seq)
         for attempt in entry.attempts:
             if attempt.attempt_id == attempt_id and not attempt.sealed:
                 attempt.applied = True
                 _mark_ended(entry, attempt)
+                attempt_key = id(attempt)
+                if attempt_key in entry.claimed_none or attempt_key in entry.verified_sealed:
+                    _record_contradiction(entry, seq)
 
 
 def _verified(
@@ -648,9 +710,20 @@ def _verified(
     if entry.declarer is not None and sender != entry.declarer and effect in OBSERVED_EFFECTS:
         raw_evidence = payload.get("evidence")
         evidence = raw_evidence if isinstance(raw_evidence, Mapping) else None
-        match_kind, matched = _match_marker_attempt(entry, operation_id, str(effect), evidence)
+        match_kind, matched, blob_kind = _match_marker_attempt(
+            entry, operation_id, str(effect), evidence
+        )
         if matched is not None:
-            entry.marker_observed.add(matched.attempt_id)
+            attempt_key = id(matched)
+            entry.marker_observed.add(attempt_key)
+            if blob_kind == READBACK_APPLIED:
+                entry.verified_applied.add(attempt_key)
+                if matched.sealed:
+                    _record_contradiction(entry, seq)
+            else:
+                entry.verified_sealed.add(attempt_key)
+                if matched.applied:
+                    _record_contradiction(entry, seq)
             if matched.ended:
                 matched.reconciled = True
         elif match_kind == _MARKER_UNSCOPED:
@@ -715,6 +788,12 @@ def _effect(facts: OperationFacts) -> tuple[str, int | None, str] | None:
     for operation_id, entry in operations.items():
         if entry.declared_seq is None:
             return UNKNOWN_INQUIRE, None, f"{operation_id} has records but no declaration"
+        if entry.contradicted_seq is not None:
+            return (
+                UNKNOWN_INQUIRE,
+                entry.contradicted_seq,
+                f"opposing markers or claims for {operation_id} contradict",
+            )
         if entry.independent_absent() and (entry.independent_verified() or entry.applied_readbacks):
             return (
                 UNKNOWN_INQUIRE,
@@ -740,6 +819,12 @@ def _effect(facts: OperationFacts) -> tuple[str, int | None, str] | None:
 def _retry(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]:
     """Decide a task whose every declared operation was independently verified absent."""
     for operation_id, entry in facts.operations.items():
+        if entry.contradicted_seq is not None:
+            return (
+                UNKNOWN_INQUIRE,
+                entry.contradicted_seq,
+                f"opposing markers or claims for {operation_id} contradict",
+            )
         for attempt in entry.attempts:
             if attempt.applied:
                 return (

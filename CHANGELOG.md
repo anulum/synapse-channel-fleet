@@ -14,6 +14,25 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Opposing `applied` and `sealed` markers or executor claims on the same
+  attempt reconciled without contradicting, so a matched `applied`-blob
+  verification or an executor `confirmed_done` claim (in `state` or
+  `external_effect`) paired with a kept `operation_sealed` record or recomputed
+  `sealed` stop read-back could report `SAFE_TO_RETRY` (when `absent`) or
+  `ALREADY_HAPPENED` (when `observed` and `verified`), and a matched
+  `sealed`-blob `absent` verification or executor `not_started` claim paired
+  with a recomputed `applied` stop read-back did not pin the first
+  contradicting journal sequence. `operation_evidence` now matches Core's full
+  contradiction rule across both marker verifications and executor outcome
+  claims in both arrival orders: any opposing pair on the same attempt yields
+  `UNKNOWN_INQUIRE` at the first contradicting journal sequence (never
+  `SAFE_TO_RETRY` or `ALREADY_HAPPENED`, and reported as `failed` by
+  `synapse-fleet ops`), while matching marker pairs, unscoped verifications,
+  cross-attempt verifications, non-executor outcomes, declarer
+  self-verifications and mismatched markers stay uncontradicted. Remembered
+  per-attempt marker and claim state is also keyed by attempt object rather
+  than attempt identifier string so duplicate attempt identifiers match Core's
+  per-attempt state.
 - The cross-hub dependency ceremony measured each Core command's timeout from
   process start, so interpreter startup under host load could expire it before
   the command reached the hub or opened its database. `--timeout-seconds` is

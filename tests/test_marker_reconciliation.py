@@ -99,17 +99,18 @@ def _outcome(
     operation_id: str = _OP,
     executor: str = "P/worker",
     state: str = "confirmed_failed",
+    external_effect: str | None = None,
 ) -> Row:
-    return (
-        "operation_outcome",
-        {
-            "task_id": "T",
-            "operation_id": operation_id,
-            "sender": executor,
-            "state": state,
-            "boundary": "worker_process",
-        },
-    )
+    payload: dict[str, object] = {
+        "task_id": "T",
+        "operation_id": operation_id,
+        "sender": executor,
+        "state": state,
+        "boundary": "worker_process",
+    }
+    if external_effect is not None:
+        payload["external_effect"] = external_effect
+    return ("operation_outcome", payload)
 
 
 def _seal(attempt_id: str = _A1, *, operation_id: str = _OP) -> Row:
@@ -691,7 +692,7 @@ def test_declarer_marker_verification_is_ignored() -> None:
 def test_incident_timeline_cli_and_ops_mirror_follow_marker_reconciliation(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The CLI incident timeline and ops mirror honor marker-bound reconciliation end to end."""
+    """The CLI incident timeline and ops mirror honour marker-bound reconciliation end to end."""
     state_dir = tmp_path / "state"
     PeerJournal(state_dir).append_events("hub-b", [event(1)])
 
@@ -806,3 +807,647 @@ def test_incident_timeline_cli_and_ops_mirror_follow_marker_reconciliation(
     ]
     assert run_cli("applied_verified", applied_verified)["verdict"] == "ALREADY_HAPPENED"
     assert run_mirror(applied_verified) == OK
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+@pytest.mark.parametrize(
+    ("effect", "result"),
+    [
+        ("absent", "not_verified"),
+        ("observed", "verified"),
+        ("observed", "not_verified"),
+    ],
+)
+@pytest.mark.parametrize("seal_via", ["seal_record", "stop_readback"])
+def test_applied_marker_verification_and_seal_contradict_in_both_orders(
+    object_format: str, effect: str, result: str, seal_via: str
+) -> None:
+    """An applied-blob verification paired with a sealed record contradicts in both orders."""
+    applied_blob = _marker_blob(_M1, READBACK_APPLIED, object_format)
+    ver = _verified(effect, result, evidence={"attempt_id": _A1, "marker_object": applied_blob})
+
+    if seal_via == "seal_record":
+        seal_first = _rows(_claim(), _declared(), _opened(_A1), _seal(_A1), ver)
+        ver_first = _rows(_claim(), _declared(), _opened(_A1), ver, _seal(_A1))
+        ver_first_then_extra = _rows(_claim(), _declared(), _opened(_A1), ver, _seal(_A1), ver)
+        expected_seq = 5
+    else:
+        rb = _readback(4, READBACK_SEALED, _M1, object_format=object_format)
+        seal_first = _rows(_claim(), _declared(), _opened(_A1), _stopped(_A1), rb, ver, _resumed())
+        ver_first = _rows(_claim(), _declared(), _opened(_A1), _stopped(_A1), ver, rb, _resumed())
+        ver_first_then_extra = _rows(
+            _claim(), _declared(), _opened(_A1), _stopped(_A1), ver, rb, ver, _resumed()
+        )
+        expected_seq = 6
+
+    for facts in (seal_first, ver_first, ver_first_then_extra):
+        verdict = decide(facts, _PEER)
+        assert verdict == (
+            "UNKNOWN_INQUIRE",
+            expected_seq,
+            f"opposing markers or claims for {_OP} contradict",
+        )
+        assert effect_unknown(facts) is True
+        retry = _retry(facts, _PEER)
+        assert retry == (
+            "UNKNOWN_INQUIRE",
+            expected_seq,
+            f"opposing markers or claims for {_OP} contradict",
+        )
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_sealed_marker_verification_and_applied_readback_contradict_in_both_orders(
+    object_format: str,
+) -> None:
+    """A sealed-blob absent verification paired with an applied read-back contradicts."""
+    sealed_blob = _marker_blob(_M1, READBACK_SEALED, object_format)
+    ver = _verified(
+        "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": sealed_blob}
+    )
+    rb = _readback(4, READBACK_APPLIED, _M1, object_format=object_format)
+
+    rb_first = _rows(_claim(), _declared(), _opened(_A1), _stopped(_A1), rb, ver, _resumed())
+    ver_first = _rows(_claim(), _declared(), _opened(_A1), _stopped(_A1), ver, rb, _resumed())
+    ver_first_extra = _rows(
+        _claim(), _declared(), _opened(_A1), _stopped(_A1), ver, rb, ver, _resumed()
+    )
+
+    for facts in (rb_first, ver_first, ver_first_extra):
+        verdict = decide(facts, _PEER)
+        assert verdict == (
+            "UNKNOWN_INQUIRE",
+            6,
+            f"opposing markers or claims for {_OP} contradict",
+        )
+        assert effect_unknown(facts) is True
+        retry = _retry(facts, _PEER)
+        assert retry == (
+            "UNKNOWN_INQUIRE",
+            6,
+            f"opposing markers or claims for {_OP} contradict",
+        )
+
+
+def test_matching_unscoped_cross_attempt_declarer_and_mismatched_markers_do_not_contradict() -> (
+    None
+):
+    """Non-opposing, unscoped, cross-attempt, declarer and mismatched markers stay clear."""
+    sealed_a1 = _marker_blob(_M1, READBACK_SEALED, "sha256")
+    applied_a1 = _marker_blob(_M1, READBACK_APPLIED, "sha256")
+    applied_a2 = _marker_blob(_M2, READBACK_APPLIED, "sha256")
+
+    # 1. Matching absent + sealed blob against seal record -> SAFE_TO_RETRY.
+    matching_sealed = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _seal(_A1),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": sealed_a1}
+        ),
+    )
+    verdict_matching_sealed = decide(matching_sealed, _PEER)
+    assert verdict_matching_sealed is not None
+    assert verdict_matching_sealed[0] == "SAFE_TO_RETRY"
+    assert matching_sealed.operations[_OP].contradicted_seq is None
+
+    # 2. Matching observed+verified + applied blob against applied read-back -> ALREADY_HAPPENED.
+    matching_applied = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _stopped(_A1),
+        _readback(4, READBACK_APPLIED, _M1, object_format="sha256"),
+        _verified(
+            "observed", "verified", evidence={"attempt_id": _A1, "marker_object": applied_a1}
+        ),
+        _resumed(),
+    )
+    verdict_matching_applied = decide(matching_applied, _PEER)
+    assert verdict_matching_applied is not None
+    assert verdict_matching_applied[0] == "ALREADY_HAPPENED"
+    assert matching_applied.operations[_OP].contradicted_seq is None
+
+    # 3. Matching absent + applied blob against applied read-back -> disagree, not opposing markers.
+    matching_applied_absent = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _stopped(_A1),
+        _readback(4, READBACK_APPLIED, _M1, object_format="sha256"),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": applied_a1}
+        ),
+        _resumed(),
+    )
+    verdict_applied_absent = decide(matching_applied_absent, _PEER)
+    assert verdict_applied_absent is not None
+    assert verdict_applied_absent[0] == "UNKNOWN_INQUIRE"
+    assert "verifications of op-git disagree" == verdict_applied_absent[2]
+    assert matching_applied_absent.operations[_OP].contradicted_seq is None
+
+    # 4. Unscoped observed+verified on sealed attempt -> ALREADY_HAPPENED, no marker contradiction.
+    unscoped_on_sealed = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _seal(_A1),
+        _verified("observed", "verified", evidence={}),
+    )
+    verdict_unscoped = decide(unscoped_on_sealed, _PEER)
+    assert verdict_unscoped is not None
+    assert verdict_unscoped[0] == "ALREADY_HAPPENED"
+    assert unscoped_on_sealed.operations[_OP].contradicted_seq is None
+
+    # 5. Cross-attempt: A1 sealed, A2 applied-blob verified -> no contradiction.
+    cross_attempt = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _seal(_A1),
+        _opened(_A2),
+        _outcome(),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A2, "marker_object": applied_a2}
+        ),
+    )
+    verdict_cross = decide(cross_attempt, _PEER)
+    assert verdict_cross is not None
+    assert verdict_cross[0] == "SAFE_TO_RETRY"
+    assert cross_attempt.operations[_OP].contradicted_seq is None
+
+    # 6. Declarer self-verification with opposing applied blob on sealed A1 -> ignored.
+    declarer_opposing = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _seal(_A1),
+        _verified(
+            "observed",
+            "verified",
+            sender="P/worker",
+            evidence={"attempt_id": _A1, "marker_object": applied_a1},
+        ),
+    )
+    assert declarer_opposing.operations[_OP].contradicted_seq is None
+
+    # 7. Sealed blob paired with effect=observed on applied A1 is mismatched -> no contradiction.
+    mismatched_sealed_observed = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _stopped(_A1),
+        _readback(4, READBACK_APPLIED, _M1, object_format="sha256"),
+        _verified("observed", "verified", evidence={"attempt_id": _A1, "marker_object": sealed_a1}),
+        _resumed(),
+    )
+    verdict_mismatched = decide(mismatched_sealed_observed, _PEER)
+    assert verdict_mismatched is not None
+    assert verdict_mismatched[0] == "ALREADY_HAPPENED"
+    assert mismatched_sealed_observed.operations[_OP].contradicted_seq is None
+
+    # 8. Multi-operation task: opposing markers on op-1 override verified op-2.
+    multi_op = _rows(
+        _claim(),
+        _declared(operation_id="op-git"),
+        _opened(_A1, operation_id="op-git"),
+        _seal(_A1, operation_id="op-git"),
+        _verified(
+            "observed",
+            "verified",
+            operation_id="op-git",
+            evidence={"attempt_id": _A1, "marker_object": applied_a1},
+        ),
+        _declared(operation_id="op-2"),
+        _verified("observed", "verified", operation_id="op-2", evidence={}),
+    )
+    assert decide(multi_op, _PEER) == (
+        "UNKNOWN_INQUIRE",
+        5,
+        "opposing markers or claims for op-git contradict",
+    )
+
+
+def test_marker_contradiction_requires_positive_sequence() -> None:
+    """Recording an opposing-marker contradiction with seq < 1 raises ValueError."""
+    applied_a1 = _marker_blob(_M1, READBACK_APPLIED, "sha256")
+
+    facts_seal_zero = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": applied_a1}
+        ),
+    )
+    with pytest.raises(ValueError, match="positive journal sequence"):
+        collect("operation_sealed", 0, _seal(_A1)[1], facts_seal_zero)
+
+    facts_ver_zero = _rows(_claim(), _declared(), _opened(_A1), _seal(_A1))
+    with pytest.raises(ValueError, match="positive journal sequence"):
+        collect(
+            "operation_verified",
+            0,
+            _verified(
+                "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": applied_a1}
+            )[1],
+            facts_ver_zero,
+        )
+
+
+def test_duplicate_attempt_id_binds_marker_to_first_attempt_object_only() -> None:
+    """Remembered marker state is keyed by attempt object, matching Core even on duplicate ids."""
+    sealed_a1 = _marker_blob(_M1, READBACK_SEALED, "sha256")
+    applied_a1 = _marker_blob(_M1, READBACK_APPLIED, "sha256")
+
+    # Two opened attempts sharing _A1: marker verification binds only to the first object.
+    facts = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1, executor="P/worker-1"),
+        _opened(_A1, executor="P/worker-2"),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": sealed_a1}
+        ),
+        _outcome(executor="P/worker-2"),
+    )
+    states = attempt_states(facts, _OP)
+    assert len(states) == 2
+    assert states[0].ended is False
+    assert states[0].reconciled is False
+    assert states[1].ended is True
+    assert states[1].reconciled is False
+    verdict = decide(facts, _PEER)
+    assert verdict is not None
+    assert verdict[0] == "UNKNOWN_INQUIRE"
+
+    collect("operation_outcome", 7, _outcome(executor="P/worker-1")[1], facts)
+    states_after = attempt_states(facts, _OP)
+    assert states_after[0].ended is True
+    assert states_after[0].reconciled is True
+    assert states_after[1].reconciled is False
+
+    # Opposing-marker tracking also stays bound to the first object only:
+    # first object gets verified_applied and ends via outcome (unsealed);
+    # second object is still open and gets sealed -> no contradiction on the second object.
+    no_cross_obj = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1, executor="P/worker-1"),
+        _opened(_A1, executor="P/worker-2"),
+        _verified(
+            "absent", "not_verified", evidence={"attempt_id": _A1, "marker_object": applied_a1}
+        ),
+        _outcome(executor="P/worker-1"),
+        _seal(_A1),
+    )
+    assert no_cross_obj.operations[_OP].contradicted_seq is None
+
+
+def test_incident_timeline_cli_and_ops_mirror_surface_opposing_marker_contradictions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CLI incident timeline and ops mirror fail closed on opposing marker contradictions."""
+    state_dir = tmp_path / "state"
+    PeerJournal(state_dir).append_events("hub-b", [event(1)])
+
+    def run_cli(name: str, rows: list[Row]) -> dict[str, object]:
+        journal = tmp_path / f"{name}.db"
+        store = EventStore(journal)
+        try:
+            key = load_or_create_row_mac_key(
+                row_mac_key_path(journal), current_max_seq=0, log_has_macs=False
+            )
+            assert store.enable_row_mac(key) == ()
+            for kind, payload in rows:
+                store.append(kind, payload, ts=1_700_000_000.0)
+        finally:
+            store.close()
+        assert (
+            main(
+                [
+                    "incident",
+                    "timeline",
+                    str(journal),
+                    "--task",
+                    "T",
+                    "--state-dir",
+                    str(state_dir),
+                    "--peer-id",
+                    "hub-b",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        parsed = json.loads(capsys.readouterr().out)
+        verdict = parsed["verdicts"][0]
+        assert isinstance(verdict, dict)
+        return verdict
+
+    def run_mirror(rows: list[Row]) -> str:
+        events = [
+            HubEvent(hub_id="hub-b", seq=seq, ts=1.0, kind=kind, payload=payload)
+            for seq, (kind, payload) in enumerate(rows, start=1)
+        ]
+        return _outcomes("hub-b", events, 0.0).state
+
+    applied_a1 = _marker_blob(_M1, READBACK_APPLIED, "sha256")
+    sealed_a1 = _marker_blob(_M1, READBACK_SEALED, "sha256")
+
+    cases: list[tuple[str, list[Row], int]] = [
+        (
+            "verified_applied_then_seal",
+            [
+                _claim(),
+                _declared(),
+                _opened(_A1),
+                _verified(
+                    "observed",
+                    "verified",
+                    evidence={"attempt_id": _A1, "marker_object": applied_a1},
+                ),
+                _seal(_A1),
+            ],
+            5,
+        ),
+        (
+            "seal_then_absent_applied",
+            [
+                _claim(),
+                _declared(),
+                _opened(_A1),
+                _seal(_A1),
+                _verified(
+                    "absent",
+                    "not_verified",
+                    evidence={"attempt_id": _A1, "marker_object": applied_a1},
+                ),
+            ],
+            5,
+        ),
+        (
+            "sealed_blob_then_applied_readback",
+            [
+                _claim(),
+                _declared(),
+                _opened(_A1),
+                _stopped(_A1),
+                _verified(
+                    "absent",
+                    "not_verified",
+                    evidence={"attempt_id": _A1, "marker_object": sealed_a1},
+                ),
+                _readback(4, READBACK_APPLIED, _M1, object_format="sha256"),
+                _resumed(),
+            ],
+            6,
+        ),
+    ]
+    for name, rows, expected_seq in cases:
+        verdict = run_cli(name, rows)
+        assert verdict["verdict"] == "UNKNOWN_INQUIRE"
+        assert verdict["evidence_seq"] == expected_seq
+        assert verdict["evidence"] == f"opposing markers or claims for {_OP} contradict"
+        assert run_mirror(rows) == FAILED
+
+
+@pytest.mark.parametrize(
+    ("state", "external_effect"),
+    [
+        ("confirmed_done", None),
+        ("unknown", "confirmed_done"),
+    ],
+)
+@pytest.mark.parametrize("seal_via", ["seal_record", "stop_readback"])
+def test_executor_confirmed_done_after_seal_or_sealed_readback_contradicts(
+    state: str, external_effect: str | None, seal_via: str
+) -> None:
+    """An executor claiming confirmed_done after a seal or sealed read-back contradicts."""
+    claim_row = _outcome(state=state, external_effect=external_effect)
+    absent = _verified("absent", "not_verified", evidence={})
+
+    if seal_via == "seal_record":
+        facts = _rows(_claim(), _declared(), _opened(_A1), _seal(_A1), claim_row, absent)
+        expected_seq = 5
+    else:
+        rb = _readback(4, READBACK_SEALED, _M1, object_format="sha256")
+        facts = _rows(
+            _claim(), _declared(), _opened(_A1), _stopped(_A1), rb, claim_row, absent, _resumed()
+        )
+        expected_seq = 6
+
+    expected = (
+        "UNKNOWN_INQUIRE",
+        expected_seq,
+        f"opposing markers or claims for {_OP} contradict",
+    )
+    assert decide(facts, _PEER) == expected
+    assert effect_unknown(facts) is True
+    assert _retry(facts, _PEER) == expected
+
+
+def test_executor_confirmed_done_before_seal_vs_before_sealed_readback() -> None:
+    """Terminal confirmed_done blocks a seal, while open claim or sealed read-back contradicts."""
+    absent = _verified("absent", "not_verified", evidence={})
+
+    # 1. Terminal confirmed_done ends A1 first, so a later operation_sealed does not apply.
+    terminal_then_seal = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _outcome(state="confirmed_done"),
+        _seal(_A1),
+        absent,
+    )
+    assert terminal_then_seal.operations[_OP].contradicted_seq is None
+    verdict_terminal_seal = decide(terminal_then_seal, _PEER)
+    assert verdict_terminal_seal is not None
+    assert verdict_terminal_seal[0] == "SAFE_TO_RETRY"
+
+    # 2. Non-terminal external_effect=confirmed_done keeps A1 open; a later seal contradicts.
+    open_claim_then_seal = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _outcome(state="unknown", external_effect="confirmed_done"),
+        _seal(_A1),
+        absent,
+    )
+    expected_seal = (
+        "UNKNOWN_INQUIRE",
+        5,
+        f"opposing markers or claims for {_OP} contradict",
+    )
+    assert decide(open_claim_then_seal, _PEER) == expected_seal
+    assert effect_unknown(open_claim_then_seal) is True
+
+    # 3. confirmed_done (state or external_effect) followed by a sealed read-back contradicts.
+    rb = _readback(4, READBACK_SEALED, _M1, object_format="sha256")
+    for state, ext in (("confirmed_done", None), ("unknown", "confirmed_done")):
+        facts = _rows(
+            _claim(),
+            _declared(),
+            _opened(_A1),
+            _stopped(_A1),
+            _outcome(state=state, external_effect=ext),
+            rb,
+            absent,
+            _resumed(),
+        )
+        expected_rb = (
+            "UNKNOWN_INQUIRE",
+            6,
+            f"opposing markers or claims for {_OP} contradict",
+        )
+        assert decide(facts, _PEER) == expected_rb
+        assert effect_unknown(facts) is True
+        assert _retry(facts, _PEER) == expected_rb
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+@pytest.mark.parametrize(
+    ("state", "external_effect"),
+    [
+        ("not_started", None),
+        ("unknown", "not_started"),
+    ],
+)
+def test_executor_not_started_and_applied_readback_contradict_in_both_orders(
+    object_format: str, state: str, external_effect: str | None
+) -> None:
+    """An executor claiming not_started with an applied read-back contradicts in both orders."""
+    claim_row = _outcome(state=state, external_effect=external_effect)
+    rb = _readback(4, READBACK_APPLIED, _M1, object_format=object_format)
+    verified = _verified("observed", "verified", evidence={})
+
+    rb_first = _rows(
+        _claim(), _declared(), _opened(_A1), _stopped(_A1), rb, claim_row, verified, _resumed()
+    )
+    claim_first = _rows(
+        _claim(), _declared(), _opened(_A1), _stopped(_A1), claim_row, rb, verified, _resumed()
+    )
+
+    expected = (
+        "UNKNOWN_INQUIRE",
+        6,
+        f"opposing markers or claims for {_OP} contradict",
+    )
+    for facts in (rb_first, claim_first):
+        assert decide(facts, _PEER) == expected
+        assert effect_unknown(facts) is True
+        assert _retry(facts, _PEER) == expected
+
+
+def test_executor_claim_scoping_ignores_non_executor_and_earlier_attempts() -> None:
+    """Only the sender's latest attempt receives outcome claims; other senders are ignored."""
+    absent = _verified("absent", "not_verified", evidence={})
+
+    # Non-executor reporting confirmed_done on sealed A1 contradicts nothing.
+    other_sender_sealed = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1, executor="P/worker"),
+        _seal(_A1),
+        _outcome(executor="P/other", state="confirmed_done"),
+        absent,
+    )
+    assert other_sender_sealed.operations[_OP].contradicted_seq is None
+    verdict_other = decide(other_sender_sealed, _PEER)
+    assert verdict_other is not None
+    assert verdict_other[0] == "SAFE_TO_RETRY"
+
+    # Same executor opens A1 (sealed), then A2 (open) and reports confirmed_done -> A2 only.
+    latest_attempt_only = _rows(
+        _claim(),
+        _declared(),
+        _opened(_A1, executor="P/worker"),
+        _seal(_A1),
+        _opened(_A2, executor="P/worker"),
+        _outcome(executor="P/worker", state="confirmed_done"),
+        absent,
+    )
+    assert latest_attempt_only.operations[_OP].contradicted_seq is None
+    verdict_latest = decide(latest_attempt_only, _PEER)
+    assert verdict_latest is not None
+    assert verdict_latest[0] == "SAFE_TO_RETRY"
+
+
+def test_incident_timeline_cli_and_ops_mirror_surface_executor_claim_contradictions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CLI incident timeline and ops mirror fail closed on executor claims opposing markers."""
+    state_dir = tmp_path / "state"
+    PeerJournal(state_dir).append_events("hub-b", [event(1)])
+
+    def run_cli(name: str, rows: list[Row]) -> dict[str, object]:
+        journal = tmp_path / f"{name}.db"
+        store = EventStore(journal)
+        try:
+            key = load_or_create_row_mac_key(
+                row_mac_key_path(journal), current_max_seq=0, log_has_macs=False
+            )
+            assert store.enable_row_mac(key) == ()
+            for kind, payload in rows:
+                store.append(kind, payload, ts=1_700_000_000.0)
+        finally:
+            store.close()
+        assert (
+            main(
+                [
+                    "incident",
+                    "timeline",
+                    str(journal),
+                    "--task",
+                    "T",
+                    "--state-dir",
+                    str(state_dir),
+                    "--peer-id",
+                    "hub-b",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        parsed = json.loads(capsys.readouterr().out)
+        verdict = parsed["verdicts"][0]
+        assert isinstance(verdict, dict)
+        return verdict
+
+    def run_mirror(rows: list[Row]) -> str:
+        events = [
+            HubEvent(hub_id="hub-b", seq=seq, ts=1.0, kind=kind, payload=payload)
+            for seq, (kind, payload) in enumerate(rows, start=1)
+        ]
+        return _outcomes("hub-b", events, 0.0).state
+
+    probe_seal_then_done = [
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _seal(_A1),
+        _outcome(state="confirmed_done"),
+        _verified("absent", "not_verified", evidence={}),
+    ]
+    probe_verdict = run_cli("seal_then_done", probe_seal_then_done)
+    assert probe_verdict["verdict"] == "UNKNOWN_INQUIRE"
+    assert probe_verdict["evidence_seq"] == 5
+    assert probe_verdict["evidence"] == f"opposing markers or claims for {_OP} contradict"
+    assert run_mirror(probe_seal_then_done) == FAILED
+
+    probe_not_started_then_applied = [
+        _claim(),
+        _declared(),
+        _opened(_A1),
+        _stopped(_A1),
+        _outcome(state="not_started"),
+        _readback(4, READBACK_APPLIED, _M1, object_format="sha256"),
+        _verified("observed", "verified", evidence={}),
+        _resumed(),
+    ]
+    applied_verdict = run_cli("not_started_then_applied", probe_not_started_then_applied)
+    assert applied_verdict["verdict"] == "UNKNOWN_INQUIRE"
+    assert applied_verdict["evidence_seq"] == 6
+    assert applied_verdict["evidence"] == f"opposing markers or claims for {_OP} contradict"
+    assert run_mirror(probe_not_started_then_applied) == FAILED

@@ -60,6 +60,19 @@ records in Core). When a task has operation rows, its verdict follows them:
 - independent `observed`+`verified` (or a recomputed `applied` stop read-back
   marker) and independent `absent` on the same operation disagree:
   `UNKNOWN_INQUIRE`;
+- opposing `applied` and `sealed` markers or executor claims on the same
+  attempt — a matched independent verification naming an attempt's `applied`
+  marker blob, or its executor's `confirmed_done` claim (in `state` or
+  `external_effect` on the sender's latest attempt), paired with a kept
+  `operation_sealed` record or recomputed `sealed` stop read-back on that
+  attempt; or symmetrically a matched `absent` verification naming its `sealed`
+  blob, or its executor's `not_started` claim (in `state` or
+  `external_effect`), paired with a recomputed `applied` stop read-back on that
+  attempt, in either arrival order — contradict: `UNKNOWN_INQUIRE` at the first
+  contradicting journal sequence, overriding `ALREADY_HAPPENED` and never
+  allowing `SAFE_TO_RETRY` (matching marker pairs, unscoped verifications,
+  cross-attempt verifications, non-executor outcomes, declarer
+  self-verifications and mismatched markers do not contradict);
 - an effect that is present but not the requested result, an effect that could
   not be observed, a declaration without an independent verification, a record
   without a declaration, or a malformed operation or stop row (including a
@@ -93,8 +106,10 @@ records in Core). When a task has operation rows, its verdict follows them:
   cursor equals its tail. A cursor behind its tail is `STALE_NODE`.
 
 Outcome rows end an open attempt of the reporting executor on a terminal state
-so an independent observation can reconcile it, and otherwise decide
-nothing: an exit is not an effect. A Core
+so an independent observation can reconcile it, and surface a contradiction
+when the executor's `confirmed_done` or `not_started` claim opposes a `sealed`
+or `applied` marker on its latest attempt; otherwise they decide nothing: an
+exit is not an effect. A Core
 hub's rows do not name their hub, so name it with `--peer-id` (the hub's peer
 id in `--state-dir`) to have its freshness read. `--second-journal`
 confirmation still needs tails in both journals, which a Core hub does not
