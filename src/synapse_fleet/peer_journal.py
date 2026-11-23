@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import os
-import re
 import stat
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -56,8 +55,7 @@ from synapse_fleet.journal_storage import (
     replace_cursor,
     replace_cursor_at,
 )
-
-_PEER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+from synapse_fleet.peer_identity import validate_peer_id
 
 MAX_JOURNAL_DIRECTORY_ENTRIES = 4_097
 """Largest bounded peer directory, including the journal segment root."""
@@ -68,26 +66,6 @@ __all__ = [
     "JournalReport",
     "PeerJournal",
 ]
-
-
-def _validate_peer_id(peer_id: str) -> None:
-    """Require a filesystem-safe peer identifier.
-
-    Parameters
-    ----------
-    peer_id : str
-        Candidate peer id used in file names.
-
-    Raises
-    ------
-    ValueError
-        If the id is empty, starts with punctuation, exceeds 128 characters,
-        or contains characters outside the safe set.
-    """
-    if not _PEER_ID_PATTERN.fullmatch(peer_id):
-        raise ValueError(
-            f"peer_id must match [A-Za-z0-9][A-Za-z0-9._-]* (max 128), got {peer_id!r}"
-        )
 
 
 def _bounded_directory_names(directory_descriptor: int, *, label: str) -> list[str]:
@@ -119,7 +97,7 @@ def _peer_leaf_names(
         if not name.endswith(suffix):
             continue
         peer_id = name[: -len(suffix)]
-        _validate_peer_id(peer_id)
+        validate_peer_id(peer_id)
         try:
             metadata = stat_at(directory_descriptor, name)
         except OSError:
@@ -222,15 +200,15 @@ class PeerJournal:
             yield descriptor
 
     def _journal_path(self, peer_id: str) -> Path:
-        _validate_peer_id(peer_id)
+        validate_peer_id(peer_id)
         return self._journal_dir / f"{peer_id}.jsonl"
 
     def _cursor_path(self, peer_id: str) -> Path:
-        _validate_peer_id(peer_id)
+        validate_peer_id(peer_id)
         return self._cursor_dir / f"{peer_id}.cursor"
 
     def _segment_dir(self, peer_id: str) -> Path:
-        _validate_peer_id(peer_id)
+        validate_peer_id(peer_id)
         return self._segment_root / peer_id
 
     def writer_lock(self, owner: str) -> StateDirectoryLock:
@@ -384,7 +362,7 @@ class PeerJournal:
                     segment_root_descriptor,
                     label="journal segment root",
                 ):
-                    _validate_peer_id(name)
+                    validate_peer_id(name)
                     try:
                         metadata = stat_at(segment_root_descriptor, name)
                     except OSError:
@@ -728,7 +706,7 @@ class PeerJournal:
             raise ValueError("peer_ids must be a sequence of peer identifiers, not one string")
         requested = dict.fromkeys(peer_ids)
         for peer_id in requested:
-            _validate_peer_id(peer_id)
+            validate_peer_id(peer_id)
         if not requested:
             return {}
         with self._state_root_if_present() as root_descriptor:

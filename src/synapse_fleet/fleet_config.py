@@ -20,6 +20,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES, JournalPolicy
+from synapse_fleet.peer_identity import PEER_ID_PATTERN
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
 
 FLEET_CONFIG_VERSION = 2
@@ -60,7 +61,6 @@ _REQUIRED_PEER_FIELDS = frozenset({"id", "uri", "interval", "limit"})
 _TRUST_FIELDS = frozenset({"config", "federation_store"})
 _HEALTH_FIELDS = frozenset({"token_file"})
 _INLINE_SECRET_FIELDS = frozenset({"token", "secret", "password", "bearer"})
-_PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _AGENT_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Core's entitlement-advert alias rule and spend pool id rule.
 _POOL_ALIAS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -659,7 +659,7 @@ def _parse_peer(
         label=f"peer entry {index}",
     )
     peer_id = _nonempty_string(peer["id"], f"peer entry {index} id")
-    if _PEER_ID_PATTERN.fullmatch(peer_id) is None:
+    if PEER_ID_PATTERN.fullmatch(peer_id) is None:
         raise FleetConfigError(
             f"peer entry {index} id must match [A-Za-z0-9][A-Za-z0-9._-]* "
             "with at most 128 characters"

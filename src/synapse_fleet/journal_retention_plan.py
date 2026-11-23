@@ -25,6 +25,7 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
+from synapse_fleet.peer_identity import PEER_ID_PATTERN
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -44,7 +45,6 @@ MAX_PRUNE_PLAN_FILENAMES = 4_096
 
 _PLAN_VERSION = 1
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
-_PEER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _SEGMENT_NAME_PATTERN = re.compile(r"[0-9]{20}-[0-9]{20}-[0-9]{20}-[0-9a-f]{16}\.jsonl")
 _PLAN_FIELDS = frozenset(
     {
@@ -115,7 +115,7 @@ class PrunePlan:
 
     def __post_init__(self) -> None:
         """Validate identity, distinct manifests, and canonical file order."""
-        if not isinstance(self.peer_id, str) or _PEER_ID_PATTERN.fullmatch(self.peer_id) is None:
+        if not isinstance(self.peer_id, str) or PEER_ID_PATTERN.fullmatch(self.peer_id) is None:
             raise JournalIntegrityError("journal prune plan peer_id is invalid")
         source = _digest(self.source_manifest_sha256, "source manifest sha256")
         target = _digest(self.target_manifest_sha256, "target manifest sha256")

@@ -25,7 +25,8 @@ from synapse_fleet.journal_merkle import (
 )
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
-from synapse_fleet.peer_journal import PeerJournal, _validate_peer_id
+from synapse_fleet.peer_identity import validate_peer_id
+from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.record_keeping_cli import (
     add_record_keeping_parsers,
     run_record_keeping_command,
@@ -210,7 +211,7 @@ def _explicit_peer_ids(args: argparse.Namespace) -> list[str] | None:
     peer_ids = selected if isinstance(selected, list) else [selected]
     seen: set[str] = set()
     for peer_id in peer_ids:
-        _validate_peer_id(peer_id)
+        validate_peer_id(peer_id)
         if peer_id in seen:
             raise ValueError(f"journal --peer contains duplicate id {peer_id!r}")
         seen.add(peer_id)

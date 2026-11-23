@@ -52,6 +52,15 @@ SYNAPSE Fleet — change history
   and a CLI observed export directly through Core's
   `synapse_channel.fleet_mirror_contract.parse_mirror`.
 
+### Changed
+
+- Moved the peer identifier pattern and validator (`PEER_ID_PATTERN` and
+  `validate_peer_id`) into `synapse_fleet.peer_identity` as their single owner,
+  replacing the duplicated regexes in `fleet_config` and
+  `journal_retention_plan` and removing `journal_cli`'s private
+  `_validate_peer_id` import from `peer_journal`. `PeerJournal`'s public API
+  and each caller's error type and message are unchanged.
+
 ### Fixed
 
 - Opposing `applied` and `sealed` markers or executor claims on the same
