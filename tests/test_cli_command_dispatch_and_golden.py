@@ -225,7 +225,7 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
         ),
         ("incident", "run_incident_command", 105, ["incident", "timeline", "hub.db"]),
         ("journal", "run_journal_command", 106, ["journal", "verify", "--state-dir", "/tmp/s"]),
-        ("health", "_run_health", 107, ["health", "--state-dir", "/tmp/s"]),
+        ("health", "run_health_command", 107, ["health", "--state-dir", "/tmp/s"]),
         (
             "spend",
             "run_spend_command",

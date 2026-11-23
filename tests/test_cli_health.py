@@ -18,7 +18,7 @@ import pytest
 from cli_legacy_support import (
     _event,
 )
-from synapse_fleet import cli
+from synapse_fleet import cli, health_cli
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
@@ -49,7 +49,7 @@ def test_health_command_renders_text_and_bounds_integrity_errors(
         """Reject an unexpected health read after invalid CLI mode selection."""
         raise JournalIntegrityError("injected health refusal")
 
-    monkeypatch.setattr(cli, "build_fleet_health", fail_health)
+    monkeypatch.setattr(health_cli, "build_fleet_health", fail_health)
     assert cli.main(["health", "--state-dir", str(tmp_path)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -173,7 +173,7 @@ def test_health_state_mode_rejects_configured_readiness_options_before_read(
 ) -> None:
     """Reject configured-only health options before touching stored state."""
     reads: list[str | Path] = []
-    monkeypatch.setattr(cli, "build_fleet_health", reads.append)
+    monkeypatch.setattr(health_cli, "build_fleet_health", reads.append)
 
     code = cli.main(["health", "--state-dir", str(tmp_path), "--json", *extra_args])
 

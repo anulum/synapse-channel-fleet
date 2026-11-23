@@ -19,7 +19,6 @@ import argparse
 import asyncio
 import json
 import sys
-from pathlib import Path
 
 from synapse_fleet.attachment_cli import run_attachment_command
 from synapse_fleet.claim_forward_cli import run_forward_command
@@ -29,13 +28,7 @@ from synapse_fleet.federation_cli import run_federation_command
 from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import FleetConfigError
-from synapse_fleet.fleet_health import (
-    DEFAULT_MAX_STATUS_AGE_SECONDS,
-    FleetHealthError,
-    build_configured_fleet_health,
-    build_fleet_health,
-    render_fleet_health,
-)
+from synapse_fleet.health_cli import run_health_command
 from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
@@ -87,50 +80,6 @@ def _run_observed(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_health(args: argparse.Namespace) -> int:
-    """Render content-minimized health from the local retained mirrors."""
-    if not args.config:
-        configured_options = [
-            option
-            for option, value in (
-                ("--credentials-dir", args.credentials_dir),
-                ("--max-status-age", args.max_status_age),
-            )
-            if value is not None
-        ]
-        if configured_options:
-            joined_options = ", ".join(configured_options)
-            print(
-                "error: health --state-dir does not accept configured-readiness "
-                f"options: {joined_options}; use --config",
-                file=sys.stderr,
-            )
-            return 2
-    try:
-        if args.config:
-            report = build_configured_fleet_health(
-                args.config,
-                credentials_directory=(
-                    None if args.credentials_dir is None else Path(args.credentials_dir)
-                ),
-                max_status_age=(
-                    DEFAULT_MAX_STATUS_AGE_SECONDS
-                    if args.max_status_age is None
-                    else args.max_status_age
-                ),
-            )
-        else:
-            report = build_fleet_health(args.state_dir)
-    except (FleetConfigError, FleetHealthError, JournalIntegrityError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    if args.json:
-        print(json.dumps(report.to_dict(), sort_keys=True))
-    else:
-        sys.stdout.write(render_fleet_health(report))
-    return 0 if report.level == "green" else 1
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run one fleet CLI action.
 
@@ -159,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "journal":
         return run_journal_command(args)
     if args.command == "health":
-        return _run_health(args)
+        return run_health_command(args)
     if args.command == "maintenance":
         return run_maintenance_command(args, live_probe=probe_configured_peers)
     if args.command == "spend":

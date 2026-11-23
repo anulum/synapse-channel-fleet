@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `health` CLI command from `synapse_fleet.cli` into
+  `synapse_fleet.health_cli` (`run_health_command`); CLI behaviour,
+  configured-readiness refusals, and exit codes are unchanged.
 - Extracted the `pools` CLI command and `--live` reporting from
   `synapse_fleet.cli` into `synapse_fleet.pools_cli` (`run_pools_command`);
   CLI behaviour and pool advice output are unchanged.
