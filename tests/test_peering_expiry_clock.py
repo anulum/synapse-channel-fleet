@@ -31,8 +31,8 @@ from synapse_channel.core.federation_store import (
 from synapse_channel.core.multihub_transport import MultiHubFetchError
 from synapse_channel.core.tls import certificate_sha256_pin
 
-from synapse_fleet.cli import _default_fetcher_factory
 from synapse_fleet.federation_trust import FederationTrust
+from synapse_fleet.peer_transport_selection import default_fetcher_factory
 from synapse_fleet.sync_daemon import PeerLink
 
 DOMAIN = "hub-b"
@@ -122,7 +122,7 @@ def test_an_epoch_expired_peering_is_denied_before_any_socket_opens(tmp_path, ce
     # wrongly authorised (the monotonic regression), the fetch would surface a
     # connection failure instead of the authorisation refusal asserted here.
     trust = _trust_with_expiry(tmp_path, certfile, time.time() - 3600.0)
-    factory = _default_fetcher_factory("fleet-a", trust=trust)
+    factory = default_fetcher_factory("fleet-a", trust=trust)
     fetch = factory(PeerLink(peer_id=DOMAIN, uri="ws://127.0.0.1:1"))
     with pytest.raises(MultiHubFetchError, match="not authorised"):
         asyncio.run(fetch(0))

@@ -19,7 +19,7 @@ from synapse_channel.core.multihub_follower import EventFetcher
 from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
-from synapse_fleet import cli
+from synapse_fleet import peer_transport_selection
 from synapse_fleet.sync_daemon import AsyncSleeper, SyncDaemon
 
 
@@ -70,7 +70,7 @@ def fake_transport(monkeypatch: pytest.MonkeyPatch) -> TransportState:
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     return served
 
 
@@ -280,5 +280,5 @@ def _token_capturing_transport(monkeypatch: pytest.MonkeyPatch) -> dict[str, str
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     return seen

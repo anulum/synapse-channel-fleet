@@ -48,8 +48,8 @@ from otel_test_support import (
     running_hub,
     write_live_fleet_config,
 )
-from synapse_fleet.cli import _default_fetcher_factory
 from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_transport_selection import default_fetcher_factory
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 from synapse_fleet.sync_status import read_status
 
@@ -123,7 +123,7 @@ def _daemon(tmp_path, local_id, uri, name):
         local_id=local_id,
         links=[link],
         journal=PeerJournal(tmp_path / name),
-        fetcher_factory=_default_fetcher_factory(local_id),
+        fetcher_factory=default_fetcher_factory(local_id),
         backoff=BackoffPolicy(initial=1.0, maximum=1.0),
     )
 

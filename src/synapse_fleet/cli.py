@@ -21,17 +21,11 @@ import json
 import math
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
 
-from synapse_channel.federation_api import (
-    EventFetcher,
-    FederationRecord,
-    PeerRegistrationSigner,
-    network_fetcher,
-)
+from synapse_channel.federation_api import FederationRecord
 
 from synapse_fleet.attachment_cli import run_attachment_command
 from synapse_fleet.cert_lifecycle import (
@@ -50,8 +44,6 @@ from synapse_fleet.claim_forward_cli import run_forward_command
 from synapse_fleet.daemon_lifecycle import run_daemon as _drive_daemon
 from synapse_fleet.doctor import (
     DoctorReport,
-    TlsProber,
-    default_tls_prober,
     diagnose,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
@@ -59,7 +51,6 @@ from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
 from synapse_fleet.fleet_config import (
     FleetConfig,
     FleetConfigError,
-    PeerConfig,
     load_fleet_config,
 )
 from synapse_fleet.fleet_health import (
@@ -74,8 +65,6 @@ from synapse_fleet.forward_backlog_probes import configured_backlog_probers
 from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError, verify_licence
-from synapse_fleet.live_token_fetcher import LiveTokenFetcher
-from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.maintenance_cli import run_maintenance_command
 from synapse_fleet.observed_export import export_observed
 from synapse_fleet.observed_view import build_observed_view, render_observed_view
@@ -83,7 +72,12 @@ from synapse_fleet.ops_cli import run_ops_command
 from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_identity_config import configured_signer
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
-from synapse_fleet.pinned_transport import PinnedTransportError, pinned_tls_prober_from_pem
+from synapse_fleet.peer_transport_selection import (
+    configured_trust,
+    default_fetcher_factory,
+    trust_dispatching_prober,
+)
+from synapse_fleet.pinned_transport import PinnedTransportError
 from synapse_fleet.pool_adverts import (
     PoolAdvice,
     advise_pools,
@@ -97,7 +91,6 @@ from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_comman
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
 from synapse_fleet.sync_status_cli import run_sync_status
 from synapse_fleet.token_source import (
-    StaticTokenSource,
     TokenFileSource,
     TokenSource,
     TokenSourceError,
@@ -105,135 +98,6 @@ from synapse_fleet.token_source import (
 from synapse_fleet.wire_compatibility import render_wire_compatibility
 
 _run_daemon = _drive_daemon
-
-
-def _default_fetcher_factory(
-    local_id: str,
-    *,
-    trust: FederationTrust | None = None,
-    trust_by_peer: Mapping[str, FederationTrust] | None = None,
-    clock: Callable[[], float] = time.time,
-    signer: PeerRegistrationSigner | None = None,
-) -> Callable[[PeerLink], EventFetcher]:
-    """Return the production fetcher factory over the core transport.
-
-    Parameters
-    ----------
-    local_id : str
-        Identity presented to peers.
-    trust : FederationTrust | None
-        When set, each link's fetcher carries the deny-by-default per-poll
-        authoriser built for that peer, and a peer with a pinned
-        certificate is reached only through the pinned TLS connector;
-        without it the fetcher runs ungated (single-hub / trusted-LAN
-        default).
-    trust_by_peer : Mapping[str, FederationTrust] | None
-        Preferred per-peer live trust loaders from the versioned config.
-    clock : Callable[[], float]
-        Wall clock in UNIX epoch seconds passed to the authoriser and
-        re-sampled per poll. Persisted peering expiries use the same clock
-        domain; monotonic time is reserved for duration measurement.
-    signer : PeerRegistrationSigner | None
-        The configured identity key signing every link's pull frames, or
-        ``None`` to send them unsigned.
-
-    Returns
-    -------
-    Callable[[PeerLink], EventFetcher]
-        Factory building one network fetcher per link.
-    """
-
-    def factory(link: PeerLink) -> EventFetcher:
-        """Build the link's pull session with its live token, trust and signer boundaries."""
-        token_source = link.token_source
-        if token_source is None and link.token is not None:
-            token_source = StaticTokenSource(link.token)
-        peer_trust = trust_by_peer.get(link.peer_id) if trust_by_peer is not None else trust
-        if peer_trust is not None:
-            return LiveTrustFetcher(
-                link=link,
-                local_id=local_id,
-                token_source=token_source,
-                trust=peer_trust,
-                authorisation_clock=clock,
-                signer=signer,
-            )
-        return LiveTokenFetcher(
-            link=link,
-            local_id=local_id,
-            token_source=token_source,
-            fetcher_builder=network_fetcher,
-            signer=signer,
-        )
-
-    return factory
-
-
-def _trust_dispatching_prober(
-    links: list[PeerLink],
-    trust_by_peer: Mapping[str, FederationTrust],
-) -> TlsProber | None:
-    """Build a doctor TLS prober that honours per-peer certificate pins.
-
-    Parameters
-    ----------
-    links : list[PeerLink]
-        Diagnosed peers; each link's URI host/port keys the dispatch.
-    trust_by_peer : Mapping[str, FederationTrust]
-        Trust per peer id. Every link named here must have a valid live
-        snapshot and is probed through the certificates and client identity
-        captured in that snapshot; other links use the default prober.
-
-    Returns
-    -------
-    TlsProber | None
-        Dispatching prober, or None without any trust (the doctor then
-        keeps its default prober).
-
-    Raises
-    ------
-    FleetTrustError
-        If any trusted peer is absent, revoked, inaccessible, or invalid.
-    """
-    if not trust_by_peer:
-        return None
-    pinned: dict[tuple[str, int], TlsProber] = {}
-    for link in links:
-        trust = trust_by_peer.get(link.peer_id)
-        if trust is None:
-            continue
-        snapshot = trust.snapshot_for(link.peer_id)
-        parsed = urlparse(link.uri)
-        if parsed.hostname is None:
-            continue
-        key = (parsed.hostname, parsed.port or 443)
-        pinned[key] = pinned_tls_prober_from_pem(
-            snapshot.certificate_pem,
-            source=", ".join(snapshot.peer.certfiles),
-            client_certificate_pem=snapshot.client_certificate_pem,
-            client_key_pem=snapshot.client_key_pem,
-        )
-
-    async def _probe(host: str, port: int) -> float | None:
-        """Probe the selected snapshot pin or the default transport for this endpoint."""
-        prober = pinned.get((host, port))
-        if prober is None:
-            return await default_tls_prober(host, port)
-        return await prober(host, port)
-
-    return _probe
-
-
-def _configured_trust(peer: PeerConfig) -> FederationTrust | None:
-    """Load one configured peer's own trust pair with its client identity."""
-    if peer.trust_config is None or peer.federation_store is None:
-        return None
-    return FederationTrust.load(
-        federation_store=peer.federation_store,
-        trust_config=peer.trust_config,
-        client_certificate_file=peer.client_certificate_file,
-        client_key_file=peer.client_key_file,
-    )
 
 
 def _doctor_trust_by_peer(
@@ -253,7 +117,7 @@ def _doctor_trust_by_peer(
         for peer in config.peers:
             if peer.peer_id not in selected:
                 continue
-            configured = _configured_trust(peer)
+            configured = configured_trust(peer)
             if configured is not None:
                 trust_by_peer[peer.peer_id] = configured
     return trust_by_peer
@@ -359,7 +223,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
             for peer_id, uri in args.peer
         ]
         trust_by_peer = _doctor_trust_by_peer(links, trust, config)
-        tls_prober = _trust_dispatching_prober(links, trust_by_peer)
+        tls_prober = trust_dispatching_prober(links, trust_by_peer)
         peer_domain_ids = (
             None
             if not trust_by_peer
@@ -388,7 +252,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
                 local_id=args.local_id,
                 links=links,
                 state_dir=args.state_dir,
-                fetcher_factory=_default_fetcher_factory(
+                fetcher_factory=default_fetcher_factory(
                     args.local_id, trust_by_peer=trust_by_peer, signer=signer
                 ),
                 federation_store=args.federation_store,
@@ -672,7 +536,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
     generated_at = time.time()
     signer = configured_signer(config)
     for peer in config.peers:
-        trust = _configured_trust(peer)
+        trust = configured_trust(peer)
         trust_by_peer = {} if trust is None else {peer.peer_id: trust}
         link = PeerLink(
             peer_id=peer.peer_id,
@@ -687,7 +551,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
             local_id=config.local_id,
             links=[link],
             state_dir=config.state_dir,
-            fetcher_factory=_default_fetcher_factory(
+            fetcher_factory=default_fetcher_factory(
                 config.local_id,
                 trust_by_peer=trust_by_peer,
                 signer=signer,
@@ -698,7 +562,7 @@ async def _maintenance_probe(config: FleetConfig) -> DoctorReport:
                 if trust is None
                 else {peer.peer_id: trust.snapshot_for(peer.peer_id).peer.domain_id}
             ),
-            tls_prober=_trust_dispatching_prober([link], trust_by_peer),
+            tls_prober=trust_dispatching_prober([link], trust_by_peer),
         )
         diagnoses.extend(diagnosis.peers)
     return DoctorReport(config.local_id, generated_at, None, diagnoses)
@@ -756,7 +620,7 @@ def main(argv: list[str] | None = None) -> int:
             local_id=runtime.local_id,
             links=runtime.links,
             journal=PeerJournal(runtime.state_dir, policy=runtime.journal_policy),
-            fetcher_factory=_default_fetcher_factory(
+            fetcher_factory=default_fetcher_factory(
                 runtime.local_id,
                 trust_by_peer=runtime.trust_by_peer,
                 signer=runtime.signer,

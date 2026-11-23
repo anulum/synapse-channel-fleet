@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from licence_test_support import write_licence_material
-from synapse_fleet import cli
+from synapse_fleet import cli, peer_transport_selection
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.sync_cli_config import _runtime_from_config, resolve_sync_config
 from synapse_fleet.sync_cli_scheduling import drain_budget_from_args
@@ -73,7 +73,7 @@ def recording_transport(monkeypatch):
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", builder)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", builder)
     return built
 
 
@@ -326,8 +326,8 @@ def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", builder)
-    factory = cli._default_fetcher_factory("fleet-a")
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", builder)
+    factory = peer_transport_selection.default_fetcher_factory("fleet-a")
     factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876", token="right-per-peer"))
 
     assert captured == ["right-per-peer"]

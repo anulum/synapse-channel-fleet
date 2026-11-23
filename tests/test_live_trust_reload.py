@@ -34,10 +34,10 @@ from multihub_serving_test_support import (
     write_multihub_test_material,
 )
 from synapse_fleet import cli
-from synapse_fleet.cli import _default_fetcher_factory
 from synapse_fleet.federation_trust import FederationTrust
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.peer_transport_selection import default_fetcher_factory
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
 
@@ -283,7 +283,7 @@ async def test_running_daemon_reloads_revocation_keys_certificates_and_bad_updat
             federation_store=federation_store,
             trust_config=trust_config,
         )
-        fetcher = _default_fetcher_factory(
+        fetcher = default_fetcher_factory(
             "fleet-a",
             trust=trust,
             clock=lambda: clock[0],

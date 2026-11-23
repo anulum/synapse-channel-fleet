@@ -24,7 +24,7 @@ from cli_legacy_support import (
 from cli_legacy_support import (
     fake_transport as fake_transport,
 )
-from synapse_fleet import cli
+from synapse_fleet import cli, peer_transport_selection
 from synapse_fleet.doctor import TlsProber
 from synapse_fleet.sync_status import SyncStatus, write_status
 
@@ -60,7 +60,7 @@ async def test_sync_factory_uses_pinned_connector_for_pinned_peer(
         return fetch
 
     monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_network_fetcher)
-    factory = cli._default_fetcher_factory("fleet-a", trust=trust)
+    factory = peer_transport_selection.default_fetcher_factory("fleet-a", trust=trust)
     fetcher = factory(PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"))
     await fetcher(0)
     connector = captured["connector"]
@@ -82,7 +82,7 @@ async def test_sync_factory_denies_epoch_expired_peer_before_transport(tmp_path:
 
     _certfile, store, trust_path = _pinned_setup(tmp_path, expires_at=time.time() - 60.0)
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
-    fetch = cli._default_fetcher_factory("fleet-a", trust=trust)(
+    fetch = peer_transport_selection.default_fetcher_factory("fleet-a", trust=trust)(
         PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:1")
     )
 
@@ -115,15 +115,15 @@ def test_sync_factory_keeps_default_connector_without_trust(
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
-    factory = cli._default_fetcher_factory("fleet-a")
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
+    factory = peer_transport_selection.default_fetcher_factory("fleet-a")
     factory(PeerLink(peer_id="hub-b", uri="ws://peer:8876"))
     assert "connector" not in captured
 
 
 def test_dispatching_prober_is_none_without_trust() -> None:
     """Avoid installing a TLS dispatcher without trusted links."""
-    assert cli._trust_dispatching_prober([], {}) is None
+    assert peer_transport_selection.trust_dispatching_prober([], {}) is None
 
 
 async def test_dispatching_prober_routes_pinned_and_default_hosts(
@@ -160,13 +160,13 @@ async def test_dispatching_prober_routes_pinned_and_default_hosts(
         calls.append(("default", host, port))
         return 456.0
 
-    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
-    monkeypatch.setattr(cli, "default_tls_prober", fake_default)
+    monkeypatch.setattr(peer_transport_selection, "pinned_tls_prober_from_pem", fake_pinned_prober)
+    monkeypatch.setattr(peer_transport_selection, "default_tls_prober", fake_default)
     links = [
         PeerLink(peer_id="hub-b", uri="wss://127.0.0.1:8890"),
         PeerLink(peer_id="hub-open", uri="wss://open:8891"),
     ]
-    probe = cli._trust_dispatching_prober(links, {"hub-b": trust})
+    probe = peer_transport_selection.trust_dispatching_prober(links, {"hub-b": trust})
     assert probe is not None
     assert await probe("127.0.0.1", 8890) == 123.0
     assert probe is not None
@@ -183,7 +183,7 @@ def test_dispatching_prober_denies_an_unconfigured_link(tmp_path: Path) -> None:
     trust = FederationTrust.load(federation_store=store, trust_config=trust_path)
 
     with pytest.raises(FleetTrustError, match="not in the trust config"):
-        cli._trust_dispatching_prober(
+        peer_transport_selection.trust_dispatching_prober(
             [PeerLink(peer_id="hub-x", uri="wss://other:9999")],
             {"hub-x": trust},
         )
@@ -203,8 +203,8 @@ async def test_dispatching_prober_skips_a_link_without_hostname(
         """Provide the default TLS expiry for an unpinned endpoint."""
         return 456.0
 
-    monkeypatch.setattr(cli, "default_tls_prober", fake_default)
-    probe = cli._trust_dispatching_prober(
+    monkeypatch.setattr(peer_transport_selection, "default_tls_prober", fake_default)
+    probe = peer_transport_selection.trust_dispatching_prober(
         [PeerLink(peer_id="hub-b", uri="wss://")], {"hub-b": trust}
     )
     assert probe is not None
@@ -229,7 +229,7 @@ def test_doctor_with_trust_probes_the_pinned_peer(
 
         return probe
 
-    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
+    monkeypatch.setattr(peer_transport_selection, "pinned_tls_prober_from_pem", fake_pinned_prober)
     state = tmp_path / "state"
     code = cli.main(
         [
@@ -283,7 +283,7 @@ def test_doctor_maps_fleet_alias_to_federation_domain(
 
         return fetch
 
-    monkeypatch.setattr(cli, "pinned_tls_prober_from_pem", fake_pinned_prober)
+    monkeypatch.setattr(peer_transport_selection, "pinned_tls_prober_from_pem", fake_pinned_prober)
     monkeypatch.setattr(live_trust_fetcher, "network_fetcher", fake_pinned_fetcher)
     code = cli.main(
         [

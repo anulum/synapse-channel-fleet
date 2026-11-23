@@ -14,7 +14,7 @@ import pytest
 from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
-from synapse_fleet import cli
+from synapse_fleet import cli, peer_transport_selection
 from synapse_fleet.fleet_config import load_fleet_config
 
 ROOT = Path(__file__).parents[1]
@@ -33,7 +33,7 @@ def two_event_transport(monkeypatch):
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", factory)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", factory)
     return events
 
 

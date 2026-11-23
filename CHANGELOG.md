@@ -12,6 +12,13 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- Extracted per-peer event fetcher, TLS prober dispatch, and peer trust loading
+  from `synapse_fleet.cli` into `synapse_fleet.peer_transport_selection`
+  (`default_fetcher_factory`, `trust_dispatching_prober`, `configured_trust`);
+  CLI and transport behaviour is unchanged.
+
 ### Added
 
 - `synapse-fleet incident timeline` displays `via` beside `owner` (and includes

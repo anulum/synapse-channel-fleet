@@ -25,7 +25,7 @@ from cli_legacy_support import (
 from cli_legacy_support import (
     fake_transport as fake_transport,
 )
-from synapse_fleet import cli
+from synapse_fleet import cli, peer_transport_selection
 
 
 def test_sync_run_once_mirrors_and_writes_status(
@@ -202,7 +202,7 @@ def test_sync_run_with_trust_gate_blocks_an_unpinned_peer(
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     state = tmp_path / "state"
     code = cli.main(
         [
@@ -250,7 +250,7 @@ def test_multiple_peers_are_followed(tmp_path: Path, monkeypatch: pytest.MonkeyP
         fetchers[uri] = True
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     state = tmp_path / "state"
     code = cli.main(
         [

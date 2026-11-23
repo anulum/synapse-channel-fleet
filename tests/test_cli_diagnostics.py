@@ -24,7 +24,7 @@ from cli_legacy_support import (
 from cli_legacy_support import (
     fake_transport as fake_transport,
 )
-from synapse_fleet import cli
+from synapse_fleet import cli, peer_transport_selection
 from synapse_fleet.fleet_cli_parser import build_parser
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
@@ -150,7 +150,7 @@ def test_doctor_unreachable_reports_and_exits_one(
 
         return fetch
 
-    monkeypatch.setattr(cli, "network_fetcher", fake_network_fetcher)
+    monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     code = cli.main(
