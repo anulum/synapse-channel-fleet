@@ -232,7 +232,7 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
             109,
             ["spend", "status", "--config", "f.json", "--peer", "p", "--pool", "gpu"],
         ),
-        ("pools", "_run_pools", 110, ["pools", "--state-dir", "/tmp/s"]),
+        ("pools", "run_pools_command", 110, ["pools", "--state-dir", "/tmp/s"]),
         ("observed", "_run_observed", 111, ["observed", "--state-dir", "/tmp/s"]),
         ("otel", "run_otel_command", 112, ["otel", "verify", "--receipt", "r.json"]),
         (

@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `pools` CLI command and `--live` reporting from
+  `synapse_fleet.cli` into `synapse_fleet.pools_cli` (`run_pools_command`);
+  CLI behaviour and pool advice output are unchanged.
 - Extracted the `federation` lifecycle CLI command from `synapse_fleet.cli`
   into `synapse_fleet.federation_cli` (`run_federation_command`); CLI
   behaviour and rotation output are unchanged.
