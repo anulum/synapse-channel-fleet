@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from synapse_fleet import cli, doctor_cli, peer_transport_selection
+from synapse_fleet import cli, doctor_cli, federation_cli, peer_transport_selection
 from synapse_fleet.cert_lifecycle import RotationState
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis
 from synapse_fleet.forward_backlog import ForwardBacklog
@@ -192,7 +192,7 @@ def test_federation_list_text_golden(
         assert now > 0
         return states
 
-    monkeypatch.setattr(cli, "load_rotation_states", _fake_load)
+    monkeypatch.setattr(federation_cli, "load_rotation_states", _fake_load)
     rc = cli.main(["federation", "list", "--federation-store", str(tmp_path / "store.json")])
     assert rc == 0
     assert capsys.readouterr().out == GOLDEN_FEDERATION_LIST
@@ -217,7 +217,12 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
             103,
             ["doctor", "--state-dir", "/tmp/s", "--local-id", "a", "--peer", "b=ws://p:8876"],
         ),
-        ("federation", "_run_federation", 104, ["federation", "list", "--federation-store", "s"]),
+        (
+            "federation",
+            "run_federation_command",
+            104,
+            ["federation", "list", "--federation-store", "s"],
+        ),
         ("incident", "run_incident_command", 105, ["incident", "timeline", "hub.db"]),
         ("journal", "run_journal_command", 106, ["journal", "verify", "--state-dir", "/tmp/s"]),
         ("health", "_run_health", 107, ["health", "--state-dir", "/tmp/s"]),

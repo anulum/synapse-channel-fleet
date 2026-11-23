@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `federation` lifecycle CLI command from `synapse_fleet.cli`
+  into `synapse_fleet.federation_cli` (`run_federation_command`); CLI
+  behaviour and rotation output are unchanged.
 - Extracted the `doctor` CLI command and configured-peer maintenance probe from
   `synapse_fleet.cli` into `synapse_fleet.doctor_cli` (`run_doctor_command`,
   `probe_configured_peers`); CLI behaviour and report text are unchanged.
