@@ -60,6 +60,11 @@ SYNAPSE Fleet — change history
   `journal_retention_plan` and removing `journal_cli`'s private
   `_validate_peer_id` import from `peer_journal`. `PeerJournal`'s public API
   and each caller's error type and message are unchanged.
+- Moved bounded peer-inventory enumeration (`MAX_JOURNAL_DIRECTORY_ENTRIES`,
+  `bounded_directory_names`, `peer_leaf_names`, and `retained_peers_at`) from
+  `synapse_fleet.peer_journal` into `synapse_fleet.journal_inventory` with no
+  re-export. `PeerJournal.peers_at` now delegates to `retained_peers_at`, and
+  `PeerJournal`'s public API is unchanged.
 
 ### Fixed
 

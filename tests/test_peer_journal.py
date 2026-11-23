@@ -18,7 +18,7 @@ from synapse_channel.core.persistence import StoredEvent
 
 from checkpoint_permission_support import deny_checkpoint_metadata
 from journal_test_support import cursor_path, event, journal_path, segment_dir
-from synapse_fleet import journal_segments, journal_storage
+from synapse_fleet import journal_inventory, journal_segments, journal_storage
 from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -223,7 +223,7 @@ def test_peer_enumeration_stays_on_one_state_root_generation(
     other = PeerJournal(replacement)
     original.append_events("validated-original", [event(1)])
     other.append_events("replacement-other", [event(9)])
-    real_names = peer_journal_module._bounded_directory_names
+    real_names = journal_inventory.bounded_directory_names
     calls = 0
 
     def names_then_swap(directory_descriptor: int, *, label: str) -> list[str]:
@@ -239,13 +239,13 @@ def test_peer_enumeration_stays_on_one_state_root_generation(
             original_tree.rename(state)
         return result
 
-    monkeypatch.setattr(peer_journal_module, "_bounded_directory_names", names_then_swap)
+    monkeypatch.setattr(journal_inventory, "bounded_directory_names", names_then_swap)
 
     assert original.peers() == ["validated-original"]
 
     replacement_root = displaced_replacement if aba_restore else state
     with monkeypatch.context() as patch:
-        patch.setattr(peer_journal_module, "_bounded_directory_names", real_names)
+        patch.setattr(journal_inventory, "bounded_directory_names", real_names)
         assert PeerJournal(replacement_root).peers() == ["replacement-other"]
 
 
@@ -388,7 +388,7 @@ def test_peer_enumeration_rejects_unexpected_and_unreadable_segment_entries(
         journal.peers()
     unexpected.unlink()
 
-    real_names = peer_journal_module._bounded_directory_names
+    real_names = journal_inventory.bounded_directory_names
 
     def fail_segment_listing(directory_descriptor: int, *, label: str) -> list[str]:
         """Refuse only the selected segment-root listing."""
@@ -396,7 +396,7 @@ def test_peer_enumeration_rejects_unexpected_and_unreadable_segment_entries(
             raise JournalIntegrityError("journal segment root is unreadable: injected refusal")
         return real_names(directory_descriptor, label=label)
 
-    monkeypatch.setattr(peer_journal_module, "_bounded_directory_names", fail_segment_listing)
+    monkeypatch.setattr(journal_inventory, "bounded_directory_names", fail_segment_listing)
     with pytest.raises(JournalIntegrityError, match="segment root is unreadable"):
         journal.peers()
 
@@ -412,16 +412,16 @@ def test_peer_enumeration_bounds_entries_and_rejects_matching_symlink(
     (cursor_dir / "two.tmp").write_bytes(b"")
     cursor_descriptor = os.open(cursor_dir, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        monkeypatch.setattr(peer_journal_module, "MAX_JOURNAL_DIRECTORY_ENTRIES", 1)
+        monkeypatch.setattr(journal_inventory, "MAX_JOURNAL_DIRECTORY_ENTRIES", 1)
         with pytest.raises(JournalIntegrityError, match="entry safety bound"):
-            peer_journal_module._bounded_directory_names(
+            journal_inventory.bounded_directory_names(
                 cursor_descriptor,
                 label="peer-cursor directory",
             )
     finally:
         os.close(cursor_descriptor)
 
-    monkeypatch.setattr(peer_journal_module, "MAX_JOURNAL_DIRECTORY_ENTRIES", 4_097)
+    monkeypatch.setattr(journal_inventory, "MAX_JOURNAL_DIRECTORY_ENTRIES", 4_097)
     victim = tmp_path / "victim.cursor"
     victim.write_text("0", encoding="ascii")
     (cursor_dir / "linked.cursor").symlink_to(victim)

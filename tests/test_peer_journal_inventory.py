@@ -24,8 +24,8 @@ import pytest
 from journal_test_support import event
 from peer_inventory_refusal_support import run_inventory_scan_refusal
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
+from synapse_fleet.journal_inventory import MAX_JOURNAL_DIRECTORY_ENTRIES
 from synapse_fleet.peer_journal import (
-    MAX_JOURNAL_DIRECTORY_ENTRIES,
     JournalIntegrityError,
     PeerJournal,
 )

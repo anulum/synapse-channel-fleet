@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from synapse_channel.federation_api import StoredEvent
 
+from synapse_fleet import journal_inventory
 from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.fleet_config import (
     FLEET_CONFIG_VERSION,
@@ -242,24 +243,24 @@ def test_inventory_union_and_refusals(tmp_path: Path) -> None:
 
 
 def test_inventory_exact_safety_bound_4097(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert peer_journal_module.MAX_JOURNAL_DIRECTORY_ENTRIES == 4_097
+    assert journal_inventory.MAX_JOURNAL_DIRECTORY_ENTRIES == 4_097
     journal = PeerJournal(tmp_path / "bound")
     fd = os.open(journal.state_dir / "journal", os.O_RDONLY)
     try:
         monkeypatch.setattr(
-            peer_journal_module,
+            journal_inventory,
             "names_at",
             lambda _fd: [f"entry-{i}" for i in range(4_097)],
         )
-        assert len(peer_journal_module._bounded_directory_names(fd, label="dir")) == 4_097
+        assert len(journal_inventory.bounded_directory_names(fd, label="dir")) == 4_097
 
         monkeypatch.setattr(
-            peer_journal_module,
+            journal_inventory,
             "names_at",
             lambda _fd: [f"entry-{i}" for i in range(4_098)],
         )
         with pytest.raises(JournalIntegrityError, match="exceeds the 4097-entry safety bound"):
-            peer_journal_module._bounded_directory_names(fd, label="dir")
+            journal_inventory.bounded_directory_names(fd, label="dir")
     finally:
         os.close(fd)
 
