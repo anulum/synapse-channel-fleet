@@ -107,7 +107,7 @@ class PeerJournal:
         self._segment_root = self._journal_dir / "segments"
         self._cursor_dir = self._root / "cursor"
         self._policy = policy or JournalPolicy()
-        self._active_lease: StateDirectoryLock | None = None
+        self._lease_slot = _WriterLeaseSlot()
         if not create:
             return
         try:
@@ -132,12 +132,12 @@ class PeerJournal:
     @property
     def has_writer_lease(self) -> bool:
         """Return whether this journal owns an active writer generation."""
-        return self._active_lease is not None
+        return self._lease_slot.current is not None
 
     @property
     def writer_generation(self) -> tuple[int, int, str] | None:
         """Return the active writer's root identity and correlation marker."""
-        lease = self._active_lease
+        lease = self._lease_slot.current
         if lease is None or lease.root_identity is None or lease.generation is None:
             return None
         device, inode = lease.root_identity
@@ -145,7 +145,7 @@ class PeerJournal:
 
     def check_writer_attached(self) -> None:
         """Require the active writer to remain attached before external output."""
-        lease = self._active_lease
+        lease = self._lease_slot.current
         if lease is None:
             raise JournalLockError("journal has no active writer lease")
         lease.check_attached()
@@ -153,7 +153,7 @@ class PeerJournal:
     @contextmanager
     def writer_root(self) -> Iterator[int]:
         """Borrow the pinned root for one complete writer-owned operation."""
-        lease = self._active_lease
+        lease = self._lease_slot.current
         if lease is None:
             raise JournalLockError("journal has no active writer lease")
         with lease.borrow_root() as descriptor:
@@ -189,7 +189,7 @@ class PeerJournal:
         ValueError
             If owner is empty.
         """
-        return _JournalWriterLock(self, owner)
+        return _JournalWriterLock(self._root, owner, self._lease_slot)
 
     @contextmanager
     def _state_root(self) -> Iterator[int]:
@@ -202,7 +202,7 @@ class PeerJournal:
     @contextmanager
     def _state_root_if_present(self) -> Iterator[int | None]:
         """Like ``_state_root``, but yield ``None`` while no state directory exists."""
-        lease = self._active_lease
+        lease = self._lease_slot.current
         if lease is not None:
             with lease.borrow_root() as descriptor:
                 yield descriptor
@@ -221,7 +221,7 @@ class PeerJournal:
     def _recover_prune(self, peer_id: str) -> None:
         """Recover one peer through held native directories or an active lease."""
         self._segment_dir(peer_id)
-        if self._active_lease is None and os.name != "nt":
+        if self._lease_slot.current is None and os.name != "nt":
             recover_prune(self._segment_dir(peer_id), peer_id)
             return
         with self._state_root() as root_descriptor:
@@ -328,7 +328,7 @@ class PeerJournal:
         SegmentState
             Verified postcondition state.
         """
-        if self._active_lease is not None or os.name == "nt":
+        if self._lease_slot.current is not None or os.name == "nt":
             with self._state_root() as root_descriptor:
                 return self.seal_active_at(root_descriptor, peer_id, force=force)
         return seal_active_segment(
@@ -639,7 +639,7 @@ class PeerJournal:
             return report
         if not report.repairable or report.tail is None:
             raise JournalIntegrityError(f"cursor repair refused for {peer_id!r}: {report.detail}")
-        if self._active_lease is None:
+        if self._lease_slot.current is None:
             replace_cursor(self._cursor_path(peer_id), peer_id, report.tail)
         else:
             with self._state_root() as root_descriptor:
@@ -658,20 +658,45 @@ class PeerJournal:
         return repaired
 
 
+class _WriterLeaseSlot:
+    """Own the single active writer-lease binding for one journal facade."""
+
+    def __init__(self) -> None:
+        self._current: StateDirectoryLock | None = None
+
+    @property
+    def current(self) -> StateDirectoryLock | None:
+        """Return the currently bound writer lease, if any."""
+        return self._current
+
+    def require_vacant(self) -> None:
+        """Refuse a second writer lease before acquiring the underlying lock."""
+        if self._current is not None:
+            raise JournalLockError("journal already has an active writer lease")
+
+    def bind(self, lease: StateDirectoryLock) -> None:
+        """Publish one newly acquired writer lease."""
+        self._current = lease
+
+    def release(self, lease: StateDirectoryLock) -> None:
+        """Unbind the lease only when it is still the bound generation."""
+        if self._current is lease:
+            self._current = None
+
+
 class _JournalWriterLock(StateDirectoryLock):
     """Bind one acquired writer lease to its journal facade."""
 
-    def __init__(self, journal: PeerJournal, owner: str) -> None:
-        """Keep the journal reference until context entry."""
-        super().__init__(journal.state_dir, owner)
-        self._journal = journal
+    def __init__(self, state_dir: Path, owner: str, lease_slot: _WriterLeaseSlot) -> None:
+        """Keep the lease slot reference until context entry."""
+        super().__init__(state_dir, owner)
+        self._lease_slot = lease_slot
 
     def __enter__(self) -> _JournalWriterLock:
         """Acquire the configured identity and publish the pinned root."""
-        if self._journal._active_lease is not None:
-            raise JournalLockError("journal already has an active writer lease")
+        self._lease_slot.require_vacant()
         super().__enter__()
-        self._journal._active_lease = self
+        self._lease_slot.bind(self)
         return self
 
     def __exit__(
@@ -684,5 +709,4 @@ class _JournalWriterLock(StateDirectoryLock):
         try:
             return super().__exit__(exception_type, exception, traceback)
         finally:
-            if self._journal._active_lease is self:
-                self._journal._active_lease = None
+            self._lease_slot.release(self)

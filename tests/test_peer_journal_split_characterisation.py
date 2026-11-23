@@ -207,6 +207,13 @@ def test_empty_mirror_and_inspect_readonly_many_rules(tmp_path: Path) -> None:
     empty_layout = PeerJournal(tmp_path / "empty_layout")
     assert empty_layout.inspect_readonly("hub-a").to_dict() == PINNED_EMPTY_MIRROR
 
+    invalid_retained = PeerJournal(tmp_path / "invalid_retained")
+    (invalid_retained.state_dir / "journal" / ".hidden.jsonl").write_text("", encoding="utf-8")
+    with pytest.raises(
+        JournalIntegrityError, match="^retained peer inventory has an invalid identifier$"
+    ):
+        invalid_retained.inspect_readonly_many(["hub-a"])
+
 
 def test_inventory_union_and_refusals(tmp_path: Path) -> None:
     root = tmp_path / "union"
@@ -286,6 +293,11 @@ def test_writer_lease_refuses_second_before_acquisition_and_clears_on_exit(
         with pytest.raises(JournalLockError, match="^journal already has an active writer lease$"):
             second.__enter__()
         assert len(entered_super) == 1
+        assert journal.has_writer_lease is True
+        assert journal.writer_generation == generation_before
+
+        # Exiting a different (unbound) lock instance must not unbind the active lease.
+        second.__exit__(None, None, None)
         assert journal.has_writer_lease is True
         assert journal.writer_generation == generation_before
 

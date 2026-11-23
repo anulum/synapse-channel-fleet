@@ -70,6 +70,10 @@ SYNAPSE Fleet — change history
   `synapse_fleet.peer_journal` into `synapse_fleet.journal_inspection` with no
   re-export. `PeerJournal`'s inspection and append paths now delegate to
   `journal_inspection`, and `PeerJournal`'s public API is unchanged.
+- Encapsulated `PeerJournal`'s writer-lease binding inside private
+  `_WriterLeaseSlot` in `synapse_fleet.peer_journal`, removing all cross-object
+  private-attribute accesses between `_JournalWriterLock` and `PeerJournal`
+  while keeping `PeerJournal`'s public API and lock ordering unchanged.
 
 ### Fixed
 
