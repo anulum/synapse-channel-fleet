@@ -16,7 +16,7 @@ unreachable to the doctor. The packaged end-to-end proof is
 import json
 
 from multihub_serving_test_support import write_multihub_test_material
-from synapse_fleet import cli
+from synapse_fleet import doctor_cli
 from synapse_fleet.federation_trust import FederationTrust
 from synapse_fleet.fleet_config import parse_fleet_config
 from synapse_fleet.sync_daemon import PeerLink
@@ -66,13 +66,13 @@ def test_a_configured_trust_pair_wins_and_the_global_pair_covers_the_rest(tmp_pa
         PeerLink(peer_id="hub-b", uri="wss://localhost:8805"),
     ]
 
-    trust_by_peer = cli._doctor_trust_by_peer(links, global_trust, config)
+    trust_by_peer = doctor_cli._doctor_trust_by_peer(links, global_trust, config)
 
     assert set(trust_by_peer) == {"hub-a", "hub-b"}
     assert trust_by_peer["hub-b"] is global_trust
     configured = trust_by_peer["hub-a"].snapshot_for("hub-a")
     assert configured.client_certificate_pem is not None
     assert configured.client_key_pem is not None
-    assert cli._doctor_trust_by_peer(links, None, None) == {}
-    only_config = cli._doctor_trust_by_peer(links, None, config)
+    assert doctor_cli._doctor_trust_by_peer(links, None, None) == {}
+    only_config = doctor_cli._doctor_trust_by_peer(links, None, config)
     assert set(only_config) == {"hub-a"}

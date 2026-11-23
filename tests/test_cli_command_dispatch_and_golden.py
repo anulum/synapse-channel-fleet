@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from synapse_fleet import cli, peer_transport_selection
+from synapse_fleet import cli, doctor_cli, peer_transport_selection
 from synapse_fleet.cert_lifecycle import RotationState
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis
 from synapse_fleet.forward_backlog import ForwardBacklog
@@ -148,7 +148,7 @@ def test_doctor_text_report_golden(
     async def _fake_diagnose(**_kwargs: Any) -> DoctorReport:
         return report
 
-    monkeypatch.setattr(cli, "diagnose", _fake_diagnose)
+    monkeypatch.setattr(doctor_cli, "diagnose", _fake_diagnose)
     rc = cli.main(
         [
             "doctor",
@@ -213,7 +213,7 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
         ("forward", "run_forward_command", 102, ["forward", "status", "--state-dir", "/tmp/s"]),
         (
             "doctor",
-            "_run_doctor",
+            "run_doctor_command",
             103,
             ["doctor", "--state-dir", "/tmp/s", "--local-id", "a", "--peer", "b=ws://p:8876"],
         ),
@@ -292,7 +292,7 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
         )
         == 108
     )
-    assert seen_live_probes == [cli._maintenance_probe]
+    assert seen_live_probes == [doctor_cli.probe_configured_peers]
 
     assert cli.main(["sync", "status", "--state-dir", "/tmp/s"]) == 115
 

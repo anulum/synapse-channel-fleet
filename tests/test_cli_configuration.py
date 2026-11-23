@@ -22,7 +22,7 @@ from cli_legacy_support import (
 from cli_legacy_support import (
     fake_transport as fake_transport,
 )
-from synapse_fleet import cli
+from synapse_fleet import cli, doctor_cli
 from synapse_fleet.sync_status import SyncStatus, write_status
 
 
@@ -211,7 +211,7 @@ def test_doctor_rejects_credentials_directory_without_config_before_diagnosis(
         """Refuse any transport diagnosis after a credential-mode error."""
         pytest.fail("doctor must not diagnose after a credential-mode error")
 
-    monkeypatch.setattr(cli, "diagnose", fail_diagnosis)
+    monkeypatch.setattr(doctor_cli, "diagnose", fail_diagnosis)
 
     code = cli.main(
         [

@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `doctor` CLI command and configured-peer maintenance probe from
+  `synapse_fleet.cli` into `synapse_fleet.doctor_cli` (`run_doctor_command`,
+  `probe_configured_peers`); CLI behaviour and report text are unchanged.
 - Extracted per-peer event fetcher, TLS prober dispatch, and peer trust loading
   from `synapse_fleet.cli` into `synapse_fleet.peer_transport_selection`
   (`default_fetcher_factory`, `trust_dispatching_prober`, `configured_trust`);
