@@ -34,10 +34,15 @@ from synapse_fleet.journal_codec import (
     encode_event_batch,
 )
 from synapse_fleet.journal_directories import require_owner_subdirectory
+from synapse_fleet.journal_inspection import (
+    inspect_peer_at,
+    inspect_peer_in_root,
+    uninitialised_report,
+)
 from synapse_fleet.journal_inventory import retained_peers_at
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock
 from synapse_fleet.journal_policy import JournalPolicy
-from synapse_fleet.journal_recovery import JournalReport, enrich_journal_report
+from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_replay import JournalReplayPlan
 from synapse_fleet.journal_retention import recover_prune, recover_prune_at
 from synapse_fleet.journal_segments import (
@@ -395,111 +400,6 @@ class PeerJournal:
         """
         return persist_checkpoint(self, clock=clock)
 
-    def _inspect_with_events_at(
-        self,
-        state_descriptor: int,
-        cursor_descriptor: int,
-        peer_id: str,
-        checkpoint: JournalCheckpoint | None = None,
-    ) -> tuple[JournalReport, list[StoredEvent]]:
-        """Return a report and events beneath one held state-root generation."""
-        try:
-            state = read_segment_state_at(state_descriptor, peer_id)
-            events = list(state.events)
-        except JournalIntegrityError as exc:
-            try:
-                cursor: int | None = read_cursor_at(
-                    cursor_descriptor,
-                    f"{peer_id}.cursor",
-                    peer_id,
-                )
-            except JournalIntegrityError:
-                cursor = None
-            return (
-                JournalReport(
-                    peer_id=peer_id,
-                    status="corrupt",
-                    cursor=cursor,
-                    tail=None,
-                    event_count=None,
-                    repairable=False,
-                    detail=str(exc)[:300],
-                ),
-                [],
-            )
-        tail = state.tail
-        proof = checkpoint.peers.get(peer_id) if checkpoint is not None else None
-        try:
-            cursor = read_cursor_at(
-                cursor_descriptor,
-                f"{peer_id}.cursor",
-                peer_id,
-            )
-        except JournalIntegrityError as exc:
-            return (
-                enrich_journal_report(
-                    JournalReport(
-                        peer_id=peer_id,
-                        status="corrupt",
-                        cursor=None,
-                        tail=tail,
-                        event_count=len(events),
-                        repairable=False,
-                        detail=str(exc)[:300],
-                    ),
-                    state,
-                    proof,
-                ),
-                events,
-            )
-        if cursor == tail:
-            return (
-                enrich_journal_report(
-                    JournalReport(
-                        peer_id=peer_id,
-                        status="healthy",
-                        cursor=cursor,
-                        tail=tail,
-                        event_count=len(events),
-                        repairable=False,
-                        detail="cursor equals the strictly decoded journal tail",
-                    ),
-                    state,
-                    proof,
-                ),
-                events,
-            )
-        if cursor > tail:
-            detail = (
-                f"cursor {cursor} is ahead of verified journal tail {tail}; "
-                "stop the daemon and run journal repair-cursor"
-            )
-            status = "cursor_ahead"
-            repairable = True
-        else:
-            detail = (
-                f"cursor {cursor} is behind verified journal tail {tail}; "
-                "automatic forward repair is forbidden"
-            )
-            status = "cursor_behind"
-            repairable = False
-        return (
-            enrich_journal_report(
-                JournalReport(
-                    peer_id=peer_id,
-                    status=status,
-                    cursor=cursor,
-                    tail=tail,
-                    event_count=len(events),
-                    repairable=repairable,
-                    detail=detail,
-                ),
-                state,
-                proof,
-            ),
-            events,
-        )
-
     def _inspect_with_events(
         self,
         peer_id: str,
@@ -511,29 +411,7 @@ class PeerJournal:
         if recover:
             self._recover_prune(peer_id)
         with self._state_root() as root_descriptor:
-            return self._inspect_with_events_open(root_descriptor, peer_id, checkpoint)
-
-    def _inspect_with_events_open(
-        self,
-        root_descriptor: int,
-        peer_id: str,
-        checkpoint: JournalCheckpoint | None,
-    ) -> tuple[JournalReport, list[StoredEvent]]:
-        """Inspect one peer under a root descriptor owned by the caller."""
-        cursor_descriptor = require_owner_subdirectory(
-            root_descriptor,
-            "cursor",
-            label="peer-cursor directory",
-        )
-        try:
-            return self._inspect_with_events_at(
-                root_descriptor,
-                cursor_descriptor,
-                peer_id,
-                checkpoint,
-            )
-        finally:
-            os.close(cursor_descriptor)
+            return inspect_peer_in_root(root_descriptor, peer_id, checkpoint)
 
     def inspect_readonly(self, peer_id: str) -> JournalReport:
         """Observe an existing mirror beneath one root without creating or recovering it.
@@ -595,22 +473,11 @@ class PeerJournal:
                     "retained peer inventory has an invalid identifier"
                 ) from None
             if not retained:
-                return {
-                    peer_id: JournalReport(
-                        peer_id=peer_id,
-                        status="healthy",
-                        cursor=0,
-                        tail=0,
-                        event_count=0,
-                        repairable=False,
-                        detail="local mirror not initialised",
-                    )
-                    for peer_id in requested
-                }
+                return {peer_id: uninitialised_report(peer_id) for peer_id in requested}
             # A missing root produced an empty retained list and returned above.
             retained_root = cast(int, root_descriptor)
             return {
-                peer_id: self._inspect_with_events_open(retained_root, peer_id, None)[0]
+                peer_id: inspect_peer_in_root(retained_root, peer_id, None)[0]
                 for peer_id in requested
             }
 
@@ -707,7 +574,7 @@ class PeerJournal:
         )
         journal_descriptor = -1
         try:
-            report, _stored_events = self._inspect_with_events_at(
+            report, _stored_events = inspect_peer_at(
                 root_descriptor,
                 cursor_descriptor,
                 peer_id,

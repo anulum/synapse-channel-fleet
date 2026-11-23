@@ -16,8 +16,7 @@ from pathlib import Path
 import pytest
 from synapse_channel.federation_api import StoredEvent
 
-from synapse_fleet import journal_inventory
-from synapse_fleet import peer_journal as peer_journal_module
+from synapse_fleet import journal_inspection, journal_inventory
 from synapse_fleet.fleet_config import (
     FLEET_CONFIG_VERSION,
     FleetConfigError,
@@ -190,7 +189,7 @@ def test_status_matrix_and_detail_truncation_pinned(
     def _long_error(_fd: int, _peer: str) -> object:
         raise JournalIntegrityError("E" * 400)
 
-    monkeypatch.setattr(peer_journal_module, "read_segment_state_at", _long_error)
+    monkeypatch.setattr(journal_inspection, "read_segment_state_at", _long_error)
     long_report = long_corrupt_j.inspect("hub-a")
     assert long_report.status == "corrupt"
     assert long_report.detail == "E" * 300

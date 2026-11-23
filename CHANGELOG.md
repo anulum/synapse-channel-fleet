@@ -65,6 +65,11 @@ SYNAPSE Fleet — change history
   `synapse_fleet.peer_journal` into `synapse_fleet.journal_inventory` with no
   re-export. `PeerJournal.peers_at` now delegates to `retained_peers_at`, and
   `PeerJournal`'s public API is unchanged.
+- Moved per-peer health classification (`inspect_peer_at`,
+  `inspect_peer_in_root`, and `uninitialised_report`) from
+  `synapse_fleet.peer_journal` into `synapse_fleet.journal_inspection` with no
+  re-export. `PeerJournal`'s inspection and append paths now delegate to
+  `journal_inspection`, and `PeerJournal`'s public API is unchanged.
 
 ### Fixed
 

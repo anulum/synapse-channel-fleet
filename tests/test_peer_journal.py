@@ -18,7 +18,12 @@ from synapse_channel.core.persistence import StoredEvent
 
 from checkpoint_permission_support import deny_checkpoint_metadata
 from journal_test_support import cursor_path, event, journal_path, segment_dir
-from synapse_fleet import journal_inventory, journal_segments, journal_storage
+from synapse_fleet import (
+    journal_inspection,
+    journal_inventory,
+    journal_segments,
+    journal_storage,
+)
 from synapse_fleet import peer_journal as peer_journal_module
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -293,6 +298,7 @@ def test_append_stays_on_validated_state_root_through_optional_seal(
             original_tree.rename(state)
         return real_replace_cursor_at(parent_descriptor, filename, peer_id, cursor)
 
+    monkeypatch.setattr(journal_inspection, "read_cursor_at", swap_after_preflight)
     monkeypatch.setattr(peer_journal_module, "read_cursor_at", swap_after_preflight)
     monkeypatch.setattr(
         peer_journal_module,
