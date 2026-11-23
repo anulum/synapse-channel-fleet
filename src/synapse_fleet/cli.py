@@ -15,9 +15,7 @@ last snapshot one-shot.
 
 from __future__ import annotations
 
-import argparse
 import asyncio
-import json
 import sys
 
 from synapse_fleet.attachment_cli import run_attachment_command
@@ -33,8 +31,7 @@ from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
 from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.maintenance_cli import run_maintenance_command
-from synapse_fleet.observed_export import export_observed
-from synapse_fleet.observed_view import build_observed_view, render_observed_view
+from synapse_fleet.observed_cli import run_observed_command
 from synapse_fleet.ops_cli import run_ops_command
 from synapse_fleet.otel_cli import run_otel_command
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
@@ -47,37 +44,6 @@ from synapse_fleet.sync_status_cli import run_sync_status
 from synapse_fleet.token_source import TokenSourceError
 
 _run_daemon = _drive_daemon
-
-
-def _run_observed(args: argparse.Namespace) -> int:
-    """Render the persisted observed coordination view.
-
-    Parameters
-    ----------
-    args : argparse.Namespace
-        Parsed ``observed`` command arguments.
-
-    Returns
-    -------
-    int
-        ``0`` after rendering, or ``1`` when journal integrity prevents a
-        trustworthy view.
-    """
-    try:
-        if bool(args.export_file) != bool(args.source_id):
-            raise ValueError("--export-file and --source-id must be supplied together")
-        if args.export_file:
-            asyncio.run(export_observed(args.state_dir, args.export_file, args.source_id))
-            return 0
-        view = asyncio.run(build_observed_view(args.state_dir))
-    except (JournalIntegrityError, ValueError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    if args.json:
-        print(json.dumps(view.to_dict(), sort_keys=True))
-    else:
-        sys.stdout.write(render_observed_view(view))
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pools":
         return run_pools_command(args)
     if args.command == "observed":
-        return _run_observed(args)
+        return run_observed_command(args)
     if args.command == "otel":
         return run_otel_command(args)
     if args.command == "attachment":

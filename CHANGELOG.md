@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `observed` view and export CLI command from
+  `synapse_fleet.cli` into `synapse_fleet.observed_cli`
+  (`run_observed_command`); CLI behaviour and output are unchanged.
 - Extracted the `health` CLI command from `synapse_fleet.cli` into
   `synapse_fleet.health_cli` (`run_health_command`); CLI behaviour,
   configured-readiness refusals, and exit codes are unchanged.
