@@ -18,7 +18,7 @@ import pytest
 from cli_legacy_support import (
     _CapturingDaemon,
 )
-from synapse_fleet import cli
+from synapse_fleet import daemon_lifecycle
 
 
 async def test_run_daemon_registers_signal_handler_that_stops(
@@ -37,7 +37,7 @@ async def test_run_daemon_registers_signal_handler_that_stops(
     daemon = _CapturingDaemon()
     with monkeypatch.context() as context:
         context.setattr(asyncio, "get_running_loop", FakeLoop)
-        await cli._run_daemon(daemon, str(tmp_path), once=False)
+        await daemon_lifecycle.run_daemon(daemon, str(tmp_path), once=False)
     assert daemon.state_dir == str(tmp_path)
     assert daemon.sleeper is not None
     await daemon.sleeper(0)
@@ -65,7 +65,7 @@ async def test_run_daemon_tolerates_loop_without_signal_support(
 
     monkeypatch.setattr(asyncio, "get_running_loop", FakeLoop)
     daemon = _CapturingDaemon()
-    await cli._run_daemon(daemon, str(tmp_path), once=True)
+    await daemon_lifecycle.run_daemon(daemon, str(tmp_path), once=True)
     assert daemon.observed_export_file is None
     assert daemon.observed_source_id is None
     assert daemon.stop is not None
@@ -88,7 +88,7 @@ async def test_run_daemon_forwards_the_studio_export_pair(
     daemon = _CapturingDaemon()
     export_file = tmp_path / "mirror.json"
 
-    await cli._run_daemon(
+    await daemon_lifecycle.run_daemon(
         daemon,
         str(tmp_path),
         once=True,

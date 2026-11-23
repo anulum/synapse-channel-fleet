@@ -15,35 +15,23 @@ last snapshot one-shot.
 
 from __future__ import annotations
 
-import asyncio
-import sys
-
 from synapse_fleet.attachment_cli import run_attachment_command
 from synapse_fleet.claim_forward_cli import run_forward_command
-from synapse_fleet.daemon_lifecycle import run_daemon as _drive_daemon
 from synapse_fleet.doctor_cli import probe_configured_peers, run_doctor_command
 from synapse_fleet.federation_cli import run_federation_command
-from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.fleet_cli_parser import build_parser as _build_parser
-from synapse_fleet.fleet_config import FleetConfigError
 from synapse_fleet.health_cli import run_health_command
 from synapse_fleet.incident_cli import run_incident_command
 from synapse_fleet.journal_cli import run_journal_command
-from synapse_fleet.licence_gate import LicenceError
 from synapse_fleet.maintenance_cli import run_maintenance_command
 from synapse_fleet.observed_cli import run_observed_command
 from synapse_fleet.ops_cli import run_ops_command
 from synapse_fleet.otel_cli import run_otel_command
-from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
-from synapse_fleet.peer_transport_selection import default_fetcher_factory
 from synapse_fleet.pools_cli import run_pools_command
 from synapse_fleet.spend_cli import run_spend_command
-from synapse_fleet.sync_cli_config import resolve_sync_config, run_config_command
-from synapse_fleet.sync_daemon import SyncDaemon
+from synapse_fleet.sync_cli_config import run_config_command
+from synapse_fleet.sync_run_cli import run_sync_command
 from synapse_fleet.sync_status_cli import run_sync_status
-from synapse_fleet.token_source import TokenSourceError
-
-_run_daemon = _drive_daemon
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -91,38 +79,4 @@ def main(argv: list[str] | None = None) -> int:
         return run_ops_command(args)
     if args.action == "status":
         return run_sync_status(args.state_dir, json_output=args.json)
-
-    try:
-        runtime = resolve_sync_config(args)
-        daemon = SyncDaemon(
-            local_id=runtime.local_id,
-            links=runtime.links,
-            journal=PeerJournal(runtime.state_dir, policy=runtime.journal_policy),
-            fetcher_factory=default_fetcher_factory(
-                runtime.local_id,
-                trust_by_peer=runtime.trust_by_peer,
-                signer=runtime.signer,
-            ),
-            drain_budget=runtime.drain_budget,
-            max_concurrency=runtime.max_concurrency,
-        )
-        asyncio.run(
-            _run_daemon(
-                daemon,
-                runtime.state_dir,
-                runtime.once,
-                args.observed_export_file,
-                args.observed_source_id,
-            )
-        )
-    except (
-        ValueError,
-        JournalIntegrityError,
-        FleetTrustError,
-        FleetConfigError,
-        LicenceError,
-        TokenSourceError,
-    ) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    return 0
+    return run_sync_command(args)

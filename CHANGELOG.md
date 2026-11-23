@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Extracted the `sync run` daemon composition and error mapping from
+  `synapse_fleet.cli` into `synapse_fleet.sync_run_cli` (`run_sync_command`),
+  calling `daemon_lifecycle.run_daemon` directly and leaving
+  `synapse_fleet.cli.main` as the pure parser/dispatcher; CLI behaviour and
+  exit codes are unchanged.
 - Extracted the `observed` view and export CLI command from
   `synapse_fleet.cli` into `synapse_fleet.observed_cli`
   (`run_observed_command`); CLI behaviour and output are unchanged.

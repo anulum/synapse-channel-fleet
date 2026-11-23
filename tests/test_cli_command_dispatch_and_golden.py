@@ -301,13 +301,8 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert cli.main(["sync", "status", "--state-dir", "/tmp/s"]) == 115
 
-    # sync run route: verify main routes sync run into the sync-run execution path
-    def _fail_sync_config(_args: argparse.Namespace) -> Any:
-        dispatched.append("sync_run")
-        raise ValueError("sentinel sync run stop")
-
-    monkeypatch.setattr(cli, "resolve_sync_config", _fail_sync_config)
-    assert cli.main(["sync", "run", "--state-dir", "/tmp/s", "--local-id", "a", "--once"]) == 2
+    monkeypatch.setattr(cli, "run_sync_command", _make_handler("sync_run", 116))
+    assert cli.main(["sync", "run", "--state-dir", "/tmp/s", "--local-id", "a", "--once"]) == 116
 
     assert dispatched == [
         "config",
