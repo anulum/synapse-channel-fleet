@@ -21,7 +21,11 @@ synapse-fleet incident timeline /var/lib/synapse/events.db \
 that sequence and later. The verdict still uses every record of each task that
 remains visible, so an earlier refusal is not dropped. `--state-dir` reads the
 peer journal. A retry is called safe only when that live cursor equals its
-tail. Payload bodies are not printed. A missing `partitioned` or `offline`
+tail. Payload bodies are not printed. When a Core `release` row carries a
+sidecar `via` connection name, the timeline renders `owner=<owner> via=<via>`
+beside `task=<task>` (and adds `"owner"` and `"via"` in `--json` output);
+owner-socket `release` rows without `via` and all other event kinds keep their
+existing format. A missing `partitioned` or `offline`
 field is not treated as connected.
 
 `--second-journal` reads a second existing event journal. It does not print

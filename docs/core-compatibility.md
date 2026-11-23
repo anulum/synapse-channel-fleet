@@ -364,14 +364,15 @@ own. For each surface Fleet reads, the changes of 0.99.62 and 0.99.63 are:
   `SynapseState`'s public publication, epoch and expiry port, and dedicated
   client capacity, takeover and session owners) change no `federation_api`
   name, wire frame or journal format.
-- **Release sidecar and `RELEASE` row `via` (Core 0.99.62; Fleet display
-  separate).** Core 0.99.62 lets a connected seat release its own claims
-  through a `<seat>-release` sidecar connection (`release_sidecar` advertised
-  in welcome). A sidecar `RELEASE` journal row records `owner` and `via`
-  alongside `task_id`, while a release from the seat's own socket remains
-  `{"task_id": ...}` only. Fleet's journal readers continue to read and
-  preserve Core `RELEASE` rows safely; surfacing `via` on Fleet display views
-  is a separate later unit.
+- **Release sidecar and `RELEASE` row `via` (Core 0.99.62; surfaced on
+  Fleet incident timelines).** Core 0.99.62 lets a connected seat release its
+  own claims through a `<seat>-release` sidecar connection (`release_sidecar`
+  advertised in welcome). A sidecar `RELEASE` journal row records `owner` and
+  `via` alongside `task_id`, while a release from the seat's own socket remains
+  `{"task_id": ...}` only. Fleet's peer journals and checkpoints preserve both
+  fields verbatim, and `synapse-fleet incident timeline` renders `via` beside
+  `owner` (and includes both in `--json` output) for sidecar `RELEASE` rows
+  while keeping its existing rendering for owner-socket releases without `via`.
 - **Version-one mirror `writer_generation` erratum (Core 0.99.63; v1 closed).**
   Core 0.99.63 accepts a matching `writer_generation` record (`version: 1`,
   uint64 `device` and `inode`, 32 lowercase hex `marker`) as the sole optional

@@ -15,10 +15,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from synapse_channel.core.journal import EventKind, record_release
 from synapse_channel.core.persistence import EventStore
 
 from journal_test_support import cursor_path, event, journal_path
 from synapse_fleet.cli import main
+from synapse_fleet.incident_timeline import build_incident_timeline
+from synapse_fleet.journal_checkpoint import JournalCheckpoint, decode_checkpoint
 from synapse_fleet.peer_journal import PeerJournal
 
 _SECRET = "never-in-metadata"
@@ -432,3 +435,239 @@ def test_since_keeps_the_blocking_record(
     _store(unknown, [operation])
     bad_operation = _verdict(unknown, capsys)
     assert bad_operation["evidence"] == "authority evidence cannot be read"
+
+
+def test_sidecar_release_shows_via_beside_owner_and_keeps_owner_release_unchanged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Real Core release rows show via beside owner for sidecars and keep today's format."""
+    path = tmp_path / "releases.db"
+    store = EventStore(path)
+    try:
+        record_release(store, "T-owner")
+        record_release(store, "T-sidecar", owner="PROJ/alice", via="PROJ/alice-release")
+    finally:
+        store.close()
+    before = path.read_bytes()
+
+    assert main(["incident", "timeline", str(path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    owner_line = next(line for line in lines if "task=T-owner" in line)
+    sidecar_line = next(line for line in lines if "task=T-sidecar" in line)
+    assert owner_line.endswith(" release hub=- task=T-owner")
+    assert "owner=" not in owner_line
+    assert "via=" not in owner_line
+    assert sidecar_line.endswith(
+        " release hub=- task=T-sidecar owner=PROJ/alice via=PROJ/alice-release"
+    )
+
+    assert main(["incident", "timeline", str(path), "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    owner_event, sidecar_event = document["events"]
+    assert set(owner_event) == {"seq", "iso_time", "kind", "hub", "task_id"}
+    assert owner_event["kind"] == EventKind.RELEASE
+    assert owner_event["task_id"] == "T-owner"
+    assert set(sidecar_event) == {"seq", "iso_time", "kind", "hub", "task_id", "owner", "via"}
+    assert sidecar_event["kind"] == EventKind.RELEASE
+    assert sidecar_event["task_id"] == "T-sidecar"
+    assert sidecar_event["owner"] == "PROJ/alice"
+    assert sidecar_event["via"] == "PROJ/alice-release"
+    assert [v["verdict"] for v in document["verdicts"]] == ["UNKNOWN_INQUIRE", "UNKNOWN_INQUIRE"]
+    assert path.read_bytes() == before
+
+
+def test_release_via_ignores_malformed_values_owner_without_via_and_non_release_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Non-release rows, owner-only rows, and malformed tokens never leak into rendered output."""
+    path = tmp_path / "edge-releases.db"
+    store = EventStore(path)
+    try:
+        store.append(
+            EventKind.CLAIM,
+            {
+                "task_id": "T-claim",
+                "owner": "PROJ/alice",
+                "via": "PROJ/alice-release",
+                "secret": _SECRET,
+            },
+            ts=1_700_000_000.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-owner-only", "owner": "PROJ/alice", "secret": _SECRET},
+            ts=1_700_000_001.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-non-string-via", "owner": "PROJ/alice", "via": 7},
+            ts=1_700_000_002.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {
+                "task_id": "T-injected-via",
+                "owner": "PROJ/alice",
+                "via": "PROJ/alice-release\n999 forged",
+            },
+            ts=1_700_000_003.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-space-via", "owner": "PROJ/alice", "via": "PROJ/alice release"},
+            ts=1_700_000_004.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-c1-csi-via", "owner": "PROJ/alice", "via": "a\u009b31mX"},
+            ts=1_700_000_004.1,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-rtl-via", "owner": "PROJ/alice", "via": "own\u202eer"},
+            ts=1_700_000_004.2,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-zwsp-via", "owner": "PROJ/alice", "via": "a\u200bb"},
+            ts=1_700_000_004.3,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-rtl-owner", "owner": "own\u202eer", "via": "PROJ/bob-release"},
+            ts=1_700_000_004.4,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {"task_id": "T-via-only", "owner": "bad\nowner", "via": "PROJ/bob-release"},
+            ts=1_700_000_005.0,
+        )
+        store.append(
+            EventKind.RELEASE,
+            {
+                "task_id": "T-valid",
+                "owner": "PROJ/carol",
+                "via": "PROJ/carol-release",
+                "secret": _SECRET,
+            },
+            ts=1_700_000_006.0,
+        )
+    finally:
+        store.close()
+
+    assert main(["incident", "timeline", str(path)]) == 0
+    text = capsys.readouterr().out
+    assert _SECRET not in text
+    assert "999 forged" not in text
+    by_task = {
+        line.split("task=", 1)[1].split(" ", 1)[0]: line
+        for line in text.splitlines()
+        if "task=" in line
+    }
+    for unchanged in (
+        "T-claim",
+        "T-owner-only",
+        "T-non-string-via",
+        "T-injected-via",
+        "T-space-via",
+        "T-c1-csi-via",
+        "T-rtl-via",
+        "T-zwsp-via",
+    ):
+        assert "owner=" not in by_task[unchanged]
+        assert "via=" not in by_task[unchanged]
+    assert "\u009b" not in text
+    assert "\u202e" not in text
+    assert "\u200b" not in text
+    assert by_task["T-rtl-owner"].endswith(" release hub=- task=T-rtl-owner via=PROJ/bob-release")
+    assert "owner=" not in by_task["T-rtl-owner"]
+    assert by_task["T-via-only"].endswith(" release hub=- task=T-via-only via=PROJ/bob-release")
+    assert "owner=" not in by_task["T-via-only"]
+    assert by_task["T-valid"].endswith(
+        " release hub=- task=T-valid owner=PROJ/carol via=PROJ/carol-release"
+    )
+
+    assert main(["incident", "timeline", str(path), "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    dumped = json.dumps(document)
+    assert _SECRET not in dumped
+    assert "\\u009b" not in dumped
+    assert "\\u202e" not in dumped
+    assert "\\u200b" not in dumped
+    events_by_task = {row["task_id"]: row for row in document["events"]}
+    for unchanged in (
+        "T-claim",
+        "T-owner-only",
+        "T-non-string-via",
+        "T-injected-via",
+        "T-space-via",
+        "T-c1-csi-via",
+        "T-rtl-via",
+        "T-zwsp-via",
+    ):
+        assert set(events_by_task[unchanged]) == {"seq", "iso_time", "kind", "hub", "task_id"}
+    assert set(events_by_task["T-rtl-owner"]) == {
+        "seq",
+        "iso_time",
+        "kind",
+        "hub",
+        "task_id",
+        "via",
+    }
+    assert events_by_task["T-rtl-owner"]["via"] == "PROJ/bob-release"
+    assert set(events_by_task["T-via-only"]) == {
+        "seq",
+        "iso_time",
+        "kind",
+        "hub",
+        "task_id",
+        "via",
+    }
+    assert events_by_task["T-via-only"]["via"] == "PROJ/bob-release"
+    assert events_by_task["T-valid"]["owner"] == "PROJ/carol"
+    assert events_by_task["T-valid"]["via"] == "PROJ/carol-release"
+
+    rows_by_task = {row.task_id: row for row in build_incident_timeline(path).events}
+    assert (rows_by_task["T-owner-only"].owner, rows_by_task["T-owner-only"].via) == ("", "")
+    assert (rows_by_task["T-claim"].owner, rows_by_task["T-claim"].via) == ("", "")
+    assert (rows_by_task["T-via-only"].owner, rows_by_task["T-via-only"].via) == (
+        "",
+        "PROJ/bob-release",
+    )
+    assert (rows_by_task["T-valid"].owner, rows_by_task["T-valid"].via) == (
+        "PROJ/carol",
+        "PROJ/carol-release",
+    )
+
+
+def test_sidecar_release_owner_and_via_survive_peer_journal_and_checkpoint(
+    tmp_path: Path,
+) -> None:
+    """Real Core claim and sidecar release rows round-trip through PeerJournal and checkpoints."""
+    db_path = tmp_path / "hub.db"
+    store = EventStore(db_path)
+    try:
+        store.append(
+            EventKind.CLAIM,
+            {"task_id": "T-sidecar", "owner": "PROJ/alice", "status": "claimed"},
+            ts=1_700_000_000.0,
+        )
+        record_release(store, "T-sidecar", owner="PROJ/alice", via="PROJ/alice-release")
+        recorded = list(store.iter_events())
+    finally:
+        store.close()
+
+    state = tmp_path / "state"
+    journal = PeerJournal(state)
+    journal.append_events("hub-a", recorded)
+    checkpoint = journal.create_checkpoint(clock=lambda: 1_700_000_010.0)
+    assert isinstance(checkpoint, JournalCheckpoint)
+    decoded = decode_checkpoint(checkpoint.to_bytes())
+    assert decoded.observed_state["observed_claims"] == {}
+    release_anchors = [row for row in decoded.anchors if row.kind == EventKind.RELEASE]
+    assert len(release_anchors) == 1
+    assert release_anchors[0].payload == {
+        "task_id": "T-sidecar",
+        "owner": "PROJ/alice",
+        "via": "PROJ/alice-release",
+    }

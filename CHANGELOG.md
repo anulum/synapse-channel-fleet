@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `synapse-fleet incident timeline` displays `via` beside `owner` (and includes
+  `owner` and `via` in `--json` output) when rendering a Core sidecar `release`
+  journal row, while preserving the existing text and five-key JSON format for
+  owner-socket `release` rows without `via` and all non-`release` rows without
+  copying arbitrary payload bodies.
 - Added a cross-repo mirror-contract test in `tests/test_observed_export.py`
   that feeds a real journal-leased sync-daemon observed export (carrying
   matching `writer_generation` records at both envelope and snapshot levels)

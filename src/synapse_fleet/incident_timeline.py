@@ -19,11 +19,12 @@ copy of the bytes is a different file and does not prove a second host.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from synapse_channel.federation_api import (
+    EventKind,
     RowMacKey,
     iter_record_source,
     load_or_create_row_mac_key,
@@ -70,6 +71,10 @@ class TimelineEvent:
         Peer hub named by the event, or empty when the event names none.
     task_id : str
         Task named by the event, or empty when the event names none.
+    owner : str
+        Claim owner recorded on a sidecar ``release`` row, or empty otherwise.
+    via : str
+        Release connection recorded on a sidecar ``release`` row, or empty otherwise.
     """
 
     seq: int
@@ -77,6 +82,8 @@ class TimelineEvent:
     kind: str
     hub: str
     task_id: str
+    owner: str = ""
+    via: str = ""
 
 
 @dataclass(frozen=True)
@@ -281,6 +288,31 @@ def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowMacKe
     return load_or_create_row_mac_key(path, current_max_seq=0, log_has_macs=True)
 
 
+def _single_line_token(value: object) -> str:
+    """Return a non-empty printable string without whitespace, or empty."""
+    if not isinstance(value, str) or not value:
+        return ""
+    if not value.isprintable() or any(ch.isspace() for ch in value):
+        return ""
+    return value
+
+
+def _release_attribution(kind: str, payload: Mapping[str, object]) -> tuple[str, str]:
+    """Return ``(owner, via)`` for a sidecar ``release`` row, or empty strings.
+
+    Core writes only ``task_id`` on an owner-socket release and adds ``owner``
+    and ``via`` when a ``<seat>-release`` sidecar releases the claim. Any row
+    without a valid ``via`` — including non-release rows and owner-socket
+    releases — keeps empty attribution so today's rendering stays unchanged.
+    """
+    if kind != EventKind.RELEASE:
+        return "", ""
+    via = _single_line_token(payload.get("via"))
+    if not via:
+        return "", ""
+    return _single_line_token(payload.get("owner")), via
+
+
 def _load(path: Path, task: str | None, row_mac: RowMacKey | None) -> list[TimelineEvent]:
     """Read the journal once. Payload bodies are not copied into the rows."""
     source = iter_record_source(path, row_mac=row_mac)
@@ -294,6 +326,7 @@ def _load(path: Path, task: str | None, row_mac: RowMacKey | None) -> list[Timel
             if task is not None and named != task:
                 continue
             hub = payload.get("hub")
+            owner, via = _release_attribution(event.kind, payload)
             rows.append(
                 TimelineEvent(
                     event.seq,
@@ -301,6 +334,8 @@ def _load(path: Path, task: str | None, row_mac: RowMacKey | None) -> list[Timel
                     event.kind,
                     hub if isinstance(hub, str) else "",
                     named,
+                    owner=owner,
+                    via=via,
                 )
             )
     finally:
@@ -604,19 +639,26 @@ def build_incident_timeline(
     return IncidentTimeline(events, decided)
 
 
+def _event_to_json(event: TimelineEvent) -> dict[str, object]:
+    """Return one timeline event as JSON-ready fields, adding release attribution only when set."""
+    row: dict[str, object] = {
+        "seq": event.seq,
+        "iso_time": event.iso_time,
+        "kind": event.kind,
+        "hub": event.hub,
+        "task_id": event.task_id,
+    }
+    if event.via:
+        if event.owner:
+            row["owner"] = event.owner
+        row["via"] = event.via
+    return row
+
+
 def timeline_to_json(report: IncidentTimeline) -> dict[str, object]:
     """Return the timeline as plain JSON-ready values."""
     return {
-        "events": [
-            {
-                "seq": event.seq,
-                "iso_time": event.iso_time,
-                "kind": event.kind,
-                "hub": event.hub,
-                "task_id": event.task_id,
-            }
-            for event in report.events
-        ],
+        "events": [_event_to_json(event) for event in report.events],
         "verdicts": [
             {
                 "task_id": verdict.task_id,
@@ -637,7 +679,13 @@ def render_timeline(report: IncidentTimeline) -> str:
     for event in report.events:
         hub = event.hub or "-"
         task = event.task_id or "-"
-        lines.append(f"{event.seq} {event.iso_time} {event.kind} hub={hub} task={task}")
+        line = f"{event.seq} {event.iso_time} {event.kind} hub={hub} task={task}"
+        if event.via:
+            if event.owner:
+                line = f"{line} owner={event.owner} via={event.via}"
+            else:
+                line = f"{line} via={event.via}"
+        lines.append(line)
     lines.append("Verdicts")
     for verdict in iter_verdicts(report):
         seq = "-" if verdict.evidence_seq is None else str(verdict.evidence_seq)
