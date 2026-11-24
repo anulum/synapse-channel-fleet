@@ -59,12 +59,26 @@ under one held state root without creating layout, repairing cursors or
 recovering prune intent. A missing root or layout without retained peers is
 an empty mirror with cursor and tail zero. An incomplete layout containing
 peer data remains an integrity failure. Unlike `inspect`, this observation
-never performs recovery; `doctor` uses it for read-only diagnostics.
+never performs recovery.
 `inspect_readonly_many(peer_ids)` shares one held root and one bounded inventory
 across the requested peers; duplicate identifiers share one report. An empty
 request performs no filesystem observation. Invalid caller identifiers remain
 input errors, while malformed names in retained inventory are integrity errors.
-The doctor uses this batch observation for all configured peers.
+
+The unleased readers (`synapse-fleet doctor`, `build_observed_view`, the
+pool feed's mirrored events and `incident timeline --state-dir`) take no
+writer lease and change nothing. Each opens the state root once and reads the
+daemon status, the checkpoint, the cursors and the segments through that one
+held directory, so a root replaced at its path after the open is not followed.
+A missing state directory is an empty mirror and is not created. An existing
+one must be effective-user-owned mode 0700, the same custody `doctor` always
+required. A directory with a wider mode is refused as it is, never tightened.
+These reads never complete an interrupted prune: the observed view and the
+mirrored-event feed refuse it with an integrity error that names the peer, the
+incident
+timeline names it as a problem, and doctor reports `journal_ok=false` for that
+peer. The running sync daemon, or `synapse-fleet journal verify` with the
+daemon stopped, recovers it.
 
 ### Native Windows state
 

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import stat
 from pathlib import Path
 
 import pytest
@@ -70,10 +71,24 @@ def test_observed_corrupt_mirror_exits_one(
 ) -> None:
     """Refuse malformed journal bytes during observed-state rendering."""
     state = tmp_path / "state"
-    (state / "journal").mkdir(parents=True)
+    for directory in (state, state / "journal", state / "cursor"):
+        directory.mkdir(mode=0o700)
+        directory.chmod(0o700)
     mirror = state / "journal" / "hub-b.jsonl"
     mirror.write_text("garbage\n")
     mirror.chmod(0o600)
-    (state / "cursor").mkdir()
     assert cli.main(["observed", "--state-dir", str(state)]) == 1
     assert "corrupt" in capsys.readouterr().err
+
+
+def test_observed_refuses_a_state_directory_that_is_not_owner_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Refuse a 0755 state directory on read, and neither tighten it nor add layout to it."""
+    state = tmp_path / "state"
+    state.mkdir()
+    state.chmod(0o755)
+    assert cli.main(["observed", "--state-dir", str(state)]) == 1
+    assert "directory must be effective-user-owned mode 0700" in capsys.readouterr().err
+    assert stat.S_IMODE(state.stat().st_mode) == 0o755
+    assert list(state.iterdir()) == []

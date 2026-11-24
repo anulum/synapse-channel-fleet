@@ -29,7 +29,7 @@ from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION, negotiate_protocol_version
 from typing_extensions import Unpack
 
-from synapse_fleet import doctor
+from synapse_fleet import doctor, journal_snapshot
 from synapse_fleet.doctor import (
     CERT_EXPIRY_WARN_DAYS,
     DoctorReport,
@@ -137,6 +137,33 @@ async def test_corrupt_mirror_is_flagged(tmp_path: Path) -> None:
     assert any("mirror corrupt" in w for w in report.peers[0].warnings)
 
 
+async def test_unreadable_mirror_inventory_flags_every_peer_and_keeps_the_status(
+    tmp_path: Path,
+) -> None:
+    """An invalid retained name fails every local mirror but still measures the status."""
+    state = tmp_path / "state"
+    PeerJournal(state).append_events("hub-b", [_event(1)])
+    write_status(state, SyncStatus("fleet-a", NOW - 30.0, [PeerSyncStatus("hub-b", 1)]))
+    invalid = state / "cursor" / "-invalid.cursor"
+    invalid.write_bytes(b"0")
+    invalid.chmod(0o600)
+    before = {path: path.read_bytes() for path in state.rglob("*") if path.is_file()}
+    links = [
+        PeerLink(peer_id="hub-b", uri="ws://peer:8876"),
+        PeerLink(peer_id="hub-c", uri="ws://other:8876"),
+    ]
+    report = await _diagnose(
+        tmp_path,
+        links=links,
+        fetcher_factory=_reachable_fetcher(0),
+        monotonic=iter([0.0, 0.05, 0.1, 0.15]).__next__,
+    )
+    assert [peer.journal_ok for peer in report.peers] == [False, False]
+    assert all("local mirror corrupt" in peer.warnings for peer in report.peers)
+    assert report.status_age_s == pytest.approx(30.0)
+    assert {path: path.read_bytes() for path in state.rglob("*") if path.is_file()} == before
+
+
 async def test_status_age_reported(tmp_path: Path) -> None:
     """Measure diagnosis age from the original persisted status timestamp."""
     state = tmp_path / "state"
@@ -164,10 +191,11 @@ async def test_status_snapshot_without_numeric_written_at_has_no_age(
 ) -> None:
     """Keep an unmeasured status age absent rather than guessing a timestamp."""
     monkeypatch.setattr(
-        doctor,
-        "read_status",
-        lambda _state_dir: {"local_id": "fleet-a", "written_at": "unknown", "peers": []},
+        journal_snapshot,
+        "read_status_at",
+        lambda _root: {"local_id": "fleet-a", "written_at": "unknown", "peers": []},
     )
+    (tmp_path / "state").mkdir(mode=0o700)
 
     report = await _diagnose(tmp_path, fetcher_factory=_reachable_fetcher(0))
 

@@ -38,6 +38,7 @@ from synapse_fleet.incident_verdicts import SAFE_TO_RETRY as SAFE_TO_RETRY
 from synapse_fleet.incident_verdicts import STALE_NODE as STALE_NODE
 from synapse_fleet.incident_verdicts import UNKNOWN_INQUIRE as UNKNOWN_INQUIRE
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_snapshot import PRUNE_PENDING_STATUS, read_mirror_reports
 from synapse_fleet.operation_evidence import (
     CLAIM_KIND,
     OPERATION_KINDS,
@@ -47,7 +48,6 @@ from synapse_fleet.operation_evidence import (
 )
 from synapse_fleet.operation_evidence import collect as collect_operation
 from synapse_fleet.operation_evidence import decide as decide_operations
-from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.recovery_adapter import (
     assess_deployment,
     assess_migration,
@@ -243,11 +243,17 @@ def _budget(payload: dict[str, object], seq: int, facts: _Facts) -> None:
 
 
 def _peer_cursor(state_dir: Path, hub: str, facts: _Facts) -> None:
-    """Read one peer journal. A cursor behind the tail is stale evidence."""
+    """Read one peer journal, changing nothing. A cursor behind the tail is stale evidence."""
     try:
-        report = PeerJournal(state_dir).inspect(hub)
+        reports = read_mirror_reports(state_dir, (hub,)).reports
     except (JournalIntegrityError, OSError, ValueError):
+        reports = None
+    if reports is None:
         facts.problems.append((0, f"peer journal for {hub} cannot be read"))
+        return
+    report = reports[hub]
+    if report.status == PRUNE_PENDING_STATUS:
+        facts.problems.append((0, f"peer journal for {hub}: {report.detail}"))
         return
     if report.cursor is None or report.tail is None:
         facts.problems.append((0, f"peer journal for {hub} has no cursor and tail"))

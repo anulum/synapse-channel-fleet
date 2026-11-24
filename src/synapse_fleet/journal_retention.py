@@ -184,6 +184,53 @@ def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
         os.close(journal_descriptor)
 
 
+def prune_pending_at(state_descriptor: int, peer_id: str) -> bool:
+    """Return whether one peer holds an interrupted prune, changing nothing.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Caller-owned descriptor of the validated state root.
+    peer_id : str
+        Peer whose segment directory is inspected.
+
+    Returns
+    -------
+    bool
+        True when the peer's segment directory holds a prune plan or a prune
+        quarantine. Only a leased recovery (the sync daemon, or
+        ``synapse-fleet journal verify``) may complete or roll it back.
+    """
+    descriptors: list[int] = []
+    try:
+        current = state_descriptor
+        for name, label in (
+            ("journal", "peer-journal directory"),
+            ("segments", "journal segment root"),
+            (peer_id, f"segment directory for {peer_id!r}"),
+        ):
+            opened = open_owner_subdirectory_nofollow(current, name, label=label, missing_ok=True)
+            if opened is None:
+                return False
+            descriptors.append(opened)
+            current = opened
+        if load_prune_plan_at(current) is not None:
+            return True
+        quarantine = open_owner_subdirectory_nofollow(
+            current,
+            PRUNE_QUARANTINE_DIRECTORY,
+            label=f"prune quarantine for {peer_id!r}",
+            missing_ok=True,
+        )
+        if quarantine is None:
+            return False
+        os.close(quarantine)
+        return True
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+
+
 def _recover_prune_directory_at(segment_descriptor: int, peer_id: str) -> bool:
     """Recover a plan beneath one held peer directory without owning its handle.
 

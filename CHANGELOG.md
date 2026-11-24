@@ -25,6 +25,22 @@ SYNAPSE Fleet — change history
   manifest binds every installed-Core capability to 0.99.64, and both hash
   locks, the provenance input and the operator documents record the 0.99.64
   wheel digest.
+- The unleased readers of a Fleet state directory (`synapse-fleet observed`,
+  the mirrored-event feed behind pool advice and the ops mirror, the incident
+  timeline's peer cursor and `doctor`) no longer create the journal layout or
+  complete an interrupted prune while they read. Each reads the status, the
+  checkpoint, the cursors and the segments through one held state root
+  (`synapse_fleet.journal_snapshot`), so a root replaced at its path after the
+  open is not followed. A peer whose prune was interrupted is now refused by the
+  observed view and the event feed and named as a problem by the timeline, each
+  naming the leased recovery: the running sync daemon or `synapse-fleet journal
+  verify`. Its snapshot report has the status `prune_pending`, and `doctor`
+  keeps reporting that peer's mirror as unhealthy (`journal_ok=false`). Leased
+  reads are unchanged. A state directory that is not effective-user-owned mode
+  0700 is now refused by all four readers, as `doctor` already refused it:
+  `observed`, the event feed and the incident timeline used to tighten such a
+  directory to 0700 and create `journal/` and `cursor/` in it while they read.
+  The timeline names it as a peer journal that cannot be read.
 - Extracted the `sync run` daemon composition and error mapping from
   `synapse_fleet.cli` into `synapse_fleet.sync_run_cli` (`run_sync_command`),
   calling `daemon_lifecycle.run_daemon` directly and leaving

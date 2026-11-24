@@ -27,8 +27,8 @@ from synapse_fleet.journal_replay import JournalReplayPlan
 from synapse_fleet.journal_segments import SegmentState
 
 
-class CheckpointJournal(Protocol):
-    """Filesystem operations required by checkpoint maintenance."""
+class ReplayJournal(Protocol):
+    """Filesystem reads that checkpoint verification and replay planning make."""
 
     def checkpoint_root(self) -> AbstractContextManager[int]:
         """Prepare recovery and retain one owner root for the transaction."""
@@ -41,6 +41,10 @@ class CheckpointJournal(Protocol):
 
     def cursor_at(self, state_descriptor: int, peer_id: str) -> int:
         """Return one cursor beneath the held root."""
+
+
+class CheckpointJournal(ReplayJournal, Protocol):
+    """Filesystem operations required by checkpoint maintenance, sealing included."""
 
     def seal_active_at(
         self,
@@ -108,7 +112,7 @@ def verify_checkpoint_proof(
 
 
 def _verify_checkpoint_at(
-    journal: CheckpointJournal,
+    journal: ReplayJournal,
     state_descriptor: int,
 ) -> JournalCheckpoint | None:
     """Verify one checkpoint transaction beneath a held state root."""
@@ -133,12 +137,12 @@ def _verify_checkpoint_at(
     return checkpoint
 
 
-def verify_checkpoint(journal: CheckpointJournal) -> JournalCheckpoint | None:
+def verify_checkpoint(journal: ReplayJournal) -> JournalCheckpoint | None:
     """Load a checkpoint only when every durable proof still matches.
 
     Parameters
     ----------
-    journal : CheckpointJournal
+    journal : ReplayJournal
         Strict journal storage facade.
 
     Returns
@@ -156,7 +160,7 @@ def verify_checkpoint(journal: CheckpointJournal) -> JournalCheckpoint | None:
         return _verify_checkpoint_at(journal, state_descriptor)
 
 
-def make_replay_plan(journal: CheckpointJournal) -> JournalReplayPlan:
+def make_replay_plan(journal: ReplayJournal) -> JournalReplayPlan:
     """Return a verified checkpoint and only the raw suffix after it."""
     with journal.checkpoint_root() as state_descriptor:
         checkpoint = _verify_checkpoint_at(journal, state_descriptor)

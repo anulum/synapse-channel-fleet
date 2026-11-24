@@ -20,8 +20,13 @@ synapse-fleet incident timeline /var/lib/synapse/events.db \
 `JOURNAL` is an existing event-journal database. `--since` shows events at
 that sequence and later. The verdict still uses every record of each task that
 remains visible, so an earlier refusal is not dropped. `--state-dir` reads the
-peer journal. A retry is called safe only when that live cursor equals its
-tail. Payload bodies are not printed. When a Core `release` row carries a
+peer journal without a writer lease and changes nothing: a missing directory is
+not created, a directory that is not owner-only mode 0700 is named as a peer
+journal that cannot be read, and an interrupted prune is named as a problem and
+left for the
+sync daemon or `synapse-fleet journal verify` to recover. A retry is called
+safe only when that live cursor equals its tail. Payload bodies are not
+printed. When a Core `release` row carries a
 sidecar `via` connection name, the timeline renders `owner=<owner> via=<via>`
 beside `task=<task>` (and adds `"owner"` and `"via"` in `--json` output);
 owner-socket `release` rows without `via` and all other event kinds keep their

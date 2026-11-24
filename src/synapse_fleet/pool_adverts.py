@@ -42,7 +42,7 @@ from synapse_channel.federation_api import (
     validate_advert,
 )
 
-from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.journal_snapshot import read_mirror_plan
 
 ADVISORY_NOTICE = "pool options are advisory; they never grant, reserve or spend anything"
 DEFAULT_MAX_AGE_SECONDS = 86_400.0
@@ -323,9 +323,11 @@ def mirrored_events(state_dir: str | Path) -> tuple[HubEvent, ...]:
     Raises
     ------
     JournalIntegrityError
-        If the checkpoint or a mirrored journal fails verification.
+        If the checkpoint or a mirrored journal fails verification, or a peer
+        holds an interrupted prune that only a leased recovery may complete.
+        The read takes no lease and creates or repairs nothing.
     """
-    plan = PeerJournal(state_dir).replay_plan()
+    plan = read_mirror_plan(state_dir).plan
     anchors = plan.checkpoint.anchors if plan.checkpoint is not None else ()
     suffix = tuple(
         HubEvent(hub_id=peer_id, seq=event.seq, ts=event.ts, kind=event.kind, payload=event.payload)

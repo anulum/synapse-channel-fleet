@@ -43,14 +43,13 @@ from synapse_fleet.forward_backlog import (
     forward_backlog_warnings,
 )
 from synapse_fleet.journal_recovery import JournalReport
-from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
+from synapse_fleet.journal_snapshot import read_mirror_reports
 from synapse_fleet.peer_probe_failure import (
     ProbeFailureKind,
     classify_probe_failure,
     is_name_conflict,
 )
 from synapse_fleet.sync_daemon import PeerLink
-from synapse_fleet.sync_status import read_status
 from synapse_fleet.wire_compatibility import (
     WireCompatibility,
     capture_or_retain_wire_compatibility,
@@ -464,7 +463,6 @@ async def diagnose(
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("doctor clock must be finite")
-    journal = PeerJournal(state_dir, create=False)
     configured_links = tuple(links)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""
@@ -473,7 +471,9 @@ async def diagnose(
     if federation_store is not None:
         records = load_store(federation_store)
 
-    snapshot = read_status(state_dir)
+    # The status and every local mirror come from one held state root, with no lease.
+    mirror = read_mirror_reports(state_dir, tuple(link.peer_id for link in configured_links))
+    snapshot = mirror.status
     status_age: float | None = None
     status_warnings: list[str] = []
     if snapshot is None:
@@ -496,13 +496,7 @@ async def diagnose(
         status_warnings.append("no peers configured for diagnosis")
     recorded_wire = recorded_wire_compatibilities(snapshot)
 
-    local_mirrors: dict[str, JournalReport] | None
-    try:
-        local_mirrors = journal.inspect_readonly_many(
-            tuple(link.peer_id for link in configured_links)
-        )
-    except JournalIntegrityError:
-        local_mirrors = None
+    local_mirrors: Mapping[str, JournalReport] | None = mirror.reports
 
     diagnoses: list[PeerDiagnosis] = []
     for link in configured_links:

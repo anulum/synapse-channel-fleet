@@ -18,10 +18,12 @@ import pytest
 from synapse_channel.core.journal import EventKind, record_release
 from synapse_channel.core.persistence import EventStore
 
-from journal_test_support import cursor_path, event, journal_path
+from journal_test_support import cursor_path, event, journal_path, manifest_path, segment_dir
 from synapse_fleet.cli import main
 from synapse_fleet.incident_timeline import build_incident_timeline
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, decode_checkpoint
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_retention_plan import PrunePlan, prune_plan_path, write_prune_plan
 from synapse_fleet.peer_journal import PeerJournal
 
 _SECRET = "never-in-metadata"
@@ -671,3 +673,35 @@ def test_sidecar_release_owner_and_via_survive_peer_journal_and_checkpoint(
         "owner": "PROJ/alice",
         "via": "PROJ/alice-release",
     }
+
+
+def test_an_interrupted_prune_is_reported_and_left_for_the_leased_recovery(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The timeline names an interrupted prune instead of repairing it while it reads."""
+    root = tmp_path / "deploy"
+    root.mkdir()
+    path = tmp_path / "events.db"
+    _store(path, [{"task_id": "pending", "hub": "hub-b", "deployment_root": str(root)}])
+    state = tmp_path / "state"
+    journal = PeerJournal(state, policy=JournalPolicy(segment_max_events=1))
+    journal.append_events("hub-b", [event(1)])
+    journal.append_events("hub-b", [event(2)])
+    checkpoint = journal.create_checkpoint(clock=lambda: 2000.0)
+    current = journal.segment_state("hub-b", recover=False)
+    target, removed = current.manifest.prune_through(checkpoint.peers["hub-b"].sealed_chain_sha256)
+    write_prune_plan(
+        segment_dir(state),
+        PrunePlan.create(
+            peer_id="hub-b",
+            source_manifest=manifest_path(state).read_bytes(),
+            target_manifest=target.to_bytes(),
+            filenames=tuple(record.filename for record in removed),
+        ),
+    )
+    assert (
+        main(["incident", "timeline", str(path), "--task", "pending", "--state-dir", str(state)])
+        == 0
+    )
+    assert "an interrupted prune awaits recovery" in capsys.readouterr().out
+    assert prune_plan_path(segment_dir(state)).is_file()

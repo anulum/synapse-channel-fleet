@@ -20,7 +20,7 @@ from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
-from synapse_fleet import observed_view
+from synapse_fleet import journal_snapshot
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.observed_view import (
@@ -397,9 +397,9 @@ async def test_snapshot_rows_without_string_peer_ids_are_ignored(state, monkeypa
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     monkeypatch.setattr(
-        observed_view,
-        "read_status",
-        lambda _state_dir: {
+        journal_snapshot,
+        "read_status_at",
+        lambda _root: {
             "local_id": "fleet-a",
             "written_at": NOW,
             "peers": [None, {"peer_id": 7}],

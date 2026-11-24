@@ -19,7 +19,7 @@ peer's claim for a local one.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,9 +30,9 @@ from synapse_channel.federation_api import (
 )
 
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_replay import JournalReplayFollower
+from synapse_fleet.journal_replay import JournalReplayFollower, JournalReplayPlan
+from synapse_fleet.journal_snapshot import read_mirror_plan
 from synapse_fleet.peer_journal import PeerJournal
-from synapse_fleet.sync_status import read_status
 
 ADVISORY_NOTICE = "observed views are advisory; they never grant claims or local authority"
 
@@ -211,10 +211,24 @@ async def build_observed_view(
     ------
     JournalIntegrityError
         If a mirrored journal is corrupt (fail-closed; restore the
-        mirror rather than render half a view).
+        mirror rather than render half a view), or a peer holds an
+        interrupted prune that only a leased recovery may complete.
+
+    Notes
+    -----
+    The read takes no writer lease and changes nothing: a missing state
+    directory is an empty view and is not created, and the status, the
+    checkpoint and every journal come from one held state root.
     """
-    journal = PeerJournal(state_dir)
-    return await build_observed_view_from_journal(journal, read_status(state_dir), clock=clock)
+    snapshot = read_mirror_plan(state_dir)
+    return await _fold_observed_view(
+        snapshot.plan,
+        snapshot.peers,
+        snapshot.cursors.__getitem__,
+        snapshot.status,
+        generation=None,
+        clock=clock,
+    )
 
 
 async def build_observed_view_from_journal(
@@ -235,6 +249,25 @@ async def build_observed_view_from_journal(
         if snapshot is None or snapshot.get("writer_generation") != expected:
             raise JournalIntegrityError("observed view status does not match writer generation")
     plan = journal.replay_plan()
+    return await _fold_observed_view(
+        plan, journal.peers(), journal.cursor, snapshot, generation=generation, clock=clock
+    )
+
+
+async def _fold_observed_view(
+    plan: JournalReplayPlan,
+    peers: Sequence[str],
+    cursor_of: Callable[[str], int],
+    snapshot: dict[str, object] | None,
+    *,
+    generation: tuple[int, int, str] | None,
+    clock: Callable[[], float],
+) -> ObservedFleetView:
+    """Fold one verified replay plan, its peers' cursors and a status snapshot into the view.
+
+    ``generation`` is the writer lease's generation on the leased path and ``None``
+    on the unleased read, which by contract exports no writer generation.
+    """
     follower = JournalReplayFollower.from_checkpoint(plan.checkpoint)
     snapshot_peers: dict[str, dict[str, object]] = {}
     if snapshot is not None:
@@ -245,7 +278,7 @@ async def build_observed_view_from_journal(
                 snapshot_peers[str(entry["peer_id"])] = entry
 
     peer_rows: list[PeerMirrorRow] = []
-    for peer_id in journal.peers():
+    for peer_id in peers:
         events = plan.suffixes[peer_id]
 
         async def replay_fetch(
@@ -269,7 +302,7 @@ async def build_observed_view_from_journal(
         peer_rows.append(
             PeerMirrorRow(
                 peer_id=peer_id,
-                cursor=journal.cursor(peer_id),
+                cursor=cursor_of(peer_id),
                 events=event_count,
                 last_success_at=float(last_success)
                 if isinstance(last_success, int | float)
