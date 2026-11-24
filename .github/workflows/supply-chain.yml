@@ -104,8 +104,8 @@ jobs:
             --workflow-ref "${GITHUB_WORKFLOW_REF}" \
             --runner-os "${RUNNER_OS}" \
             --python-version "$(python -c 'import platform; print(platform.python_version())')" \
-            --core-version "0.99.63" \
-            --core-wheel-sha256 "355564dd05e03a11c695d376fa95fd855ea47905dd5a78fcfa32fd5b28d4c651" \
+            --core-version "0.99.64" \
+            --core-wheel-sha256 "1017ab8e719cfa76e8096bb1e34e620712073a87ac1998af3737f8f56bd9fd66" \
             --artifact dist/*.whl \
             --artifact dist/*.tar.gz \
             --artifact dist/sbom.cdx.json \

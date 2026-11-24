@@ -14,6 +14,17 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet now requires exactly `synapse-channel==0.99.64` (including the `otel`
+  extra). All 110 `federation_api` names, hub wire 7, federation store 1 and
+  Core's base dependencies are unchanged across Core 0.99.64's component
+  ownership splits, reader-side journal replay move, layered at-rest format/key
+  modules, two public shape changes (`SynapseState` protected-write table
+  read-only properties and `HubAuthConfig.approval_load: ApprovalLoad | None`),
+  and boolean stop-sequence fix. Fleet's record-keeping source test now imports
+  `KEY_BYTES` from `synapse_channel.core.at_rest_format`; the compatibility
+  manifest binds every installed-Core capability to 0.99.64, and both hash
+  locks, the provenance input and the operator documents record the 0.99.64
+  wheel digest.
 - Extracted the `sync run` daemon composition and error mapping from
   `synapse_fleet.cli` into `synapse_fleet.sync_run_cli` (`run_sync_command`),
   calling `daemon_lifecycle.run_daemon` directly and leaving
