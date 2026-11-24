@@ -19,6 +19,7 @@ TOOL_TESTS = [
     "check_ci_contract",
     "check_commit_trailers",
     "check_licence_boundary",
+    "check_private_access",
     "hook_python",
     "repack_sdist",
     "ci_shard_schedule",

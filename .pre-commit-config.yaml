@@ -67,9 +67,10 @@ repos:
           tools/build_provenance_input.py tools/check_action_pins.py
           tools/check_ci_contract.py tools/check_licence_boundary.py
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/pytest_shard.py
-          tools/ci_shard_artifacts.py tools/ci_shard_workflow.py
+          tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
+          tests/test_check_private_access.py
           tests/test_repack_sdist.py tests/test_ci_shard_schedule.py
           tests/test_pytest_shard.py tests/test_ci_shard_artifacts.py
           tests/test_ci_shard_workflow.py
@@ -99,6 +100,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:\.github/workflows/.*\.yml|tools/(?:check_ci_contract|ci_shard_workflow)\.py)$
+      - id: private-access
+        name: private-member access stays within its reviewed ledger
+        entry: python tools/hook_python.py tools/check_private_access.py --check
+        language: system
+        pass_filenames: false
+        files: ^(?:(?:src|tools)/.*\.py|tools/private_access_budget\.toml)$
       - id: licence-boundary
         name: licence boundary is intact
         entry: python tools/check_licence_boundary.py .

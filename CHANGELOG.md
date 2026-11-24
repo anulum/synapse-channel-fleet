@@ -41,6 +41,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- A private-access ledger gate, `tools/check_private_access.py` with
+  `tools/private_access_budget.toml`, refuses any access to another object's
+  private member that the ledger does not allow, using the open-source core's
+  exact measure. Every allowance needs an exception with a reason, an owner and
+  a review date, and the measured roots must keep `src/synapse_fleet` and
+  `tools`, so the plain check refuses a silently added allowance without any
+  history. CI and a pre-commit hook run it; see `docs/private-access-ledger.md`.
 - `synapse-fleet incident timeline` displays `via` beside `owner` (and includes
   `owner` and `via` in `--json` output) when rendering a Core sidecar `release`
   journal row, while preserving the existing text and five-key JSON format for

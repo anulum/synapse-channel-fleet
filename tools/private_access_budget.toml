@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — private-access ledger (checked by tools/check_private_access.py)
+schema = 1
+roots = ["src/synapse_fleet", "tools"]
+
+[allowed_private_access]
+names = ["argparse._SubParsersAction"]
+
+[allowed_private_access.modules]
+"src/synapse_fleet/federation_trust.py" = [
+    "trust._client_identity",
+    "trust._federation_store",
+    "trust._trust_config",
+]
+
+[[exceptions]]
+unit = "argparse._SubParsersAction"
+measure = "configuration"
+allowed = 0
+reason = "argparse has no public name for the subparsers action type; every *_cli module uses it only to annotate its subparser registration, as the open-source core allows it globally"
+owner = "f636"
+review_by = "2027-11-24"
+
+[[exceptions]]
+unit = "src/synapse_fleet/federation_trust.py::trust._client_identity"
+measure = "configuration"
+allowed = 0
+reason = "own-class instance inside the load classmethod; the syntactic measure cannot tell it from a foreign object"
+owner = "f636"
+review_by = "2027-02-22"
+
+[[exceptions]]
+unit = "src/synapse_fleet/federation_trust.py::trust._federation_store"
+measure = "configuration"
+allowed = 0
+reason = "own-class instance inside the load classmethod; the syntactic measure cannot tell it from a foreign object"
+owner = "f636"
+review_by = "2027-02-22"
+
+[[exceptions]]
+unit = "src/synapse_fleet/federation_trust.py::trust._trust_config"
+measure = "configuration"
+allowed = 0
+reason = "own-class instance inside the load classmethod; the syntactic measure cannot tell it from a foreign object"
+owner = "f636"
+review_by = "2027-02-22"

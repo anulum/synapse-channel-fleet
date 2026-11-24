@@ -158,6 +158,8 @@ its pinned release archive digest is verified. The build workflow produces a
 wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
 SLSA provenance input. It cannot publish packages or create a release. See
 [CI and private supply-chain contract](docs/ci-supply-chain.md).
+Access to another object's private members is held to a reviewed ledger; see
+[Private-access ledger](docs/private-access-ledger.md).
 
 The Python 3.11–3.13 package suite uses two complete module shards per
 interpreter, with at most eight package workers. Every worker discovers the

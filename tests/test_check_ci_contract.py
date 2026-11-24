@@ -273,9 +273,15 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "run: python tools/check_private_access.py --check",
+            "run: python -V",
             "missing required command",
         ),
         (
