@@ -14,6 +14,75 @@ SYNAPSE Fleet — change history
 
 ## [0.12.0] - 2026-11-24
 
+### Added
+
+- A private-access ledger gate, `tools/check_private_access.py` with
+  `tools/private_access_budget.toml`, refuses any access to another object's
+  private member that the ledger does not allow, using the open-source core's
+  exact measure. Every allowance needs an exception with a reason, an owner and
+  a review date, and the measured roots must keep `src/synapse_fleet` and
+  `tools`, so the plain check refuses a silently added allowance without any
+  history. CI and a pre-commit hook run it; see `docs/private-access-ledger.md`.
+
+- `synapse-fleet incident timeline` displays `via` beside `owner` (and includes
+  `owner` and `via` in `--json` output) when rendering a Core sidecar `release`
+  journal row, while preserving the existing text and five-key JSON format for
+  owner-socket `release` rows without `via` and all non-`release` rows without
+  copying arbitrary payload bodies.
+
+- Added a cross-repo mirror-contract test in `tests/test_observed_export.py`
+  that feeds a real journal-leased sync-daemon observed export (carrying
+  matching `writer_generation` records at both envelope and snapshot levels)
+  and a CLI observed export directly through Core's
+  `synapse_channel.fleet_mirror_contract.parse_mirror`.
+
+- `synapse-fleet ops --config FILE` reports each operational check on its own:
+  daemon alive and, per configured peer, peer authenticated, replication fresh,
+  participant reachable, message acknowledged and task outcome (the last three
+  from the mirror within `--window`, default one hour), and with `--live` the
+  reservation balance of each pool linked in `pool_links`. Each failed or
+  unknown check carries a stable `alert_key` (check, peer, state), so a polling
+  monitor raises one alert per lasting condition.
+  Each check is ok, failed, unknown (no evidence) or not applicable, with its
+  evidence and time; the total is never green while a check failed or has no
+  evidence, and older failures are history, not the current state. `--export
+  FILE --source-id ID` writes an owner-only `synapse.fleet.ops.v1` document
+  (time, source label, versions, checks) with no secrets or addresses.
+
+- `synapse-fleet pools --live --config FILE` adds each linked pool's live
+  headroom from its owner beside the advertised options. A new optional
+  `pool_links` config section holds the operator's {peer, alias, pool} links,
+  because an advert never carries a pool id. Each linked pool is read once
+  through the `spend status` client; every option is labelled `found` (with the
+  owner's reading), `not_found`, `unavailable` (with the reason, never zero) or
+  `not_linked`. Ranking and exit codes are unchanged, and nothing is reserved.
+
+- `synapse-fleet spend status --peer OWNER --pool ID` reads one shared pool's
+  headroom (bound, settled, outstanding, headroom, epoch, window, reading time)
+  from its owner hub through the same peer credentials as `spend reserve`, with
+  the same bounded retries. Only a grantee hub of the pool gets a reading
+  (exit 0); otherwise `{"found": false}` (exit 1); an owner that does not answer,
+  or one older than Core 0.99.49, is unavailable (exit 2). It reserves nothing.
+
+- `synapse-fleet attachment fetch` reads one object that a peer hub's owner
+  granted to this hub through Core's recipient-granted peer reads, appends it to
+  owner-only staging that a rerun resumes, writes it to a new owner-only file only
+  after its length and SHA-256 match, and writes a transfer receipt under the
+  state directory. Fleet now consumes `request_attachment`, `AttachmentError` and
+  `AttachmentStore` from Core; the `scoped-attachments` capability stays
+  Core-owned until a commit into this hub's store exists.
+
+- `synapse-fleet attachment fetch --import` commits the verified object into
+  this hub's own attachment store, before any `--out` file is written, as
+  `<project>/<agent>` through a new optional `local_hub` configuration section
+  (URI, agent name, per-message key file, optional token file and identity key).
+  The upload is Core's signed begin, chunk and commit sequence; a failure after
+  the begin aborts it, an object already held is `already_present`, and a refused
+  or unreachable local hub exits 4 and keeps the verified staging for a rerun.
+  Transfer receipts move to schema 2 (`output` may be null; `local_commit`
+  records what the local hub committed). Fleet now also consumes `SynapseAgent`,
+  `MAX_CHUNK_BYTES`, `load_signing_key` and `MessageType` from Core.
+
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.64` (including the `otel`
@@ -27,6 +96,7 @@ SYNAPSE Fleet — change history
   manifest binds every installed-Core capability to 0.99.64, and both hash
   locks, the provenance input and the operator documents record the 0.99.64
   wheel digest.
+
 - The unleased readers of a Fleet state directory (`synapse-fleet observed`,
   the mirrored-event feed behind pool advice and the ops mirror, the incident
   timeline's peer cursor and `doctor`) no longer create the journal layout or
@@ -43,52 +113,37 @@ SYNAPSE Fleet — change history
   `observed`, the event feed and the incident timeline used to tighten such a
   directory to 0700 and create `journal/` and `cursor/` in it while they read.
   The timeline names it as a peer journal that cannot be read.
+
 - Extracted the `sync run` daemon composition and error mapping from
   `synapse_fleet.cli` into `synapse_fleet.sync_run_cli` (`run_sync_command`),
   calling `daemon_lifecycle.run_daemon` directly and leaving
   `synapse_fleet.cli.main` as the pure parser/dispatcher; CLI behaviour and
   exit codes are unchanged.
+
 - Extracted the `observed` view and export CLI command from
   `synapse_fleet.cli` into `synapse_fleet.observed_cli`
   (`run_observed_command`); CLI behaviour and output are unchanged.
+
 - Extracted the `health` CLI command from `synapse_fleet.cli` into
   `synapse_fleet.health_cli` (`run_health_command`); CLI behaviour,
   configured-readiness refusals, and exit codes are unchanged.
+
 - Extracted the `pools` CLI command and `--live` reporting from
   `synapse_fleet.cli` into `synapse_fleet.pools_cli` (`run_pools_command`);
   CLI behaviour and pool advice output are unchanged.
+
 - Extracted the `federation` lifecycle CLI command from `synapse_fleet.cli`
   into `synapse_fleet.federation_cli` (`run_federation_command`); CLI
   behaviour and rotation output are unchanged.
+
 - Extracted the `doctor` CLI command and configured-peer maintenance probe from
   `synapse_fleet.cli` into `synapse_fleet.doctor_cli` (`run_doctor_command`,
   `probe_configured_peers`); CLI behaviour and report text are unchanged.
+
 - Extracted per-peer event fetcher, TLS prober dispatch, and peer trust loading
   from `synapse_fleet.cli` into `synapse_fleet.peer_transport_selection`
   (`default_fetcher_factory`, `trust_dispatching_prober`, `configured_trust`);
   CLI and transport behaviour is unchanged.
-
-### Added
-
-- A private-access ledger gate, `tools/check_private_access.py` with
-  `tools/private_access_budget.toml`, refuses any access to another object's
-  private member that the ledger does not allow, using the open-source core's
-  exact measure. Every allowance needs an exception with a reason, an owner and
-  a review date, and the measured roots must keep `src/synapse_fleet` and
-  `tools`, so the plain check refuses a silently added allowance without any
-  history. CI and a pre-commit hook run it; see `docs/private-access-ledger.md`.
-- `synapse-fleet incident timeline` displays `via` beside `owner` (and includes
-  `owner` and `via` in `--json` output) when rendering a Core sidecar `release`
-  journal row, while preserving the existing text and five-key JSON format for
-  owner-socket `release` rows without `via` and all non-`release` rows without
-  copying arbitrary payload bodies.
-- Added a cross-repo mirror-contract test in `tests/test_observed_export.py`
-  that feeds a real journal-leased sync-daemon observed export (carrying
-  matching `writer_generation` records at both envelope and snapshot levels)
-  and a CLI observed export directly through Core's
-  `synapse_channel.fleet_mirror_contract.parse_mirror`.
-
-### Changed
 
 - Moved the peer identifier pattern and validator (`PEER_ID_PATTERN` and
   `validate_peer_id`) into `synapse_fleet.peer_identity` as their single owner,
@@ -96,145 +151,23 @@ SYNAPSE Fleet — change history
   `journal_retention_plan` and removing `journal_cli`'s private
   `_validate_peer_id` import from `peer_journal`. `PeerJournal`'s public API
   and each caller's error type and message are unchanged.
+
 - Moved bounded peer-inventory enumeration (`MAX_JOURNAL_DIRECTORY_ENTRIES`,
   `bounded_directory_names`, `peer_leaf_names`, and `retained_peers_at`) from
   `synapse_fleet.peer_journal` into `synapse_fleet.journal_inventory` with no
   re-export. `PeerJournal.peers_at` now delegates to `retained_peers_at`, and
   `PeerJournal`'s public API is unchanged.
+
 - Moved per-peer health classification (`inspect_peer_at`,
   `inspect_peer_in_root`, and `uninitialised_report`) from
   `synapse_fleet.peer_journal` into `synapse_fleet.journal_inspection` with no
   re-export. `PeerJournal`'s inspection and append paths now delegate to
   `journal_inspection`, and `PeerJournal`'s public API is unchanged.
+
 - Encapsulated `PeerJournal`'s writer-lease binding inside private
   `_WriterLeaseSlot` in `synapse_fleet.peer_journal`, removing all cross-object
   private-attribute accesses between `_JournalWriterLock` and `PeerJournal`
   while keeping `PeerJournal`'s public API and lock ordering unchanged.
-
-### Fixed
-
-- Opposing `applied` and `sealed` markers or executor claims on the same
-  attempt reconciled without contradicting, so a matched `applied`-blob
-  verification or an executor `confirmed_done` claim (in `state` or
-  `external_effect`) paired with a kept `operation_sealed` record or recomputed
-  `sealed` stop read-back could report `SAFE_TO_RETRY` (when `absent`) or
-  `ALREADY_HAPPENED` (when `observed` and `verified`), and a matched
-  `sealed`-blob `absent` verification or executor `not_started` claim paired
-  with a recomputed `applied` stop read-back did not pin the first
-  contradicting journal sequence. `operation_evidence` now matches Core's full
-  contradiction rule across both marker verifications and executor outcome
-  claims in both arrival orders: any opposing pair on the same attempt yields
-  `UNKNOWN_INQUIRE` at the first contradicting journal sequence (never
-  `SAFE_TO_RETRY` or `ALREADY_HAPPENED`, and reported as `failed` by
-  `synapse-fleet ops`), while matching marker pairs, unscoped verifications,
-  cross-attempt verifications, non-executor outcomes, declarer
-  self-verifications and mismatched markers stay uncontradicted. Remembered
-  per-attempt marker and claim state is also keyed by attempt object rather
-  than attempt identifier string so duplicate attempt identifiers match Core's
-  per-attempt state.
-- The cross-hub dependency ceremony measured each Core command's timeout from
-  process start, so interpreter startup under host load could expire it before
-  the command reached the hub or opened its database. `--timeout-seconds` is
-  now the exchange deadline, measured from the command's first connection to
-  the hub, or from the database file being opened when the command does not
-  use a hub. A command that never reaches that event is stopped by a
-  separate startup guard. A refusal still returns at once, with no retry.
-  A `ws://` URI with no port uses 80 and a `wss://` URI uses 443. The waiter
-  reads that Core command's hub URI as `--uri VALUE` or `--uri=VALUE`.
-- An independent `operation_verified` row reconciled every already-ended
-  attempt of its operation as a blanket rule and dropped marker-bearing
-  verifications recorded before an attempt ended. `operation_evidence` now
-  matches Core's marker-bound reconciliation: a `marker_object` that recomputes
-  to one attempt's `applied` blob (for `observed` or `absent`) or `sealed` blob
-  (for `absent` only, scoped to `evidence.attempt_id` when present) binds
-  exclusively to that attempt, remembers the observation while the attempt is
-  open without ending or sealing it, reconciles it as soon as any terminal
-  outcome, seal, or closing stop read-back ends it, and never reconciles a
-  sibling attempt. A mismatched `marker_object` reconciles nothing with no
-  blanket fallback, an unscoped verification keeps the end-first rule, and
-  verdicts stay fail-closed (`applied`, open, or unreconciled attempts never
-  become `SAFE_TO_RETRY`).
-- A stop read-back whose marker recomputes to `applied` left that attempt
-  open. The attempt now ends as `applied` (not `sealed`), and a later `sealed`
-  read-back does not replace it, nor does `applied` replace `sealed`. An
-  independent observation reconciles the ended attempt. The effect verdict is
-  unchanged: `applied` together with independent `absent` stays
-  `UNKNOWN_INQUIRE`, and independent `verified` stays `ALREADY_HAPPENED`. An
-  `applied` attempt cannot become `SAFE_TO_RETRY`.
-- `synapse-fleet doctor` and `synapse-fleet sync status` refused a snapshot
-  the daemon had atomically replaced while it was being read, because the
-  held inode then had no links. That replacement is now its own error, and
-  the status readers try again a bounded number of times so they return the
-  newer snapshot. A held unlinked inode is still not accepted, an in-place
-  write is still refused, and a writer that never leaves a stable snapshot
-  ends in the replacement error instead of hanging. The claim-forward status
-  reader uses the same bound.
-- `synapse-fleet incident timeline` and `synapse-fleet ops` treated any
-  `operation_verified` row as independent evidence, including a verification
-  sent by the operation's own declarer, and did not read
-  `operation_attempt_answered` or `operation_sealed` rows. A declarer's own
-  verification could therefore report `ALREADY_HAPPENED` or `SAFE_TO_RETRY`,
-  and an early `absent` observation taken while an opened attempt was still in
-  flight or ended without a later observation could report `SAFE_TO_RETRY`.
-  Only verifications from an identity other than the operation's declarer now
-  count (declarations or verifications missing a sender stay
-  `UNKNOWN_INQUIRE`), `ALREADY_HAPPENED` continues to hold on an independent
-  `observed` and `verified` reading, and `SAFE_TO_RETRY` additionally requires
-  every opened attempt on the task to be either `sealed` or reconciled by an
-  independent observation recorded after the attempt ended.
-- After a peer recovered, `synapse-fleet ops` showed no trace of its outage: a
-  successful pull cleared the only error the view counted, so `history` was
-  always zero. The daemon's status now keeps `earlier_failures` for each peer
-  (failures that a later success or a daemon restart ended; never cleared) and
-  `ops` reports that count as the peer's history. A snapshot written before
-  this field existed reads as zero.
-- Configured `health --config` took a status snapshot dated after the clock as
-  zero seconds old, so after the clock moved back a healthy old snapshot could
-  report green. Such a snapshot now counts as not current (red), with its
-  negative age reported, the rule `doctor` and `ops` apply.
-- `synapse-fleet ops` could look healthier than its evidence. A delivery
-  receipt still pending counted as acknowledged; it is now `unknown` until it
-  resolves. A peer pull or status snapshot dated ahead of the clock (after the
-  clock moved back) counted as current; it is now `unknown` for a peer and
-  `failed` for the snapshot, the rule `doctor` already applies. A message's latest receipt was
-  chosen by wall-clock time, so a resolution journaled after a clock step back
-  was ignored; it is now chosen by journal sequence. A task whose effect was
-  verified absent became an unknown outcome once a later claim fenced it; the
-  outcome check now judges the effect alone. A participant seen before with no
-  current evidence was `not_applicable`; it is now `unknown`. Two failing pools
-  of one owner shared one alert key; each reservation check now names its pool
-  as `subject`, which is part of the key (other checks keep their keys).
-- Two transfers of the same attachment object shared its staging file. While
-  one waited for the local hub to accept its import, another transfer of that
-  object from a different source could replace the staged bytes, and the first
-  would then write those bytes under a verified receipt. A transfer now holds an
-  exclusive lock on the object's staging from preparation to cleanup; a second
-  transfer of the object, and a discard, are refused while it runs.
-- `pools --live` with an identity key file that was missing or not a usable
-  Ed25519 key ended in a traceback once the first owner was read. The shared
-  identity key is now checked with the configuration, so the command exits `2`
-  with the reason and reads no owner. The documentation also said an owner older
-  than Core 0.99.49 gives `not_found`; it refuses the read, which is reported as
-  `unavailable`, and the text now says so.
-- The `ops --export` document replaced URIs only in a peer's last error. A live
-  reservation failure carried the pool owner's URI into the export, and bare
-  socket addresses survived everywhere. Every check's detail in the export now
-  has URIs replaced by `<uri>` and IP addresses and `host:port` pairs by
-  `<address>`.
-- `attachment fetch --import` accepted a plaintext `ws://` local hub on another
-  host and sent the hub token and the attachment bytes to it unencrypted. A
-  `local_hub` outside loopback must now use `wss://`; a `ws://` one is refused
-  when the configuration loads and again before any import session opens.
-- Two attachment transfers of one object that finished in the same second wrote
-  the same receipt name, so the second replaced the first. Receipt names now end
-  in a random suffix and a receipt is never replaced.
-- The record-keeping export categorised journal kinds from a copy of Core's
-  lists that had fallen behind, so newer kinds (connect-token refusals,
-  mailbox handovers, operation records, role bindings) were reported as general
-  records. Fleet now takes the categories from Core's `purpose_for_kind`, so
-  each kind is categorised exactly as Core categorises it.
-
-### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.63` (including the `otel`
   extra). Fleet moves from 0.99.61 directly to 0.99.63; 0.99.62 was not
@@ -253,6 +186,7 @@ SYNAPSE Fleet — change history
   journal-leased sync-daemon exports. The compatibility manifest admits every
   supported capability against 0.99.63, and both hash locks, the provenance
   input and the operator documents name the 0.99.63 wheel digest.
+
 - Fleet admitted `synapse-channel==0.99.61` (including the `otel`
   extra). Fleet moves from 0.99.59 directly to 0.99.61; 0.99.60 was not
   admitted. `synapse_channel.federation_api` keeps its 110 names, hub wire 7,
@@ -271,6 +205,7 @@ SYNAPSE Fleet — change history
   0.99.61. The compatibility manifest admits every supported capability against
   0.99.61, and both hash locks, the provenance input and the operator documents
   name the 0.99.61 wheel digest.
+
 - The commit-message hook (`tools/check_commit_trailers.py`) now also refuses
   internal coordination identifiers anywhere outside the `Seat:` and authorship
   trailers: an agent seat identifier, a coordination record name, the internal
@@ -298,6 +233,7 @@ SYNAPSE Fleet — change history
   manifest admits every supported capability against 0.99.59, and both hash
   locks, the provenance input and the operator documents name the 0.99.59 wheel
   digest.
+
 - Fleet admitted `synapse-channel==0.99.52`; 0.99.51 was not
   admitted. `synapse-fleet journal export` and `journal retention` call Core's
   own record keeping through `synapse_channel.federation_api`, which offers it
@@ -318,6 +254,7 @@ SYNAPSE Fleet — change history
   The compatibility manifest admits every supported capability against
   0.99.52. Both hash locks, the provenance input and the operator documents
   name the new wheel digest.
+
 - Fleet now requires exactly `synapse-channel==0.99.50`. Static production
   imports of Core go through `synapse_channel.federation_api`, the one import
   surface Core 0.99.50 adds for federation consumers. Those static imports
@@ -338,6 +275,7 @@ SYNAPSE Fleet — change history
   The compatibility manifest admits every supported capability against 0.99.50;
   both hash locks, the provenance input and the operator documents name the
   new wheel digest.
+
 - Fleet admitted `synapse-channel==0.99.49` on the way to 0.99.50. Core 0.99.49 adds
   role mailboxes, a journalled `role_binding` event, the orphaned-mailbox drain,
   the integrator contract and a read-only pool-headroom answer for grantee peers
@@ -350,50 +288,142 @@ SYNAPSE Fleet — change history
   both hash locks, the provenance input and the operator documents name the
   new wheel digest.
 
-### Added
+### Fixed
 
-- `synapse-fleet ops --config FILE` reports each operational check on its own:
-  daemon alive and, per configured peer, peer authenticated, replication fresh,
-  participant reachable, message acknowledged and task outcome (the last three
-  from the mirror within `--window`, default one hour), and with `--live` the
-  reservation balance of each pool linked in `pool_links`. Each failed or
-  unknown check carries a stable `alert_key` (check, peer, state), so a polling
-  monitor raises one alert per lasting condition.
-  Each check is ok, failed, unknown (no evidence) or not applicable, with its
-  evidence and time; the total is never green while a check failed or has no
-  evidence, and older failures are history, not the current state. `--export
-  FILE --source-id ID` writes an owner-only `synapse.fleet.ops.v1` document
-  (time, source label, versions, checks) with no secrets or addresses.
-- `synapse-fleet pools --live --config FILE` adds each linked pool's live
-  headroom from its owner beside the advertised options. A new optional
-  `pool_links` config section holds the operator's {peer, alias, pool} links,
-  because an advert never carries a pool id. Each linked pool is read once
-  through the `spend status` client; every option is labelled `found` (with the
-  owner's reading), `not_found`, `unavailable` (with the reason, never zero) or
-  `not_linked`. Ranking and exit codes are unchanged, and nothing is reserved.
-- `synapse-fleet spend status --peer OWNER --pool ID` reads one shared pool's
-  headroom (bound, settled, outstanding, headroom, epoch, window, reading time)
-  from its owner hub through the same peer credentials as `spend reserve`, with
-  the same bounded retries. Only a grantee hub of the pool gets a reading
-  (exit 0); otherwise `{"found": false}` (exit 1); an owner that does not answer,
-  or one older than Core 0.99.49, is unavailable (exit 2). It reserves nothing.
-- `synapse-fleet attachment fetch` reads one object that a peer hub's owner
-  granted to this hub through Core's recipient-granted peer reads, appends it to
-  owner-only staging that a rerun resumes, writes it to a new owner-only file only
-  after its length and SHA-256 match, and writes a transfer receipt under the
-  state directory. Fleet now consumes `request_attachment`, `AttachmentError` and
-  `AttachmentStore` from Core; the `scoped-attachments` capability stays
-  Core-owned until a commit into this hub's store exists.
-- `synapse-fleet attachment fetch --import` commits the verified object into
-  this hub's own attachment store, before any `--out` file is written, as
-  `<project>/<agent>` through a new optional `local_hub` configuration section
-  (URI, agent name, per-message key file, optional token file and identity key).
-  The upload is Core's signed begin, chunk and commit sequence; a failure after
-  the begin aborts it, an object already held is `already_present`, and a refused
-  or unreachable local hub exits 4 and keeps the verified staging for a rerun.
-  Transfer receipts move to schema 2 (`output` may be null; `local_commit`
-  records what the local hub committed). Fleet now also consumes `SynapseAgent`,
-  `MAX_CHUNK_BYTES`, `load_signing_key` and `MessageType` from Core.
+- Opposing `applied` and `sealed` markers or executor claims on the same
+  attempt reconciled without contradicting, so a matched `applied`-blob
+  verification or an executor `confirmed_done` claim (in `state` or
+  `external_effect`) paired with a kept `operation_sealed` record or recomputed
+  `sealed` stop read-back could report `SAFE_TO_RETRY` (when `absent`) or
+  `ALREADY_HAPPENED` (when `observed` and `verified`), and a matched
+  `sealed`-blob `absent` verification or executor `not_started` claim paired
+  with a recomputed `applied` stop read-back did not pin the first
+  contradicting journal sequence. `operation_evidence` now matches Core's full
+  contradiction rule across both marker verifications and executor outcome
+  claims in both arrival orders: any opposing pair on the same attempt yields
+  `UNKNOWN_INQUIRE` at the first contradicting journal sequence (never
+  `SAFE_TO_RETRY` or `ALREADY_HAPPENED`, and reported as `failed` by
+  `synapse-fleet ops`), while matching marker pairs, unscoped verifications,
+  cross-attempt verifications, non-executor outcomes, declarer
+  self-verifications and mismatched markers stay uncontradicted. Remembered
+  per-attempt marker and claim state is also keyed by attempt object rather
+  than attempt identifier string so duplicate attempt identifiers match Core's
+  per-attempt state.
+
+- The cross-hub dependency ceremony measured each Core command's timeout from
+  process start, so interpreter startup under host load could expire it before
+  the command reached the hub or opened its database. `--timeout-seconds` is
+  now the exchange deadline, measured from the command's first connection to
+  the hub, or from the database file being opened when the command does not
+  use a hub. A command that never reaches that event is stopped by a
+  separate startup guard. A refusal still returns at once, with no retry.
+  A `ws://` URI with no port uses 80 and a `wss://` URI uses 443. The waiter
+  reads that Core command's hub URI as `--uri VALUE` or `--uri=VALUE`.
+
+- An independent `operation_verified` row reconciled every already-ended
+  attempt of its operation as a blanket rule and dropped marker-bearing
+  verifications recorded before an attempt ended. `operation_evidence` now
+  matches Core's marker-bound reconciliation: a `marker_object` that recomputes
+  to one attempt's `applied` blob (for `observed` or `absent`) or `sealed` blob
+  (for `absent` only, scoped to `evidence.attempt_id` when present) binds
+  exclusively to that attempt, remembers the observation while the attempt is
+  open without ending or sealing it, reconciles it as soon as any terminal
+  outcome, seal, or closing stop read-back ends it, and never reconciles a
+  sibling attempt. A mismatched `marker_object` reconciles nothing with no
+  blanket fallback, an unscoped verification keeps the end-first rule, and
+  verdicts stay fail-closed (`applied`, open, or unreconciled attempts never
+  become `SAFE_TO_RETRY`).
+
+- A stop read-back whose marker recomputes to `applied` left that attempt
+  open. The attempt now ends as `applied` (not `sealed`), and a later `sealed`
+  read-back does not replace it, nor does `applied` replace `sealed`. An
+  independent observation reconciles the ended attempt. The effect verdict is
+  unchanged: `applied` together with independent `absent` stays
+  `UNKNOWN_INQUIRE`, and independent `verified` stays `ALREADY_HAPPENED`. An
+  `applied` attempt cannot become `SAFE_TO_RETRY`.
+
+- `synapse-fleet doctor` and `synapse-fleet sync status` refused a snapshot
+  the daemon had atomically replaced while it was being read, because the
+  held inode then had no links. That replacement is now its own error, and
+  the status readers try again a bounded number of times so they return the
+  newer snapshot. A held unlinked inode is still not accepted, an in-place
+  write is still refused, and a writer that never leaves a stable snapshot
+  ends in the replacement error instead of hanging. The claim-forward status
+  reader uses the same bound.
+
+- `synapse-fleet incident timeline` and `synapse-fleet ops` treated any
+  `operation_verified` row as independent evidence, including a verification
+  sent by the operation's own declarer, and did not read
+  `operation_attempt_answered` or `operation_sealed` rows. A declarer's own
+  verification could therefore report `ALREADY_HAPPENED` or `SAFE_TO_RETRY`,
+  and an early `absent` observation taken while an opened attempt was still in
+  flight or ended without a later observation could report `SAFE_TO_RETRY`.
+  Only verifications from an identity other than the operation's declarer now
+  count (declarations or verifications missing a sender stay
+  `UNKNOWN_INQUIRE`), `ALREADY_HAPPENED` continues to hold on an independent
+  `observed` and `verified` reading, and `SAFE_TO_RETRY` additionally requires
+  every opened attempt on the task to be either `sealed` or reconciled by an
+  independent observation recorded after the attempt ended.
+
+- After a peer recovered, `synapse-fleet ops` showed no trace of its outage: a
+  successful pull cleared the only error the view counted, so `history` was
+  always zero. The daemon's status now keeps `earlier_failures` for each peer
+  (failures that a later success or a daemon restart ended; never cleared) and
+  `ops` reports that count as the peer's history. A snapshot written before
+  this field existed reads as zero.
+
+- Configured `health --config` took a status snapshot dated after the clock as
+  zero seconds old, so after the clock moved back a healthy old snapshot could
+  report green. Such a snapshot now counts as not current (red), with its
+  negative age reported, the rule `doctor` and `ops` apply.
+
+- `synapse-fleet ops` could look healthier than its evidence. A delivery
+  receipt still pending counted as acknowledged; it is now `unknown` until it
+  resolves. A peer pull or status snapshot dated ahead of the clock (after the
+  clock moved back) counted as current; it is now `unknown` for a peer and
+  `failed` for the snapshot, the rule `doctor` already applies. A message's latest receipt was
+  chosen by wall-clock time, so a resolution journaled after a clock step back
+  was ignored; it is now chosen by journal sequence. A task whose effect was
+  verified absent became an unknown outcome once a later claim fenced it; the
+  outcome check now judges the effect alone. A participant seen before with no
+  current evidence was `not_applicable`; it is now `unknown`. Two failing pools
+  of one owner shared one alert key; each reservation check now names its pool
+  as `subject`, which is part of the key (other checks keep their keys).
+
+- Two transfers of the same attachment object shared its staging file. While
+  one waited for the local hub to accept its import, another transfer of that
+  object from a different source could replace the staged bytes, and the first
+  would then write those bytes under a verified receipt. A transfer now holds an
+  exclusive lock on the object's staging from preparation to cleanup; a second
+  transfer of the object, and a discard, are refused while it runs.
+
+- `pools --live` with an identity key file that was missing or not a usable
+  Ed25519 key ended in a traceback once the first owner was read. The shared
+  identity key is now checked with the configuration, so the command exits `2`
+  with the reason and reads no owner. The documentation also said an owner older
+  than Core 0.99.49 gives `not_found`; it refuses the read, which is reported as
+  `unavailable`, and the text now says so.
+
+- The `ops --export` document replaced URIs only in a peer's last error. A live
+  reservation failure carried the pool owner's URI into the export, and bare
+  socket addresses survived everywhere. Every check's detail in the export now
+  has URIs replaced by `<uri>` and IP addresses and `host:port` pairs by
+  `<address>`.
+
+- `attachment fetch --import` accepted a plaintext `ws://` local hub on another
+  host and sent the hub token and the attachment bytes to it unencrypted. A
+  `local_hub` outside loopback must now use `wss://`; a `ws://` one is refused
+  when the configuration loads and again before any import session opens.
+
+- Two attachment transfers of one object that finished in the same second wrote
+  the same receipt name, so the second replaced the first. Receipt names now end
+  in a random suffix and a receipt is never replaced.
+
+- The record-keeping export categorised journal kinds from a copy of Core's
+  lists that had fallen behind, so newer kinds (connect-token refusals,
+  mailbox handovers, operation records, role bindings) were reported as general
+  records. Fleet now takes the categories from Core's `purpose_for_kind`, so
+  each kind is categorised exactly as Core categorises it.
 
 ## [0.11.0] - 2026-11-08
 
