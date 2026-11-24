@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-24
+
 ### Changed
 
 - Fleet now requires exactly `synapse-channel==0.99.64` (including the `otel`
