@@ -47,6 +47,7 @@ from synapse_fleet.sync_status import (
     read_status_at,
     write_status_at,
 )
+from synapse_fleet.systemd_notify import sd_notify, watchdog_interval_seconds
 from synapse_fleet.token_source import TokenSource
 from synapse_fleet.wire_compatibility import (
     capture_or_retain_wire_compatibility,
@@ -595,6 +596,7 @@ class SyncDaemon:
             raise ValueError("export file and source id must be supplied together")
         with self._journal.writer_lock(self._local_id) as lease:
             detached: JournalLockError | None = None
+            watchdog_period = watchdog_interval_seconds()
 
             async def serve() -> None:
                 """Replay, restore, then publish one status per cycle until ``stop``."""
@@ -602,36 +604,51 @@ class SyncDaemon:
                 with lease.borrow_root() as root_descriptor:
                     self._restore_last_observations(state_dir, state_descriptor=root_descriptor)
                 writer_generation = self._journal.writer_generation
-                while True:
-                    snapshot = replace(await self.run_cycle(), writer_generation=writer_generation)
-                    with lease.borrow_root() as root_descriptor:
-                        write_status_at(root_descriptor, snapshot)
-                    if observed_export_file is not None and observed_source_id is not None:
-                        from synapse_fleet.observed_export import export_observed
-
-                        await export_observed(
-                            state_dir,
-                            observed_export_file,
-                            observed_source_id,
-                            journal=self._journal,
+                sd_notify("READY=1")
+                try:
+                    while True:
+                        snapshot = replace(
+                            await self.run_cycle(), writer_generation=writer_generation
                         )
-                    if stop():
-                        return
-                    await sleeper(self.next_cycle_delay())
+                        with lease.borrow_root() as root_descriptor:
+                            write_status_at(root_descriptor, snapshot)
+                        if observed_export_file is not None and observed_source_id is not None:
+                            from synapse_fleet.observed_export import export_observed
+
+                            await export_observed(
+                                state_dir,
+                                observed_export_file,
+                                observed_source_id,
+                                journal=self._journal,
+                            )
+                        sd_notify("WATCHDOG=1")
+                        if stop():
+                            return
+                        await sleeper(self.next_cycle_delay())
+                finally:
+                    sd_notify("STOPPING=1")
 
             serving = asyncio.create_task(serve())
 
             async def watch_root() -> None:
                 """Interrupt an idle or in-flight cycle after root detachment."""
                 nonlocal detached
+                tick = 0.5 if watchdog_period is None else min(0.5, watchdog_period)
+                last_heartbeat = self._elapsed_clock()
                 while True:
-                    await asyncio.sleep(0.5)
+                    await asyncio.sleep(tick)
                     try:
                         lease.check_attached()
                     except JournalLockError as exc:
                         detached = exc
                         serving.cancel()
                         return
+                    if (
+                        watchdog_period is not None
+                        and self._elapsed_clock() - last_heartbeat >= watchdog_period
+                    ):
+                        sd_notify("WATCHDOG=1")
+                        last_heartbeat = self._elapsed_clock()
 
             watcher = asyncio.create_task(watch_root())
             try:

@@ -73,6 +73,15 @@ SYNAPSE Fleet — change history
   or tampered entries. Read-only snapshots report pending seal recovery as
   `seal_pending` without mutating disk.
 
+- Added a zero-dependency `sd_notify` / watchdog client (`systemd_notify.py`)
+  wired into `SyncDaemon.run()` (`READY=1` after replay and writer-lock
+  custody, `WATCHDOG=1` per cycle and idle lease-checked tick, `STOPPING=1` on
+  shutdown) and hardened both `deploy/synapse-fleet-sync@.service` and
+  `deploy/synapse-fleet-user-sync@.service` with `Type=notify`,
+  `WatchdogSec=60s`, `StartLimitIntervalSec=300`, `StartLimitBurst=5`,
+  `MemoryHigh=384M`, `MemoryMax=512M`, `CPUQuota=100%`, and `AF_UNIX` in
+  `RestrictAddressFamilies` for `NOTIFY_SOCKET` delivery.
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

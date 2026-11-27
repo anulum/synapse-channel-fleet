@@ -72,7 +72,14 @@ it creates, so direct CLI operation retains the same owner-only boundary.
 A daemon-lifetime kernel lock refuses a second writer for the same directory.
 On restart, the daemon verifies the checkpoint and checksum-chained segments,
 decodes only the suffix after each checkpoint cursor, and resumes only when
-each cursor equals its segmented journal tail.
+each cursor equals its segmented journal tail. Both shipped systemd units use
+`Type=notify` with `WatchdogSec=60s`, restart-loop protection
+(`StartLimitIntervalSec=300`, `StartLimitBurst=5`), and resource bounds
+(`MemoryHigh=384M`, `MemoryMax=512M`, `CPUQuota=100%`), while allowing
+`AF_UNIX` alongside `AF_INET`/`AF_INET6` for `NOTIFY_SOCKET` delivery. The
+daemon emits `READY=1` after journal replay and writer-lease acquisition,
+`WATCHDOG=1` on each completed cycle and idle watchdog tick, and `STOPPING=1`
+on orderly shutdown.
 
 The unit loads `/etc/synapse-fleet/credentials/<identity>/` through systemd
 `LoadCredential=`. Its read-only, service-private copies appear under

@@ -16,9 +16,12 @@ After=network-online.target
 Wants=network-online.target
 ConditionFileIsExecutable=/opt/synapse-fleet/.venv/bin/synapse-fleet
 ConditionPathExists=%h/.config/synapse-fleet/%i.json
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
-Type=exec
+Type=notify
+WatchdogSec=60s
 LoadCredential=peer:%h/.config/synapse-fleet/credentials/%i
 StateDirectory=synapse-fleet/%i
 StateDirectoryMode=0700
@@ -29,6 +32,9 @@ ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
   --config %h/.config/synapse-fleet/%i.json
 Restart=on-failure
 RestartSec=3
+MemoryHigh=384M
+MemoryMax=512M
+CPUQuota=100%
 
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -38,7 +44,7 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
