@@ -45,6 +45,7 @@ from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_replay import JournalReplayPlan
 from synapse_fleet.journal_retention import recover_prune, recover_prune_at
+from synapse_fleet.journal_seal_recovery import recover_seal, recover_seal_at
 from synapse_fleet.journal_segments import (
     SegmentState,
     read_segment_state_at,
@@ -219,12 +220,14 @@ class PeerJournal:
                 os.close(opened_descriptor)
 
     def _recover_prune(self, peer_id: str) -> None:
-        """Recover one peer through held native directories or an active lease."""
+        """Recover pending seal, stale temp files, and prune intent for one peer."""
         self._segment_dir(peer_id)
         if self._lease_slot.current is None and os.name != "nt":
+            recover_seal(self._journal_path(peer_id), self._segment_dir(peer_id), peer_id)
             recover_prune(self._segment_dir(peer_id), peer_id)
             return
         with self._state_root() as root_descriptor:
+            recover_seal_at(root_descriptor, peer_id)
             recover_prune_at(root_descriptor, peer_id)
 
     def cursor(self, peer_id: str) -> int:
@@ -281,9 +284,10 @@ class PeerJournal:
 
     @contextmanager
     def checkpoint_root(self) -> Iterator[int]:
-        """Recover pending prunes and retain one root through a checkpoint fold."""
+        """Recover pending seals/prunes and retain one root through a checkpoint fold."""
         with self._state_root() as root_descriptor:
             for peer_id in self.peers_at(root_descriptor):
+                recover_seal_at(root_descriptor, peer_id)
                 recover_prune_at(root_descriptor, peer_id)
             yield root_descriptor
 

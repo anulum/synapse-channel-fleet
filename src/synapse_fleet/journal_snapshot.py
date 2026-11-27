@@ -34,6 +34,7 @@ from synapse_fleet.journal_inventory import retained_peers_at
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_replay import JournalReplayPlan
 from synapse_fleet.journal_retention import prune_pending_at
+from synapse_fleet.journal_seal_recovery import seal_pending_at
 from synapse_fleet.journal_segments import SegmentState, read_segment_state_at
 from synapse_fleet.journal_storage import read_cursor_at
 from synapse_fleet.peer_identity import validate_peer_id
@@ -41,6 +42,7 @@ from synapse_fleet.sync_status import read_status_at
 
 __all__ = [
     "PRUNE_PENDING_STATUS",
+    "SEAL_PENDING_STATUS",
     "MirrorPlanSnapshot",
     "MirrorReportSnapshot",
     "read_mirror_plan",
@@ -51,6 +53,9 @@ __all__ = [
 
 PRUNE_PENDING_STATUS = "prune_pending"
 """Report status of a peer whose interrupted prune awaits a leased recovery."""
+
+SEAL_PENDING_STATUS = "seal_pending"
+"""Report status of a peer whose interrupted seal or stale temp awaits a leased recovery."""
 
 _RECOVERY = "the running sync daemon or `synapse-fleet journal verify` recovers it"
 
@@ -116,11 +121,19 @@ class _HeldRootJournal:
 
     @contextmanager
     def checkpoint_root(self) -> Iterator[int]:
-        """Yield the held root after refusing any peer with an interrupted prune."""
-        pending = [peer for peer in self.peers_at(self._root) if prune_pending_at(self._root, peer)]
+        """Yield the held root after refusing any peer with an interrupted prune or seal."""
+        peers = self.peers_at(self._root)
+        pending = [peer for peer in peers if prune_pending_at(self._root, peer)]
         if pending:
             raise JournalIntegrityError(
                 "an interrupted prune awaits recovery for " + ", ".join(pending) + f"; {_RECOVERY}"
+            )
+        seal_pending = [peer for peer in peers if seal_pending_at(self._root, peer)]
+        if seal_pending:
+            raise JournalIntegrityError(
+                "an interrupted seal awaits recovery for "
+                + ", ".join(seal_pending)
+                + f"; {_RECOVERY}"
             )
         yield self._root
 
@@ -320,12 +333,21 @@ def _readable_prune_pending(root: int, peer_id: str) -> bool:
         return False
 
 
+def _readable_seal_pending(root: int, peer_id: str) -> bool:
+    """Return whether one peer holds a readable interrupted seal or valid atomic temp."""
+    try:
+        return seal_pending_at(root, peer_id)
+    except JournalIntegrityError:
+        return False
+
+
 def _reports_at(root: int, requested: Iterable[str]) -> dict[str, JournalReport]:
     """Report every requested peer beneath the held root, changing nothing.
 
-    A peer whose prune intent cannot be read (a torn plan, a quarantine that is not a
-    directory) is that peer's own integrity failure: the strict inspection reports it
-    unhealthy, and every other peer is still reported on its own state.
+    A peer whose prune or seal intent cannot be read (a torn plan, a quarantine
+    that is not a directory, or a malformed temp file) is that peer's own
+    integrity failure: the strict inspection reports it unhealthy, and every
+    other peer is still reported on its own state.
     """
     retained = _retained_peers(root)
     reports: dict[str, JournalReport] = {}
@@ -341,6 +363,16 @@ def _reports_at(root: int, requested: Iterable[str]) -> dict[str, JournalReport]
                 event_count=None,
                 repairable=False,
                 detail=f"an interrupted prune awaits recovery; {_RECOVERY}",
+            )
+        elif _readable_seal_pending(root, peer_id):
+            reports[peer_id] = JournalReport(
+                peer_id=peer_id,
+                status=SEAL_PENDING_STATUS,
+                cursor=None,
+                tail=None,
+                event_count=None,
+                repairable=False,
+                detail=f"an interrupted seal awaits recovery; {_RECOVERY}",
             )
         else:
             reports[peer_id] = inspect_peer_in_root(root, peer_id, None)[0]

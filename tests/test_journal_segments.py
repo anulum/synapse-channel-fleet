@@ -641,7 +641,8 @@ def test_rotation_failure_preserves_or_refuses_the_exact_durable_bytes(
     assert manifest_journal.cursor("hub-b") == 1
     assert len(segment_paths(manifest_state)) == 1
     with pytest.raises(JournalIntegrityError, match="unlisted entries"):
-        manifest_journal.read_events("hub-b")
+        manifest_journal.read_events("hub-b", recover=False)
+    assert [stored.seq for stored in manifest_journal.read_events("hub-b")] == [1]
 
 
 def test_descriptor_relative_seal_returns_empty_and_rejects_destination_races(

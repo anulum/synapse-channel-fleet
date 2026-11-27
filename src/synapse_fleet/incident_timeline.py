@@ -38,7 +38,11 @@ from synapse_fleet.incident_verdicts import SAFE_TO_RETRY as SAFE_TO_RETRY
 from synapse_fleet.incident_verdicts import STALE_NODE as STALE_NODE
 from synapse_fleet.incident_verdicts import UNKNOWN_INQUIRE as UNKNOWN_INQUIRE
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_snapshot import PRUNE_PENDING_STATUS, read_mirror_reports
+from synapse_fleet.journal_snapshot import (
+    PRUNE_PENDING_STATUS,
+    SEAL_PENDING_STATUS,
+    read_mirror_reports,
+)
 from synapse_fleet.operation_evidence import (
     CLAIM_KIND,
     OPERATION_KINDS,
@@ -252,7 +256,7 @@ def _peer_cursor(state_dir: Path, hub: str, facts: _Facts) -> None:
         facts.problems.append((0, f"peer journal for {hub} cannot be read"))
         return
     report = reports[hub]
-    if report.status == PRUNE_PENDING_STATUS:
+    if report.status in {PRUNE_PENDING_STATUS, SEAL_PENDING_STATUS}:
         facts.problems.append((0, f"peer journal for {hub}: {report.detail}"))
         return
     if report.cursor is None or report.tail is None:

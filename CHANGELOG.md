@@ -60,6 +60,19 @@ SYNAPSE Fleet — change history
   Core's `fold_observed_state`. Anchor selection remains minimal and strictly
   idempotent across repeated checkpoints.
 
+- Active-to-sealed segment rotation now persists a checksummed write-ahead
+  `seal-plan-v1.json` transaction intent (`journal_seal_plan.py`) before
+  renaming `journal/<peer>.jsonl` into `journal/segments/<peer>/`, sealing it
+  read-only, and replacing `manifest.json`. Recovery (`journal_seal_recovery.py`)
+  automatically reconciles crashes at every seal boundary (rolling back before
+  rename, verifying byte count/SHA-256/events and rolling forward after rename,
+  or completing cleanup after manifest commit) and safely removes verified
+  owner-only single-link stale atomic temporary files
+  (`.{manifest.json,prune-plan-v1.json,seal-plan-v1.json}.<32-hex>.tmp`),
+  preventing permanent journal wedges while still failing closed on unlisted
+  or tampered entries. Read-only snapshots report pending seal recovery as
+  `seal_pending` without mutating disk.
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

@@ -23,6 +23,8 @@ from synapse_fleet.journal_atomic import (
     atomic_replace_bytes_at,
     durable_rename,
     durable_rename_at,
+    durable_unlink,
+    durable_unlink_at,
     ensure_owner_directory,
     ensure_owner_subdirectory,
     open_owner_directory_nofollow,
@@ -35,6 +37,13 @@ from synapse_fleet.journal_directories import require_owner_directory, require_o
 from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord, decode_manifest
 from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_seal_plan import (
+    SEAL_PLAN_FILE_NAME,
+    SealPlan,
+    seal_plan_path,
+    write_seal_plan,
+    write_seal_plan_at,
+)
 from synapse_fleet.journal_storage import (
     MAX_ACTIVE_JOURNAL_BYTES,
     read_journal,
@@ -141,7 +150,7 @@ def _open_segment_directory(segment_dir: Path, *, peer_id: str) -> int | None:
     )
 
 
-def _read_manifest_at(
+def read_manifest_at(
     directory_descriptor: int,
     peer_id: str,
 ) -> tuple[SegmentManifest, bytes]:
@@ -165,6 +174,9 @@ def _read_manifest_at(
             f"segment manifest for {peer_id!r} is unreadable: {exc}"
         ) from None
     return decode_manifest(raw, peer_id), raw
+
+
+_read_manifest_at = read_manifest_at
 
 
 def read_manifest(segment_dir: Path, peer_id: str) -> tuple[SegmentManifest, bytes]:
@@ -457,10 +469,23 @@ def seal_active_segment(
         previous_chain_sha256=manifest.head_chain_sha256,
     )
     ensure_owner_directory(segment_dir, label=f"segment directory for {peer_id!r}")
+    source_manifest, source_data = read_manifest(segment_dir, peer_id)
+    if source_manifest != manifest:
+        raise JournalIntegrityError(f"journal seal source changed for {peer_id!r}")
+    target = manifest.append(record)
+    target_data = target.to_bytes()
+    plan = SealPlan.create(
+        peer_id=peer_id,
+        source_manifest=source_data,
+        target_manifest=target_data,
+        record=record,
+    )
+    write_seal_plan(segment_dir, plan)
     destination = segment_dir / record.filename
     durable_rename(active_path, destination, label=f"active segment for {peer_id!r}")
     seal_read_only(destination, label=f"segment {record.filename!r}")
-    write_manifest(segment_dir, manifest.append(record))
+    write_manifest(segment_dir, target)
+    durable_unlink(seal_plan_path(segment_dir), label=f"seal plan for {peer_id!r}")
     return read_segment_state(active_path, segment_dir, peer_id)
 
 
@@ -518,6 +543,17 @@ def seal_active_segment_at(
             ) from None
         else:
             raise JournalIntegrityError(f"segment destination already exists: {record.filename!r}")
+        source_manifest, source_data = read_manifest_at(segment_descriptor, peer_id)
+        if source_manifest != manifest:
+            raise JournalIntegrityError(f"journal seal source changed for {peer_id!r}")
+        target_data = manifest.append(record).to_bytes()
+        plan = SealPlan.create(
+            peer_id=peer_id,
+            source_manifest=source_data,
+            target_manifest=target_data,
+            record=record,
+        )
+        write_seal_plan_at(segment_descriptor, plan)
         durable_rename_at(
             journal_descriptor,
             f"{peer_id}.jsonl",
@@ -533,7 +569,12 @@ def seal_active_segment_at(
         atomic_replace_bytes_at(
             segment_descriptor,
             MANIFEST_FILE_NAME,
-            manifest.append(record).to_bytes(),
+            target_data,
             label=f"segment manifest for {peer_id!r}",
+        )
+        durable_unlink_at(
+            segment_descriptor,
+            SEAL_PLAN_FILE_NAME,
+            label=f"seal plan for {peer_id!r}",
         )
         return read_segment_state_at(state_descriptor, peer_id)

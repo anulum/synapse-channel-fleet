@@ -138,7 +138,31 @@ The verify report includes `retained_bytes`, `sealed_segment_count`,
 `replay_suffix_events`, and `prunable_segments`. Disk capacity planning must
 include every peer and the checkpoint itself.
 
-## Interrupted prune recovery
+## Interrupted seal and prune recovery
+
+Segment sealing is a per-peer write-ahead filesystem transaction:
+
+1. write and fsync a checksummed `seal-plan-v1.json` naming the exact source
+   manifest digest, target manifest digest, and candidate segment record;
+2. durably rename `journal/<peer>.jsonl` into `journal/segments/<peer>/<range>.jsonl`;
+3. seal the segment file owner read-only (`0400`);
+4. atomically install and fsync the updated `manifest.json`; and
+5. durably delete `seal-plan-v1.json`.
+
+Every leased or normal journal operation reconciles pending seal recovery and
+sweeps verified owner-only (`0600`, single-link regular) stale atomic
+temporary files (`.manifest.json.<32-hex>.tmp`,
+`.prune-plan-v1.json.<32-hex>.tmp`, `.seal-plan-v1.json.<32-hex>.tmp`) left
+behind by a crash inside atomic replacement. Arbitrary unlisted files and any
+symlinked, hardlinked, or wrong-mode temp files still fail closed without
+deletion. If sealing stopped before the rename, recovery rolls back by
+removing `seal-plan-v1.json`; if it stopped after the rename and before
+manifest commit, recovery verifies the segment's byte count, SHA-256, decoded
+events, and target manifest digest, seals the file read-only, commits
+`manifest.json`, and deletes `seal-plan-v1.json`; if `manifest.json` already
+matches the target digest, recovery verifies layout agreement and deletes
+`seal-plan-v1.json`. Lease-free read-only snapshots report an interrupted seal
+as `seal_pending` without mutating disk.
 
 Prune is a per-peer filesystem transaction:
 
