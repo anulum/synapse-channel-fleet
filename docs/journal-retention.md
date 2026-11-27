@@ -86,9 +86,12 @@ Checkpoint creation first verifies every cursor and segment chain, then force
 seals each non-empty active suffix. It stores per-peer cursors and chain
 proofs, cumulative event counts, and the order-preserving event basis needed
 to reproduce Core's observed-state fold. Version two retains the latest task
-snapshot per hub/task plus every available content-bound parent in those
-heads' causal closure. This preserves current conflict and causal-head
-semantics while keeping ordinary same-hub update streams bounded. The
+snapshot per hub/task, every available content-bound parent in those heads'
+causal closure, the canonical intermediate same-hub bridge suppressing any
+remote head, and a minimal canonical cycle witness whenever a task's causal
+graph contains a cycle. This preserves exact Core task winners, `causal-head`
+provenance, conflict sets, and `cycle-rejected` status across checkpointing and
+pruning while keeping ordinary same-hub update streams bounded. The
 checkpoint becomes the causal-history horizon: a later event that names an
 older pruned snapshot remains visibly unresolved because that parent can no
 longer be verified. The checkpoint byte bound refuses unreviewed growth before

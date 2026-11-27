@@ -48,6 +48,18 @@ SYNAPSE Fleet — change history
   replay, checkpoint, or resume pruning. Verification also now checks the full
   `(sealed_last_seq, sealed_chain_sha256)` pair against the manifest chain.
 
+- Checkpoint anchor reduction (`checkpoint_anchors` /
+  `journal_checkpoint_causality.select_board_anchors`) now retains the
+  canonical intermediate same-hub causal-parent bridge suppressing any hub's
+  latest task snapshot, plus a minimal canonical cycle witness whenever a
+  task's causal graph contains a cycle (cross-hub or same-hub). Previously,
+  checkpointing and pruning dropped intermediate bridges and non-head cycle
+  edges, which could revert displayed task status to a stale higher-timestamp
+  ancestor, flip `causal-head` provenance to `display-order`, fabricate
+  unresolved board conflicts, or erase `cycle-rejected` verdicts relative to
+  Core's `fold_observed_state`. Anchor selection remains minimal and strictly
+  idempotent across repeated checkpoints.
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

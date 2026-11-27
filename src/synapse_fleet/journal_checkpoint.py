@@ -19,13 +19,11 @@ from pathlib import Path
 from typing import NoReturn, cast
 
 from synapse_channel.federation_api import (
-    TASK_CAUSAL_PARENT_FIELD,
     EventKind,
     HubEvent,
     StoredEvent,
     fold_observed_state,
     merge_event_logs,
-    parse_task_causal_parent,
 )
 
 from synapse_fleet.journal_atomic import (
@@ -36,6 +34,7 @@ from synapse_fleet.journal_atomic import (
     open_owner_directory_nofollow,
     open_owner_subdirectory_nofollow,
 )
+from synapse_fleet.journal_checkpoint_causality import select_board_anchors
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
     encode_event_batch,
@@ -197,7 +196,9 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
     -------
     tuple[HubEvent, ...]
         The latest board snapshot per hub/task plus its available causal-parent
-        closure, every grow-only progress event, the latest claim-or-release
+        closure, canonical intermediate same-hub causal-parent bridges and
+        cycle witnesses needed to preserve exact Core board-fold semantics,
+        every grow-only progress event, the latest claim-or-release
         event per task, the latest pool advertisement per hub/alias (each is a
         full snapshot of that pool), and every event kind unknown to this pinned
         Core, in deterministic order. Unknown events stay opaque until an upgraded Core
@@ -228,20 +229,7 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
         elif event.kind == EventKind.ENTITLEMENT_ADVERT:
             adverts[(event.hub_id, _pool_alias(event))] = event
 
-    retained_board = {event.identity: event for event in board_heads.values()}
-    pending = list(retained_board.values())
-    while pending:
-        event = pending.pop()
-        try:
-            parent = parse_task_causal_parent(event.payload.get(TASK_CAUSAL_PARENT_FIELD))
-        except ValueError:
-            continue
-        if parent is None or parent.identity in retained_board:
-            continue
-        parent_event = board_events.get(parent.identity)
-        if parent_event is not None:
-            retained_board[parent.identity] = parent_event
-            pending.append(parent_event)
+    retained_board = select_board_anchors(board_events, board_heads)
     if len(opaque) > MAX_OPAQUE_ANCHORS:
         raise JournalIntegrityError(
             f"checkpoint has {len(opaque)} forward-compatible events, exceeding the "
