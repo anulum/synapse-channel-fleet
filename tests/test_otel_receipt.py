@@ -408,3 +408,58 @@ def test_hub_count_and_retained_event_total_bound_the_graph(tmp_path: Path) -> N
         last_seq=receipt.graph_event_count,
     )
     validate_export_receipt(replace(receipt, hubs=(empty, large_second)))
+
+
+def test_pruned_window_receipt_round_trips_and_enforces_contiguous_bounds(tmp_path: Path) -> None:
+    """Receipts with pruned_through_seq verify cleanly and reject tampered sequence horizons."""
+    receipt = sample_receipt(tmp_path / "state")
+    first, second = receipt.hubs
+    assert "pruned_through_seq" not in first.to_dict()
+
+    pruned_first = replace(
+        first,
+        pruned_through_seq=10,
+        first_seq=11,
+        last_seq=10 + first.event_count,
+        cursor=10 + first.event_count,
+    )
+    pruned_empty_second = replace(
+        second,
+        pruned_through_seq=5,
+        event_count=0,
+        first_seq=0,
+        last_seq=0,
+        cursor=5,
+    )
+    large_pruned_first = replace(
+        pruned_first,
+        event_count=receipt.graph_event_count,
+        last_seq=10 + receipt.graph_event_count,
+        cursor=10 + receipt.graph_event_count,
+    )
+    pruned_receipt = replace(receipt, hubs=(large_pruned_first, pruned_empty_second))
+    encoded = pruned_receipt.to_dict()
+    assert decode_export_receipt(encoded) == pruned_receipt
+
+    # Explicit zero pruned_through_seq in JSON is refused
+    zero_horizon = dict(encoded)
+    raw_hubs = cast("list[dict[str, object]]", encoded["hubs"])
+    hubs_copy = [dict(h) for h in raw_hubs]
+    hubs_copy[0]["pruned_through_seq"] = 0
+    zero_horizon["hubs"] = hubs_copy
+    with pytest.raises(ReceiptIntegrityError, match="must be positive"):
+        decode_export_receipt(zero_horizon)
+
+    # Legacy schema < 3 cannot carry pruned_through_seq
+    with pytest.raises(ReceiptIntegrityError, match="before version 3"):
+        validate_export_receipt(replace(pruned_receipt, schema_version=2))
+
+    # Empty pruned hub whose cursor != pruned_through_seq fails closed
+    bad_empty = replace(pruned_empty_second, cursor=6)
+    with pytest.raises(ReceiptIntegrityError, match="has sequences"):
+        validate_export_receipt(replace(pruned_receipt, hubs=(large_pruned_first, bad_empty)))
+
+    # Non-empty pruned hub with gap between pruned_through_seq and first_seq fails closed
+    bad_start = replace(large_pruned_first, first_seq=12)
+    with pytest.raises(ReceiptIntegrityError, match="sequence range is invalid"):
+        validate_export_receipt(replace(pruned_receipt, hubs=(bad_start, pruned_empty_second)))

@@ -77,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     configure_sync_config_parser(run)
     run.add_argument("--observed-export-file", help="optional atomic Studio export outside state")
     run.add_argument("--observed-source-id", help="stable label required for Studio export")
+    run.add_argument(
+        "--metrics-bind",
+        default=None,
+        metavar="HOST:PORT",
+        help="optional read-only HTTP bind address serving /metrics, /health and /healthz",
+    )
     run.add_argument("--state-dir", default=None, help="deprecated daemon state directory")
     run.add_argument("--local-id", default=None, help="deprecated identity presented to peers")
     run.add_argument(

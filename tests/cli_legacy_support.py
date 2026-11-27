@@ -90,6 +90,7 @@ class _CapturingDaemon(SyncDaemon):
         self.sleeper: AsyncSleeper | None = None
         self.observed_export_file: str | None = None
         self.observed_source_id: str | None = None
+        self.metrics_bind: str | None = None
 
     async def replay(self) -> None:
         """Leave replay to the real-daemon process tests."""
@@ -103,6 +104,7 @@ class _CapturingDaemon(SyncDaemon):
         sleeper: AsyncSleeper,
         observed_export_file: str | None = None,
         observed_source_id: str | None = None,
+        metrics_bind: str | None = None,
     ) -> None:
         """Capture the complete production run contract for wiring assertions."""
         self.stop = stop
@@ -110,6 +112,7 @@ class _CapturingDaemon(SyncDaemon):
         self.sleeper = sleeper
         self.observed_export_file = observed_export_file
         self.observed_source_id = observed_source_id
+        self.metrics_bind = metrics_bind
 
 
 def _fed_store(

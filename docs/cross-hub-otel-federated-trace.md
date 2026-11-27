@@ -91,9 +91,23 @@ prints the same verified span, trace and link counts with the receipt path.
 - Prepare one owner-only Fleet configuration whose peer set and `state_dir`
   exactly match the `--hub` and `--state-dir` values passed below. Credentials
   stay in that versioned configuration's owner-only token files.
-- Stop any daemon that owns the selected state directory. The script performs
-  one bounded `sync run --once`, then the export acquires the journal writer
-  lock for a read-only snapshot and releases it before network I/O.
+- Stop any daemon that owns the selected state directory for the default
+  writer-locked export. When operating a continuous sync daemon, pass `--live`
+  to `synapse-fleet otel export` (`allow_live_reader=True`) to read a
+  consistent, held-root snapshot without acquiring the writer lock; active or
+  interrupted prunes are still refused, and concurrent daemon status updates
+  trigger bounded snapshot retries before failing closed.
+- By default, pruned peer mirrors are refused so an export cannot silently
+  omit historical prefix events. Pass `--allow-pruned`
+  (`allow_pruned_window=True`) to export the verified retained suffix after
+  retention pruning; schema-3 export receipts cryptographically record each
+  pruned hub's `pruned_through_seq` alongside `first_seq = pruned_through_seq
+  + 1` and `last_seq = cursor` so offline verification distinguishes retained
+  windows from complete sequence-1 histories.
+- On pinned Core `0.99.64`, OTLP push emits federated trace spans only; live
+  daemon and per-peer operational metrics are exposed via
+  `synapse-fleet sync run --metrics-bind HOST:PORT` (`/metrics`, `/health`,
+  `/healthz`).
 - Discipline every hub clock against the same reference and retain the
   measurement command, timestamp, uncertainty, and `local clock minus
   reference clock` result.

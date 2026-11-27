@@ -58,7 +58,7 @@ _HEX = frozenset("0123456789abcdef")
 
 @dataclass(frozen=True)
 class HubExportEvidence:
-    """Receipt evidence for one complete peer mirror."""
+    """Receipt evidence for one verified peer mirror."""
 
     hub_id: str
     cursor: int
@@ -69,10 +69,11 @@ class HubExportEvidence:
     clock_skew_seconds: float
     status_written_at: float
     last_success_at: float
+    pruned_through_seq: int = 0
 
     def to_dict(self) -> dict[str, object]:
         """Return the stable JSON representation."""
-        return {
+        document: dict[str, object] = {
             "hub_id": self.hub_id,
             "cursor": self.cursor,
             "event_count": self.event_count,
@@ -83,6 +84,9 @@ class HubExportEvidence:
             "status_written_at": self.status_written_at,
             "last_success_at": self.last_success_at,
         }
+        if self.pruned_through_seq > 0:
+            document["pruned_through_seq"] = self.pruned_through_seq
+        return document
 
 
 @dataclass(frozen=True)
@@ -207,6 +211,7 @@ def build_export_receipt(
             clock_skew_seconds=hub.clock_skew_seconds,
             status_written_at=hub.status_written_at,
             last_success_at=hub.last_success_at,
+            pruned_through_seq=hub.pruned_through_seq,
         )
         for hub in snapshot.hubs
     )
@@ -376,8 +381,14 @@ def _hub_from_mapping(value: object) -> HubExportEvidence:
         "status_written_at",
         "last_success_at",
     }
-    if set(row) != expected:
+    keys = set(row)
+    if keys != expected and keys != expected | {"pruned_through_seq"}:
         raise ReceiptIntegrityError("receipt hub row fields are invalid")
+    pruned_through_seq = 0
+    if "pruned_through_seq" in row:
+        pruned_through_seq = _integer(row["pruned_through_seq"], "receipt hub pruned_through_seq")
+        if pruned_through_seq <= 0:
+            raise ReceiptIntegrityError("receipt hub pruned_through_seq must be positive")
     return HubExportEvidence(
         hub_id=_text(row["hub_id"], "receipt hub id"),
         cursor=_integer(row["cursor"], "receipt hub cursor"),
@@ -388,6 +399,7 @@ def _hub_from_mapping(value: object) -> HubExportEvidence:
         clock_skew_seconds=_finite(row["clock_skew_seconds"], "receipt hub clock skew"),
         status_written_at=_finite(row["status_written_at"], "receipt hub status timestamp"),
         last_success_at=_finite(row["last_success_at"], "receipt hub success timestamp"),
+        pruned_through_seq=pruned_through_seq,
     )
 
 
@@ -470,6 +482,11 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
         _integer(hub.event_count, f"event count for {hub.hub_id!r}")
         _integer(hub.first_seq, f"first sequence for {hub.hub_id!r}")
         _integer(hub.last_seq, f"last sequence for {hub.hub_id!r}")
+        _integer(hub.pruned_through_seq, f"pruned sequence for {hub.hub_id!r}")
+        if hub.pruned_through_seq > 0 and receipt.schema_version < RECEIPT_SCHEMA_VERSION:
+            raise ReceiptIntegrityError(
+                "receipt schema before version 3 cannot carry pruned_through_seq"
+            )
         _digest_text(hub.merkle_root, f"Merkle root for {hub.hub_id!r}")
         _finite(hub.clock_skew_seconds, f"clock skew for {hub.hub_id!r}")
         _finite(hub.status_written_at, f"status timestamp for {hub.hub_id!r}")
@@ -480,9 +497,13 @@ def validate_export_receipt(receipt: OtelExportReceipt) -> None:
         ):
             raise ReceiptIntegrityError(f"receipt timestamps are inconsistent for {hub.hub_id!r}")
         if hub.event_count == 0:
-            if hub.cursor or hub.first_seq or hub.last_seq:
+            if hub.first_seq or hub.last_seq or hub.cursor != hub.pruned_through_seq:
                 raise ReceiptIntegrityError(f"empty receipt hub {hub.hub_id!r} has sequences")
-        elif hub.first_seq != 1 or hub.last_seq != hub.event_count or hub.cursor != hub.last_seq:
+        elif (
+            hub.first_seq != hub.pruned_through_seq + 1
+            or hub.last_seq != hub.pruned_through_seq + hub.event_count
+            or hub.cursor != hub.last_seq
+        ):
             raise ReceiptIntegrityError(f"receipt sequence range is invalid for {hub.hub_id!r}")
     if sum(hub.event_count for hub in receipt.hubs) < receipt.graph_event_count:
         raise ReceiptIntegrityError("receipt graph count exceeds the retained hub event total")

@@ -37,8 +37,13 @@ from synapse_channel.federation_api import (
     build_root,
 )
 
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow
+from synapse_fleet.journal_checkpoint import load_checkpoint_at
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
+from synapse_fleet.journal_inspection import inspect_peer_in_root
+from synapse_fleet.journal_inventory import retained_peers_at
+from synapse_fleet.journal_retention import prune_pending_at
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import STATUS_FILE_NAME
 
@@ -51,17 +56,21 @@ DEFAULT_MAX_CLOCK_SKEW_SECONDS = 5.0
 MAX_STATUS_BYTES = 1024 * 1024
 """Maximum bytes read from the daemon status snapshot."""
 
+MAX_LIVE_SNAPSHOT_ATTEMPTS = 4
+"""Bounded retry ceiling when stabilizing a lease-free live snapshot."""
+
 
 @dataclass(frozen=True)
 class HubJournalSnapshot:
-    """One complete peer log and its verified export evidence.
+    """One verified peer log and its export evidence.
 
     Attributes
     ----------
     hub_id : str
         Peer hub id and journal key.
     events : tuple[StoredEvent, ...]
-        Complete unpruned peer log.
+        Verified peer log (complete from seq 1, or retained suffix after
+        ``pruned_through_seq`` when ``allow_pruned_window=True``).
     cursor : int
         Exact journal tail and sync-status cursor.
     merkle_root : str
@@ -72,6 +81,9 @@ class HubJournalSnapshot:
         Daemon status snapshot timestamp.
     last_success_at : float
         Last successful completed peer drain timestamp.
+    pruned_through_seq : int, optional
+        Highest sequence removed by explicit retention pruning, or ``0`` when
+        complete history from sequence 1 is retained.
     """
 
     hub_id: str
@@ -81,26 +93,27 @@ class HubJournalSnapshot:
     clock_skew_seconds: float
     status_written_at: float
     last_success_at: float
+    pruned_through_seq: int = 0
 
     @property
     def event_count(self) -> int:
-        """Return the number of complete mirrored events."""
+        """Return the number of retained mirrored events."""
         return len(self.events)
 
     @property
     def first_seq(self) -> int:
-        """Return the first source sequence, or zero for an empty log."""
+        """Return the first retained source sequence, or zero for an empty log."""
         return self.events[0].seq if self.events else 0
 
     @property
     def last_seq(self) -> int:
-        """Return the last source sequence, or zero for an empty log."""
+        """Return the last retained source sequence, or zero for an empty log."""
         return self.events[-1].seq if self.events else 0
 
 
 @dataclass(frozen=True)
 class FederatedJournalSnapshot:
-    """A complete, bounded, fresh journal snapshot for several hubs.
+    """A verified, bounded, fresh journal snapshot for several hubs.
 
     Attributes
     ----------
@@ -111,7 +124,7 @@ class FederatedJournalSnapshot:
     hubs : tuple[HubJournalSnapshot, ...]
         Verified hubs in sorted id order.
     graph_event_count : int
-        Core causality event kinds across the complete union.
+        Core causality event kinds across the union.
     """
 
     local_id: str
@@ -119,8 +132,13 @@ class FederatedJournalSnapshot:
     hubs: tuple[HubJournalSnapshot, ...]
     graph_event_count: int
 
+    @property
+    def pruned_window(self) -> bool:
+        """Return whether any hub in this snapshot was pruned before export."""
+        return any(hub.pruned_through_seq > 0 for hub in self.hubs)
+
     def logs(self) -> dict[str, tuple[StoredEvent, ...]]:
-        """Return the complete event mapping accepted by the pure projector."""
+        """Return the verified event mapping accepted by the pure projector."""
         return {hub.hub_id: hub.events for hub in self.hubs}
 
 
@@ -135,8 +153,10 @@ def load_federated_journal(
     max_status_age: float = DEFAULT_MAX_STATUS_AGE_SECONDS,
     max_clock_skew: float = DEFAULT_MAX_CLOCK_SKEW_SECONDS,
     clock: Callable[[], float] = time.time,
+    allow_live_reader: bool = False,
+    allow_pruned_window: bool = False,
 ) -> FederatedJournalSnapshot:
-    """Load a complete multi-peer snapshot or refuse before export.
+    """Load a verified multi-peer snapshot or refuse before export.
 
     Parameters
     ----------
@@ -151,11 +171,20 @@ def load_federated_journal(
         Maximum absolute local-minus-peer skew for every hub.
     clock : collections.abc.Callable[[], float], optional
         Local UNIX clock sampled once.
+    allow_live_reader : bool, optional
+        When ``True``, inspect one held state root without acquiring the
+        journal writer lock so export can run beside a live sync daemon.
+        Refuses active/interrupted prunes and retries boundedly if the daemon
+        updates status mid-read. Defaults to ``False`` (exclusive writer lock).
+    allow_pruned_window : bool, optional
+        When ``True``, accept retained suffixes whose prefix was explicitly
+        pruned via checkpoint retention and record each hub's
+        ``pruned_through_seq``. Defaults to ``False`` (complete unpruned logs).
 
     Returns
     -------
     FederatedJournalSnapshot
-        Complete peer logs plus their provenance and clock evidence.
+        Verified peer logs plus their provenance and clock evidence.
 
     Raises
     ------
@@ -163,15 +192,29 @@ def load_federated_journal(
         If filesystem, status, cursor, retention, freshness, or clock evidence
         is incomplete or inconsistent.
     ValueError
-        If a caller-supplied bound is invalid.
+        If a caller-supplied bound or option is invalid.
     """
     node_limit = _node_limit(max_nodes)
     age_limit = _finite_nonnegative(max_status_age, "maximum status age")
     skew_limit = _finite_nonnegative(max_clock_skew, "maximum clock skew")
+    if not isinstance(allow_live_reader, bool):
+        raise ValueError("allow_live_reader must be a boolean")
+    if not isinstance(allow_pruned_window, bool):
+        raise ValueError("allow_pruned_window must be a boolean")
     captured_at = _finite_number(clock(), "local export clock")
     root = Path(state_dir)
     if root.is_symlink() or not root.is_dir():
         raise JournalIntegrityError("OTel export state directory must be a real directory")
+
+    if allow_live_reader:
+        return _load_live_snapshot(
+            root,
+            node_limit=node_limit,
+            age_limit=age_limit,
+            skew_limit=skew_limit,
+            captured_at=captured_at,
+            allow_pruned_window=allow_pruned_window,
+        )
 
     journal = PeerJournal(root)
     with journal.writer_lock("otel-export-snapshot"):
@@ -181,10 +224,7 @@ def load_federated_journal(
         _fresh_age(captured_at, written_at, age_limit, "status snapshot")
         checkpoint = journal.verified_checkpoint()
         peer_ids = journal.peers()
-        if len(peer_ids) < 2:
-            raise JournalIntegrityError("federated OTel export requires at least two peer journals")
-        if set(peer_ids) != status_peers.keys():
-            raise JournalIntegrityError("status peers do not exactly match durable peer journals")
+        _check_peer_set(peer_ids, status_peers)
 
         snapshots: list[HubJournalSnapshot] = []
         graph_events = 0
@@ -192,41 +232,27 @@ def load_federated_journal(
             report = journal.inspect(peer_id, checkpoint=checkpoint)
             if not report.healthy:
                 raise JournalIntegrityError(f"peer {peer_id!r} is not healthy: {report.detail}")
-            if report.base_last_seq not in (None, 0):
-                raise JournalIntegrityError(
-                    f"peer {peer_id!r} history was pruned through seq {report.base_last_seq}"
-                )
+            pruned_through = _resolve_pruned_through(
+                peer_id, report.base_last_seq, allow_pruned_window=allow_pruned_window
+            )
             events = tuple(journal.read_events(peer_id))
-            peer_status = status_peers[peer_id]
-            cursor, skew, last_success = _peer_status(
-                peer_id,
-                peer_status,
+            hub_snapshot, hub_graph_events = _build_hub_snapshot(
+                peer_id=peer_id,
+                events=events,
+                journal_cursor=journal.cursor(peer_id),
+                pruned_through=pruned_through,
+                peer_status=status_peers[peer_id],
                 written_at=written_at,
                 captured_at=captured_at,
-                max_age=age_limit,
-                max_skew=skew_limit,
+                age_limit=age_limit,
+                skew_limit=skew_limit,
             )
-            if cursor != journal.cursor(peer_id) or cursor != (events[-1].seq if events else 0):
-                raise JournalIntegrityError(
-                    f"status, cursor, and journal tail disagree for peer {peer_id!r}"
-                )
-            graph_events += sum(event.kind in GRAPH_KINDS for event in events)
+            graph_events += hub_graph_events
             if node_limit and graph_events > node_limit:
                 raise JournalIntegrityError(
                     f"federated OTel graph exceeds the {node_limit}-event safety bound"
                 )
-            commitment = build_root(events)
-            snapshots.append(
-                HubJournalSnapshot(
-                    hub_id=peer_id,
-                    events=events,
-                    cursor=cursor,
-                    merkle_root=commitment.root,
-                    clock_skew_seconds=skew,
-                    status_written_at=written_at,
-                    last_success_at=last_success,
-                )
-            )
+            snapshots.append(hub_snapshot)
         journal.check_writer_attached()
 
     return FederatedJournalSnapshot(
@@ -237,8 +263,177 @@ def load_federated_journal(
     )
 
 
-def _load_status_at(state_descriptor: int) -> Mapping[str, object]:
-    """Read strict status beneath the writer's pinned state root."""
+def _load_live_snapshot(
+    root: Path,
+    *,
+    node_limit: int,
+    age_limit: float,
+    skew_limit: float,
+    captured_at: float,
+    allow_pruned_window: bool,
+) -> FederatedJournalSnapshot:
+    """Capture a consistent lease-free snapshot beneath one held owner root."""
+    state_descriptor = open_owner_directory_nofollow(
+        root, label="OTel export state directory", missing_ok=False
+    )
+    if state_descriptor is None:
+        raise JournalIntegrityError("OTel export state directory is unavailable")
+    try:
+        for _attempt in range(MAX_LIVE_SNAPSHOT_ATTEMPTS):
+            before_raw = _load_status_raw_at(state_descriptor)
+            status_document = _decode_status(before_raw)
+            local_id, written_at, status_peers = _status_index(status_document)
+            _fresh_age(captured_at, written_at, age_limit, "status snapshot")
+            try:
+                peer_ids = retained_peers_at(state_descriptor)
+            except ValueError:
+                raise JournalIntegrityError(
+                    "retained peer inventory has an invalid identifier"
+                ) from None
+            _check_peer_set(peer_ids, status_peers)
+            pending = [peer for peer in peer_ids if prune_pending_at(state_descriptor, peer)]
+            if pending:
+                raise JournalIntegrityError(
+                    "an interrupted or active prune prevents live OTel export for "
+                    + ", ".join(pending)
+                )
+            checkpoint = load_checkpoint_at(state_descriptor)
+            snapshots: list[HubJournalSnapshot] = []
+            graph_events = 0
+            retry_due_to_concurrent_write = False
+            for peer_id in sorted(peer_ids):
+                report, raw_events = inspect_peer_in_root(state_descriptor, peer_id, checkpoint)
+                if not report.healthy or report.cursor is None:
+                    if _status_changed_at(state_descriptor, before_raw):
+                        retry_due_to_concurrent_write = True
+                        break
+                    raise JournalIntegrityError(f"peer {peer_id!r} is not healthy: {report.detail}")
+                pruned_through = _resolve_pruned_through(
+                    peer_id, report.base_last_seq, allow_pruned_window=allow_pruned_window
+                )
+                try:
+                    hub_snapshot, hub_graph_events = _build_hub_snapshot(
+                        peer_id=peer_id,
+                        events=tuple(raw_events),
+                        journal_cursor=report.cursor,
+                        pruned_through=pruned_through,
+                        peer_status=status_peers[peer_id],
+                        written_at=written_at,
+                        captured_at=captured_at,
+                        age_limit=age_limit,
+                        skew_limit=skew_limit,
+                    )
+                except JournalIntegrityError:
+                    if _status_changed_at(state_descriptor, before_raw):
+                        retry_due_to_concurrent_write = True
+                        break
+                    raise
+                graph_events += hub_graph_events
+                if node_limit and graph_events > node_limit:
+                    raise JournalIntegrityError(
+                        f"federated OTel graph exceeds the {node_limit}-event safety bound"
+                    )
+                snapshots.append(hub_snapshot)
+            if retry_due_to_concurrent_write:
+                continue
+            if _status_changed_at(state_descriptor, before_raw):
+                continue
+            return FederatedJournalSnapshot(
+                local_id=local_id,
+                captured_at=captured_at,
+                hubs=tuple(snapshots),
+                graph_event_count=graph_events,
+            )
+        raise JournalIntegrityError(
+            "live OTel snapshot changed concurrently across bounded verification attempts"
+        )
+    finally:
+        os.close(state_descriptor)
+
+
+def _status_changed_at(state_descriptor: int, expected_raw: bytes) -> bool:
+    """Return whether ``status.json`` beneath ``state_descriptor`` no longer matches."""
+    try:
+        return _load_status_raw_at(state_descriptor) != expected_raw
+    except JournalIntegrityError:
+        return True
+
+
+def _check_peer_set(
+    peer_ids: list[str],
+    status_peers: Mapping[str, Mapping[str, object]],
+) -> None:
+    """Ensure at least two peers exist and status matches durable peer journals."""
+    if len(peer_ids) < 2:
+        raise JournalIntegrityError("federated OTel export requires at least two peer journals")
+    if set(peer_ids) != status_peers.keys():
+        raise JournalIntegrityError("status peers do not exactly match durable peer journals")
+
+
+def _resolve_pruned_through(
+    peer_id: str,
+    base_last_seq: int | None,
+    *,
+    allow_pruned_window: bool,
+) -> int:
+    """Enforce retention policy and return the verified pruned sequence horizon."""
+    pruned_through = 0 if base_last_seq is None else base_last_seq
+    if pruned_through != 0 and not allow_pruned_window:
+        raise JournalIntegrityError(
+            f"peer {peer_id!r} history was pruned through seq {pruned_through}"
+        )
+    return pruned_through
+
+
+def _build_hub_snapshot(
+    *,
+    peer_id: str,
+    events: tuple[StoredEvent, ...],
+    journal_cursor: int,
+    pruned_through: int,
+    peer_status: Mapping[str, object],
+    written_at: float,
+    captured_at: float,
+    age_limit: float,
+    skew_limit: float,
+) -> tuple[HubJournalSnapshot, int]:
+    """Validate one peer's status, tail continuity, and Merkle commitment."""
+    cursor, skew, last_success = _peer_status(
+        peer_id,
+        peer_status,
+        written_at=written_at,
+        captured_at=captured_at,
+        max_age=age_limit,
+        max_skew=skew_limit,
+    )
+    expected_tail = events[-1].seq if events else pruned_through
+    if cursor != journal_cursor or cursor != expected_tail:
+        raise JournalIntegrityError(
+            f"status, cursor, and journal tail disagree for peer {peer_id!r}"
+        )
+    if events and events[0].seq != pruned_through + 1:
+        raise JournalIntegrityError(
+            f"retained suffix start disagrees with pruned horizon for peer {peer_id!r}"
+        )
+    hub_graph_events = sum(event.kind in GRAPH_KINDS for event in events)
+    commitment = build_root(events)
+    return (
+        HubJournalSnapshot(
+            hub_id=peer_id,
+            events=events,
+            cursor=cursor,
+            merkle_root=commitment.root,
+            clock_skew_seconds=skew,
+            status_written_at=written_at,
+            last_success_at=last_success,
+            pruned_through_seq=pruned_through,
+        ),
+        hub_graph_events,
+    )
+
+
+def _load_status_raw_at(state_descriptor: int) -> bytes:
+    """Read strict raw status bytes beneath a pinned state root."""
     try:
         metadata = stat_at(state_descriptor, STATUS_FILE_NAME)
     except OSError:
@@ -249,9 +444,12 @@ def _load_status_at(state_descriptor: int) -> Mapping[str, object]:
         )
     if metadata.st_size > MAX_STATUS_BYTES:
         raise JournalIntegrityError("OTel export status snapshot exceeds the size bound")
-    return _decode_status(
-        _read_stable_status(Path(STATUS_FILE_NAME), state_descriptor=state_descriptor)
-    )
+    return _read_stable_status(Path(STATUS_FILE_NAME), state_descriptor=state_descriptor)
+
+
+def _load_status_at(state_descriptor: int) -> Mapping[str, object]:
+    """Read strict status beneath the writer's pinned state root."""
+    return _decode_status(_load_status_raw_at(state_descriptor))
 
 
 def _decode_status(raw: bytes) -> Mapping[str, object]:

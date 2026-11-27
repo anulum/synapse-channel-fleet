@@ -270,6 +270,7 @@ class SyncDaemon:
         self._warned_unknown_kinds: dict[str, set[str]] = {link.peer_id: set() for link in links}
         self._peer_locks = {link.peer_id: asyncio.Lock() for link in links}
         self._due_at: dict[str, float | None] = {link.peer_id: None for link in links}
+        self._metrics_address: tuple[str, int] | None = None
         self._states: dict[str, PeerSyncStatus] = {
             link.peer_id: PeerSyncStatus(peer_id=link.peer_id, cursor=journal.cursor(link.peer_id))
             for link in links
@@ -550,6 +551,11 @@ class SyncDaemon:
         """Return the bounded advisory export error from the latest cycle, if any."""
         return self._last_export_error
 
+    @property
+    def metrics_address(self) -> tuple[str, int] | None:
+        """Return the active ``(host, port)`` metrics HTTP listener, if enabled."""
+        return self._metrics_address
+
     def status(self) -> SyncStatus:
         """Return the current snapshot.
 
@@ -573,6 +579,7 @@ class SyncDaemon:
         sleeper: AsyncSleeper,
         observed_export_file: str | None = None,
         observed_source_id: str | None = None,
+        metrics_bind: str | None = None,
     ) -> None:
         """Run cycles until ``stop()`` is true, persisting status each time.
 
@@ -589,11 +596,15 @@ class SyncDaemon:
             Optional atomic Studio export outside the state tree, after each cycle.
         observed_source_id : str or None
             Stable export label. Both export options are required together.
+        metrics_bind : str or None, optional
+            Optional ``HOST:PORT`` bind address serving read-only Prometheus
+            ``/metrics`` and JSON ``/health`` / ``/healthz`` endpoints.
 
         Raises
         ------
         ValueError
-            If export options are unpaired or misconfigured at startup.
+            If export options are unpaired or misconfigured at startup, or if
+            ``metrics_bind`` is invalid.
         JournalIntegrityError
             If another live writer owns the state directory or replay finds
             corrupt or cursor-mismatched journal state, or journal/root integrity
@@ -606,9 +617,16 @@ class SyncDaemon:
             from synapse_fleet.observed_export import validate_observed_export_target
 
             validate_observed_export_target(state_dir, observed_export_file, observed_source_id)
+        metrics_server = None
+        if metrics_bind is not None:
+            from synapse_fleet.metrics_http import MetricsHttpServer
+
+            metrics_server = MetricsHttpServer(metrics_bind, self.status, clock=self._clock)
         with self._journal.writer_lock(self._local_id) as lease:
             detached: JournalLockError | None = None
             watchdog_period = watchdog_interval_seconds()
+            if metrics_server is not None:
+                self._metrics_address = await metrics_server.start()
 
             async def serve() -> None:
                 """Replay, restore, then publish one status per cycle until ``stop``."""
@@ -690,3 +708,6 @@ class SyncDaemon:
             finally:
                 watcher.cancel()
                 await asyncio.gather(watcher, return_exceptions=True)
+                self._metrics_address = None
+                if metrics_server is not None:
+                    await metrics_server.close()

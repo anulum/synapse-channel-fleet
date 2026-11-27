@@ -12,6 +12,20 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- Optional read-only HTTP observability server (`synapse_fleet.metrics_http`)
+  wired to `synapse-fleet sync run --metrics-bind HOST:PORT` and
+  `SyncDaemon.run(..., metrics_bind=...)`, serving Prometheus 0.0.4 `/metrics`,
+  readiness `/health` (200/503), and liveness `/healthz` (200) without exposing
+  secrets, peer URIs, or payload text.
+- Explicit `--live` (`allow_live_reader=True`) and `--allow-pruned`
+  (`allow_pruned_window=True`) modes on `synapse-fleet otel export` and
+  `load_federated_journal()`, enabling consistent lease-free snapshots beside a
+  running sync daemon and verified retained-window exports after checkpoint
+  pruning with `pruned_through_seq` recorded and validated in schema-3 export
+  receipts while keeping strict writer-locked unpruned defaults unchanged.
+
 ### Changed
 
 - `SyncDaemon.run()` validates optional advisory observed-export targets before

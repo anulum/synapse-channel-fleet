@@ -111,6 +111,22 @@ def configure_otel_parser(
             "into their task traces (correlation contract synapse.correlation.v1)"
         ),
     )
+    export.add_argument(
+        "--live",
+        action="store_true",
+        help=(
+            "read a verified snapshot without acquiring the writer lock so export can "
+            "run beside an active sync daemon"
+        ),
+    )
+    export.add_argument(
+        "--allow-pruned",
+        action="store_true",
+        help=(
+            "allow exporting the verified retained suffix after journal pruning and "
+            "record each hub's pruned_through_seq in the export receipt"
+        ),
+    )
     export.add_argument("--json", action="store_true", help="render the complete receipt JSON")
 
     verify = actions.add_parser("verify", help="verify a receipt offline without a collector")
@@ -226,6 +242,8 @@ def _run_export(
         max_status_age=args.max_status_age,
         max_clock_skew=args.max_clock_skew,
         clock=clock,
+        allow_live_reader=bool(getattr(args, "live", False)),
+        allow_pruned_window=bool(getattr(args, "allow_pruned", False)),
     )
     attribute_profile = parse_otel_attribute_profile(args.attribute_profile)
     batch = build_federated_otel_projection(

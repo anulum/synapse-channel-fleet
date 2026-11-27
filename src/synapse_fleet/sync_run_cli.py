@@ -59,6 +59,7 @@ def run_sync_command(args: argparse.Namespace) -> int:
                 runtime.once,
                 args.observed_export_file,
                 args.observed_source_id,
+                metrics_bind=getattr(args, "metrics_bind", None),
             )
         )
     except (

@@ -440,3 +440,234 @@ def test_status_reader_rejects_an_oversized_descriptor_read(
     monkeypatch.setattr(os, "fdopen", oversized_fdopen)
     with pytest.raises(JournalIntegrityError, match="size bound"):
         load_federated_journal(state, clock=lambda: NOW)
+
+
+def test_live_reader_succeeds_under_held_writer_lock_and_validates_boolean_flags(
+    tmp_path: Path,
+) -> None:
+    """Live opt-in matches the locked snapshot while a daemon holds the writer lock."""
+    from typing import cast
+
+    state = tmp_path / "state"
+    journal = write_federated_state(state)
+    locked_snapshot = load_federated_journal(state, clock=lambda: NOW)
+    assert locked_snapshot.pruned_window is False
+
+    with journal.writer_lock("live-sync-daemon"):
+        live_snapshot = load_federated_journal(
+            state,
+            clock=lambda: NOW,
+            allow_live_reader=True,
+        )
+    assert live_snapshot == locked_snapshot
+
+    with pytest.raises(ValueError, match="allow_live_reader"):
+        load_federated_journal(state, allow_live_reader=cast("bool", 1))
+    with pytest.raises(ValueError, match="allow_pruned_window"):
+        load_federated_journal(state, allow_pruned_window=cast("bool", "yes"))
+
+
+def test_live_reader_refuses_active_prune_corrupt_peer_and_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live snapshots fail closed on active prune, corrupt mirror, bad id, or node cap."""
+    from synapse_fleet import otel_journal as otel_journal_module
+
+    state = tmp_path / "state"
+    write_federated_state(state)
+
+    with pytest.raises(JournalIntegrityError, match="exceeds the 6-event"):
+        load_federated_journal(state, max_nodes=6, clock=lambda: NOW, allow_live_reader=True)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "prune_pending_at", lambda _fd, peer: peer == HUB_A)
+        with pytest.raises(JournalIntegrityError, match="active prune"):
+            load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(
+            otel_journal_module,
+            "retained_peers_at",
+            lambda _fd: (_ for _ in ()).throw(ValueError("bad peer")),
+        )
+        with pytest.raises(JournalIntegrityError, match="invalid identifier"):
+            load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "open_owner_directory_nofollow", lambda *_a, **_k: None)
+        with pytest.raises(JournalIntegrityError, match="unavailable"):
+            load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+
+    corrupt = tmp_path / "corrupt"
+    write_federated_state(corrupt)
+    (corrupt / "journal" / f"{HUB_A}.jsonl").write_text("{broken\n", encoding="utf-8")
+    with pytest.raises(JournalIntegrityError, match="not healthy"):
+        load_federated_journal(corrupt, clock=lambda: NOW, allow_live_reader=True)
+
+    wrong_cursor = tmp_path / "wrong-cursor"
+    write_federated_state(wrong_cursor)
+    _mutate_status(wrong_cursor, lambda doc: doc["peers"][0].__setitem__("cursor", 999))
+    with pytest.raises(JournalIntegrityError, match="disagree"):
+        load_federated_journal(wrong_cursor, clock=lambda: NOW, allow_live_reader=True)
+
+
+def test_live_reader_retries_concurrent_status_updates_and_fails_closed_when_unstable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry a live read when status rotates mid-pass, and fail closed after bounded retries."""
+    from synapse_fleet import otel_journal as otel_journal_module
+
+    state = tmp_path / "state"
+    write_federated_state(state)
+
+    # Case 1: One status rotation after inspecting peers retries and succeeds.
+    real_status_changed = otel_journal_module._status_changed_at
+    checks = 0
+
+    def flip_once(fd: int, expected: bytes) -> bool:
+        nonlocal checks
+        checks += 1
+        if checks == 1:
+            return True
+        return real_status_changed(fd, expected)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "_status_changed_at", flip_once)
+        snap = load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+    assert snap.graph_event_count == 7
+    assert checks == 2
+
+    # Case 2: Transient unhealthy peer or cursor mismatch during a live write retries cleanly.
+    real_inspect = otel_journal_module.inspect_peer_in_root
+    inspect_calls = 0
+
+    def transient_unhealthy(fd: int, peer_id: str, checkpoint: JournalCheckpoint | None):
+        nonlocal inspect_calls
+        inspect_calls += 1
+        report, events = real_inspect(fd, peer_id, checkpoint)
+        if inspect_calls == 1:
+            from dataclasses import replace
+
+            return replace(report, status="cursor_behind", detail="mid-write"), events
+        if inspect_calls == 2:
+            from dataclasses import replace
+
+            return replace(report, cursor=999), events
+        return report, events
+
+    flip_calls = 0
+
+    def changed_for_first_two(fd: int, expected: bytes) -> bool:
+        nonlocal flip_calls
+        flip_calls += 1
+        if flip_calls <= 2:
+            return True
+        return real_status_changed(fd, expected)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "inspect_peer_in_root", transient_unhealthy)
+        ctx.setattr(otel_journal_module, "_status_changed_at", changed_for_first_two)
+        snap = load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+    assert snap.graph_event_count == 7
+
+    # Case 3: Persistent instability across all attempts fails closed.
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "_status_changed_at", lambda _fd, _raw: True)
+        with pytest.raises(JournalIntegrityError, match="changed concurrently"):
+            load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+
+    # Case 4: Unreadable status during stability check is treated as changed -> fails closed.
+    real_load_raw = otel_journal_module._load_status_raw_at
+    raw_calls = 0
+
+    def fail_on_recheck(fd: int) -> bytes:
+        nonlocal raw_calls
+        raw_calls += 1
+        if raw_calls % 2 == 0:
+            raise JournalIntegrityError("vanished during replace")
+        return real_load_raw(fd)
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(otel_journal_module, "_load_status_raw_at", fail_on_recheck)
+        with pytest.raises(JournalIntegrityError, match="changed concurrently"):
+            load_federated_journal(state, clock=lambda: NOW, allow_live_reader=True)
+
+
+def test_pruned_window_opt_in_reads_retained_suffix_in_locked_and_live_modes(
+    tmp_path: Path,
+) -> None:
+    """Explicit allow_pruned_window exports verified retained suffixes after pruning."""
+    from synapse_channel.core.journal import EventKind
+
+    from otel_test_support import stored
+
+    state = tmp_path / "state"
+    journal = write_federated_state(
+        state,
+        policy=JournalPolicy(segment_max_events=1, segment_max_bytes=1_000_000),
+    )
+    with journal.writer_lock("prune-and-append"):
+        journal.create_checkpoint(clock=lambda: NOW - 5)
+        reports = prune_before_checkpoint(journal)
+        pruned_by_peer = {report.peer_id: report.base_last_seq for report in reports}
+        assert all(seq > 0 for seq in pruned_by_peer.values())
+        next_a = pruned_by_peer[HUB_A] + 1
+        next_b = pruned_by_peer[HUB_B] + 1
+        journal.append_events(
+            HUB_A,
+            [stored(next_a, NOW - 3, EventKind.CLAIM, task_id="post-prune", status="claimed")],
+        )
+        journal.append_events(
+            HUB_B,
+            [stored(next_b, NOW - 2, EventKind.CLAIM, task_id="post-prune-b", status="claimed")],
+        )
+
+    _mutate_status(
+        state,
+        lambda doc: [
+            row.__setitem__("cursor", pruned_by_peer[row["peer_id"]] + 1) for row in doc["peers"]
+        ],
+    )
+
+    with pytest.raises(JournalIntegrityError, match="history was pruned"):
+        load_federated_journal(state, clock=lambda: NOW)
+
+    locked = load_federated_journal(state, clock=lambda: NOW, allow_pruned_window=True)
+    assert locked.pruned_window is True
+    for hub in locked.hubs:
+        assert hub.pruned_through_seq == pruned_by_peer[hub.hub_id]
+        assert hub.first_seq == hub.pruned_through_seq + 1
+        assert hub.last_seq == hub.cursor == hub.pruned_through_seq + 1
+        assert hub.event_count == 1
+
+    with journal.writer_lock("live-daemon"):
+        live = load_federated_journal(
+            state,
+            clock=lambda: NOW,
+            allow_live_reader=True,
+            allow_pruned_window=True,
+        )
+    assert live == locked
+
+    # Also check suffix start mismatch check in _build_hub_snapshot fail-closed path
+    from synapse_fleet.otel_journal import _build_hub_snapshot
+
+    with pytest.raises(JournalIntegrityError, match="pruned horizon"):
+        _build_hub_snapshot(
+            peer_id=HUB_A,
+            events=(stored(10, NOW - 2, EventKind.CLAIM, task_id="gap"),),
+            journal_cursor=10,
+            pruned_through=4,
+            peer_status={
+                "peer_id": HUB_A,
+                "cursor": 10,
+                "consecutive_failures": 0,
+                "caught_up": True,
+                "clock_skew_seconds": 0.0,
+                "last_success_at": NOW - 2,
+            },
+            written_at=NOW - 1,
+            captured_at=NOW,
+            age_limit=300.0,
+            skew_limit=5.0,
+        )

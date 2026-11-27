@@ -255,6 +255,26 @@ The envelope contains `version: 1`, `source_id`, `exported_at`,
 Export time and snapshot generation time do not refresh peer observation times.
 This is a same-host file bridge, not a remote service or an authority receipt.
 
+### Optional live metrics and health HTTP endpoint
+
+`synapse-fleet sync run --metrics-bind HOST:PORT` (and `SyncDaemon.run(...,
+metrics_bind="127.0.0.1:9108")`) starts an optional, read-only HTTP listener
+implemented in `synapse_fleet.metrics_http.MetricsHttpServer`. Disabled by
+default; invalid bind strings fail before acquiring the writer lock.
+
+- `GET` / `HEAD /metrics`: Prometheus 0.0.4 text exposition (`synapse_fleet_up`,
+  uptime, status age, configured/healthy peer counts, and per-peer cursor,
+  consecutive/earlier failures, caught-up flag, last cycle events/pages, and
+  measured clock skew).
+- `GET` / `HEAD /health`: JSON readiness probe (`200 OK` when all configured
+  peers have zero consecutive failures and a recorded success; `503 Service
+  Unavailable` when degraded).
+- `GET` / `HEAD /healthz`: JSON liveness probe (`200 OK` while the daemon loop
+  is serving, reporting `ready: true|false` without failing liveness during
+  upstream peer outages).
+
+No peer URIs, tokens, certificates, or coordination payload text are exposed.
+
 Peer summaries retain `status_written_at` from the daemon snapshot as UNIX
 seconds. It is null when the mirrored peer has no status row, even when another
 peer has a status snapshot. Neither rendering nor checkpoint replay refreshes

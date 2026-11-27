@@ -66,6 +66,7 @@ async def run_daemon(
     once: bool,
     export_file: str | None = None,
     source_id: str | None = None,
+    metrics_bind: str | None = None,
 ) -> None:
     """Drive the real daemon to its drain boundary and release its writer normally.
 
@@ -79,6 +80,9 @@ async def run_daemon(
         Stop after a single replay and cycle.
     export_file, source_id : str or None
         Optional paired observed-state export destination and stable label.
+    metrics_bind : str or None, optional
+        Optional ``HOST:PORT`` bind address for read-only ``/metrics`` and
+        ``/health`` HTTP endpoints.
     """
     stopping = {"flag": once}
     requested = asyncio.Event()
@@ -104,4 +108,5 @@ async def run_daemon(
             sleeper=sleep_until_stop,
             observed_export_file=export_file,
             observed_source_id=source_id,
+            metrics_bind=metrics_bind,
         )

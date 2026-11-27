@@ -336,3 +336,94 @@ def test_offline_verify_json_and_zero_link_refusal(
     )
     assert run_otel_command(required) == 1
     assert "no cross-hub" in capsys.readouterr().err
+
+
+def test_otel_cli_live_and_allow_pruned_end_to_end(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exercise otel export --live and --allow-pruned beside a held writer lock, then verify."""
+    from synapse_fleet.journal_policy import JournalPolicy
+    from synapse_fleet.journal_retention import prune_before_checkpoint
+
+    state = tmp_path / "state"
+    journal = write_federated_state(
+        state,
+        policy=JournalPolicy(segment_max_events=1, segment_max_bytes=1_000_000),
+    )
+
+    def push(projection: OtelProjection, endpoint: str, *, timeout: float) -> int:
+        assert endpoint.endswith("/v1/traces") and timeout > 0
+        return len(projection.spans)
+
+    # 1. --live exports while writer_lock is actively held by a running daemon
+    live_receipt = tmp_path / "live-receipt.json"
+    with journal.writer_lock("live-daemon"):
+        assert (
+            run_otel_command(_export_args(state, live_receipt), clock=lambda: NOW, pusher=push) == 1
+        )
+        capsys.readouterr()
+        assert (
+            run_otel_command(
+                _export_args(state, live_receipt, "--live"),
+                clock=lambda: NOW,
+                pusher=push,
+            )
+            == 0
+        )
+    capsys.readouterr()
+    assert read_export_receipt(live_receipt).span_count == 9
+
+    # 2. Prune history, append post-prune events, and export with --live --allow-pruned
+    with journal.writer_lock("prune-window"):
+        journal.create_checkpoint(clock=lambda: NOW - 5)
+        reports = prune_before_checkpoint(journal)
+        pruned_by_peer = {report.peer_id: report.base_last_seq for report in reports}
+        journal.append_events(
+            HUB_A,
+            [stored(pruned_by_peer[HUB_A] + 1, NOW - 3, EventKind.CLAIM, task_id="post-a")],
+        )
+        journal.append_events(
+            HUB_B,
+            [stored(pruned_by_peer[HUB_B] + 1, NOW - 2, EventKind.CLAIM, task_id="post-b")],
+        )
+    status_path = state / "status.json"
+    status_doc = json.loads(status_path.read_text(encoding="utf-8"))
+    for peer_row in status_doc["peers"]:
+        peer_row["cursor"] = pruned_by_peer[peer_row["peer_id"]] + 1
+    status_path.write_text(json.dumps(status_doc), encoding="utf-8")
+
+    pruned_receipt = tmp_path / "pruned-receipt.json"
+    pruned_args = build_parser().parse_args(
+        [
+            "otel",
+            "export",
+            "--state-dir",
+            str(state),
+            "--endpoint",
+            "http://collector.test:4318",
+            "--receipt",
+            str(pruned_receipt),
+            "--live",
+            "--allow-pruned",
+        ]
+    )
+    with journal.writer_lock("live-daemon"):
+        assert run_otel_command(pruned_args, clock=lambda: NOW, pusher=push) == 0
+    capsys.readouterr()
+    loaded = read_export_receipt(pruned_receipt)
+    assert all(hub.pruned_through_seq == pruned_by_peer[hub.hub_id] for hub in loaded.hubs)
+
+    verify_args = build_parser().parse_args(
+        [
+            "otel",
+            "verify",
+            "--receipt",
+            str(pruned_receipt),
+            "--expect-hub",
+            HUB_A,
+            "--expect-hub",
+            HUB_B,
+        ]
+    )
+    assert run_otel_command(verify_args) == 0
+    assert "verified federated OTel receipt" in capsys.readouterr().out

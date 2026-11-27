@@ -98,5 +98,29 @@ async def test_run_daemon_forwards_the_studio_export_pair(
 
     assert daemon.observed_export_file == str(export_file)
     assert daemon.observed_source_id == "lab"
+    assert daemon.metrics_bind is None
     assert daemon.stop is not None
     assert daemon.stop() is True
+
+
+async def test_run_daemon_forwards_metrics_bind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Forward optional --metrics-bind address through daemon_lifecycle to SyncDaemon.run."""
+
+    class FakeLoop:
+        """Expose the signal registration contract required by the wiring scenario."""
+
+        def add_signal_handler(self, signum: int, handler: Callable[[], None]) -> None:
+            """Capture or reject event-loop callback registration for this test."""
+            raise NotImplementedError
+
+    monkeypatch.setattr(asyncio, "get_running_loop", FakeLoop)
+    daemon = _CapturingDaemon()
+    await daemon_lifecycle.run_daemon(
+        daemon,
+        str(tmp_path),
+        once=True,
+        metrics_bind="127.0.0.1:9108",
+    )
+    assert daemon.metrics_bind == "127.0.0.1:9108"
