@@ -892,6 +892,212 @@ def test_prune_batches_a_large_checkpoint_prefix(tmp_path: Path, leased: bool) -
     assert [event.seq for event in restarted.read_events("hub-b")] == [count + 1]
 
 
+@pytest.mark.parametrize(
+    ("leased", "crash_point"),
+    [
+        (False, "between-batches"),
+        (True, "after-batch1-manifest"),
+        (True, "during-batch2-quarantine"),
+    ],
+)
+def test_sigkill_during_multibatch_prune_recovers_and_resumes(
+    tmp_path: Path, leased: bool, crash_point: str
+) -> None:
+    """Real SIGKILL after batch 1 commits must never brick verify, replay, or resumed prune."""
+    from argparse import Namespace
+
+    from synapse_fleet.journal_cli import run_journal_command
+
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    peer_segments = segment_dir(state)
+    peer_segments.mkdir(parents=True, mode=0o700)
+    peer_segments.parent.chmod(0o700)
+    records: list[SegmentRecord] = []
+    previous: str | None = None
+    count = MAX_PRUNE_PLAN_FILENAMES + 2
+    for seq in range(1, count + 1):
+        data, _last = encode_event_batch("hub-b", [_event(seq)], after_seq=seq - 1)
+        record = SegmentRecord.create(
+            ordinal=seq,
+            first_seq=seq,
+            last_seq=seq,
+            event_count=1,
+            data=data,
+            previous_chain_sha256=previous,
+        )
+        destination = peer_segments / record.filename
+        destination.write_bytes(data)
+        destination.chmod(0o400)
+        records.append(record)
+        previous = record.chain_sha256
+    write_manifest(
+        peer_segments,
+        SegmentManifest(peer_id="hub-b", next_ordinal=count + 1, segments=tuple(records)),
+    )
+    replace_cursor(state / "cursor" / "hub-b.cursor", "hub-b", count)
+    checkpoint = journal.create_checkpoint(clock=lambda: 10000.0)
+    # Retain one post-checkpoint sealed segment that must survive all prune batches.
+    journal.append_events("hub-b", [_event(count + 1)])
+    assert len(segment_paths(state)) == count + 1
+
+    child = """
+import os
+import signal
+import sys
+from synapse_fleet import journal_retention
+from synapse_fleet.peer_journal import PeerJournal
+
+mode = sys.argv[2]
+crash_point = sys.argv[3]
+
+if crash_point == "between-batches":
+    orig_plan = journal_retention.write_prune_plan
+    orig_plan_at = journal_retention.write_prune_plan_at
+    calls = 0
+
+    def kill_on_batch2(*args, **kwargs):
+        global calls
+        calls += 1
+        if calls == 2:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return orig_plan(*args, **kwargs)
+
+    def kill_on_batch2_at(*args, **kwargs):
+        global calls
+        calls += 1
+        if calls == 2:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return orig_plan_at(*args, **kwargs)
+
+    journal_retention.write_prune_plan = kill_on_batch2
+    journal_retention.write_prune_plan_at = kill_on_batch2_at
+elif crash_point == "after-batch1-manifest":
+    orig_replace = journal_retention.atomic_replace_bytes_at
+
+    def kill_after_manifest(*args, **kwargs):
+        result = orig_replace(*args, **kwargs)
+        os.kill(os.getpid(), signal.SIGKILL)
+        return result
+
+    journal_retention.atomic_replace_bytes_at = kill_after_manifest
+else:
+    orig_rename_at = journal_retention.durable_rename_at
+    renames = 0
+
+    def kill_in_batch2_quarantine(*args, **kwargs):
+        global renames
+        result = orig_rename_at(*args, **kwargs)
+        renames += 1
+        if renames == journal_retention.MAX_PRUNE_PLAN_FILENAMES + 1:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return result
+
+    journal_retention.durable_rename_at = kill_in_batch2_quarantine
+
+journal = PeerJournal(sys.argv[1])
+if mode == "leased":
+    with journal.writer_lock("crashing-multibatch-prune"):
+        journal_retention.prune_before_checkpoint(journal)
+else:
+    journal_retention.prune_before_checkpoint(journal)
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", child, str(state), "leased" if leased else "unleased", crash_point],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), proc.stderr
+    if crash_point in {"after-batch1-manifest", "during-batch2-quarantine"}:
+        assert prune_plan_path(peer_segments).is_file()
+        assert prune_quarantine_path(peer_segments).is_dir()
+
+    restarted = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    if leased:
+        with restarted.writer_lock("recovery-and-resume"):
+            assert restarted.verified_checkpoint() == checkpoint
+            mid_state = restarted.segment_state("hub-b")
+            assert mid_state.manifest.base_last_seq == MAX_PRUNE_PLAN_FILENAMES
+            assert len(mid_state.manifest.segments) == 3
+            plan = restarted.replay_plan()
+            assert plan.checkpoint == checkpoint
+            assert [event.seq for event in plan.suffixes["hub-b"]] == [count + 1]
+    else:
+        assert restarted.verified_checkpoint() == checkpoint
+        mid_state = restarted.segment_state("hub-b")
+        assert mid_state.manifest.base_last_seq == MAX_PRUNE_PLAN_FILENAMES
+        assert len(mid_state.manifest.segments) == 3
+        plan = restarted.replay_plan()
+        assert plan.checkpoint == checkpoint
+        assert [event.seq for event in plan.suffixes["hub-b"]] == [count + 1]
+
+    # CLI verify succeeds in the intermediate state and reports the 2 remaining prunable segments.
+    verify_rc = run_journal_command(
+        Namespace(journal_action="verify", state_dir=str(state), peer=None, json=True)
+    )
+    assert verify_rc == 0
+
+    # Resuming prune removes only the remaining 2 checkpoint-covered segments, keeping count + 1.
+    if leased:
+        with restarted.writer_lock("resume-prune"):
+            resumed = prune_before_checkpoint(restarted)[0]
+    else:
+        resumed = prune_before_checkpoint(restarted)[0]
+    assert resumed.segments_removed == 2
+    assert resumed.base_last_seq == count
+    assert resumed.remaining_segments == 1
+    assert restarted.verified_checkpoint() == checkpoint
+    assert [event.seq for event in restarted.read_events("hub-b")] == [count + 1]
+
+    # Creating a fresh checkpoint from an intermediate mid-prune state also succeeds cleanly.
+    if crash_point == "between-batches":
+        fresh = restarted.create_checkpoint(clock=lambda: 20000.0)
+        assert fresh.peers["hub-b"].base_last_seq == count
+        assert fresh.peers["hub-b"].event_count == count + 1
+        assert restarted.verified_checkpoint() == fresh
+
+
+def test_checkpoint_creation_succeeds_from_intermediate_multibatch_base(tmp_path: Path) -> None:
+    """Creating a new checkpoint while a peer sits at an intermediate batch base succeeds."""
+    state = tmp_path / "state"
+    journal = PeerJournal(
+        state,
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    for seq in range(1, 5):
+        journal.append_events("hub-b", [_event(seq)])
+    first = journal.create_checkpoint(clock=lambda: 2000.0)
+    journal.append_events("hub-b", [_event(5)])
+
+    # Simulate completed batch 1 removing segments 1..2 while 3..4 remain covered by `first`.
+    peer_segments = segment_dir(state)
+    current = journal.segment_state("hub-b").manifest
+    intermediate, removed = current.prune_through(current.segments[1].chain_sha256)
+    for record in removed:
+        (peer_segments / record.filename).unlink()
+    write_manifest(peer_segments, intermediate)
+
+    assert journal.verified_checkpoint() == first
+    second = journal.create_checkpoint(clock=lambda: 3000.0)
+    assert second.peers["hub-b"].base_last_seq == 2
+    assert second.peers["hub-b"].base_chain_sha256 == intermediate.base_chain_sha256
+    assert second.peers["hub-b"].sealed_last_seq == 5
+    assert second.peers["hub-b"].event_count == 5
+    assert journal.verified_checkpoint() == second
+    report = prune_before_checkpoint(journal)[0]
+    assert report.segments_removed == 3
+    assert report.base_last_seq == 5
+    assert journal.verified_checkpoint() == second
+
+
 def test_prune_preserves_forward_compatible_events_in_the_checkpoint(tmp_path: Path) -> None:
     """Retain opaque future event payloads in the checkpoint after segment deletion."""
     state = tmp_path / "state"

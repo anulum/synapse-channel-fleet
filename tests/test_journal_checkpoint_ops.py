@@ -145,6 +145,155 @@ def test_checkpoint_proof_rejects_every_invalid_ancestry_relation(tmp_path):
         verify_checkpoint_proof("hub-a", state, 1, absent_head)
 
 
+def test_checkpoint_proof_accepts_intermediate_batch_base_and_refuses_forgeries(tmp_path):
+    """Intermediate multi-batch bases verify along the hash chain; forged bases fail closed."""
+    from synapse_fleet.journal_codec import encode_event_batch
+    from synapse_fleet.journal_manifest import SegmentRecord
+
+    journal = PeerJournal(
+        tmp_path / "state",
+        policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
+    )
+    for seq in range(1, 5):
+        journal.append_events(
+            "hub-a",
+            [StoredEvent(seq, 10.0 * seq, EventKind.LEDGER_TASK, {"task_id": f"t{seq}"})],
+        )
+    checkpoint = persist_checkpoint(journal, clock=lambda: 100.0)
+    proof = checkpoint.peers["hub-a"]
+    journal.append_events(
+        "hub-a",
+        [StoredEvent(5, 50.0, EventKind.LEDGER_TASK, {"task_id": "t5"})],
+    )
+    full_state = journal.segment_state("hub-a")
+    records = full_state.manifest.segments
+    assert len(records) == 5
+
+    # Honest intermediate batch bases (both before and with post-checkpoint segment S5)
+    after_batch1, _removed1 = full_state.manifest.prune_through(records[0].chain_sha256)
+    verify_checkpoint_proof("hub-a", replace(full_state, manifest=after_batch1), 5, proof)
+    after_batch2, _removed2 = full_state.manifest.prune_through(records[1].chain_sha256)
+    verify_checkpoint_proof("hub-a", replace(full_state, manifest=after_batch2), 5, proof)
+
+    # Non-zero prior base -> intermediate base -> sealed head
+    nonzero_proof = replace(
+        proof,
+        base_last_seq=records[0].last_seq,
+        base_chain_sha256=records[0].chain_sha256,
+    )
+    verify_checkpoint_proof("hub-a", replace(full_state, manifest=after_batch2), 5, nonzero_proof)
+
+    # Refusal 1: rollback below proof.base_last_seq even though sealed head is retained
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", full_state, 5, nonzero_proof)
+
+    # Refusal 1b: equal base_last_seq with disagreeing prior base_chain_sha256
+    wrong_prior_digest = replace(nonzero_proof, base_chain_sha256="f" * 64)
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof(
+            "hub-a",
+            replace(full_state, manifest=after_batch1),
+            5,
+            wrong_prior_digest,
+        )
+
+    # Refusal 2: pruning past proof.sealed_last_seq (to post-checkpoint S5)
+    past_checkpoint, _ = full_state.manifest.prune_through(records[4].chain_sha256)
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", replace(full_state, manifest=past_checkpoint), 5, proof)
+
+    # Refusal 3: intermediate sequence with empty retained segments (missing sealed head)
+    empty_intermediate = SegmentManifest(
+        peer_id="hub-a",
+        base_last_seq=records[1].last_seq,
+        base_chain_sha256=records[1].chain_sha256,
+        next_ordinal=full_state.manifest.next_ordinal,
+        segments=(),
+    )
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", replace(full_state, manifest=empty_intermediate), 5, proof)
+
+    # Refusal 4: forged intermediate base whose chain does not reach proof.sealed_chain_sha256
+    forged_base = "e" * 64
+    forged_records: list[SegmentRecord] = []
+    prev = forged_base
+    for seq in (3, 4):
+        raw, _ = encode_event_batch(
+            "hub-a",
+            [StoredEvent(seq, 10.0 * seq, EventKind.LEDGER_TASK, {"task_id": f"t{seq}"})],
+            after_seq=seq - 1,
+        )
+        rec = SegmentRecord.create(
+            ordinal=seq,
+            first_seq=seq,
+            last_seq=seq,
+            event_count=1,
+            data=raw,
+            previous_chain_sha256=prev,
+        )
+        forged_records.append(rec)
+        prev = rec.chain_sha256
+    forged_manifest = SegmentManifest(
+        peer_id="hub-a",
+        base_last_seq=2,
+        base_chain_sha256=forged_base,
+        next_ordinal=5,
+        segments=tuple(forged_records),
+    )
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", replace(full_state, manifest=forged_manifest), 5, proof)
+
+    # Refusal 5: tampered base_last_seq reusing proof.base_chain_sha256 across a sequence gap
+    gap_raw, _ = encode_event_batch(
+        "hub-a",
+        [StoredEvent(10, 100.0, EventKind.LEDGER_TASK, {"task_id": "t10"})],
+        after_seq=9,
+    )
+    gap_record = SegmentRecord.create(
+        ordinal=2,
+        first_seq=10,
+        last_seq=10,
+        event_count=1,
+        data=gap_raw,
+        previous_chain_sha256=records[0].chain_sha256,
+    )
+    gap_proof = replace(
+        proof,
+        cursor=10,
+        base_last_seq=1,
+        base_chain_sha256=records[0].chain_sha256,
+        sealed_last_seq=10,
+        sealed_chain_sha256=gap_record.chain_sha256,
+    )
+    inflated_base = SegmentManifest(
+        peer_id="hub-a",
+        base_last_seq=5,
+        base_chain_sha256=records[0].chain_sha256,
+        next_ordinal=3,
+        segments=(gap_record,),
+    )
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", replace(full_state, manifest=inflated_base), 10, gap_proof)
+
+    # Refusal 6: sealed_last_seq disagrees with the segment carrying sealed_chain_sha256
+    wrong_sealed_seq = replace(proof, sealed_last_seq=3)
+    with pytest.raises(JournalIntegrityError, match="absent from the manifest"):
+        verify_checkpoint_proof("hub-a", full_state, 5, wrong_sealed_seq)
+
+    # Empty checkpoint (0, None) accepts unpruned state with new segments and rejects pruned base
+    empty_proof = replace(
+        proof,
+        cursor=0,
+        base_last_seq=0,
+        base_chain_sha256=None,
+        sealed_last_seq=0,
+        sealed_chain_sha256=None,
+    )
+    verify_checkpoint_proof("hub-a", full_state, 5, empty_proof)
+    with pytest.raises(JournalIntegrityError, match="not proven"):
+        verify_checkpoint_proof("hub-a", replace(full_state, manifest=after_batch1), 5, empty_proof)
+
+
 def test_verification_rejects_cursor_mismatch(tmp_path):
     state = tmp_path / "state"
     journal = PeerJournal(state)

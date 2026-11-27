@@ -163,7 +163,14 @@ Native Windows and Linux regression cases exercise actual stored corruption,
 registered CLI refusal, and recovery after restoring the original plan bytes.
 When a checkpoint covers a larger prefix, Fleet completes multiple ordered
 transactions and returns their aggregate removal count. This preserves bounded
-recovery metadata without imposing an operator-visible history ceiling.
+recovery metadata without imposing an operator-visible history ceiling. If a
+process stops between batches—or crashes after an earlier batch commits its
+compact manifest—checkpoint verification still proves the intermediate base
+along the manifest's unbroken SHA-256 chain up to the checkpoint's retained
+sealed head (`(sealed_last_seq, sealed_chain_sha256)`). Restart, `journal
+verify`, checkpoint creation, and re-running `journal prune --before-checkpoint`
+all succeed and resume from the remaining covered segments, while rollbacks,
+pruning past the checkpoint, and forged chain bases remain refused fail-closed.
 
 Every normal journal read checks for an interrupted plan first. If the source
 manifest is still current, Fleet restores every quarantined segment. If the

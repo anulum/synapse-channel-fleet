@@ -36,6 +36,18 @@ SYNAPSE Fleet — change history
   `invalidate_for_events`) on remote `release`, `handoff`, and superseding or
   lease-shortening `claim`/`task_update` events.
 
+- Checkpoint proof verification (`verify_checkpoint_proof`) now accepts an
+  intermediate compacted manifest base left by an interrupted multi-batch prune
+  (> 4,096 segments) whenever `manifest.base_last_seq` advances strictly past
+  the checkpoint's prior base, `manifest.base_chain_sha256` differs from the
+  prior base digest, and the checkpoint's exact
+  `(sealed_last_seq, sealed_chain_sha256)` pair remains retained in
+  `manifest.segments` (which also enforces `base_last_seq < sealed_last_seq`
+  and proves the unbroken SHA-256 hash chain). Previously, a crash after batch
+  1 committed `manifest.json` left the peer mirror permanently unable to verify,
+  replay, checkpoint, or resume pruning. Verification also now checks the full
+  `(sealed_last_seq, sealed_chain_sha256)` pair against the manifest chain.
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

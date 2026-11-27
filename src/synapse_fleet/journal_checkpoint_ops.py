@@ -23,6 +23,7 @@ from synapse_fleet.journal_checkpoint import (
     write_checkpoint_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_manifest import SegmentManifest
 from synapse_fleet.journal_replay import JournalReplayPlan
 from synapse_fleet.journal_segments import SegmentState
 
@@ -54,6 +55,30 @@ class CheckpointJournal(ReplayJournal, Protocol):
         force: bool = False,
     ) -> SegmentState:
         """Seal one peer beneath the held root."""
+
+
+def _is_proven_intermediate_base(
+    manifest: SegmentManifest,
+    proof: CheckpointPeer,
+    retained_segments: set[tuple[int, str | None]],
+) -> bool:
+    """Return whether a compacted base lies strictly on the checkpointed chain.
+
+    Multi-batch pruning removes at most ``MAX_PRUNE_PLAN_FILENAMES`` segments
+    per durable transaction. If pruning stops after an earlier batch commits
+    its manifest, the manifest base advances to that batch's last segment while
+    remaining covered segments up to ``proof.sealed_chain_sha256`` remain
+    retained. Because :class:`SegmentManifest` verifies the unbroken SHA-256
+    hash chain from ``manifest.base_chain_sha256`` through every retained
+    segment, finding ``(proof.sealed_last_seq, proof.sealed_chain_sha256)`` in
+    ``retained_segments`` proves that ``manifest.base_chain_sha256`` is an
+    exact intermediate link on the checkpointed chain.
+    """
+    return (
+        manifest.base_last_seq > proof.base_last_seq
+        and manifest.base_chain_sha256 != proof.base_chain_sha256
+        and (proof.sealed_last_seq, proof.sealed_chain_sha256) in retained_segments
+    )
 
 
 def verify_checkpoint_proof(
@@ -92,20 +117,23 @@ def verify_checkpoint_proof(
         raise JournalIntegrityError(
             f"checkpoint cursor {proof.cursor} for {peer_id!r} exceeds durable cursor {cursor}"
         )
+    sealed_anchor = (proof.sealed_last_seq, proof.sealed_chain_sha256)
     accepted_bases = {
         (proof.base_last_seq, proof.base_chain_sha256),
-        (proof.sealed_last_seq, proof.sealed_chain_sha256),
+        sealed_anchor,
     }
     current_base = (manifest.base_last_seq, manifest.base_chain_sha256)
-    if current_base not in accepted_bases:
+    retained_segments: set[tuple[int, str | None]] = {
+        (record.last_seq, record.chain_sha256) for record in manifest.segments
+    }
+    if current_base not in accepted_bases and not _is_proven_intermediate_base(
+        manifest, proof, retained_segments
+    ):
         raise JournalIntegrityError(
             f"segment base for {peer_id!r} is not proven by the current checkpoint"
         )
-    retained_chains = {
-        manifest.base_chain_sha256,
-        *(record.chain_sha256 for record in manifest.segments),
-    }
-    if proof.sealed_chain_sha256 not in retained_chains:
+    retained_anchors = {current_base, *retained_segments}
+    if sealed_anchor not in retained_anchors:
         raise JournalIntegrityError(
             f"checkpoint segment head for {peer_id!r} is absent from the manifest chain"
         )
