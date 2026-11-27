@@ -36,6 +36,13 @@ SYNAPSE Fleet — change history
   `synapse-fleet journal verify-export EXPORT_JSON --verification-key KEY.pub`
   verifies both signatures offline and fails closed on any tampering.
 
+- `tools/build_provenance_input.py` now supports offline DSSE v1
+  (`application/vnd.in-toto+json`) Ed25519 signing (`--signing-key FILE
+  --dsse-output FILE`) and offline verification (`--verify-dsse FILE
+  --verification-key KEY.pub`) for SLSA v1 provenance statements while keeping
+  GitHub Actions workflows free of `id-token: write` and public transparency
+  log uploads.
+
 ### Changed
 
 - `SyncDaemon.run()` validates optional advisory observed-export targets before

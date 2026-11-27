@@ -23,7 +23,7 @@ access it needs.
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.64 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
-| `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and unsigned provenance input. |
+| `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
 
 ## Self-hosted runner for scheduled CodeQL
@@ -243,6 +243,17 @@ and not release provenance. A later authorized private-delivery ceremony must
 sign or attest the exact candidate and bind the delivery channel. CI has no
 `id-token: write`, package-write, release, Twine, or PyPI publication
 permission.
+
+For that offline private-delivery ceremony, `tools/build_provenance_input.py`
+accepts paired `--signing-key FILE` (owner-only PKCS#8 Ed25519 PEM, mode
+`0600`) and `--dsse-output FILE` flags to emit an owner-only DSSE v1
+(`application/vnd.in-toto+json`) Ed25519 envelope alongside the statement
+without enabling hosted OIDC or public transparency log uploads. Recipients
+verify the envelope offline with `--verify-dsse FILE --verification-key
+KEY.pub`; verification fails closed on symlinked or oversized files, duplicate
+JSON keys, non-finite JSON constants, algorithm or `key_id` mismatches,
+duplicate signature `keyid` entries, invalid Ed25519 signatures, and non-SLSA
+v1 payloads.
 
 ## Focused maintenance checks
 
