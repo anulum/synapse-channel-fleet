@@ -21,11 +21,17 @@ from synapse_channel.fleet_mirror_contract import parse_mirror
 from synapse_fleet import observed_export as observed_export_module
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import StateRootDetached
-from synapse_fleet.observed_export import export_observed
+from synapse_fleet.observed_export import (
+    MAX_EXPORT_BYTES,
+    MAX_EXPORT_PEERS,
+    MAX_EXPORT_TASKS,
+    export_observed,
+    validate_observed_export_target,
+)
 from synapse_fleet.peer_drain import DrainBudget
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
-from synapse_fleet.sync_status import SyncStatus, write_status_at
+from synapse_fleet.sync_status import SyncStatus, read_status, write_status_at
 
 
 async def test_daemon_export_and_cli_preserve_partial_checkpoint(tmp_path: Path) -> None:
@@ -295,3 +301,286 @@ async def test_daemon_export_with_writer_generation_parses_through_core_mirror_c
     assert "writer_generation" not in expected_cli
     assert "writer_generation" not in expected_cli["snapshot"]
     assert parse_mirror(raw_cli) == expected_cli
+
+
+@pytest.mark.parametrize(
+    ("source_id", "inside_state", "match"),
+    [
+        ("../escape", False, "source"),
+        ("lab", True, "outside"),
+    ],
+)
+async def test_daemon_rejects_invalid_export_target_before_state_write(
+    tmp_path: Path, source_id: str, inside_state: bool, match: str
+) -> None:
+    """Startup export misconfiguration still fails fast before touching state."""
+    state = tmp_path / "state"
+    export_path = state / "mirror.json" if inside_state else tmp_path / "export" / "mirror.json"
+    store = EventStore(tmp_path / "peer.db")
+    try:
+        daemon = SyncDaemon(
+            local_id="lab",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused")],
+            journal=PeerJournal(state),
+            fetcher_factory=lambda _: store_fetcher(store),
+        )
+        with pytest.raises(ValueError, match=match):
+            await daemon.run(
+                state_dir=str(state),
+                stop=lambda: True,
+                sleeper=asyncio.sleep,
+                observed_export_file=str(export_path),
+                observed_source_id=source_id,
+            )
+    finally:
+        store.close()
+    assert not (state / "status.json").exists()
+    assert not export_path.exists()
+
+
+async def test_daemon_survives_advisory_export_limit_keeps_syncing_and_recovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advisory export cap failure does not kill SyncDaemon and clears on recovery."""
+    state = tmp_path / "state"
+    output = tmp_path / "export" / "mirror.json"
+    journal = PeerJournal(state)
+    store = EventStore(tmp_path / "peer.db")
+    real_export = observed_export_module.export_observed
+    cycles = 0
+    export_calls = 0
+    elapsed = [100.0]
+    snapshots: list[tuple[int, dict[str, object] | None, str | None, bytes]] = []
+
+    async def controlled_export(
+        state_dir: str | Path,
+        dest: str | Path,
+        source_id: str,
+        *,
+        journal: PeerJournal | None = None,
+    ) -> None:
+        nonlocal export_calls
+        export_calls += 1
+        if export_calls == 2:
+            await real_export(
+                state_dir,
+                dest,
+                source_id,
+                journal=journal,
+                max_export_bytes=16,
+            )
+            return
+        await real_export(state_dir, dest, source_id, journal=journal)
+
+    monkeypatch.setattr(observed_export_module, "export_observed", controlled_export)
+
+    try:
+        store.append("ledger_task", {"task_id": "t-1", "status": "open"})
+        daemon = SyncDaemon(
+            local_id="fleet-resilient",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused", poll_interval=1.0)],
+            journal=journal,
+            fetcher_factory=lambda _: store_fetcher(store),
+            elapsed_clock=lambda: elapsed[0],
+        )
+
+        def should_stop() -> bool:
+            nonlocal cycles
+            cycles += 1
+            snapshots.append(
+                (
+                    journal.cursor("hub-b"),
+                    read_status(state),
+                    daemon.last_export_error,
+                    output.read_bytes(),
+                )
+            )
+            if cycles == 1:
+                store.append("ledger_task", {"task_id": "t-2", "status": "open"})
+                return False
+            if cycles == 2:
+                store.append("ledger_task", {"task_id": "t-3", "status": "done"})
+                return False
+            return True
+
+        async def fast_sleep(_delay: float) -> None:
+            elapsed[0] += 10.0
+
+        await daemon.run(
+            state_dir=str(state),
+            stop=should_stop,
+            sleeper=fast_sleep,
+            observed_export_file=str(output),
+            observed_source_id="lab",
+        )
+    finally:
+        store.close()
+
+    assert len(snapshots) == 3
+    c1_cursor, c1_status, c1_err, c1_bytes = snapshots[0]
+    c2_cursor, c2_status, c2_err, c2_bytes = snapshots[1]
+    c3_cursor, c3_status, c3_err, c3_bytes = snapshots[2]
+
+    assert c1_cursor == 1
+    assert c1_err is None
+    assert c1_status is not None and "export_error" not in c1_status
+
+    assert c2_cursor == 2
+    assert c2_bytes == c1_bytes
+    assert c2_err is not None and "byte limit" in c2_err
+    assert c2_status is not None and c2_status["export_error"] == c2_err
+
+    assert c3_cursor == 3
+    assert c3_bytes != c1_bytes
+    assert c3_err is None
+    assert c3_status is not None and "export_error" not in c3_status
+    exported_tasks = {row["task_id"] for row in json.loads(c3_bytes)["snapshot"]["tasks"]}
+    assert {"t-1", "t-2", "t-3"} <= exported_tasks
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (OSError(), "OSError"),
+        (OSError("e" * 300), "e" * 200),
+    ],
+)
+async def test_daemon_survives_export_oserror_and_records_bounded_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: OSError,
+    expected: str,
+) -> None:
+    """Destination I/O failures record a bounded non-empty export_error without crashing."""
+    state = tmp_path / "state"
+    output = tmp_path / "export" / "mirror.json"
+    journal = PeerJournal(state)
+    store = EventStore(tmp_path / "peer.db")
+
+    async def failing_export(*_args: object, **_kwargs: object) -> None:
+        raise exc
+
+    monkeypatch.setattr(observed_export_module, "export_observed", failing_export)
+
+    try:
+        store.append("ledger_task", {"task_id": "t-io", "status": "open"})
+        daemon = SyncDaemon(
+            local_id="fleet-io",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused", poll_interval=1.0)],
+            journal=journal,
+            fetcher_factory=lambda _: store_fetcher(store),
+        )
+        await daemon.run(
+            state_dir=str(state),
+            stop=lambda: True,
+            sleeper=asyncio.sleep,
+            observed_export_file=str(output),
+            observed_source_id="lab",
+        )
+    finally:
+        store.close()
+
+    assert journal.cursor("hub-b") == 1
+    assert daemon.last_export_error == expected
+    status = read_status(state)
+    assert status is not None and status["export_error"] == expected
+
+
+async def test_daemon_still_propagates_integrity_and_root_detachment_on_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Journal integrity and detached-root errors still stop SyncDaemon fail-closed."""
+    state = tmp_path / "state"
+    output = tmp_path / "export" / "mirror.json"
+    journal = PeerJournal(state)
+    store = EventStore(tmp_path / "peer.db")
+
+    async def integrity_error(*_args: object, **_kwargs: object) -> None:
+        raise JournalIntegrityError("corrupt journal during export")
+
+    monkeypatch.setattr(observed_export_module, "export_observed", integrity_error)
+
+    try:
+        daemon = SyncDaemon(
+            local_id="fleet-strict",
+            links=[PeerLink(peer_id="hub-b", uri="ws://unused")],
+            journal=journal,
+            fetcher_factory=lambda _: store_fetcher(store),
+        )
+        with pytest.raises(JournalIntegrityError, match="corrupt journal during export"):
+            await daemon.run(
+                state_dir=str(state),
+                stop=lambda: True,
+                sleeper=asyncio.sleep,
+                observed_export_file=str(output),
+                observed_source_id="lab",
+            )
+
+        replacement = tmp_path / "replacement"
+        PeerJournal(replacement)
+
+        async def swap_root_then_oserror(*_args: object, **_kwargs: object) -> None:
+            state.rename(tmp_path / "retired")
+            replacement.rename(state)
+            raise OSError("transient destination error after root swap")
+
+        monkeypatch.setattr(observed_export_module, "export_observed", swap_root_then_oserror)
+        with pytest.raises(StateRootDetached, match="detached"):
+            await daemon.run(
+                state_dir=str(state),
+                stop=lambda: True,
+                sleeper=asyncio.sleep,
+                observed_export_file=str(output),
+                observed_source_id="lab",
+            )
+    finally:
+        store.close()
+
+
+async def test_configurable_export_bounds_and_validation(tmp_path: Path) -> None:
+    """export_observed respects positive custom bounds and refuses invalid bounds."""
+    assert MAX_EXPORT_BYTES == 4 * 1024 * 1024
+    assert MAX_EXPORT_PEERS == 4096
+    assert MAX_EXPORT_TASKS == 10000
+
+    state = tmp_path / "state"
+    output = tmp_path / "export" / "mirror.json"
+    assert validate_observed_export_target(state, output, "lab") == output.absolute()
+
+    journal = PeerJournal(state)
+    journal.append_events(
+        "hub-a",
+        [
+            StoredEvent(seq=1, ts=1.0, kind="ledger_task", payload={"task_id": "t1"}),
+            StoredEvent(seq=2, ts=2.0, kind="ledger_task", payload={"task_id": "t2"}),
+        ],
+    )
+    journal.append_events(
+        "hub-b",
+        [StoredEvent(seq=1, ts=3.0, kind="ledger_task", payload={"task_id": "t3"})],
+    )
+
+    with pytest.raises(ValueError, match="row limit"):
+        await export_observed(state, output, "lab", max_export_tasks=2)
+    with pytest.raises(ValueError, match="row limit"):
+        await export_observed(state, output, "lab", max_export_peers=1)
+    with pytest.raises(ValueError, match="byte limit"):
+        await export_observed(state, output, "lab", max_export_bytes=32)
+
+    await export_observed(
+        state,
+        output,
+        "lab",
+        max_export_bytes=1024 * 1024,
+        max_export_tasks=3,
+        max_export_peers=2,
+    )
+    assert len(json.loads(output.read_text(encoding="utf-8"))["snapshot"]["tasks"]) == 3
+
+    for bad in (0, -5, True, False):
+        with pytest.raises(ValueError, match="positive integer"):
+            await export_observed(state, output, "lab", max_export_bytes=bad)
+        with pytest.raises(ValueError, match="positive integer"):
+            await export_observed(state, output, "lab", max_export_tasks=bad)
+        with pytest.raises(ValueError, match="positive integer"):
+            await export_observed(state, output, "lab", max_export_peers=bad)

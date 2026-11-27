@@ -482,10 +482,12 @@ def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
 def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int | None, bool]:
     """Return one task's latest tail and whether that record says it was connected.
 
-    Connected means the same record sets ``partitioned`` and ``offline`` to
-    false. A missing flag, a missing tail, or a tail that is not a nonnegative
-    integer leaves the tail unknown and the record not connected. The rendered
-    timeline does not receive the payload.
+    Connected means the tail-bearing record sets ``partitioned`` and
+    ``offline`` to false, and no later record for the task signals a partition
+    or offline state. Normal lifecycle rows that carry neither ``tail`` nor
+    connectivity flags leave an earlier confirmed tail intact; an explicit
+    malformed ``tail`` resets the tail to unknown and disconnected. The
+    rendered timeline does not receive the payload.
 
     Parameters
     ----------
@@ -493,6 +495,8 @@ def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int
         Existing event-journal database.
     task_id : str
         Task whose latest record is read.
+    row_mac : RowMacKey or None
+        Optional row-authentication key for the journal.
 
     Returns
     -------
@@ -508,7 +512,13 @@ def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int
             named = payload.get("task_id")
             if not isinstance(named, str) or named != task_id:
                 continue
-            raw_tail = payload.get("tail")
+            if "tail" not in payload:
+                if ("partitioned" in payload or "offline" in payload) and not (
+                    payload.get("partitioned") is False and payload.get("offline") is False
+                ):
+                    connected = False
+                continue
+            raw_tail = payload["tail"]
             if isinstance(raw_tail, bool) or not isinstance(raw_tail, int) or raw_tail < 0:
                 tail = None
                 connected = False

@@ -12,6 +12,26 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- `SyncDaemon.run()` validates optional advisory observed-export targets before
+  acquiring the writer lock and isolates runtime advisory export limit or
+  destination I/O failures (`ValueError` / `OSError`): the previous complete
+  export file is preserved, a bounded `export_error` diagnostic is recorded in
+  `status.json` (and `SyncDaemon.last_export_error`) and cleared upon recovery,
+  and peer replication continues uninterrupted while journal/root integrity
+  errors remain fail-closed.
+- `export_observed()` now exposes configurable positive integer bounds
+  (`max_export_bytes`, `max_export_tasks`, `max_export_peers`, defaulting to
+  `MAX_EXPORT_BYTES`, `MAX_EXPORT_TASKS`, and `MAX_EXPORT_PEERS`), and
+  `JournalCheckpoint.to_bytes`, `write_checkpoint`, `load_checkpoint`,
+  `write_checkpoint_at`, and `load_checkpoint_at` accept an optional reviewed
+  positive `max_bytes` override.
+- `synapse-fleet incident timeline --second-journal` no longer erases a task's
+  confirmed connected tail when later lifecycle rows for that task carry
+  neither `tail` nor connectivity flags, while later malformed `tail` values or
+  partition/offline signals remain fail-closed (`UNKNOWN_INQUIRE`).
+
 ### Fixed
 
 - `synapse_fleet.peer_drain.drain_peer` now validates every fetched page whole

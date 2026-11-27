@@ -89,6 +89,10 @@ def _validate_status_document(document: object) -> dict[str, object]:
         raise JournalIntegrityError(
             f"sync status snapshot exceeds the {MAX_STATUS_PEERS}-peer safety bound"
         )
+    if "export_error" in root:
+        export_error = root["export_error"]
+        if export_error is not None and not isinstance(export_error, str):
+            raise JournalIntegrityError("sync status export_error is invalid")
     if "writer_generation" in root:
         generation = root["writer_generation"]
         if not isinstance(generation, dict) or set(generation) != {
@@ -236,6 +240,7 @@ class SyncStatus:
     written_at: float
     peers: list[PeerSyncStatus] = field(default_factory=list)
     writer_generation: tuple[int, int, str] | None = None
+    export_error: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Return the JSON-shaped snapshot.
@@ -280,6 +285,8 @@ class SyncStatus:
                 "inode": inode,
                 "marker": marker,
             }
+        if self.export_error is not None:
+            document["export_error"] = self.export_error
         return document
 
 

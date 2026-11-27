@@ -463,3 +463,30 @@ def test_writer_refuses_invalid_python_caller_value_before_publication(tmp_path:
     with pytest.raises(JournalIntegrityError, match="cannot encode"):
         write_status(tmp_path, status)
     assert not (tmp_path / STATUS_FILE_NAME).exists()
+
+
+def test_export_error_round_trips_and_invalid_type_refuses(tmp_path: Path) -> None:
+    """Persist optional export_error when set, omit when None, and refuse non-strings."""
+    write_status(tmp_path, SyncStatus(local_id="fleet-a", written_at=10.0))
+    clean = read_status(tmp_path)
+    assert clean is not None
+    assert "export_error" not in clean
+
+    write_status(
+        tmp_path,
+        SyncStatus(
+            local_id="fleet-a",
+            written_at=20.0,
+            export_error="complete export exceeds byte limit",
+        ),
+    )
+    degraded = read_status(tmp_path)
+    assert degraded is not None
+    assert degraded["export_error"] == "complete export exceeds byte limit"
+
+    path = tmp_path / STATUS_FILE_NAME
+    bad = dict(degraded)
+    bad["export_error"] = 42
+    path.write_text(json.dumps(bad), encoding="utf-8")
+    with pytest.raises(JournalIntegrityError, match="export_error"):
+        read_status(tmp_path)

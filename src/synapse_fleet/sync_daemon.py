@@ -265,6 +265,7 @@ class SyncDaemon:
         self._elapsed_clock = elapsed_clock
         self._claim_forwarders = tuple(claim_forwarders)
         self._follower = JournalReplayFollower()
+        self._last_export_error: str | None = None
         self._fetchers: dict[str, EventFetcher] = {}
         self._warned_unknown_kinds: dict[str, set[str]] = {link.peer_id: set() for link in links}
         self._peer_locks = {link.peer_id: asyncio.Lock() for link in links}
@@ -544,6 +545,11 @@ class SyncDaemon:
             return 0.0
         return max(0.0, min(attempts) - now)
 
+    @property
+    def last_export_error(self) -> str | None:
+        """Return the bounded advisory export error from the latest cycle, if any."""
+        return self._last_export_error
+
     def status(self) -> SyncStatus:
         """Return the current snapshot.
 
@@ -556,6 +562,7 @@ class SyncDaemon:
             local_id=self._local_id,
             written_at=self._clock(),
             peers=[self._states[link.peer_id] for link in self._links],
+            export_error=self._last_export_error,
         )
 
     async def run(
@@ -586,14 +593,19 @@ class SyncDaemon:
         Raises
         ------
         ValueError
-            If export options are unpaired or violate the export contract.
+            If export options are unpaired or misconfigured at startup.
         JournalIntegrityError
             If another live writer owns the state directory or replay finds
-            corrupt or cursor-mismatched journal state, or export publication
-            fails. Export errors stop the loop without changing peer status.
+            corrupt or cursor-mismatched journal state, or journal/root integrity
+            fails during export. Runtime advisory export limit or destination I/O
+            failures are recorded in ``export_error`` without stopping peer sync.
         """
         if bool(observed_export_file) != bool(observed_source_id):
             raise ValueError("export file and source id must be supplied together")
+        if observed_export_file is not None and observed_source_id is not None:
+            from synapse_fleet.observed_export import validate_observed_export_target
+
+            validate_observed_export_target(state_dir, observed_export_file, observed_source_id)
         with self._journal.writer_lock(self._local_id) as lease:
             detached: JournalLockError | None = None
             watchdog_period = watchdog_interval_seconds()
@@ -615,12 +627,30 @@ class SyncDaemon:
                         if observed_export_file is not None and observed_source_id is not None:
                             from synapse_fleet.observed_export import export_observed
 
-                            await export_observed(
-                                state_dir,
-                                observed_export_file,
-                                observed_source_id,
-                                journal=self._journal,
-                            )
+                            try:
+                                await export_observed(
+                                    state_dir,
+                                    observed_export_file,
+                                    observed_source_id,
+                                    journal=self._journal,
+                                )
+                            except (ValueError, OSError) as exc:
+                                lease.check_attached()
+                                detail = str(exc).strip() or type(exc).__name__
+                                self._last_export_error = detail[:200]
+                                with lease.borrow_root() as root_descriptor:
+                                    write_status_at(
+                                        root_descriptor,
+                                        replace(snapshot, export_error=self._last_export_error),
+                                    )
+                            else:
+                                if self._last_export_error is not None:
+                                    self._last_export_error = None
+                                    with lease.borrow_root() as root_descriptor:
+                                        write_status_at(
+                                            root_descriptor,
+                                            replace(snapshot, export_error=None),
+                                        )
                         sd_notify("WATCHDOG=1")
                         if stop():
                             return

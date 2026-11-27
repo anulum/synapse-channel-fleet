@@ -94,9 +94,12 @@ provenance, conflict sets, and `cycle-rejected` status across checkpointing and
 pruning while keeping ordinary same-hub update streams bounded. The
 checkpoint becomes the causal-history horizon: a later event that names an
 older pruned snapshot remains visibly unresolved because that parent can no
-longer be verified. The checkpoint byte bound refuses unreviewed growth before
-any prune. Fleet atomically replaces the owner-only checkpoint and verifies
-the persisted result.
+longer be verified. The default 16 MiB checkpoint byte bound refuses unreviewed
+growth before any prune; callers with a reviewed larger logical state may pass
+an explicit positive `max_bytes` bound to `JournalCheckpoint.to_bytes`,
+`write_checkpoint`, `load_checkpoint`, `write_checkpoint_at`, and
+`load_checkpoint_at`. Fleet atomically replaces the owner-only checkpoint and
+verifies the persisted result.
 
 On restart, Fleet verifies the checkpoint and its segment ancestry, seeds the
 Core follower from the checkpoint anchors/cursors, and decodes only events

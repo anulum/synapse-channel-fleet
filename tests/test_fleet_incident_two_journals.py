@@ -272,3 +272,98 @@ def test_a_missing_second_journal_refuses_without_writing(
     assert "Incident timeline refused" in capsys.readouterr().err
     assert primary.read_bytes() == before
     assert not missing.exists()
+
+
+def test_lifecycle_rows_without_tail_preserve_confirmed_connected_tail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Subsequent Core lifecycle rows omitting tail do not wipe a confirmed tail."""
+    root = _ready(tmp_path)
+    primary = tmp_path / "left.db"
+    second = tmp_path / "right.db"
+    for path in (primary, second):
+        store = EventStore(path)
+        try:
+            store.append("claim", _record(root, tail=1, connected=True), ts=1_700_000_000.0)
+            store.append(
+                "task_update",
+                {"task_id": "T", "status": "working", "owner": "agent-a"},
+                ts=1_700_000_001.0,
+            )
+            store.append(
+                "release",
+                {"task_id": "T", "owner": "agent-a"},
+                ts=1_700_000_002.0,
+            )
+        finally:
+            store.close()
+    before_primary = primary.read_bytes()
+    before_second = second.read_bytes()
+    assert (
+        main(
+            [
+                "incident",
+                "timeline",
+                str(primary),
+                "--state-dir",
+                str(tmp_path / "state"),
+                "--second-journal",
+                str(second),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["verdicts"][0]["verdict"] == "SAFE_TO_RETRY"
+    assert primary.read_bytes() == before_primary
+    assert second.read_bytes() == before_second
+
+
+@pytest.mark.parametrize(
+    "later_payload",
+    [
+        {"task_id": "T", "tail": None, "partitioned": False, "offline": False},
+        {"task_id": "T", "tail": -1, "partitioned": False, "offline": False},
+        {"task_id": "T", "tail": True, "partitioned": False, "offline": False},
+        {"task_id": "T", "partitioned": True},
+        {"task_id": "T", "offline": True},
+        {"task_id": "T", "partitioned": False},
+    ],
+)
+def test_later_malformed_tail_or_disconnect_still_fails_closed(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    later_payload: dict[str, object],
+) -> None:
+    """An explicit bad tail or later partition/offline signal still forces UNKNOWN_INQUIRE."""
+    root = _ready(tmp_path)
+    primary = tmp_path / "left.db"
+    second = tmp_path / "right.db"
+    _store(primary, _record(root, tail=1, connected=True))
+    store = EventStore(second)
+    try:
+        store.append("claim", _record(root, tail=1, connected=True), ts=1_700_000_000.0)
+        store.append("task_update", later_payload, ts=1_700_000_001.0)
+    finally:
+        store.close()
+    assert (
+        main(
+            [
+                "incident",
+                "timeline",
+                str(primary),
+                "--state-dir",
+                str(tmp_path / "state"),
+                "--second-journal",
+                str(second),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["verdicts"][0]["verdict"] == "UNKNOWN_INQUIRE"
+    assert (
+        payload["verdicts"][0]["evidence"] == "the two journals do not show the same connected tail"
+    )

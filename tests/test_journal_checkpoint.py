@@ -694,3 +694,52 @@ def test_a_surplus_folded_or_unbounded_anchor_is_still_refused():
     ]
     with pytest.raises(JournalIntegrityError, match="not a minimal fold basis"):
         _raw_checkpoint(flood)
+
+
+def test_checkpoint_accepts_explicit_reviewed_max_bytes_override(tmp_path, monkeypatch):
+    """Explicit positive max_bytes works across serialization, file and descriptor APIs."""
+    checkpoint = JournalCheckpoint.create(
+        created_at=100.0,
+        peers={"hub-a": _peer(4), "hub-b": _peer(3)},
+        events=_prefix_events(),
+    )
+    encoded = checkpoint.to_bytes()
+    smaller_default = len(encoded) - 1
+    monkeypatch.setattr(journal_checkpoint, "MAX_CHECKPOINT_BYTES", smaller_default)
+
+    with pytest.raises(JournalIntegrityError, match=f"exceeds {smaller_default} bytes"):
+        checkpoint.to_bytes()
+
+    reviewed_limit = len(encoded) + 64
+    assert checkpoint.to_bytes(max_bytes=reviewed_limit) == encoded
+
+    state = tmp_path / "state"
+    write_checkpoint(state, checkpoint, max_bytes=reviewed_limit)
+    with pytest.raises(JournalIntegrityError, match="exceeds"):
+        load_checkpoint(state)
+    assert load_checkpoint(state, max_bytes=reviewed_limit) == checkpoint
+
+    root_descriptor = open_owner_directory_nofollow(state, label="Fleet state directory")
+    assert root_descriptor is not None
+    try:
+        journal_checkpoint.write_checkpoint_at(
+            root_descriptor, checkpoint, max_bytes=reviewed_limit
+        )
+        with pytest.raises(JournalIntegrityError, match="exceeds"):
+            load_checkpoint_at(root_descriptor)
+        assert load_checkpoint_at(root_descriptor, max_bytes=reviewed_limit) == checkpoint
+    finally:
+        os.close(root_descriptor)
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1, True, False, "1024"])
+def test_checkpoint_rejects_invalid_max_bytes_override(tmp_path, bad_limit):
+    """Non-positive or boolean max_bytes limits are rejected before I/O."""
+    checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
+    with pytest.raises(ValueError, match="positive integer"):
+        checkpoint.to_bytes(max_bytes=bad_limit)
+    with pytest.raises(ValueError, match="positive integer"):
+        write_checkpoint(tmp_path, checkpoint, max_bytes=bad_limit)
+    with pytest.raises(ValueError, match="positive integer"):
+        load_checkpoint(tmp_path, max_bytes=bad_limit)
+    assert not checkpoint_path(tmp_path).exists()

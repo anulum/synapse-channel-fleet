@@ -237,16 +237,21 @@ claim identities: grant access only to intended observers.
 
 `synapse-fleet sync run` additionally accepts `--observed-export-file EXPORT`
 and `--observed-source-id lab` to export after each persisted cycle. These
-options are disabled by default and required together. Export failure stops the
-run with an error after persisting actual sync status; it never rewrites peer
-success/failure evidence. Generation failures retain the previous complete
-export with its original timestamps. An error after atomic replacement may
-leave the new complete export; no partial JSON is published. The operator
-decides whether to resume the daemon.
+options are disabled by default and required together; startup misconfiguration
+(unpaired options, invalid `source_id`, or a destination inside `STATE`) fails
+before acquiring the writer lock or modifying state. Journal integrity or
+detached-root failures stop the run fail-closed. Runtime advisory export limit
+or destination I/O failures retain the previous complete export with its
+original timestamps, record a bounded `export_error` message in `status.json`
+(and `SyncDaemon.last_export_error`), clear it on the next successful export,
+and keep peer replication running without rewriting peer success/failure
+evidence. An error after atomic replacement may leave the new complete export;
+no partial JSON is published.
 
 The envelope contains `version: 1`, `source_id`, `exported_at`,
-`advisory: true` and the complete existing `snapshot`. Limits are 4 MiB,
-4096 peers and 10000 tasks; oversized exports fail rather than truncate.
+`advisory: true` and the complete existing `snapshot`. Default limits are 4 MiB,
+4096 peers and 10000 tasks (configurable via positive integer bounds on
+`export_observed`); oversized exports fail rather than truncate.
 Export time and snapshot generation time do not refresh peer observation times.
 This is a same-host file bridge, not a remote service or an authority receipt.
 

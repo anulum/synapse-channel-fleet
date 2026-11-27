@@ -36,10 +36,14 @@ field is not treated as connected.
 `--second-journal` reads a second existing event journal. It does not print
 that file and it does not write either file. A verdict from the first journal
 stands only when both journals show the same tail and both set `partitioned`
-and `offline` to false. Any other gap, including a missing tail or a missing
-connected flag, is `UNKNOWN_INQUIRE`. The same path, a symlink, or a hard
-link is refused. A separate copy of the bytes is a different file and does
-not prove a second host. Leaving the flag off keeps the one-journal verdict.
+and `offline` to false. Subsequent lifecycle rows for the task that carry
+neither `tail` nor connectivity flags (`partitioned` / `offline`) do not erase
+an earlier confirmed connected tail, whereas a later explicit malformed `tail`
+or a later partition/offline signal fails closed to `UNKNOWN_INQUIRE`. Any other
+gap, including a missing tail or a missing connected flag, is
+`UNKNOWN_INQUIRE`. The same path, a symlink, or a hard link is refused. A
+separate copy of the bytes is a different file and does not prove a second
+host. Leaving the flag off keeps the one-journal verdict.
 
 A Core hub authenticates each journal row with its row key,
 `<journal>.rowmac.key` beside the database. The command uses that file when it

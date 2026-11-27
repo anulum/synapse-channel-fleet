@@ -444,19 +444,27 @@ class JournalCheckpoint:
             "observed_state": dict(self.observed_state),
         }
 
-    def to_bytes(self) -> bytes:
+    def to_bytes(self, *, max_bytes: int | None = None) -> bytes:
         """Return the checksummed canonical JSON checkpoint."""
+        limit = MAX_CHECKPOINT_BYTES if max_bytes is None else _positive_limit(max_bytes)
         body = self.to_dict()
         encoded = (
             _canonical_bytes({"checkpoint": body, "sha256": _sha256(_canonical_bytes(body))})
             + b"\n"
         )
-        if len(encoded) > MAX_CHECKPOINT_BYTES:
+        if len(encoded) > limit:
             raise JournalIntegrityError(
-                f"journal checkpoint exceeds {MAX_CHECKPOINT_BYTES} bytes; retain the full "
+                f"journal checkpoint exceeds {limit} bytes; retain the full "
                 "journal and raise the reviewed checkpoint limit before pruning"
             )
         return encoded
+
+
+def _positive_limit(value: int) -> int:
+    """Validate that an explicit checkpoint byte limit is a positive integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError("checkpoint max_bytes must be a positive integer")
+    return value
 
 
 def _decode_anchor(value: object) -> HubEvent:
@@ -539,8 +547,27 @@ def checkpoint_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "checkpoint" / CHECKPOINT_FILE_NAME
 
 
-def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
-    """Read the checkpoint beneath one held owner state root."""
+def load_checkpoint_at(
+    state_descriptor: int,
+    *,
+    max_bytes: int | None = None,
+) -> JournalCheckpoint | None:
+    """Read the checkpoint beneath one held owner state root.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Open owner-validated state root directory descriptor.
+    max_bytes : int or None, optional
+        Reviewed upper bound on checkpoint bytes. Defaults to
+        ``MAX_CHECKPOINT_BYTES``.
+
+    Returns
+    -------
+    JournalCheckpoint or None
+        Decoded checkpoint or ``None`` if no checkpoint exists yet.
+    """
+    limit = MAX_CHECKPOINT_BYTES if max_bytes is None else _positive_limit(max_bytes)
     directory_descriptor = open_owner_subdirectory_nofollow(
         state_descriptor,
         "checkpoint",
@@ -555,7 +582,7 @@ def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
             directory_descriptor,
             CHECKPOINT_FILE_NAME,
             label="journal checkpoint",
-            max_bytes=MAX_CHECKPOINT_BYTES,
+            max_bytes=limit,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
@@ -570,8 +597,25 @@ def load_checkpoint_at(state_descriptor: int) -> JournalCheckpoint | None:
     return decode_checkpoint(raw)
 
 
-def write_checkpoint_at(state_descriptor: int, checkpoint: JournalCheckpoint) -> None:
-    """Persist one checkpoint beneath a held owner state root."""
+def write_checkpoint_at(
+    state_descriptor: int,
+    checkpoint: JournalCheckpoint,
+    *,
+    max_bytes: int | None = None,
+) -> None:
+    """Persist one checkpoint beneath a held owner state root.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Open owner-validated state root directory descriptor.
+    checkpoint : JournalCheckpoint
+        Fully self-verified replacement checkpoint.
+    max_bytes : int or None, optional
+        Reviewed upper bound on checkpoint bytes. Defaults to
+        ``MAX_CHECKPOINT_BYTES``.
+    """
+    payload = checkpoint.to_bytes(max_bytes=max_bytes)
     directory_descriptor = ensure_owner_subdirectory(
         state_descriptor,
         "checkpoint",
@@ -581,15 +625,34 @@ def write_checkpoint_at(state_descriptor: int, checkpoint: JournalCheckpoint) ->
         atomic_replace_bytes_at(
             directory_descriptor,
             CHECKPOINT_FILE_NAME,
-            checkpoint.to_bytes(),
+            payload,
             label="journal checkpoint",
         )
     finally:
         os.close(directory_descriptor)
 
 
-def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
-    """Read the current checkpoint or return ``None`` before creation."""
+def load_checkpoint(
+    state_dir: str | Path,
+    *,
+    max_bytes: int | None = None,
+) -> JournalCheckpoint | None:
+    """Read the current checkpoint or return ``None`` before creation.
+
+    Parameters
+    ----------
+    state_dir : str or pathlib.Path
+        Fleet daemon state directory.
+    max_bytes : int or None, optional
+        Reviewed upper bound on checkpoint bytes. Defaults to
+        ``MAX_CHECKPOINT_BYTES``.
+
+    Returns
+    -------
+    JournalCheckpoint or None
+        Decoded checkpoint or ``None`` if no checkpoint exists yet.
+    """
+    limit = MAX_CHECKPOINT_BYTES if max_bytes is None else _positive_limit(max_bytes)
     path = checkpoint_path(state_dir)
     directory_descriptor = open_owner_directory_nofollow(
         path.parent,
@@ -604,7 +667,7 @@ def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
             directory_descriptor,
             path.name,
             label="journal checkpoint",
-            max_bytes=MAX_CHECKPOINT_BYTES,
+            max_bytes=limit,
             expected_posix_mode=0o600,
             require_single_link=True,
         )
@@ -619,7 +682,12 @@ def load_checkpoint(state_dir: str | Path) -> JournalCheckpoint | None:
     return decode_checkpoint(raw)
 
 
-def write_checkpoint(state_dir: str | Path, checkpoint: JournalCheckpoint) -> Path:
+def write_checkpoint(
+    state_dir: str | Path,
+    checkpoint: JournalCheckpoint,
+    *,
+    max_bytes: int | None = None,
+) -> Path:
     """Atomically persist one owner-only versioned checkpoint.
 
     Parameters
@@ -628,13 +696,17 @@ def write_checkpoint(state_dir: str | Path, checkpoint: JournalCheckpoint) -> Pa
         Fleet daemon state directory.
     checkpoint : JournalCheckpoint
         Fully self-verified replacement checkpoint.
+    max_bytes : int or None, optional
+        Reviewed upper bound on checkpoint bytes. Defaults to
+        ``MAX_CHECKPOINT_BYTES``.
 
     Returns
     -------
     Path
         Canonical checkpoint path.
     """
+    payload = checkpoint.to_bytes(max_bytes=max_bytes)
     path = checkpoint_path(state_dir)
     ensure_owner_directory(path.parent, label="journal checkpoint directory")
-    atomic_replace_bytes(path, checkpoint.to_bytes(), label="journal checkpoint")
+    atomic_replace_bytes(path, payload, label="journal checkpoint")
     return path
