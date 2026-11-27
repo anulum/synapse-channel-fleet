@@ -17,6 +17,7 @@ import argparse
 import json
 import sys
 import time
+from typing import cast
 
 from synapse_channel.federation_api import (
     DEFAULT_MAX_EVENTS,
@@ -29,24 +30,52 @@ from synapse_channel.federation_api import (
     retention_to_json,
 )
 
+from synapse_fleet.record_keeping_signing import (
+    DEFAULT_FRAMEWORK,
+    SUPPORTED_FRAMEWORKS,
+    read_record_keeping_export_file,
+    sign_record_keeping_export,
+    validate_framework,
+    verify_record_keeping_export,
+)
+
 _REFUSAL = "Record observation refused; check the journal, keys, clock and export budgets."
 
 
 def run_record_keeping_command(args: argparse.Namespace) -> int:
-    """Export one snapshot or observe its six-calendar-month anniversary.
+    """Export one snapshot, verify a signed export, or observe calendar retention.
 
     Parameters
     ----------
     args : argparse.Namespace
-        Parsed ``journal export`` or ``journal retention`` arguments.
+        Parsed ``journal export``, ``journal retention``, or
+        ``journal verify-export`` arguments.
 
     Returns
     -------
     int
-        Zero when the observation is printed. Two when the journal, a key,
-        the clock, or a budget refuses the observation.
+        Zero when the observation or verification succeeds. Two when the
+        journal, a key, a signature, the clock, or a budget refuses it.
     """
     try:
+        if args.journal_action == "verify-export":
+            document = read_record_keeping_export_file(args.export_file)
+            result = verify_record_keeping_export(
+                document,
+                verification_key_path=args.verification_key,
+            )
+            if args.json:
+                print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
+            else:
+                print(
+                    "Verified record-keeping export: "
+                    f"framework={result['framework']} key_id={result['key_id']} "
+                    f"bundle_sha256={result['bundle_sha256']} "
+                    f"merkle_root={result['merkle_root']}"
+                )
+            return 0
+
+        framework = validate_framework(getattr(args, "framework", DEFAULT_FRAMEWORK))
         export = build_export(
             args.db,
             through_seq=args.through_seq,
@@ -59,9 +88,21 @@ def run_record_keeping_command(args: argparse.Namespace) -> int:
             clock = args.as_of
             now = time.time() if clock is None else float(clock)
             posture = assess_retention(export, now=now)
-            data, human = retention_to_json(posture), render_retention(posture)
+            data = {**retention_to_json(posture), "framework": framework}
+            human = f"Framework: {framework}\n{render_retention(posture)}"
         else:
-            data, human = export_to_json(export), render_human(export)
+            data = {**export_to_json(export), "framework": framework}
+            human = f"Framework: {framework}\n{render_human(export)}"
+            signing_key = getattr(args, "signing_key", None)
+            if signing_key:
+                data = sign_record_keeping_export(data, signing_key_path=signing_key)
+                verification = cast("dict[str, object]", data["verification"])
+                bundle_sig = cast("dict[str, object]", verification["bundle_signature"])
+                human = (
+                    f"{human}\n"
+                    f"Signed witness: ed25519 key_id={bundle_sig['key_id']} "
+                    f"bundle_sha256={verification['bundle_sha256']}"
+                )
         print(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) if args.json else human)
         return 0
     except (ValueError, OSError, RuntimeError, RecursionError):
@@ -72,12 +113,12 @@ def run_record_keeping_command(args: argparse.Namespace) -> int:
 def add_record_keeping_parsers(
     actions: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
-    """Register snapshot export and calendar-retention observation.
+    """Register snapshot export, signed-export verification, and retention observation.
 
     Parameters
     ----------
     actions : argparse._SubParsersAction
-        Journal subparsers. Neither verb prunes peer segments.
+        Journal subparsers. None of these verbs prune peer segments.
     """
     export = actions.add_parser(
         "export",
@@ -91,6 +132,12 @@ def add_record_keeping_parsers(
         parser.add_argument("db", help="existing SQLite or SQLCipher event journal")
         parser.add_argument("--db-key-file", help="existing owner-only SQLCipher key")
         parser.add_argument("--row-mac-key-file", help="existing trusted enrolled row MAC key")
+        parser.add_argument(
+            "--framework",
+            choices=SUPPORTED_FRAMEWORKS,
+            default=DEFAULT_FRAMEWORK,
+            help="record-keeping compliance framework profile (default: eu-ai-act)",
+        )
         parser.add_argument(
             "--through-seq",
             type=int,
@@ -109,8 +156,27 @@ def add_record_keeping_parsers(
             help="total encoded-payload byte budget; exhaustion refuses",
         )
         parser.add_argument("--json", action="store_true", help="emit the observation as JSON")
+    export.add_argument(
+        "--signing-key",
+        default=None,
+        metavar="FILE",
+        help="existing owner-only Ed25519 key from `synapse merkle keygen` to bind the export",
+    )
     retention.add_argument(
         "--as-of",
         type=float,
         help="reference Unix clock; the default is the current wall time",
     )
+
+    verify_export = actions.add_parser(
+        "verify-export",
+        help="verify an Ed25519-signed record-keeping export bundle offline",
+    )
+    verify_export.add_argument("export_file", help="signed record-keeping export JSON file")
+    verify_export.add_argument(
+        "--verification-key",
+        required=True,
+        metavar="FILE",
+        help="trusted .pub key written by `synapse merkle keygen`",
+    )
+    verify_export.add_argument("--json", action="store_true", help="emit verification as JSON")

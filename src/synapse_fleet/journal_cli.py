@@ -248,7 +248,7 @@ def run_journal_command(args: argparse.Namespace) -> int:
         integrity, or refused-repair failures.
     """
     try:
-        if args.journal_action in {"export", "retention"}:
+        if args.journal_action in {"export", "retention", "verify-export"}:
             return run_record_keeping_command(args)
 
         if args.journal_action == "authority":

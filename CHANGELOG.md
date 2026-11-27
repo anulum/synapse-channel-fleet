@@ -26,6 +26,16 @@ SYNAPSE Fleet — change history
   pruning with `pruned_through_seq` recorded and validated in schema-3 export
   receipts while keeping strict writer-locked unpruned defaults unchanged.
 
+- `synapse-fleet journal export` and `journal retention` now accept
+  `--framework eu-ai-act` (default `eu-ai-act`) and emit the selected framework
+  tag in JSON and human output.
+- `synapse-fleet journal export --signing-key FILE` binds the export to an
+  existing owner-only Ed25519 key from `synapse merkle keygen`, attaching both
+  Core's `merkle_signature` and a domain-separated Ed25519 `bundle_signature`
+  over the canonical SHA-256 of the unsigned bundle (`bundle_sha256`);
+  `synapse-fleet journal verify-export EXPORT_JSON --verification-key KEY.pub`
+  verifies both signatures offline and fails closed on any tampering.
+
 ### Changed
 
 - `SyncDaemon.run()` validates optional advisory observed-export targets before

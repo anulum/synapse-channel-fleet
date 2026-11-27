@@ -275,6 +275,23 @@ default; invalid bind strings fail before acquiring the writer lock.
 
 No peer URIs, tokens, certificates, or coordination payload text are exposed.
 
+## Record-keeping export and Ed25519 binding
+
+`synapse-fleet journal export DB [--framework eu-ai-act] [--signing-key FILE]
+[--json]` emits a payload-free record-keeping bundle tagged with the selected
+compliance framework (`eu-ai-act` by default). When `--signing-key FILE` names
+an existing owner-only Ed25519 private key from `synapse merkle keygen`, the
+export attaches a `verification` envelope containing both Core's
+`merkle_signature` over `merkle` and an Ed25519 `bundle_signature` over the
+canonical SHA-256 of the unsigned bundle body (`bundle_sha256`). Missing or
+unreadable keys are refused and never created.
+
+`synapse-fleet journal verify-export EXPORT_JSON --verification-key KEY.pub
+[--json]` verifies both the Core Merkle signature and the full-bundle Ed25519
+signature offline, refusing any tampering with entries, framework tags, counts,
+or keys. `synapse-fleet journal retention DB [--framework eu-ai-act]` likewise
+records the selected framework without mutating the journal.
+
 Peer summaries retain `status_written_at` from the daemon snapshot as UNIX
 seconds. It is null when the mirrored peer has no status row, even when another
 peer has a status snapshot. Neither rendering nor checkpoint replay refreshes
