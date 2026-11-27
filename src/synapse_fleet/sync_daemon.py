@@ -34,6 +34,7 @@ from dataclasses import dataclass, field, replace
 
 from synapse_channel.federation_api import ClockSkew, EventFetcher, StoredEvent
 
+from synapse_fleet.claim_forwarding import ResilientClaimForwarder
 from synapse_fleet.journal_lock import JournalLockError
 from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
@@ -221,6 +222,9 @@ class SyncDaemon:
         Wall-clock source (UNIX seconds).
     elapsed_clock : Callable[[], float]
         Monotonic source for due scheduling and per-peer elapsed-time budgets.
+    claim_forwarders : Sequence[ResilientClaimForwarder], optional
+        Optional long-lived claim forwarders notified immediately on observed
+        peer release/claim events and evicted per owner when a peer link fails.
 
     Raises
     ------
@@ -241,6 +245,7 @@ class SyncDaemon:
         max_concurrency: int = 4,
         clock: Callable[[], float] = time.time,
         elapsed_clock: Callable[[], float] = time.monotonic,
+        claim_forwarders: Sequence[ResilientClaimForwarder] = (),
     ) -> None:
         """Wire the daemon; no I/O happens until replay/poll."""
         if not links:
@@ -257,6 +262,7 @@ class SyncDaemon:
         self._scheduler = BoundedScheduler[PeerLink](max_concurrency)
         self._clock = clock
         self._elapsed_clock = elapsed_clock
+        self._claim_forwarders = tuple(claim_forwarders)
         self._follower = JournalReplayFollower()
         self._fetchers: dict[str, EventFetcher] = {}
         self._warned_unknown_kinds: dict[str, set[str]] = {link.peer_id: set() for link in links}
@@ -394,7 +400,8 @@ class SyncDaemon:
         """
         if link.peer_id not in self._fetchers:
             self._fetchers[link.peer_id] = self._fetcher_factory(link)
-        return await drain_peer(
+        cursor_before = self._follower.cursor(link.peer_id)
+        result = await drain_peer(
             peer_id=link.peer_id,
             batch_limit=link.batch_limit,
             follower=self._follower,
@@ -404,6 +411,11 @@ class SyncDaemon:
             elapsed_clock=self._elapsed_clock,
             warned_unknown_kinds=self._warned_unknown_kinds[link.peer_id],
         )
+        if self._claim_forwarders and self._follower.cursor(link.peer_id) > cursor_before:
+            fresh_events = self._follower.events_after(link.peer_id, cursor_before)
+            for forwarder in self._claim_forwarders:
+                forwarder.observe_events(fresh_events)
+        return result
 
     def _record_failure(
         self,
@@ -428,6 +440,8 @@ class SyncDaemon:
             the exhausted budget stay visible; ``None`` for a transport error.
         """
         failures = state.consecutive_failures + 1
+        for forwarder in self._claim_forwarders:
+            forwarder.invalidate_owner(link.peer_id)
         delay = self._backoff.delay(failures)
         self._due_at[link.peer_id] = self._elapsed_clock() + delay
         self._states[link.peer_id] = PeerSyncStatus(

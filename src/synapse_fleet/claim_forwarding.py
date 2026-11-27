@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 
@@ -26,9 +26,13 @@ from synapse_channel.federation_api import (
     ClaimForwardError,
     ClaimForwardRequest,
     ClaimForwardResult,
+    HubEvent,
 )
 
-from synapse_fleet.claim_forward_cache import LeaseGrantCache
+from synapse_fleet.claim_forward_cache import (
+    LeaseGrantCache,
+    extract_grant_invalidations,
+)
 from synapse_fleet.claim_forward_protocol import (
     ClaimForwardProtocolError,
     FingerprintedRequest,
@@ -382,6 +386,64 @@ class ResilientClaimForwarder:
                 if self._inflight.get(digest) is task:
                     del self._inflight[digest]
         return self.cache.invalidate(namespace, task_id, claimant)
+
+    def invalidate_owner(self, owner_hub_id: str) -> int:
+        """Fence pending operations and evict cached grants for ``owner_hub_id``.
+
+        Parameters
+        ----------
+        owner_hub_id : str
+            Owning peer hub whose cached grants and pending forwards should be
+            fenced (for example, when peer sync observes a partition or failure).
+
+        Returns
+        -------
+        int
+            Number of matching cache entries removed, excluding in-flight work.
+        """
+        if self.expected_owner_hub_id in (None, owner_hub_id):
+            for task, flight in self._pending.items():
+                flight.invalidated = True
+                digest = flight.fingerprint.digest
+                if self._inflight.get(digest) is task:
+                    del self._inflight[digest]
+        return self.cache.invalidate_owner(owner_hub_id)
+
+    def observe_events(self, events: Iterable[HubEvent]) -> int:
+        """Fence matching pending operations and evict cache entries for peer events.
+
+        Parameters
+        ----------
+        events : Iterable[HubEvent]
+            Observed peer events (releases, handoffs, or superseding claims)
+            received from a journal drain or follower poll.
+
+        Returns
+        -------
+        int
+            Total number of matching cache entries removed, excluding in-flight work.
+        """
+        removed = 0
+        for directive in extract_grant_invalidations(events):
+            if self.expected_owner_hub_id in (None, directive.owner_hub_id):
+                for task, flight in self._pending.items():
+                    identity = flight.fingerprint.identity
+                    if identity[1] != directive.task_id:
+                        continue
+                    if directive.namespace is not None and identity[0] != directive.namespace:
+                        continue
+                    if (
+                        directive.exclude_claimant is not None
+                        and identity[2] == directive.exclude_claimant
+                        and directive.max_lease_expires_at is None
+                    ):
+                        continue
+                    flight.invalidated = True
+                    digest = flight.fingerprint.digest
+                    if self._inflight.get(digest) is task:
+                        del self._inflight[digest]
+            removed += self.cache.apply_invalidation(directive)
+        return removed
 
     @property
     def cache_size(self) -> int:

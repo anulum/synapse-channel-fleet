@@ -78,8 +78,10 @@ Only two states deduplicate:
 2. a verified grant may be reused until the earlier of its authoritative
    `lease_expires_at` and the local cache TTL.
 
-The default cache holds at most 1,024 entries and applies a 300-second local
-TTL. LRU eviction bounds memory under request churn. Denials, missing/expired
+The default cache holds at most 1,024 entries and applies a 15-second local
+TTL (`DEFAULT_MAX_GRANT_TTL`) to bound stale reuse during an unnotified
+network partition; callers with explicit partition fencing may configure a
+different positive `max_ttl`. LRU eviction bounds memory under request churn. Denials, missing/expired
 leases, non-finite or structurally over-bound fields, mismatched
 task/namespace/claimant fields, and unexpected owner identities never enter the
 cache. The same 64-level and 4,096-member limits apply to owner verdicts.
@@ -87,18 +89,25 @@ Complete canonical requests and verdicts are each capped at 1 MiB for library
 and CLI callers.
 
 The CLI constructs a fresh forwarder for each invocation, so it retains no
-grant across processes. A long-lived library consumer must call:
+grant across processes. A long-lived library consumer can wire its forwarders
+into `SyncDaemon(..., claim_forwarders=(forwarder,))` or call:
 
 ```python
 forwarder.invalidate("PROJ", "RELEASE-2026-07-10", "PROJ/operator-1")
+forwarder.observe_events(peer_events)
+forwarder.invalidate_owner("hubB")
 ```
 
-immediately after it observes an authoritative early release. Omitting the
-claimant invalidates every cached body/claimant and pending operation for that
-namespace and task. Call this hook on the same event loop as the forwarder.
-This explicit hook is required because an early release ends a lease before
-the expiry carried by the earlier grant; the cache cannot infer an event it has
-not observed.
+immediately after it observes an authoritative early release, handoff,
+superseding claim, or peer sync failure. When registered on `SyncDaemon`,
+newly drained peer `release`, `handoff`, and superseding or lease-shortening
+`claim`/`task_update` events automatically invoke `observe_events(...)`, and
+peer sync failures or wall-time timeouts automatically invoke
+`invalidate_owner(peer_id)` so cached grants from a partitioned owner are
+evicted immediately instead of lingering until TTL expiry. Omitting the
+claimant on `invalidate(...)` invalidates every cached body/claimant and
+pending operation for that namespace and task. Call these hooks on the same
+event loop as the forwarder.
 
 Invalidation fences old operations through delivery to their waiters, including
 responses already completed by the transport but not yet returned to a caller.

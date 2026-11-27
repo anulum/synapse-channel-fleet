@@ -22,6 +22,20 @@ SYNAPSE Fleet — change history
   cursor, checking any lagging-follower overlap against canonical local journal
   bytes and refusing unretained pruned prefixes).
 
+- `JournalReplayFollower.poll` now enforces content-bound identity validation
+  and atomic staging across checkpoint anchors and polled suffixes: exact
+  duplicate identities remain idempotent, while conflicting content for the
+  same `(peer_id, seq)`, unseen historical sequences at or below the peer
+  cursor, non-monotonic batches, or malformed event payloads fail closed with
+  `JournalIntegrityError` without mutating follower state.
+- `LeaseGrantCache` lowers its default local TTL from 300 seconds to 15 seconds
+  (`DEFAULT_MAX_GRANT_TTL`) to bound stale reuse during unnotified partitions,
+  and `LeaseGrantCache`, `ResilientClaimForwarder`, and `SyncDaemon` now
+  support owner-scoped eviction (`invalidate_owner`) on peer sync failures plus
+  automatic observed-event invalidation (`observe_events` /
+  `invalidate_for_events`) on remote `release`, `handoff`, and superseding or
+  lease-shortening `claim`/`task_update` events.
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy
