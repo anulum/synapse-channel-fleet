@@ -82,6 +82,15 @@ SYNAPSE Fleet — change history
   `MemoryHigh=384M`, `MemoryMax=512M`, `CPUQuota=100%`, and `AF_UNIX` in
   `RestrictAddressFamilies` for `NOTIFY_SOCKET` delivery.
 
+- `synapse-fleet maintenance verify` now accepts a genuinely idle healthy peer
+  (`cursor_caught_up_idle`) when the restarted daemon has completed a fresh
+  post-baseline caught-up sync cycle (`status.json` `written_at` and
+  `last_success_at` strictly after `baseline.generated_at`, zero consecutive
+  failures, `caught_up == true`, matching cursor) corroborated by a fresh live
+  probe confirming reachability, healthy mirror state, active peering, and zero
+  pending remote events, eliminating the need to manufacture synthetic events
+  while keeping unverified or stalled peers blocked (`cursor_not_advanced`).
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

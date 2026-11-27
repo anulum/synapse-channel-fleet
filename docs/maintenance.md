@@ -81,8 +81,13 @@ upgrade, rollback, restart, renewal or remote change. Re-run it if config,
 trust, licence, rollback copy or peer health changes before execution.
 
 After the operator's change, require fresh authenticated reads, green retained
-health, active dependencies, unchanged rollback evidence and each peer cursor
-strictly past its saved baseline:
+health, active dependencies, unchanged rollback evidence, and for each peer
+either cursor advancement past its saved baseline (`cursor_advanced`) or, when
+the peer is genuinely idle with zero new events, a fresh post-baseline
+authenticated sync cycle (`last_success_at > baseline.generated_at`,
+`consecutive_failures == 0`, `caught_up == true`, matching cursor) confirmed
+by a healthy live probe with zero pending remote events
+(`cursor_caught_up_idle`):
 
 ```bash
 synapse-fleet maintenance verify \
@@ -95,8 +100,8 @@ synapse-fleet maintenance verify \
 `verify` accepts only a ready preview generated within four hours with the
 same local identity and peer set. Exit 0 requires all recovery checks; exit 1
 means recovery is unproven; exit 2 means malformed or stale baseline input.
-Emit or wait for a new permitted peer event if a healthy idle system has no
-cursor progress. Do not manufacture an event solely to clear this gate in
+On a healthy idle hub, let the restarted daemon complete one authenticated sync
+cycle after the baseline timestamp instead of manufacturing synthetic events in
 production. A failed verify calls for operator investigation and, if needed,
 the separately authorised rollback procedure; the CLI never rolls back.
 

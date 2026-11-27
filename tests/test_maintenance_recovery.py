@@ -11,18 +11,25 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
 import pytest
+from synapse_channel.federation_api import EventKind, StoredEvent
 
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import write_multihub_test_material
+from synapse_fleet.doctor import DoctorReport, PeerDiagnosis
 from synapse_fleet.maintenance_recovery import (
     MaintenanceBaselineError,
     load_maintenance_baseline,
     verify_maintenance_recovery,
 )
+from synapse_fleet.maintenance_rollback import state_evidence_digest
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
+from synapse_fleet.wire_compatibility import WireCompatibility
 from test_maintenance_cli import _configuration
 
 
@@ -135,3 +142,265 @@ def test_recovery_reports_changed_scope_and_missing_retained_state(tmp_path: Pat
             report=None,
             clock=lambda: float("inf"),
         )
+
+
+def test_recovery_accepts_healthy_idle_peer_after_fresh_post_baseline_sync(
+    tmp_path: Path,
+) -> None:
+    """An idle peer recovers only when both fresh post-baseline sync and live probe agree."""
+    now = time.time()
+    material = write_multihub_test_material(
+        tmp_path, hub_id="hub-b", senders=("fleet-maintenance-test",), validity_days=90
+    )
+    licence = write_licence_material(tmp_path, hub_limit=2, expires_at=int(now) + 90 * 86_400)
+    token = tmp_path / "peer.token"
+    token.write_text("private-token", encoding="utf-8")
+    token.chmod(0o600)
+    config = _configuration(tmp_path, material, licence, 8876)
+    state_dir = tmp_path / "state"
+    journal = PeerJournal(state_dir)
+    journal.append_events(
+        "hub-b",
+        [StoredEvent(seq=1, ts=now - 20.0, kind=EventKind.LEDGER_TASK, payload={"task_id": "t1"})],
+    )
+    wire = WireCompatibility(
+        local_version=7,
+        peer_version=7,
+        effective_version=7,
+        warning=None,
+        observed_at=now - 10.0,
+    )
+    write_status(
+        state_dir,
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 10.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b",
+                    cursor=1,
+                    last_success_at=now - 10.0,
+                    consecutive_failures=0,
+                    caught_up=True,
+                    wire_compatibility=wire,
+                )
+            ],
+        ),
+    )
+    rollback = tmp_path / "rollback"
+    shutil.copytree(state_dir, rollback)
+    rollback_digest = state_evidence_digest(rollback, ("hub-b",))
+
+    baseline_time = now - 5.0
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "generated_at": baseline_time,
+                "ready_for_operator": True,
+                "replacement_valid": True,
+                "local_id": "fleet-maintenance-test",
+                "current_cursors": {"hub-b": 1},
+                "rollback_digest": rollback_digest,
+                "findings": [{"check": "service", "state": "ok", "reason": "service_active"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _doctor(
+        *,
+        pending_events: int | None = 0,
+        reachable: bool = True,
+        journal_ok: bool = True,
+        peering_state: str | None = "active",
+        local_id: str = "fleet-maintenance-test",
+        generated_at: float = now,
+        peer_id: str = "hub-b",
+        cursor: int = 1,
+    ) -> DoctorReport:
+        return DoctorReport(
+            local_id=local_id,
+            generated_at=generated_at,
+            status_age_s=1.0,
+            peers=[
+                PeerDiagnosis(
+                    peer_id=peer_id,
+                    reachable=reachable,
+                    cursor=cursor,
+                    pending_events=pending_events,
+                    journal_ok=journal_ok,
+                    clock_skew_seconds=0.0,
+                    peering_state=peering_state,
+                    tls_not_after=now + 86_400.0,
+                )
+            ],
+        )
+
+    # 1. Pre-baseline status snapshot (no post-change sync cycle yet) stays BLOCKED.
+    stale_status = verify_maintenance_recovery(
+        config,
+        baseline,
+        rollback,
+        report=_doctor(),
+        service_pid=os.getpid(),
+        clock=lambda: now,
+    )
+    assert stale_status.recovered is False
+    assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
+        (f.check, f.state, f.reason) for f in stale_status.findings
+    }
+
+    # 2. Fresh post-baseline caught-up sync + healthy zero-pending live probe RECOVERS idle peer.
+    write_status(
+        state_dir,
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b",
+                    cursor=1,
+                    last_success_at=now - 1.0,
+                    consecutive_failures=0,
+                    caught_up=True,
+                    wire_compatibility=WireCompatibility(
+                        local_version=7,
+                        peer_version=7,
+                        effective_version=7,
+                        warning=None,
+                        observed_at=now - 1.0,
+                    ),
+                )
+            ],
+        ),
+    )
+    recovered = verify_maintenance_recovery(
+        config,
+        baseline,
+        rollback,
+        report=_doctor(),
+        service_pid=os.getpid(),
+        clock=lambda: now,
+    )
+    assert recovered.recovered is True, recovered.findings
+    assert ("cursor_progress", "ok", "cursor_caught_up_idle") in {
+        (f.check, f.state, f.reason) for f in recovered.findings
+    }
+
+    # 3. Any live probe defect (pending events, stale report, wrong peer, revoked peering) blocks.
+    for bad_report in (
+        None,
+        _doctor(pending_events=1),
+        _doctor(reachable=False),
+        _doctor(journal_ok=False),
+        _doctor(peering_state="revoked"),
+        _doctor(generated_at=now - 300.0),
+        _doctor(peer_id="other-peer"),
+        _doctor(cursor=2),
+        _doctor(local_id="other-fleet"),
+    ):
+        blocked = verify_maintenance_recovery(
+            config,
+            baseline,
+            rollback,
+            report=bad_report,
+            service_pid=os.getpid(),
+            clock=lambda: now,
+        )
+        assert blocked.recovered is False
+        assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
+            (f.check, f.state, f.reason) for f in blocked.findings
+        }
+
+    # 4. Any status.json defect (not caught_up, failures, wrong local_id, missing peer, corrupt)
+    #    blocks idle recovery.
+    for bad_status in (
+        SyncStatus(
+            local_id="other-fleet",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(peer_id="hub-b", cursor=1, last_success_at=now - 1.0, caught_up=True)
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="other-peer", cursor=1, last_success_at=now - 1.0, caught_up=True
+                )
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b",
+                    cursor=1,
+                    last_success_at=now - 1.0,
+                    consecutive_failures=1,
+                    caught_up=True,
+                )
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b", cursor=1, last_success_at=now - 1.0, caught_up=False
+                )
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(
+                    peer_id="hub-b", cursor=1, last_success_at=now - 30.0, caught_up=True
+                )
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 1.0,
+            peers=[
+                PeerSyncStatus(peer_id="hub-b", cursor=2, last_success_at=now - 1.0, caught_up=True)
+            ],
+        ),
+        SyncStatus(
+            local_id="fleet-maintenance-test",
+            written_at=now - 10.0,
+            peers=[
+                PeerSyncStatus(peer_id="hub-b", cursor=1, last_success_at=now - 1.0, caught_up=True)
+            ],
+        ),
+    ):
+        write_status(state_dir, bad_status)
+        blocked_status = verify_maintenance_recovery(
+            config,
+            baseline,
+            rollback,
+            report=_doctor(),
+            service_pid=os.getpid(),
+            clock=lambda: now,
+        )
+        assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
+            (f.check, f.state, f.reason) for f in blocked_status.findings
+        }
+
+    (state_dir / "status.json").write_text("{corrupt", encoding="utf-8")
+    corrupt_res = verify_maintenance_recovery(
+        config,
+        baseline,
+        rollback,
+        report=_doctor(),
+        service_pid=os.getpid(),
+        clock=lambda: now,
+    )
+    assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
+        (f.check, f.state, f.reason) for f in corrupt_res.findings
+    }

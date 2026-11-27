@@ -27,6 +27,7 @@ from synapse_fleet.maintenance_report import MaintenanceFinding
 from synapse_fleet.maintenance_rollback import state_evidence_digest
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
+from synapse_fleet.sync_status import read_status
 
 MAX_BASELINE_BYTES = 65_536
 MAX_BASELINE_AGE_SECONDS = 14_400.0
@@ -139,6 +140,73 @@ def load_maintenance_baseline(path: str | Path, *, now: float) -> MaintenanceBas
     return MaintenanceBaseline(float(generated), local_id, cursors, digest)
 
 
+def _fresh_idle_peer_verified(
+    peer_id: str,
+    *,
+    cursor: int,
+    baseline: MaintenanceBaseline,
+    status: dict[str, object] | None,
+    report: DoctorReport | None,
+    local_id: str,
+    now: float,
+) -> bool:
+    """Return whether an unchanged cursor is proven healthy on an idle peer.
+
+    Requires both a fresh post-baseline caught-up sync cycle recorded in
+    ``status.json`` and a fresh live doctor probe confirming reachability,
+    healthy mirror state, active peering, and zero pending remote events.
+    """
+    if status is None or status.get("local_id") != local_id:
+        return False
+    written_at = status.get("written_at")
+    if (
+        isinstance(written_at, bool)
+        or not isinstance(written_at, (int, float))
+        or not math.isfinite(written_at)
+        or float(written_at) <= baseline.generated_at
+        or float(written_at) > now
+    ):
+        return False
+    raw_peers = status.get("peers")
+    if not isinstance(raw_peers, list):
+        return False
+    peer_row: dict[str, object] | None = None
+    for entry in raw_peers:
+        if isinstance(entry, dict) and entry.get("peer_id") == peer_id:
+            peer_row = cast("dict[str, object]", entry)
+            break
+    if peer_row is None:
+        return False
+    last_success = peer_row.get("last_success_at")
+    if (
+        peer_row.get("cursor") != cursor
+        or peer_row.get("consecutive_failures") != 0
+        or peer_row.get("caught_up") is not True
+        or isinstance(last_success, bool)
+        or not isinstance(last_success, (int, float))
+        or not math.isfinite(last_success)
+        or float(last_success) <= baseline.generated_at
+        or float(last_success) > now
+    ):
+        return False
+    if (
+        report is None
+        or report.local_id != local_id
+        or not (0.0 <= now - report.generated_at <= 120.0)
+    ):
+        return False
+    diagnosis = next((item for item in report.peers if item.peer_id == peer_id), None)
+    if diagnosis is None:
+        return False
+    return (
+        diagnosis.reachable
+        and diagnosis.journal_ok
+        and diagnosis.cursor == cursor
+        and diagnosis.pending_events == 0
+        and diagnosis.peering_state in (None, "active")
+    )
+
+
 def verify_maintenance_recovery(
     config_path: str | Path,
     baseline_path: str | Path,
@@ -208,6 +276,10 @@ def verify_maintenance_recovery(
             )
         )
     findings.extend(_peer_findings(report, config, now=float(now)))
+    try:
+        status = read_status(config.state_dir)
+    except (JournalIntegrityError, OSError, ValueError):
+        status = None
     journal = PeerJournal(config.state_dir, create=False)
     current_cursors: list[tuple[str, int]] = []
     for peer in config.peers:
@@ -222,14 +294,26 @@ def verify_maintenance_recovery(
             continue
         current_cursors.append((peer.peer_id, cursor))
         before = baseline.cursors.get(peer.peer_id)
-        findings.append(
-            MaintenanceFinding(
-                "cursor_progress",
-                "ok" if before is not None and cursor > before else "blocked",
-                "cursor_advanced"
-                if before is not None and cursor > before
-                else "cursor_not_advanced",
+        if before is not None and cursor > before:
+            state: Literal["ok", "blocked"] = "ok"
+            reason = "cursor_advanced"
+        elif (
+            before is not None
+            and cursor == before
+            and _fresh_idle_peer_verified(
                 peer.peer_id,
+                cursor=cursor,
+                baseline=baseline,
+                status=status,
+                report=report,
+                local_id=config.local_id,
+                now=float(now),
             )
-        )
+        ):
+            state = "ok"
+            reason = "cursor_caught_up_idle"
+        else:
+            state = "blocked"
+            reason = "cursor_not_advanced"
+        findings.append(MaintenanceFinding("cursor_progress", state, reason, peer.peer_id))
     return RecoveryReport(float(now), tuple(findings), tuple(sorted(current_cursors)))
