@@ -161,6 +161,93 @@ def _event_values(
     )
 
 
+def canonical_event_json(event: StoredEvent, *, peer_id: str, location: str) -> str:
+    """Serialise one validated event to canonical strict JSON without a trailing newline.
+
+    Parameters
+    ----------
+    event : StoredEvent
+        Structurally validated event.
+    peer_id : str
+        Peer named in error messages.
+    location : str
+        Event position label for error reporting.
+
+    Returns
+    -------
+    str
+        Canonical UTF-8 JSON representation suitable for exact equality comparison.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If JSON serialisation fails under strict finite-number rules.
+    """
+    try:
+        return json.dumps(
+            {
+                "seq": event.seq,
+                "ts": event.ts,
+                "kind": event.kind,
+                "payload": event.payload,
+            },
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (RecursionError, TypeError, ValueError):
+        raise JournalIntegrityError(f"{location} for {peer_id!r} is not strict JSON") from None
+
+
+def validate_event_batch(
+    peer_id: str,
+    events: Sequence[StoredEvent],
+    *,
+    after_seq: int = 0,
+) -> list[StoredEvent]:
+    """Validate a candidate event batch for exact types and strictly increasing sequences.
+
+    Parameters
+    ----------
+    peer_id : str
+        Peer whose journal or drain is validating the batch.
+    events : Sequence[StoredEvent]
+        Candidate events to validate before durable write or follower delivery.
+    after_seq : int, default 0
+        Exclusive lower bound required for the first sequence number.
+
+    Returns
+    -------
+    list[StoredEvent]
+        Validated events with normalised finite float timestamps in input order.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If any entry is not a ``StoredEvent`` or has invalid fields, types,
+        non-strict-JSON payloads, or non-monotonic sequence numbers.
+    """
+    last = after_seq
+    validated: list[StoredEvent] = []
+    for index, event in enumerate(events, start=1):
+        if not isinstance(event, StoredEvent):
+            raise JournalIntegrityError(
+                f"batch event {index} for {peer_id!r} must be a StoredEvent"
+            )
+        checked = _event_values(
+            seq=event.seq,
+            ts=event.ts,
+            kind=event.kind,
+            payload=event.payload,
+            peer_id=peer_id,
+            location=f"batch event {index}",
+            after_seq=last,
+        )
+        validated.append(checked)
+        last = checked.seq
+    return validated
+
+
 def encode_event_batch(
     peer_id: str,
     events: Sequence[StoredEvent],
@@ -189,40 +276,13 @@ def encode_event_batch(
         If any field, event kind, payload, timestamp, or sequence is invalid.
         The caller can therefore refuse the entire batch before write I/O.
     """
-    last = after_seq
+    validated = validate_event_batch(peer_id, events, after_seq=after_seq)
     lines: list[str] = []
-    for index, event in enumerate(events, start=1):
-        if not isinstance(event, StoredEvent):
-            raise JournalIntegrityError(
-                f"batch event {index} for {peer_id!r} must be a StoredEvent"
-            )
-        validated = _event_values(
-            seq=event.seq,
-            ts=event.ts,
-            kind=event.kind,
-            payload=event.payload,
-            peer_id=peer_id,
-            location=f"batch event {index}",
-            after_seq=last,
-        )
-        try:
-            line = json.dumps(
-                {
-                    "seq": validated.seq,
-                    "ts": validated.ts,
-                    "kind": validated.kind,
-                    "payload": validated.payload,
-                },
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-        except (RecursionError, TypeError, ValueError):
-            raise JournalIntegrityError(
-                f"batch event {index} for {peer_id!r} is not strict JSON"
-            ) from None
+    last = after_seq
+    for index, event in enumerate(validated, start=1):
+        line = canonical_event_json(event, peer_id=peer_id, location=f"batch event {index}")
         lines.append(line + "\n")
-        last = validated.seq
+        last = event.seq
     return "".join(lines).encode("utf-8"), last
 
 

@@ -12,6 +12,16 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Fixed
+
+- `synapse_fleet.peer_drain.drain_peer` now validates every fetched page whole
+  for strict event types and strictly increasing positive sequences before any
+  journal write or follower delivery, refuses pages carrying sequences at or
+  below the requested cursor, and delivers only verified durable events to the
+  in-memory follower (never unvalidated wire events at or below the durable
+  cursor, checking any lagging-follower overlap against canonical local journal
+  bytes and refusing unretained pruned prefixes).
+
 ### Security
 
 - Every pinned peer consumer now enforces the federation store's active policy

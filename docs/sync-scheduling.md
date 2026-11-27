@@ -43,10 +43,15 @@ prefix and exposes only that durable prefix to the in-memory follower. The
 follower cursor therefore never leads the journal cursor. The next due cycle
 resumes from the same verified tail without duplicate or out-of-order writes.
 
-A short page is the only caught-up proof. A full page that advances neither the
-follower nor durable cursor is a protocol failure; the daemon does not loop on
-repeated duplicates. A peer that returns more events than the configured page
-limit also fails the attempt.
+A short page is the only caught-up proof. Every fetched page is validated whole
+for strict event structure and strictly increasing positive sequences before any
+journal write or follower delivery. A peer that returns events at or below the
+requested cursor, sends more events than the configured page limit, or repeats a
+full page without cursor progress fails the attempt with a protocol error. The
+follower never consumes unvalidated wire events at or below the durable cursor:
+if the follower lags behind the local journal, overlapping wire events must
+match the locally verified journal in canonical JSON and the follower receives
+only verified durable events.
 
 ## Partial success in status
 

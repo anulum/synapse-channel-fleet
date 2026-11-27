@@ -19,7 +19,12 @@ from typing import Literal, Protocol
 
 from synapse_channel.federation_api import EventFetcher, ObservedState, StoredEvent
 
-from synapse_fleet.journal_codec import unknown_kinds
+from synapse_fleet.journal_codec import (
+    JournalIntegrityError,
+    canonical_event_json,
+    unknown_kinds,
+    validate_event_batch,
+)
 from synapse_fleet.peer_journal import PeerJournal
 
 _LOGGER = logging.getLogger("synapse_fleet.drain")
@@ -212,6 +217,50 @@ def _warn_forward_compatible_kinds(
         )
 
 
+def _durable_overlap_for_follower(
+    journal: PeerJournal,
+    peer_id: str,
+    *,
+    after_seq: int,
+    durable_before: int,
+    wire_overlap: Sequence[StoredEvent],
+) -> list[StoredEvent]:
+    """Return verified durable catch-up events and reject wire disagreement.
+
+    A lagging follower (``after_seq < durable_before``) never receives raw wire
+    events for sequences already at or below the durable cursor. Instead, any
+    overlapping wire events must match the locally verified journal byte for
+    byte in canonical JSON, and only locally retained durable events are
+    forwarded to the follower.
+    """
+    if after_seq == durable_before:
+        return []
+    state = journal.segment_state(peer_id)
+    if state.manifest.base_last_seq > after_seq:
+        raise JournalIntegrityError(
+            f"durable journal for {peer_id!r} pruned through seq "
+            f"{state.manifest.base_last_seq}; cannot replay past cursor {after_seq}"
+        )
+    durable_events = journal.read_events(peer_id)
+    durable_overlap = [event for event in durable_events if after_seq < event.seq <= durable_before]
+    if wire_overlap:
+        durable_by_seq = {
+            event.seq: canonical_event_json(
+                event, peer_id=peer_id, location=f"durable event seq {event.seq}"
+            )
+            for event in durable_overlap
+        }
+        for event in wire_overlap:
+            wire_json = canonical_event_json(
+                event, peer_id=peer_id, location=f"overlap event seq {event.seq}"
+            )
+            if durable_by_seq.get(event.seq) != wire_json:
+                raise JournalIntegrityError(
+                    f"peer {peer_id!r} sent event seq {event.seq} disagreeing with durable journal"
+                )
+    return durable_overlap
+
+
 async def drain_peer(
     *,
     peer_id: str,
@@ -225,10 +274,14 @@ async def drain_peer(
 ) -> PeerDrainResult:
     """Drain one peer until caught up or a work budget is exhausted.
 
-    Each completed page is journalled before the follower consumes it. When an
-    event limit cuts a page, the follower sees only the durable prefix, so its
-    cursor never leads the journal. A full page that advances neither cursor is
-    a protocol error rather than an unbounded loop.
+    Every fetched page is validated whole for strict structure, monotonic
+    positive sequence order, and cursor progression before any durable write or
+    follower delivery. Each completed page is journalled before the follower
+    consumes it, and the follower receives only verified durable events — never
+    unvalidated wire events at or below the durable cursor. When an event limit
+    cuts a page, the follower sees only the durable prefix, so its cursor never
+    leads the journal. A full page that advances neither cursor is a protocol
+    error rather than an unbounded loop.
 
     Parameters
     ----------
@@ -262,11 +315,12 @@ async def drain_peer(
     ValueError
         If ``batch_limit`` is not an integer within 1–10000.
     PeerDrainProtocolError
-        If a peer exceeds the page limit, repeats a full page without cursor
-        progress, or the elapsed clock returns a non-finite duration.
+        If a peer exceeds the page limit, returns events at or below the
+        requested cursor, repeats a full page without cursor progress, or the
+        elapsed clock returns a non-finite duration.
     JournalIntegrityError
-        Propagated when durable state or an event page violates the journal
-        contract.
+        Propagated when durable state, cursor invariants, overlapping wire
+        events, or an event page violates the journal contract.
     Exception
         Propagated from the transport for the daemon to record as a failed
         attempt. Scheduler timeout is returned as a partial success instead.
@@ -312,15 +366,41 @@ async def drain_peer(
                     f"peer {peer_id!r} returned {_page.raw_size} events above page limit "
                     f"{batch_limit}"
                 )
-            fresh = [event for event in raw_events if event.seq > _durable_before]
+            validated = validate_event_batch(peer_id, raw_events, after_seq=0)
+            if after_seq > _durable_before:
+                raise JournalIntegrityError(
+                    f"follower cursor {after_seq} leads durable journal cursor "
+                    f"{_durable_before} for {peer_id!r}"
+                )
+            if validated and validated[0].seq <= after_seq:
+                if (
+                    _page.raw_size == batch_limit
+                    and after_seq == _durable_before
+                    and validated[-1].seq <= _durable_before
+                ):
+                    raise PeerDrainProtocolError(
+                        f"peer {peer_id!r} repeated a full page without cursor progress"
+                    )
+                raise PeerDrainProtocolError(
+                    f"peer {peer_id!r} returned event seq {validated[0].seq} at or below "
+                    f"requested cursor {after_seq}"
+                )
+            wire_overlap = [event for event in validated if event.seq <= _durable_before]
+            fresh = [event for event in validated if event.seq > _durable_before]
+            durable_overlap = _durable_overlap_for_follower(
+                journal,
+                peer_id,
+                after_seq=after_seq,
+                durable_before=_durable_before,
+                wire_overlap=wire_overlap,
+            )
             accepted = fresh[:_remaining_events]
             _page.truncated = len(accepted) < len(fresh)
             if accepted:
                 _warn_forward_compatible_kinds(peer_id, accepted, warned_unknown_kinds)
             journal.append_events(peer_id, accepted)
-            durable_tail = journal.cursor(peer_id)
             _page.new_events = len(accepted)
-            return [event for event in raw_events if event.seq <= durable_tail]
+            return [*durable_overlap, *accepted]
 
         completed = await _poll_before_deadline(
             follower,
