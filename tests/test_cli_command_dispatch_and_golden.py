@@ -331,6 +331,7 @@ async def test_peer_transport_selection_per_peer_trust_and_default_port_443(
         certfiles: tuple[str, ...] = ("peer.pem",)
 
     class _FakeSnapshot:
+        generation: int = 1
         certificate_pem: bytes = b"PEM"
         client_certificate_pem: bytes | None = None
         client_key_pem: bytes | None = None
@@ -339,6 +340,10 @@ async def test_peer_transport_selection_per_peer_trust_and_default_port_443(
     class _FakeTrust:
         def snapshot_for(self, _peer_id: str) -> _FakeSnapshot:
             return _FakeSnapshot()
+
+        def authorised_snapshot_for(self, _peer_id: str, *, clock: object = None) -> _FakeSnapshot:
+            del clock
+            return self.snapshot_for(_peer_id)
 
     per_peer_trust: Any = _FakeTrust()
     factory = peer_transport_selection.default_fetcher_factory(

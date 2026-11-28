@@ -15,6 +15,8 @@ fallback.
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +54,13 @@ __all__ = [
     "PeerTrust",
     "TrustSnapshot",
 ]
+
+
+def _finite_authorisation_now(value: object) -> float:
+    """Validate one finite UNIX epoch timestamp for federation policy checks."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise FleetTrustError("authorisation clock must be finite")
+    return float(value)
 
 
 @dataclass(frozen=True)
@@ -125,6 +134,41 @@ class TrustSnapshot:
             )
 
         return authorise
+
+    def require_authorised(
+        self,
+        *,
+        clock: Callable[[], float] = time.time,
+        now: float | None = None,
+    ) -> MultiHubAuthorisation:
+        """Evaluate this snapshot's federation policy and fail closed on denial.
+
+        Parameters
+        ----------
+        clock : Callable[[], float], optional
+            UNIX epoch wall clock sampled when ``now`` is omitted.
+        now : float | None, optional
+            Explicit finite UNIX epoch timestamp overriding ``clock``.
+
+        Returns
+        -------
+        MultiHubAuthorisation
+            Authorised core decision permitting this peer.
+
+        Raises
+        ------
+        FleetTrustError
+            If the clock timestamp is non-finite or the federation store revokes,
+            expires, or otherwise denies this peer.
+        """
+        timestamp = _finite_authorisation_now(clock() if now is None else now)
+        decision = self.authoriser(lambda: timestamp)()
+        if not decision.allowed:
+            raise FleetTrustError(
+                f"peer domain {self.peer.domain_id!r} denied by federation policy: "
+                f"{decision.reason}"
+            )
+        return decision
 
 
 class FederationTrust:
@@ -386,6 +430,43 @@ class FederationTrust:
             client_key_pem=client_key_pem,
         )
         self._snapshots[peer_id] = snapshot
+        return snapshot
+
+    def authorised_snapshot_for(
+        self,
+        peer_id: str,
+        *,
+        clock: Callable[[], float] = time.time,
+        now: float | None = None,
+    ) -> TrustSnapshot:
+        """Load one peer snapshot and verify active federation-store policy.
+
+        Re-reads all authoritative inputs and runs Core's multi-hub policy gate
+        against the supplied UNIX epoch time so federation-store revocations,
+        expiries, and namespace restrictions fail closed on every use.
+
+        Parameters
+        ----------
+        peer_id : str
+            Fleet peer id selected for use.
+        clock : Callable[[], float], optional
+            UNIX epoch wall clock sampled when ``now`` is omitted.
+        now : float | None, optional
+            Explicit finite UNIX epoch timestamp overriding ``clock``.
+
+        Returns
+        -------
+        TrustSnapshot
+            Validated immutable snapshot authorised by the federation store.
+
+        Raises
+        ------
+        FleetTrustError
+            If any trust input is invalid, the clock is non-finite, or the
+            federation store revokes, expires, or denies this peer.
+        """
+        snapshot = self.snapshot_for(peer_id)
+        snapshot.require_authorised(clock=clock, now=now)
         return snapshot
 
     def authoriser_for(self, peer_id: str, clock: Callable[[], float]) -> MultiHubAuthoriser:

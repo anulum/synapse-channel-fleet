@@ -12,6 +12,19 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Security
+
+- Every pinned peer consumer now enforces the federation store's active policy
+  (revocation, `expires_at`, and granted namespaces) fail-closed through
+  `TrustSnapshot.require_authorised()` and
+  `FederationTrust.authorised_snapshot_for()`, closing the gap where only the
+  sync pull fetcher ran Core's `authorise_multihub_peer` gate. Claim forwarding,
+  spend reservations/settlements/status reads, attachment fetches (before start
+  and before every chunk), forward-backlog `/health` probes, pinned TLS expiry
+  probes, configured fleet health (`invalid_peer_inputs` / red readiness), and
+  maintenance material validation now all refuse revoked, expired, or
+  unauthorised peers and re-check live policy updates across retries and chunks.
+
 ## [0.12.0] - 2026-11-24
 
 ### Added

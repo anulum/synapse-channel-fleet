@@ -21,6 +21,7 @@ from synapse_channel.federation_api import (
     forward_claim,
 )
 
+from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.token_source import TokenSource, no_token_material, redact_secret
 
 CoreForward = Callable[..., Awaitable[ClaimForwardResult]]
@@ -107,6 +108,8 @@ class PeerClaimTransport:
         ------
         TokenSourceError
             If the configured token source is unavailable or unsafe.
+        FleetTrustError
+            If the configured peer trust or federation policy denies the peer.
         ClaimForwardError
             Cause/context-free, with any reflected token text redacted.
         """
@@ -134,6 +137,8 @@ class PeerClaimTransport:
             ):
                 raise ClaimForwardError("owner verdict reflected <redacted> credential data")
             return result
+        except FleetTrustError:
+            raise
         except ClaimForwardError as exc:
             if material.value is None:
                 raise

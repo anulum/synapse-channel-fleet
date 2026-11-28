@@ -130,6 +130,7 @@ def _peer_material_findings(
                     peer_id=peer.peer_id,
                 )
             )
+        snapshot.require_authorised(now=now)
         findings.append(
             MaintenanceFinding(f"{label}_trust", "ok", "pinned_trust_valid", peer.peer_id)
         )

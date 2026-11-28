@@ -76,6 +76,8 @@ and imports again). `--json` prints one document. At least one of `--out`,
 `--import` and `--discard` is required; `--discard` stands alone.
 
 A grant revoked during a transfer stops it at the next chunk, because the source
-checks the grant on every request. A rerun after a refused import also asks the
-source again, so a grant revoked in between stops the import. Objects are at
-most 8 MiB, Core's bound.
+checks the grant on every request, and a pinned peer's local federation store
+is likewise re-checked before start and before every chunk so local peering
+revocations or expiries halt transfers immediately (exit `2`). A rerun after a
+refused import also asks the source again, so a grant revoked in between stops
+the import. Objects are at most 8 MiB, Core's bound.

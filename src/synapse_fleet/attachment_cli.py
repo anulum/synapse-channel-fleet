@@ -32,6 +32,8 @@ import json
 import math
 import ssl
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +53,7 @@ from synapse_fleet.attachment_import import (
     local_hub_session,
     read_local_hub_credentials,
 )
-from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.federation_trust import FederationTrust, FleetTrustError, TrustSnapshot
 from synapse_fleet.fleet_config import (
     FleetConfig,
     FleetConfigError,
@@ -181,8 +183,14 @@ def run_attachment_command(args: argparse.Namespace) -> int:
     return EXIT_FETCHED
 
 
-def peer_reader(config: FleetConfig, peer: PeerConfig, *, timeout: float) -> AttachmentRead:
-    """Bind Core's peer read to one configured peer, reading its token before each request.
+def peer_reader(
+    config: FleetConfig,
+    peer: PeerConfig,
+    *,
+    timeout: float,
+    clock: Callable[[], float] = time.time,
+) -> AttachmentRead:
+    """Bind Core's peer read to one configured peer, re-checking token and trust per request.
 
     Parameters
     ----------
@@ -192,6 +200,8 @@ def peer_reader(config: FleetConfig, peer: PeerConfig, *, timeout: float) -> Att
         The source peer.
     timeout : float
         Seconds for each request.
+    clock : Callable[[], float], optional
+        UNIX epoch wall clock sampled for federation-policy enforcement.
 
     Returns
     -------
@@ -202,9 +212,27 @@ def peer_reader(config: FleetConfig, peer: PeerConfig, *, timeout: float) -> Att
         TokenFileSource(peer.token_file, peer.peer_id) if peer.token_file is not None else None
     )
     signer = configured_signer(config)
-    ssl_context = _ssl_context(peer)
+    trust: FederationTrust | None = None
+    current_generation: str | None = None
+    ssl_context: ssl.SSLContext | None = None
+    if peer.trust_config is not None and peer.federation_store is not None:
+        trust = FederationTrust.load(
+            federation_store=peer.federation_store,
+            trust_config=peer.trust_config,
+            client_certificate_file=peer.client_certificate_file,
+            client_key_file=peer.client_key_file,
+        )
+        initial = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+        current_generation = initial.generation
+        ssl_context = _pinned_ssl_context(initial)
 
     async def read(action: str, *, scope: str, digest: str, offset: int | None) -> dict[str, Any]:
+        nonlocal current_generation, ssl_context
+        if trust is not None:
+            live = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+            if live.generation != current_generation:
+                ssl_context = _pinned_ssl_context(live)
+                current_generation = live.generation
         token = token_source.read().value if token_source is not None else None
         return await request_attachment(
             action,
@@ -265,17 +293,8 @@ def local_importer(config: FleetConfig, request: FetchRequest, *, timeout: float
     return importer
 
 
-def _ssl_context(peer: PeerConfig) -> ssl.SSLContext | None:
-    """Return the peer's pinned TLS context from its trust configuration, if it has one."""
-    if peer.trust_config is None or peer.federation_store is None:
-        return None
-    trust = FederationTrust.load(
-        federation_store=peer.federation_store,
-        trust_config=peer.trust_config,
-        client_certificate_file=peer.client_certificate_file,
-        client_key_file=peer.client_key_file,
-    )
-    snapshot = trust.snapshot_for(peer.peer_id)
+def _pinned_ssl_context(snapshot: TrustSnapshot) -> ssl.SSLContext:
+    """Build the peer's pinned TLS context from one validated trust snapshot."""
     return pinned_ssl_context_from_pem(
         snapshot.certificate_pem,
         source=", ".join(snapshot.peer.certfiles),

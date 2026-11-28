@@ -46,9 +46,12 @@ synapse-fleet forward claim \
 ```
 
 The selected peer supplies its URI, token-file reference, and optional pinned
-trust references. The token file is read immediately before every transport
-attempt, so an atomic replacement is effective on the next retry. Bearers never
-belong in the claim file, versioned config, environment, or command line.
+trust references. The token file and live federation trust policy (including
+federation-store revocations, `expires_at`, and granted namespaces) are checked
+immediately before every transport attempt, so an atomic replacement or
+revocation takes effect before the next retry without contacting the peer.
+Bearers never belong in the claim file, versioned config, environment, or
+command line.
 
 Exit status is `0` for a verified grant, `1` for an authoritative denial or
 exhausted transport attempts, and `2` for invalid input, invalid/mismatched

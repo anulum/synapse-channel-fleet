@@ -104,9 +104,13 @@ Optional peer fields are:
 
 Trust references are per peer. Multiple peers may point to the same trust pair;
 the runtime shares one live loader only when their optional client-identity
-paths also match, while still applying the correct peer ID. A peer without
-`trust` is deliberately ungated, which is appropriate only on an open
-local/trusted network.
+paths also match, while still applying the correct peer ID. Every pinned peer
+surface — sync polling, claim forwarding, spend operations, attachment fetches,
+forward-backlog probes, pinned TLS probes, configured fleet health, and
+maintenance material checks — enforces the federation store's live revocation,
+expiry (`expires_at`), and namespace grants fail-closed. A peer without `trust`
+is deliberately ungated, which is appropriate only on an open local/trusted
+network.
 
 Client identity fields must appear together and require `trust`: Fleet never
 presents a client private key over an unpinned transport.

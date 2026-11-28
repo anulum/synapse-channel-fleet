@@ -257,7 +257,7 @@ def _status_readiness(
     )
 
 
-def _peer_input_readiness(config: FleetConfig) -> tuple[int, int]:
+def _peer_input_readiness(config: FleetConfig, *, now: float | None = None) -> tuple[int, int]:
     unpinned = 0
     invalid = 0
     for peer in config.peers:
@@ -273,7 +273,7 @@ def _peer_input_readiness(config: FleetConfig) -> tuple[int, int]:
                 client_certificate_file=peer.client_certificate_file,
                 client_key_file=peer.client_key_file,
             )
-            snapshot = trust.snapshot_for(peer.peer_id)
+            snapshot = trust.authorised_snapshot_for(peer.peer_id, now=now)
             pinned_connector_from_pem(
                 snapshot.certificate_pem,
                 source="configured peer certificate",
@@ -368,7 +368,7 @@ def build_configured_fleet_health(
     observed = set(PeerJournal(config.state_dir, create=False).peers())
     expected = {peer.peer_id for peer in config.peers}
     status = _status_readiness(config, now=now, max_status_age=max_status_age)
-    unpinned, invalid_inputs = _peer_input_readiness(config)
+    unpinned, invalid_inputs = _peer_input_readiness(config, now=now)
     red = any(
         (
             report.level == "red",

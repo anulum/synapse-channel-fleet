@@ -25,7 +25,7 @@ from synapse_channel.federation_api import (
 )
 
 from synapse_fleet.doctor import TlsProber, default_tls_prober
-from synapse_fleet.federation_trust import FederationTrust
+from synapse_fleet.federation_trust import FederationTrust, TrustSnapshot
 from synapse_fleet.fleet_config import PeerConfig
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
@@ -96,11 +96,45 @@ def default_fetcher_factory(
     return factory
 
 
+def _authorised_tls_prober(
+    peer_id: str,
+    trust: FederationTrust,
+    *,
+    initial: TrustSnapshot,
+    clock: Callable[[], float],
+) -> TlsProber:
+    """Build one pinned TLS prober that re-checks active federation policy before contact."""
+    current_generation = initial.generation
+    prober = pinned_tls_prober_from_pem(
+        initial.certificate_pem,
+        source=", ".join(initial.peer.certfiles),
+        client_certificate_pem=initial.client_certificate_pem,
+        client_key_pem=initial.client_key_pem,
+    )
+
+    async def _probe(host: str, port: int) -> float | None:
+        nonlocal current_generation, prober
+        live = trust.authorised_snapshot_for(peer_id, clock=clock)
+        if live.generation != current_generation:
+            prober = pinned_tls_prober_from_pem(
+                live.certificate_pem,
+                source=", ".join(live.peer.certfiles),
+                client_certificate_pem=live.client_certificate_pem,
+                client_key_pem=live.client_key_pem,
+            )
+            current_generation = live.generation
+        return await prober(host, port)
+
+    return _probe
+
+
 def trust_dispatching_prober(
     links: list[PeerLink],
     trust_by_peer: Mapping[str, FederationTrust],
+    *,
+    clock: Callable[[], float] = time.time,
 ) -> TlsProber | None:
-    """Build a doctor TLS prober that honours per-peer certificate pins.
+    """Build a doctor TLS prober that honours per-peer certificate pins and policy.
 
     Parameters
     ----------
@@ -109,7 +143,10 @@ def trust_dispatching_prober(
     trust_by_peer : Mapping[str, FederationTrust]
         Trust per peer id. Every link named here must have a valid live
         snapshot and is probed through the certificates and client identity
-        captured in that snapshot; other links use the default prober.
+        captured in that snapshot only while federation policy allows it;
+        other links use the default prober.
+    clock : Callable[[], float], optional
+        UNIX epoch wall clock sampled before each pinned TLS probe.
 
     Returns
     -------
@@ -120,7 +157,8 @@ def trust_dispatching_prober(
     Raises
     ------
     FleetTrustError
-        If any trusted peer is absent, revoked, inaccessible, or invalid.
+        If any trusted peer is absent, revoked in trust config, inaccessible,
+        or invalid.
     """
     if not trust_by_peer:
         return None
@@ -134,11 +172,11 @@ def trust_dispatching_prober(
         if parsed.hostname is None:
             continue
         key = (parsed.hostname, parsed.port or 443)
-        pinned[key] = pinned_tls_prober_from_pem(
-            snapshot.certificate_pem,
-            source=", ".join(snapshot.peer.certfiles),
-            client_certificate_pem=snapshot.client_certificate_pem,
-            client_key_pem=snapshot.client_key_pem,
+        pinned[key] = _authorised_tls_prober(
+            link.peer_id,
+            trust,
+            initial=snapshot,
+            clock=clock,
         )
 
     async def _probe(host: str, port: int) -> float | None:

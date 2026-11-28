@@ -64,8 +64,9 @@ remain mandatory.
 `synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
 DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.64 hub started
 with `--spend-ledger`. The request goes through that peer's config entry:
-pinned TLS and client identity when it has `trust`, its `token_file`, and the
-config's `identity` key.
+pinned TLS, client identity, and live federation-store policy enforcement
+(revocation, expiry, and namespace grants checked before each attempt) when it
+has `trust`, its `token_file`, and the config's `identity` key.
 - **Retries.** A retry reuses the same key or usage reference, so the owner
   replays its stored answer.
 - **Lost replies.** After a timeout the client asks `query` for the stored

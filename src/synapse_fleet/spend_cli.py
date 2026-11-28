@@ -34,6 +34,9 @@ import asyncio
 import json
 import math
 import sys
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
 
@@ -132,7 +135,11 @@ def _peer(args: argparse.Namespace) -> tuple[FleetConfig, PeerConfig]:
     return config, peer
 
 
-def _connector(peer: PeerConfig) -> SpendConnector | None:
+def _connector(
+    peer: PeerConfig,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> SpendConnector | None:
     if peer.trust_config is None or peer.federation_store is None:
         return None
     trust = FederationTrust.load(
@@ -141,15 +148,31 @@ def _connector(peer: PeerConfig) -> SpendConnector | None:
         client_certificate_file=peer.client_certificate_file,
         client_key_file=peer.client_key_file,
     )
-    snapshot = trust.snapshot_for(peer.peer_id)
-    return spend_connector(
-        pinned_connector_from_pem(
-            snapshot.certificate_pem,
-            source=", ".join(snapshot.peer.certfiles),
-            client_certificate_pem=snapshot.client_certificate_pem,
-            client_key_pem=snapshot.client_key_pem,
-        )
+    snapshot = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+    current_generation = snapshot.generation
+    inner = pinned_connector_from_pem(
+        snapshot.certificate_pem,
+        source=", ".join(snapshot.peer.certfiles),
+        client_certificate_pem=snapshot.client_certificate_pem,
+        client_key_pem=snapshot.client_key_pem,
     )
+
+    @asynccontextmanager
+    async def _authorised_connect(uri: str) -> AsyncIterator[object]:
+        nonlocal current_generation, inner
+        live = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+        if live.generation != current_generation:
+            inner = pinned_connector_from_pem(
+                live.certificate_pem,
+                source=", ".join(live.peer.certfiles),
+                client_certificate_pem=live.client_certificate_pem,
+                client_key_pem=live.client_key_pem,
+            )
+            current_generation = live.generation
+        async with inner(uri) as socket:
+            yield socket
+
+    return spend_connector(_authorised_connect)
 
 
 def spend_client_for(

@@ -14,7 +14,8 @@ import asyncio
 import json
 import math
 import sys
-from functools import partial
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -167,8 +168,12 @@ def _validate_claim_options(args: argparse.Namespace) -> RetryPolicy:
     return policy
 
 
-def _core_forward_for_peer(peer: PeerConfig) -> CoreForward:
-    """Return Core forwarding with the peer's optional pinned trust context."""
+def _core_forward_for_peer(
+    peer: PeerConfig,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> CoreForward:
+    """Return Core forwarding with live federation-policy and pinned TLS checks."""
     if peer.trust_config is None or peer.federation_store is None:
         return forward_claim
     trust = FederationTrust.load(
@@ -177,14 +182,31 @@ def _core_forward_for_peer(peer: PeerConfig) -> CoreForward:
         client_certificate_file=peer.client_certificate_file,
         client_key_file=peer.client_key_file,
     )
-    snapshot = trust.snapshot_for(peer.peer_id)
+    snapshot = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+    current_generation = snapshot.generation
     connector = pinned_connector_from_pem(
         snapshot.certificate_pem,
         source=", ".join(snapshot.peer.certfiles),
         client_certificate_pem=snapshot.client_certificate_pem,
         client_key_pem=snapshot.client_key_pem,
     )
-    return cast("CoreForward", partial(forward_claim, connector=cast("Any", connector)))
+
+    async def _authorised_forward(
+        request: ClaimForwardRequest, **kwargs: Any
+    ) -> ClaimForwardResult:
+        nonlocal current_generation, connector
+        live = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
+        if live.generation != current_generation:
+            connector = pinned_connector_from_pem(
+                live.certificate_pem,
+                source=", ".join(live.peer.certfiles),
+                client_certificate_pem=live.client_certificate_pem,
+                client_key_pem=live.client_key_pem,
+            )
+            current_generation = live.generation
+        return await forward_claim(request, connector=cast("Any", connector), **kwargs)
+
+    return _authorised_forward
 
 
 def _result_dict(result: ClaimForwardResult, metrics: dict[str, int]) -> dict[str, object]:
