@@ -10,6 +10,9 @@ from __future__ import annotations
 import gzip
 import importlib.util
 import io
+import os
+import shutil
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -243,6 +246,159 @@ def test_repack_refuses_unreadable_regular_member(
     with pytest.raises(SdistRepackError, match="cannot read regular"):
         repack_sdist(source, output, source_date_epoch=EPOCH)
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("member_name", "member_type", "message"),
+    [
+        ("package/docs/internal/todo.md", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/DOCS/INTERNAL/secret.md", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/.git/HEAD", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/.venv/bin/python", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/.coordination/note.md", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/agentic_project_memory/state.json", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/.synapse/hub.json", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/src/pkg/__pycache__/mod.pyc", tarfile.REGTYPE, "forbidden internal member"),
+        ("package/build/", tarfile.DIRTYPE, "forbidden build output member"),
+        ("package/build/lib/mod.py", tarfile.REGTYPE, "forbidden build output member"),
+        ("package/dist/pkg-0.1.0.whl", tarfile.REGTYPE, "forbidden build output member"),
+        ("package/.env", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/.env.local", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/.envrc", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/.coverage", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/daemon.pid", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/signing.key", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/tls.pem", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/hub.db", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/cache.sqlite3", tarfile.REGTYPE, "forbidden private or secret member"),
+        ("package/src/mod.pyc", tarfile.REGTYPE, "forbidden private or secret member"),
+    ],
+)
+def test_repack_refuses_forbidden_private_and_internal_members(
+    tmp_path: Path,
+    member_name: str,
+    member_type: bytes,
+    message: str,
+) -> None:
+    source = tmp_path / "source.tar.gz"
+    payload = None if member_type == tarfile.DIRTYPE else b"sensitive"
+    _archive(
+        source,
+        [
+            ("package/", None, tarfile.DIRTYPE),
+            ("package/README.md", b"ok", tarfile.REGTYPE),
+            (member_name, payload, member_type),
+        ],
+        mtime=10,
+        uid=1000,
+    )
+    output = tmp_path / "output.tar.gz"
+
+    with pytest.raises(SdistRepackError, match=message):
+        repack_sdist(source, output, source_date_epoch=EPOCH)
+
+    assert not output.exists()
+
+
+def test_repack_allows_legitimate_regression_and_substring_names(tmp_path: Path) -> None:
+    source = tmp_path / "source.tar.gz"
+    members = [
+        ("package/", None, tarfile.DIRTYPE),
+        ("package/SECURITY.md", b"policy", tarfile.REGTYPE),
+        ("package/REUSE.toml", b"version = 1\n", tarfile.REGTYPE),
+        ("package/NOTICE.md", b"notice", tarfile.REGTYPE),
+        ("package/build.py", b"print('ok')\n", tarfile.REGTYPE),
+        ("package/dist.py", b"print('ok')\n", tarfile.REGTYPE),
+        ("package/.gitignore", b"*.pyc\n", tarfile.REGTYPE),
+        ("package/.gitleaks.toml", b"[extend]\n", tarfile.REGTYPE),
+        ("package/.github/workflows/ci.yml", b"name: ci\n", tarfile.REGTYPE),
+        ("package/tools/build_provenance_input.py", b"VALUE = 1\n", tarfile.REGTYPE),
+        ("package/docs/ci-supply-chain.md", b"# contract\n", tarfile.REGTYPE),
+        ("package/tests/test_repack_sdist.py", b"def test_x(): pass\n", tarfile.REGTYPE),
+    ]
+    _archive(source, members, mtime=10, uid=1000)
+    output = tmp_path / "output.tar.gz"
+
+    repack_sdist(source, output, source_date_epoch=EPOCH)
+
+    with tarfile.open(output, mode="r:gz") as archive:
+        names = set(archive.getnames())
+    assert "package/tools/build_provenance_input.py" in names
+    assert "package/build.py" in names
+    assert "package/.github/workflows/ci.yml" in names
+    assert "package/SECURITY.md" in names
+    assert "package/REUSE.toml" in names
+
+
+def test_real_sdist_build_excludes_internal_and_env_and_includes_disclosure_files(
+    tmp_path: Path,
+) -> None:
+    """Build a real sdist from a dirty scratch copy and verify MANIFEST.in + repack_sdist."""
+    copy_root = tmp_path / "repo"
+    for name in (
+        "pyproject.toml",
+        "MANIFEST.in",
+        "README.md",
+        "LICENSE",
+        "SECURITY.md",
+        "REUSE.toml",
+        "NOTICE.md",
+    ):
+        copy_root.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, copy_root / name)
+    for directory in ("LICENSES", "src", "tools", "deploy", "demos"):
+        shutil.copytree(ROOT / directory, copy_root / directory)
+    shutil.copytree(ROOT / ".github" / "workflows", copy_root / ".github" / "workflows")
+    (copy_root / "docs").mkdir()
+    for doc in (ROOT / "docs").glob("*.md"):
+        shutil.copy2(doc, copy_root / "docs" / doc.name)
+    (copy_root / "tests").mkdir()
+    shutil.copy2(
+        ROOT / "tests" / "test_repack_sdist.py", copy_root / "tests" / "test_repack_sdist.py"
+    )
+
+    # Plant synthetic internal planning and local secret files that must never enter the sdist.
+    (copy_root / "docs" / "internal").mkdir(parents=True)
+    (copy_root / "docs" / "internal" / "secret_plan.md").write_text("private", encoding="utf-8")
+    (copy_root / ".env").write_text("SECRET_TOKEN=do-not-ship\n", encoding="utf-8")
+    (copy_root / "daemon.pid").write_text("12345\n", encoding="utf-8")
+
+    raw_dir = tmp_path / "raw-dist"
+    raw_dir.mkdir()
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; from setuptools import build_meta; "
+                "print(build_meta.build_sdist(sys.argv[1]))"
+            ),
+            str(raw_dir),
+        ],
+        cwd=copy_root,
+        env={**os.environ, "SOURCE_DATE_EPOCH": str(EPOCH)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    sdist_name = result.stdout.strip().splitlines()[-1]
+    raw_sdist = raw_dir / sdist_name
+    assert raw_sdist.is_file()
+
+    repacked = tmp_path / "dist" / sdist_name
+    repack_sdist(raw_sdist, repacked, source_date_epoch=EPOCH)
+
+    with tarfile.open(repacked, mode="r:gz") as archive:
+        rel_names = {name.split("/", 1)[1] for name in archive.getnames() if "/" in name}
+    assert "SECURITY.md" in rel_names
+    assert "REUSE.toml" in rel_names
+    assert "NOTICE.md" in rel_names
+    assert "tests/test_repack_sdist.py" in rel_names
+    assert "tools/build_provenance_input.py" in rel_names
+    assert ".github/workflows/ci.yml" in rel_names
+    assert not any(name.startswith("docs/internal") for name in rel_names)
+    assert ".env" not in rel_names
+    assert "daemon.pid" not in rel_names
 
 
 def test_cli_writes_output_and_reports_invalid_input(

@@ -5,6 +5,9 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — source distribution regression support
+include SECURITY.md
+include REUSE.toml
+include NOTICE.md
 recursive-include tests *.py
 include tools/*.py
 include .github/workflows/*.yml
@@ -18,3 +21,7 @@ include docs/journal-recovery.md
 include docs/journal-retention.md
 include docs/maintenance.md
 include docs/sync-scheduling.md
+
+# Defence-in-depth exclusion of internal planning, local caches, and runtime artefacts.
+prune docs/internal
+global-exclude *.pyc *.pyo __pycache__ .coverage .env .env.* .envrc *.pid

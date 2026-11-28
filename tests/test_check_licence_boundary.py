@@ -38,6 +38,8 @@ def _boundary_copy(tmp_path: Path) -> Path:
     shutil.copy2(ROOT / "pyproject.toml", target / "pyproject.toml")
     shutil.copy2(ROOT / "README.md", target / "README.md")
     shutil.copy2(ROOT / "LICENSE", target / "LICENSE")
+    shutil.copy2(ROOT / "SECURITY.md", target / "SECURITY.md")
+    shutil.copy2(ROOT / "REUSE.toml", target / "REUSE.toml")
     shutil.copytree(ROOT / "LICENSES", target / "LICENSES")
     shutil.copytree(ROOT / ".github" / "workflows", target / ".github" / "workflows")
     return target
@@ -170,6 +172,89 @@ def test_boundary_requires_a_workflow(tmp_path: Path) -> None:
     (root / ".github" / "workflows").mkdir()
 
     with pytest.raises(LicenceBoundaryError, match="at least one workflow"):
+        validate_licence_boundary(root)
+
+
+def test_boundary_requires_security_policy_and_valid_reuse_toml(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path / "missing-security")
+    (root / "SECURITY.md").unlink()
+    with pytest.raises(LicenceBoundaryError, match="missing or unsafe"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "empty-security")
+    (root / "SECURITY.md").write_text("   \n", encoding="utf-8")
+    with pytest.raises(LicenceBoundaryError, match="empty"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "missing-reuse")
+    (root / "REUSE.toml").unlink()
+    with pytest.raises(LicenceBoundaryError, match="missing or unsafe"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "symlink-reuse")
+    target = tmp_path / "other-reuse.toml"
+    target.write_text((ROOT / "REUSE.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    (root / "REUSE.toml").unlink()
+    (root / "REUSE.toml").symlink_to(target)
+    with pytest.raises(LicenceBoundaryError, match="missing or unsafe"):
+        validate_licence_boundary(root)
+
+    root = _boundary_copy(tmp_path / "string-path-reuse")
+    (root / "REUSE.toml").write_text(
+        "version = 1\n"
+        "[[annotations]]\n"
+        'path = "**"\n'
+        'precedence = "closest"\n'
+        'SPDX-License-Identifier = "LicenseRef-SYNAPSE-Enterprise"\n',
+        encoding="utf-8",
+    )
+    validate_licence_boundary(root)
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("[broken\n", "cannot parse"),
+        ("version = 2\n", "version must equal integer 1"),
+        ("version = true\n", "version must equal integer 1"),
+        ("version = 1\n", "at least one annotation"),
+        ("version = 1\nannotations = []\n", "at least one annotation"),
+        ("version = 1\nannotations = ['bad']\n", "must be a TOML table"),
+        (
+            'version = 1\n[[annotations]]\npath = ""\nprecedence = "closest"\n'
+            'SPDX-License-Identifier = "LicenseRef-SYNAPSE-Enterprise"\n',
+            "non-empty string or string list",
+        ),
+        (
+            'version = 1\n[[annotations]]\npath = []\nprecedence = "closest"\n'
+            'SPDX-License-Identifier = "LicenseRef-SYNAPSE-Enterprise"\n',
+            "non-empty string or string list",
+        ),
+        (
+            'version = 1\n[[annotations]]\npath = ["**"]\nprecedence = "override"\n'
+            'SPDX-License-Identifier = "LicenseRef-SYNAPSE-Enterprise"\n',
+            "override precedence",
+        ),
+        (
+            'version = 1\n[[annotations]]\npath = ["**"]\nprecedence = "aggregate"\n'
+            'SPDX-License-Identifier = "LicenseRef-SYNAPSE-Enterprise"\n',
+            "must equal 'closest'",
+        ),
+        (
+            'version = 1\n[[annotations]]\npath = ["**"]\nprecedence = "closest"\n'
+            'SPDX-License-Identifier = "MIT"\n',
+            "SPDX-License-Identifier must equal LicenseRef-SYNAPSE-Enterprise",
+        ),
+    ],
+)
+def test_boundary_rejects_invalid_reuse_toml_variants(
+    tmp_path: Path,
+    content: str,
+    message: str,
+) -> None:
+    root = _boundary_copy(tmp_path)
+    (root / "REUSE.toml").write_text(content, encoding="utf-8")
+    with pytest.raises(LicenceBoundaryError, match=message):
         validate_licence_boundary(root)
 
 

@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Root `SECURITY.md` documenting supported versions, private vulnerability
+  reporting, offline artefact and DSSE v1 verification, and explicit
+  private-delivery release-integrity dispositions, alongside root `REUSE.toml`
+  (`version = 1`, `precedence = "closest"`, `LicenseRef-SYNAPSE-Enterprise`).
+- Fail-closed private/internal/secret member enforcement in
+  `tools/repack_sdist.py`, `MANIFEST.in` inclusion of `SECURITY.md`,
+  `REUSE.toml`, and `NOTICE.md` with `prune docs/internal`, and
+  `SECURITY.md` / `REUSE.toml` validation in `tools/check_licence_boundary.py`.
 - Optional read-only HTTP observability server (`synapse_fleet.metrics_http`)
   wired to `synapse-fleet sync run --metrics-bind HOST:PORT` and
   `SyncDaemon.run(..., metrics_bind=...)`, serving Prometheus 0.0.4 `/metrics`,

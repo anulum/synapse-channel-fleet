@@ -35,6 +35,43 @@ _WINDOWS_RESERVED_NAMES = frozenset(
     }
     | {f"{prefix}{suffix}" for prefix in ("com", "lpt") for suffix in (*"123456789", "¹", "²", "³")}
 )
+_FORBIDDEN_SEGMENTS = frozenset(
+    {
+        ".git",
+        ".venv",
+        ".coordination",
+        "agentic_project_memory",
+        ".synapse",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".benchmarks",
+        "__pycache__",
+    }
+)
+_FORBIDDEN_TOP_LEVEL_DIRS = frozenset({"build", "dist"})
+_FORBIDDEN_FILENAMES = frozenset({".env", ".envrc", ".coverage"})
+_FORBIDDEN_SUFFIXES = (".pid", ".key", ".pem", ".db", ".sqlite", ".sqlite3", ".pyc", ".pyo")
+
+
+def _check_forbidden_member(portable_identity: tuple[str, ...], *, raw_name: str) -> None:
+    """Refuse internal, private, cache, or secret archive members after the top-level prefix."""
+    relative = portable_identity[1:]
+    if not relative:
+        return
+    if len(relative) >= 2 and relative[0] == "docs" and relative[1] == "internal":
+        raise SdistRepackError(f"sdist contains a forbidden internal member: {raw_name!r}")
+    if any(segment in _FORBIDDEN_SEGMENTS for segment in relative):
+        raise SdistRepackError(f"sdist contains a forbidden internal member: {raw_name!r}")
+    if relative[0] in _FORBIDDEN_TOP_LEVEL_DIRS:
+        raise SdistRepackError(f"sdist contains a forbidden build output member: {raw_name!r}")
+    leaf = relative[-1]
+    if (
+        leaf in _FORBIDDEN_FILENAMES
+        or leaf.startswith(".env.")
+        or leaf.endswith(_FORBIDDEN_SUFFIXES)
+    ):
+        raise SdistRepackError(f"sdist contains a forbidden private or secret member: {raw_name!r}")
 
 
 def _portable_component_identity(component: str) -> str:
@@ -80,6 +117,7 @@ def _checked_members(source: tarfile.TarFile) -> tuple[tarfile.TarInfo, ...]:
             raise SdistRepackError(f"sdist contains an unsafe member path: {name!r}")
         if not (member.isdir() or member.isreg()):
             raise SdistRepackError(f"sdist contains a non-file member: {name!r}")
+        _check_forbidden_member(portable_identity, raw_name=name)
         if any(
             portable_identity[:depth] in seen_regular for depth in range(1, len(portable_identity))
         ) or (

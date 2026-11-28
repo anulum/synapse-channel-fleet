@@ -44,6 +44,46 @@ def _string_list(value: object, field: str) -> list[str]:
     return cast(list[str], value)
 
 
+def _validate_reuse_toml(reuse_path: Path) -> None:
+    """Require REUSE.toml v1 using closest precedence and the enterprise licence only."""
+    try:
+        document = tomllib.loads(reuse_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise LicenceBoundaryError(f"cannot parse {reuse_path}: {exc}") from exc
+    version = document.get("version")
+    if type(version) is not int or version != 1:
+        raise LicenceBoundaryError("REUSE.toml version must equal integer 1")
+    annotations = document.get("annotations")
+    if not isinstance(annotations, list) or not annotations:
+        raise LicenceBoundaryError("REUSE.toml must declare at least one annotation table")
+    for index, raw_entry in enumerate(annotations):
+        entry = _mapping(raw_entry, f"REUSE.toml annotations[{index}]")
+        raw_path = entry.get("path")
+        valid_str_path = isinstance(raw_path, str) and bool(raw_path.strip())
+        valid_list_path = (
+            isinstance(raw_path, list)
+            and bool(raw_path)
+            and all(isinstance(item, str) and bool(item.strip()) for item in raw_path)
+        )
+        if not (valid_str_path or valid_list_path):
+            raise LicenceBoundaryError(
+                f"REUSE.toml annotations[{index}].path must be a non-empty string or string list"
+            )
+        precedence = entry.get("precedence")
+        if precedence == "override":
+            raise LicenceBoundaryError(
+                f"REUSE.toml annotations[{index}] must not use override precedence"
+            )
+        if precedence != "closest":
+            raise LicenceBoundaryError(
+                f"REUSE.toml annotations[{index}].precedence must equal 'closest'"
+            )
+        if entry.get("SPDX-License-Identifier") != LICENCE_ID:
+            raise LicenceBoundaryError(
+                f"REUSE.toml annotations[{index}].SPDX-License-Identifier must equal {LICENCE_ID}"
+            )
+
+
 def validate_licence_boundary(root: Path) -> None:
     """Require proprietary package metadata and prohibit public release workflows."""
     metadata_path = root / "pyproject.toml"
@@ -66,6 +106,8 @@ def validate_licence_boundary(root: Path) -> None:
         root / "LICENSE",
         root / "LICENSES" / f"{LICENCE_ID}.txt",
         root / "README.md",
+        root / "SECURITY.md",
+        root / "REUSE.toml",
     )
     for path in required_files:
         if path.is_symlink() or not path.is_file():
@@ -74,6 +116,8 @@ def validate_licence_boundary(root: Path) -> None:
             )
         if not path.read_text(encoding="utf-8").strip():
             raise LicenceBoundaryError(f"required licence boundary file is empty: {path}")
+
+    _validate_reuse_toml(root / "REUSE.toml")
 
     readme = (root / "README.md").read_text(encoding="utf-8")
     normalized_readme = " ".join(re.sub(r"[*_`]", "", readme).split())

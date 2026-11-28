@@ -159,9 +159,19 @@ leaves while preserving existing events and independent target bytes. The
 same permanent suite runs on Linux and native Windows; the workflow contract
 requires the Windows command and its helper's strict typing and docstrings.
 
-Source distributions include the public tools directly under `tools/` and the
-six maintained workflow files so the workflow-contract tests can run from an
-unpacked source archive. Internal planning and private tools are excluded.
+Source distributions include `SECURITY.md`, `REUSE.toml`, `NOTICE.md`, the
+public regression tests under `tests/`, the public tools directly under
+`tools/`, and the six maintained workflow files so the workflow-contract and
+regression tests can run from an unpacked source archive. `MANIFEST.in` prunes
+`docs/internal` and excludes Python bytecode and local environment files, and
+`tools/repack_sdist.py` fails closed if any forbidden internal, build-output,
+cache, runtime, or secret path (`docs/internal/`, `.git/`, `.venv/`,
+`.coordination/`, `agentic_project_memory/`, `.synapse/`, `build/`, `dist/`,
+`__pycache__/`, `.env*`, `.coverage`, `*.pid`, `*.key`, `*.pem`, `*.db`,
+`*.sqlite*`, `*.pyc`, `*.pyo`) appears after the top-level archive prefix.
+`tools/check_licence_boundary.py` requires non-empty, non-symlink root
+`SECURITY.md` and `REUSE.toml` (`version = 1`, `precedence = "closest"`,
+`LicenseRef-SYNAPSE-Enterprise` only; `precedence = "override"` is refused).
 
 ## Hash-locked environments
 
