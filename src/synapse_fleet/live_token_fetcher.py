@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from synapse_channel.federation_api import (
     ClockSkew,
     EventFetcher,
+    JournalInstance,
     PeerRegistrationSigner,
     ProtocolNegotiation,
     StoredEvent,
@@ -68,6 +69,7 @@ class LiveTokenFetcher:
         self.last_clock_skew: ClockSkew | None = None
         self.last_protocol_negotiation: ProtocolNegotiation | None = None
         self.last_log_end_seq: int | None = None
+        self.last_journal_instance: JournalInstance | None = None
         material = self._token_material()
         safe_failure: Exception | None = None
         try:
@@ -104,6 +106,7 @@ class LiveTokenFetcher:
         skew = getattr(fetcher, "last_clock_skew", None)
         negotiation = getattr(fetcher, "last_protocol_negotiation", None)
         log_end_seq = getattr(fetcher, "last_log_end_seq", None)
+        instance = getattr(fetcher, "last_journal_instance", None)
         self.last_clock_skew = skew if isinstance(skew, ClockSkew) else None
         self.last_protocol_negotiation = (
             negotiation if isinstance(negotiation, ProtocolNegotiation) else None
@@ -113,6 +116,7 @@ class LiveTokenFetcher:
             if isinstance(log_end_seq, int) and not isinstance(log_end_seq, bool)
             else None
         )
+        self.last_journal_instance = instance if isinstance(instance, JournalInstance) else None
 
     async def __call__(self, after_seq: int) -> Sequence[StoredEvent]:
         """Fetch with the current token and redact any reflected credential.

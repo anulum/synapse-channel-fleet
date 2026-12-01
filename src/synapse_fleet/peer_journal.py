@@ -17,7 +17,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal, cast
 
-from synapse_channel.federation_api import StoredEvent
+from synapse_channel.federation_api import JournalInstance, StoredEvent
 
 from synapse_fleet.journal_atomic import (
     ensure_owner_directory,
@@ -48,6 +48,7 @@ from synapse_fleet.journal_retention import recover_prune, recover_prune_at
 from synapse_fleet.journal_seal_recovery import recover_seal, recover_seal_at
 from synapse_fleet.journal_segments import (
     SegmentState,
+    bind_journal_instance_at,
     read_segment_state_at,
     seal_active_segment,
     seal_active_segment_at,
@@ -534,7 +535,14 @@ class PeerJournal:
             raise JournalIntegrityError(report.detail)
         return events
 
-    def append_events(self, peer_id: str, events: list[StoredEvent]) -> int:
+    def append_events(
+        self,
+        peer_id: str,
+        events: list[StoredEvent],
+        *,
+        journal_instance: JournalInstance | None = None,
+        verify_journal_instance: bool = False,
+    ) -> int:
         """Durably record one observed peer batch before advancing its cursor.
 
         Parameters
@@ -543,6 +551,13 @@ class PeerJournal:
             Peer the events came from.
         events : list[StoredEvent]
             Complete candidate batch in strictly increasing sequence order.
+        journal_instance : JournalInstance or None, optional
+            Instance the peer reported on the fetch that produced ``events``.
+        verify_journal_instance : bool, optional
+            Apply the binding rule first, even to an empty batch: an unbound
+            peer is bound to ``journal_instance`` before anything is appended,
+            and a bound peer that reports another instance or none is refused
+            with nothing appended and the cursor unchanged.
 
         Returns
         -------
@@ -555,19 +570,29 @@ class PeerJournal:
         Raises
         ------
         JournalIntegrityError
-            If existing state is inconsistent, the batch is invalid, or any
-            journal-write, fsync, cursor-write, replace, or directory-fsync
-            boundary fails. The cursor is never written before journal fsync.
+            If existing state is inconsistent, the peer's journal instance
+            breaks its binding, the batch is invalid, or any journal-write,
+            fsync, cursor-write, replace, or directory-fsync boundary fails. The
+            cursor is never written before journal fsync.
         """
         self._recover_prune(peer_id)
         with self._state_root() as root_descriptor:
-            return self._append_events_open(root_descriptor, peer_id, events)
+            return self._append_events_open(
+                root_descriptor,
+                peer_id,
+                events,
+                journal_instance=journal_instance,
+                verify_journal_instance=verify_journal_instance,
+            )
 
     def _append_events_open(
         self,
         root_descriptor: int,
         peer_id: str,
         events: list[StoredEvent],
+        *,
+        journal_instance: JournalInstance | None,
+        verify_journal_instance: bool,
     ) -> int:
         """Append a verified batch beneath one caller-owned root descriptor."""
         cursor_filename = f"{peer_id}.cursor"
@@ -585,6 +610,8 @@ class PeerJournal:
             )
             if not report.healthy:
                 raise JournalIntegrityError(report.detail)
+            if verify_journal_instance:
+                bind_journal_instance_at(root_descriptor, peer_id, journal_instance)
             current = read_cursor_at(cursor_descriptor, cursor_filename, peer_id)
             if not events:
                 if not cursor_exists_at(cursor_descriptor, cursor_filename, peer_id):

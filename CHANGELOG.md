@@ -106,6 +106,17 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- A peer hub whose journal was replaced, restored from a backup or recreated
+  under the same id, no longer has the rows below Fleet's cursor silently
+  skipped. Each mirrored peer is bound to the journal instance its store
+  reports on the first completed fetch, written into its segment manifest
+  before any event of that page. Every later page, an empty one included, must
+  report the same instance: another instance, or none from a bound peer, is
+  refused with nothing appended and the cursor unchanged, the failure goes to
+  that peer's `status.json` entry with backoff, and every other peer keeps
+  syncing. `drain_peer` always verifies, and both production fetchers
+  (`LiveTokenFetcher` and `LiveTrustFetcher`) pass Core's `last_journal_instance`
+  through ([docs/journal-recovery.md](docs/journal-recovery.md#a-replaced-peer-journal)).
 - `synapse_fleet.peer_drain.drain_peer` now validates every fetched page whole
   for strict event types and strictly increasing positive sequences before any
   journal write or follower delivery, refuses pages carrying sequences at or

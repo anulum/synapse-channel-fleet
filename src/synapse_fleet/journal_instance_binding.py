@@ -11,7 +11,13 @@ A peer hub's store carries a journal instance: a random identity written once,
 with the sequence floor it starts from. A new journal restarts its sequence, so
 a mirror that kept reading past its old cursor would silently skip every row
 below it. The segment manifest and the checkpoint record the instance a peer is
-bound to; this module keeps their one strict representation.
+bound to; this module keeps their one strict representation and the rule that
+binds a mirrored peer to the first instance it reports and refuses any change:
+
+- unbound to unbound is allowed, for a peer whose Core reports no instance;
+- unbound to an instance binds once;
+- an instance to the same instance is unchanged;
+- an instance to a different instance, or to none, is refused.
 """
 
 from __future__ import annotations
@@ -97,3 +103,45 @@ def journal_instance_from_json(value: object, label: str) -> JournalInstance | N
     return checked_journal_instance(
         JournalInstance(instance=value["instance"], floor=value["floor"]), label
     )
+
+
+def bound_journal_instance(
+    bound: JournalInstance | None,
+    observed: JournalInstance | None,
+    *,
+    peer_id: str,
+) -> JournalInstance | None:
+    """Apply the binding rule and return the instance the peer stays bound to.
+
+    Parameters
+    ----------
+    bound : JournalInstance or None
+        Instance already recorded for the peer.
+    observed : JournalInstance or None
+        Instance the peer reported on its latest completed fetch.
+    peer_id : str
+        Peer named in the refusal.
+
+    Returns
+    -------
+    JournalInstance or None
+        ``observed`` when the peer was unbound, else the unchanged binding.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If a bound peer reports another instance or stops reporting one.
+    """
+    if bound is None:
+        return observed
+    if observed is None:
+        raise JournalIntegrityError(
+            f"peer {peer_id!r} stopped reporting its bound journal instance {bound.instance} "
+            f"(floor {bound.floor})"
+        )
+    if observed != bound:
+        raise JournalIntegrityError(
+            f"peer {peer_id!r} journal instance changed from {bound.instance} "
+            f"(floor {bound.floor}) to {observed.instance} (floor {observed.floor})"
+        )
+    return bound

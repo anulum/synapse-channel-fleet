@@ -438,6 +438,28 @@ cursor backward to the verified tail, durably replaces the cursor, and verifies
 the postcondition. It never truncates, rewrites, or deletes a journal event. A
 healthy cursor is a no-op.
 
+## A replaced peer journal
+
+Each mirrored peer is bound to the journal instance its hub's store reports on
+the first completed fetch. Fleet records that instance in the peer's segment
+manifest before it appends any event of that page, and every later page, an
+empty one included, must report the same instance.
+
+When a peer hub's journal is replaced, for example restored from a backup or
+recreated under the same hub id, its sequence restarts and it reports another
+instance. Reading it past the old cursor would silently skip every row below
+that cursor, so Fleet refuses that peer instead:
+
+- nothing of the page is appended, and the cursor does not move;
+- `status.json` records the failure for that peer, naming both instances and
+  their floors, and the peer backs off as after any failed attempt;
+- every other peer keeps syncing.
+
+A bound peer that stops reporting an instance is refused the same way. A peer
+whose Core sends no instance, any release before 0.99.65, stays unbound. A
+restart never clears a binding; only an explicit operator rebind of that peer
+does.
+
 ## Refused states
 
 Journal and checkpoint refusals use authored messages. Verification retains the

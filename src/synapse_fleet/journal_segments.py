@@ -16,7 +16,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.federation_api import StoredEvent
+from synapse_channel.federation_api import JournalInstance, StoredEvent
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -487,6 +487,80 @@ def seal_active_segment(
     write_manifest(segment_dir, target)
     durable_unlink(seal_plan_path(segment_dir), label=f"seal plan for {peer_id!r}")
     return read_segment_state(active_path, segment_dir, peer_id)
+
+
+def bind_journal_instance_at(
+    state_descriptor: int,
+    peer_id: str,
+    observed: JournalInstance | None,
+) -> JournalInstance | None:
+    """Apply the binding rule to one peer's manifest beneath a held state root.
+
+    The first instance a peer reports is persisted in its manifest (an empty
+    one when no segment is sealed yet) before the caller appends any event or
+    moves the cursor, so a peer is pinned from its first completed fetch.
+
+    Parameters
+    ----------
+    state_descriptor : int
+        Open owner-validated state root directory descriptor.
+    peer_id : str
+        Mirrored peer.
+    observed : JournalInstance or None
+        Instance the peer reported on its latest completed fetch.
+
+    Returns
+    -------
+    JournalInstance or None
+        The instance the peer is bound to after this call.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the peer is bound and reports another instance or none, or the
+        manifest cannot be read or persisted. Nothing is written then.
+    """
+    with contextlib.ExitStack() as custody:
+        journal_descriptor = require_owner_subdirectory(
+            state_descriptor,
+            "journal",
+            label="peer-journal directory",
+        )
+        custody.callback(os.close, journal_descriptor)
+        segment_root_descriptor = require_owner_subdirectory(
+            journal_descriptor,
+            "segments",
+            label="journal segment root",
+        )
+        custody.callback(os.close, segment_root_descriptor)
+        segment_descriptor = open_owner_subdirectory_nofollow(
+            segment_root_descriptor,
+            peer_id,
+            label=f"segment directory for {peer_id!r}",
+            missing_ok=True,
+        )
+        if segment_descriptor is None:
+            manifest = SegmentManifest(peer_id=peer_id)
+        else:
+            custody.callback(os.close, segment_descriptor)
+            manifest, _manifest_data = _read_manifest_at(segment_descriptor, peer_id)
+        bound = manifest.bind_journal_instance(observed)
+        if bound is manifest:
+            return manifest.journal_instance
+        if segment_descriptor is None:
+            segment_descriptor = ensure_owner_subdirectory(
+                segment_root_descriptor,
+                peer_id,
+                label=f"segment directory for {peer_id!r}",
+            )
+            custody.callback(os.close, segment_descriptor)
+        atomic_replace_bytes_at(
+            segment_descriptor,
+            MANIFEST_FILE_NAME,
+            bound.to_bytes(),
+            label=f"segment manifest for {peer_id!r}",
+        )
+        return bound.journal_instance
 
 
 def seal_active_segment_at(

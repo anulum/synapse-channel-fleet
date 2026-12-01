@@ -17,7 +17,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from synapse_channel.federation_api import EventFetcher, ObservedState, StoredEvent
+from synapse_channel.federation_api import (
+    EventFetcher,
+    JournalInstance,
+    ObservedState,
+    StoredEvent,
+)
 
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
@@ -217,6 +222,21 @@ def _warn_forward_compatible_kinds(
         )
 
 
+def _observed_journal_instance(peer_id: str, fetcher: EventFetcher) -> JournalInstance | None:
+    """Return the journal instance the fetcher saw on its last completed read.
+
+    A fetcher that exposes nothing reports ``None``. Verification is never
+    switched off by the attribute's absence: a bound peer whose fetcher reports
+    nothing is refused by the journal as having stopped reporting its instance.
+    """
+    observed = getattr(fetcher, "last_journal_instance", None)
+    if observed is not None and not isinstance(observed, JournalInstance):
+        raise PeerDrainProtocolError(
+            f"peer {peer_id!r} fetcher reported a journal instance that is not one"
+        )
+    return observed
+
+
 def _durable_overlap_for_follower(
     journal: PeerJournal,
     peer_id: str,
@@ -276,7 +296,8 @@ async def drain_peer(
 
     Every fetched page is validated whole for strict structure, monotonic
     positive sequence order, and cursor progression before any durable write or
-    follower delivery. Each completed page is journalled before the follower
+    follower delivery, and is checked against the peer's journal-instance
+    binding, an empty page included. Each completed page is journalled before the follower
     consumes it, and the follower receives only verified durable events — never
     unvalidated wire events at or below the durable cursor. When an event limit
     cuts a page, the follower sees only the durable prefix, so its cursor never
@@ -316,11 +337,13 @@ async def drain_peer(
         If ``batch_limit`` is not an integer within 1–10000.
     PeerDrainProtocolError
         If a peer exceeds the page limit, returns events at or below the
-        requested cursor, repeats a full page without cursor progress, or the
-        elapsed clock returns a non-finite duration.
+        requested cursor, repeats a full page without cursor progress, its
+        fetcher reports a malformed journal instance, or the elapsed clock
+        returns a non-finite duration.
     JournalIntegrityError
         Propagated when durable state, cursor invariants, overlapping wire
-        events, or an event page violates the journal contract.
+        events, an event page, or the peer's journal-instance binding violates
+        the journal contract. Nothing of that page is appended then.
     Exception
         Propagated from the transport for the daemon to record as a failed
         attempt. Scheduler timeout is returned as a partial success instead.
@@ -360,6 +383,7 @@ async def drain_peer(
             _remaining_events: int = remaining_events,
         ) -> Sequence[StoredEvent]:
             raw_events = list(await fetcher(after_seq))
+            observed_instance = _observed_journal_instance(peer_id, fetcher)
             _page.raw_size = len(raw_events)
             if _page.raw_size > batch_limit:
                 raise PeerDrainProtocolError(
@@ -398,7 +422,15 @@ async def drain_peer(
             _page.truncated = len(accepted) < len(fresh)
             if accepted:
                 _warn_forward_compatible_kinds(peer_id, accepted, warned_unknown_kinds)
-            journal.append_events(peer_id, accepted)
+            # Every completed page, an empty one included, is checked against the
+            # peer's binding: a replaced peer journal whose sequence restarted below
+            # the cursor returns no event at all and must still stop the drain.
+            journal.append_events(
+                peer_id,
+                accepted,
+                journal_instance=observed_instance,
+                verify_journal_instance=True,
+            )
             _page.new_events = len(accepted)
             return [*durable_overlap, *accepted]
 

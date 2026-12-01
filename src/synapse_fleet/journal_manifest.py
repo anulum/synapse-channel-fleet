@@ -10,13 +10,14 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import cast
 
 from synapse_channel.federation_api import JournalInstance
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_instance_binding import (
+    bound_journal_instance,
     checked_journal_instance,
     journal_instance_from_json,
     journal_instance_to_json,
@@ -349,6 +350,30 @@ class SegmentManifest:
     def sealed_last_seq(self) -> int:
         """Return the highest sequence covered by a sealed segment."""
         return self.segments[-1].last_seq if self.segments else self.base_last_seq
+
+    def bind_journal_instance(self, observed: JournalInstance | None) -> SegmentManifest:
+        """Return this manifest bound to ``observed`` under the binding rule.
+
+        Parameters
+        ----------
+        observed : JournalInstance or None
+            Instance the peer reported on its latest completed fetch.
+
+        Returns
+        -------
+        SegmentManifest
+            ``self`` when the binding is unchanged, else a copy bound to
+            ``observed``.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If the peer is bound and reports another instance or none.
+        """
+        bound = bound_journal_instance(self.journal_instance, observed, peer_id=self.peer_id)
+        if bound == self.journal_instance:
+            return self
+        return replace(self, journal_instance=bound)
 
     def append(self, record: SegmentRecord) -> SegmentManifest:
         """Return a manifest extended by one validated chain record."""
