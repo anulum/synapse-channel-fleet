@@ -15,25 +15,25 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.12.0 currently requires exactly `synapse-channel==0.99.64`, including
+Fleet 0.12.0 currently requires exactly `synapse-channel==0.99.70`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.64 is published as an immutable PyPI wheel with SHA-256
-`1017ab8e719cfa76e8096bb1e34e620712073a87ac1998af3737f8f56bd9fd66`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.64/json; the wheel
-attestation names tag v0.99.64, its publish workflow and source commit
-`bcd3950e6657d759c40ac038e096dbcacc07b672`). The pin is the latest published
+Core 0.99.70 is published as an immutable PyPI wheel with SHA-256
+`ab1d4ec6d8acaf5869740e75a9a85eb1b67dc8b27e8c5e98d5e16e1f72e14eb6`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.70/json; the wheel
+attestation names tag v0.99.70, its publish workflow and source commit
+`219dc0cef6da88b03747922605130b5973909b1a`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.64 and the previous
+Compatibility CI exercises the current product Core 0.99.70 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -45,7 +45,7 @@ Core 0.99.5 speaks wire version 2 against the product's version 7. Core moved
 from wire 6 to 7 in 0.99.38 by adding the record-only `native_message_record`
 verb; Fleet sends no such frame, so the move changes the pinned number only.
 
-## Feature profile admitted with the product Core (0.99.64)
+## Feature profile admitted with the product Core (0.99.70)
 
 Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
 operating any of them, so each is recorded as `core-owned` rather than supported:
@@ -414,6 +414,46 @@ surface Fleet reads:
   `core.at_rest_format`. Fleet's record-keeping source test now imports
   `KEY_BYTES` directly from `synapse_channel.core.at_rest_format`.
 
+## Renewal, task scope, rotating row-MAC keys and the public multi-hub view, admitted with 0.99.70
+
+Fleet moves from Core 0.99.64 to 0.99.70 in one admission. For each surface
+Fleet reads:
+
+- **The federation surface (grown, nothing removed).**
+  `synapse_channel.federation_api` grows from 110 names in 0.99.64 to 150 in
+  0.99.70. Fleet consumes 111 of them: `RowMacRing` is new. Hub wire 7,
+  federation store 1 and Core's base and `otel` dependencies are unchanged.
+- **A forwarded repeat renews the lease (Core 0.99.66).** When the live holder
+  repeats a claim through a peer hub, the owning hub now renews it as it renews
+  a direct repeat: a fresh epoch and a lease that does not end sooner. Fleet's
+  two-hub claim-forwarding acceptance test now expects the fresh epoch.
+- **A bare task id is scoped only to its caller's project (Core 0.99.69).** A
+  `task declare --project P` of a bare id is refused unless the caller is a
+  `P/name` seat. Fleet's OTel fixture now declares through `fleet-otel/agent-a`
+  and `fleet-otel/agent-b`, as the cross-hub dependency demo already did.
+- **Row-MAC keys rotate in a ring (Core 0.99.69).** `load_or_create_row_mac_key`
+  returns a `RowMacKey` or a `RowMacRing`, and `iter_record_source` accepts
+  either. `synapse-fleet incident timeline` passes whichever it loads to the
+  record source, and its types now name the ring.
+- **Store format 2 (Core 0.99.70).** The first 0.99.70 writer that opens a hub's
+  journal records format floor 2, which 0.99.69 refuses. Fleet opens hub
+  journals only through Core's read-only record source (`?mode=ro`), so it
+  records no floor. Follow Core's upgrade note for the hubs themselves.
+- **Federated authorisation needs scope grants (Core 0.99.65).** An owning hub
+  authorises a federated peer for the request's namespace and requires a scope
+  grant. Fleet's claim-forwarding fixtures already carry those grants;
+  federated deployments must add the grants Core's 0.99.65 Security entries
+  name.
+- **The public multi-hub view (Core 0.99.66 and 0.99.67).** Owners serve only
+  the public view of each event: claim snapshots without private accounting,
+  and constant `{"_withheld": "public-v2"}` stubs for kinds no follower reads.
+  Core asks to upgrade followers before owners, and Fleet is a follower. Fleet
+  stores and forwards the served rows verbatim. Adopting the view in Fleet's own
+  fingerprints and checkpoint is a following Fleet change.
+- **The peer journal instance on the pull wire (Core 0.99.65).** Core's network
+  and store fetchers expose `last_journal_instance`. Fleet binds each mirrored
+  peer to it in a following journal change.
+
 ## Capability ownership and release state
 
 The current manifest schema is v3. It names the four evidence profiles by
@@ -427,7 +467,7 @@ Core's local coordination/security/client implementation; and
 `pending-core-release` records source-complete integration that cannot become a
 product claim until an immutable Core release is published and the exact pin is
 advanced. In particular, client-mTLS following and minimized Fleet health are
-Fleet-supported. Core 0.99.64 preserves content-bound task-parent semantics
+Fleet-supported. Core 0.99.70 preserves content-bound task-parent semantics
 that Fleet's version-two checkpoint preserves across current causal heads, and
 retains the released multi-hub serving policy and secure relay/dead-letter
 route. These surfaces are bound to their required symbols in that exact

@@ -26,6 +26,7 @@ from pathlib import Path
 from synapse_channel.federation_api import (
     EventKind,
     RowMacKey,
+    RowMacRing,
     iter_record_source,
     load_or_create_row_mac_key,
     row_mac_key_path,
@@ -57,6 +58,9 @@ from synapse_fleet.recovery_adapter import (
     assess_migration,
     assess_published_commit,
 )
+
+RowAuthenticator = RowMacKey | RowMacRing
+"""A hub's single row-authentication key or, since Core 0.99.69, its rotation ring."""
 
 
 @dataclass(frozen=True)
@@ -268,7 +272,7 @@ def _peer_cursor(state_dir: Path, hub: str, facts: _Facts) -> None:
     facts.cursors.append((0, report.cursor, report.tail))
 
 
-def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowMacKey | None:
+def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowAuthenticator | None:
     """Return the row-authentication key that opens ``journal``, or ``None``.
 
     Parameters
@@ -282,7 +286,7 @@ def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowMacKe
 
     Returns
     -------
-    RowMacKey or None
+    RowMacKey, RowMacRing or None
         The loaded key, or ``None`` when no key file is named and none sits
         beside the journal.
 
@@ -323,7 +327,7 @@ def _release_attribution(kind: str, payload: Mapping[str, object]) -> tuple[str,
     return _single_line_token(payload.get("owner")), via
 
 
-def _load(path: Path, task: str | None, row_mac: RowMacKey | None) -> list[TimelineEvent]:
+def _load(path: Path, task: str | None, row_mac: RowAuthenticator | None) -> list[TimelineEvent]:
     """Read the journal once. Payload bodies are not copied into the rows."""
     source = iter_record_source(path, row_mac=row_mac)
     rows: list[TimelineEvent] = []
@@ -358,7 +362,7 @@ def _facts_for(
     events: list[TimelineEvent],
     task_id: str,
     state_dir: Path | None,
-    row_mac: RowMacKey | None,
+    row_mac: RowAuthenticator | None,
     peer_id: str | None = None,
 ) -> _Facts:
     """Re-read one task's evidence fields. The rendered row still has no payload."""
@@ -479,7 +483,9 @@ def _decide(task_id: str, facts: _Facts) -> TaskVerdict:
     return TaskVerdict(task_id, UNKNOWN_INQUIRE, None, "evidence does not support a retry")
 
 
-def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int | None, bool]:
+def _last_tail(
+    path: Path, task_id: str, row_mac: RowAuthenticator | None
+) -> tuple[int | None, bool]:
     """Return one task's latest tail and whether that record says it was connected.
 
     Connected means the tail-bearing record sets ``partitioned`` and
@@ -495,7 +501,7 @@ def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int
         Existing event-journal database.
     task_id : str
         Task whose latest record is read.
-    row_mac : RowMacKey or None
+    row_mac : RowMacKey, RowMacRing or None
         Optional row-authentication key for the journal.
 
     Returns
@@ -532,8 +538,8 @@ def _last_tail(path: Path, task_id: str, row_mac: RowMacKey | None) -> tuple[int
 
 def _confirm_second_journal(
     verdict: TaskVerdict,
-    primary: tuple[Path, RowMacKey | None],
-    second: tuple[Path, RowMacKey | None],
+    primary: tuple[Path, RowAuthenticator | None],
+    second: tuple[Path, RowAuthenticator | None],
 ) -> TaskVerdict:
     """Keep a verdict only when both journals show the same connected tail.
 
@@ -541,9 +547,9 @@ def _confirm_second_journal(
     ----------
     verdict : TaskVerdict
         Verdict already decided from the primary journal.
-    primary : tuple[pathlib.Path, RowMacKey or None]
+    primary : tuple[pathlib.Path, RowMacKey, RowMacRing or None]
         Primary event journal and the key that opens it.
-    second : tuple[pathlib.Path, RowMacKey or None]
+    second : tuple[pathlib.Path, RowMacKey, RowMacRing or None]
         Second event journal and its key. It is read and not written.
 
     Returns

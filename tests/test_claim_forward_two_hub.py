@@ -253,7 +253,11 @@ async def test_live_two_hub_forwarding_is_lease_correct_and_bounded(tmp_path: Pa
                 changed = await _claim(
                     alice, _ALICE, "t1", "changed body", MessageType.CLAIM_GRANTED
                 )
-                assert int(changed["epoch"]) == first_epoch
+                # Since Core 0.99.66 the owner renews a live holder's forwarded repeat as it
+                # renews a direct one: a fresh epoch and a lease that does not end sooner.
+                changed_epoch = int(changed["epoch"])
+                assert changed_epoch > first_epoch
+                assert float(changed["lease_expires_at"]) >= float(first["lease_expires_at"])
                 assert network_attempts == 4
 
                 async with await _connect(owner_uri, _ALICE, token=_TOKEN) as owner_client:
@@ -270,7 +274,7 @@ async def test_live_two_hub_forwarding_is_lease_correct_and_bounded(tmp_path: Pa
                     alice, _ALICE, "t1", "first", MessageType.CLAIM_GRANTED
                 )
                 release_epoch = int(after_release["epoch"])
-                assert release_epoch > first_epoch
+                assert release_epoch > changed_epoch
                 assert network_attempts == 5
 
                 old_expiry = float(after_release["lease_expires_at"])

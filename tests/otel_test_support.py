@@ -399,11 +399,16 @@ def run_lock(
 
 
 def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
-    """Record one real producer completion and dependent consumer claim."""
+    """Record one real producer completion and dependent consumer claim.
+
+    The seats are ``PROJECT/name`` identities: since Core 0.99.69 a bare task id
+    may be scoped only to its caller's own project, so a bare caller cannot
+    scope ``producer`` to ``fleet-otel``.
+    """
     commands = (
         run_synapse(
             hub_a,
-            "agent-a",
+            "fleet-otel/agent-a",
             "task",
             "declare",
             "producer",
@@ -412,10 +417,10 @@ def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
             "--title",
             "producer",
         ),
-        run_lock(hub_a, "agent-a", "producer", "src/a.py"),
+        run_lock(hub_a, "fleet-otel/agent-a", "producer", "src/a.py"),
         run_synapse(
             hub_a,
-            "agent-a",
+            "fleet-otel/agent-a",
             "task",
             "update",
             "producer",
@@ -424,7 +429,7 @@ def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
         ),
         run_synapse(
             hub_b,
-            "agent-b",
+            "fleet-otel/agent-b",
             "task",
             "declare",
             "consumer",
@@ -435,7 +440,7 @@ def seed_cross_hub_dependency(hub_a: LiveHub, hub_b: LiveHub) -> None:
             "--depends-on",
             "producer",
         ),
-        run_lock(hub_b, "agent-b", "consumer", "src/b.py"),
+        run_lock(hub_b, "fleet-otel/agent-b", "consumer", "src/b.py"),
     )
     for command in commands:
         if command.returncode:

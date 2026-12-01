@@ -172,7 +172,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
     diagnostic_attributes = {
         attribute.key: attribute.value.string_value for attribute in diagnostic_claim.attributes
     }
-    assert diagnostic_attributes["synapse.owner"] == "agent-b"
+    assert diagnostic_attributes["synapse.owner"] == "fleet-otel/agent-b"
     assert diagnostic_attributes["synapse.paths"] == "src/b.py"
     assert "synapse.text" not in diagnostic_attributes
     assert diagnostic_attributes["synapse.worktree"] == str(ROOT)
@@ -220,7 +220,7 @@ def test_seed_cross_hub_dependency_fails_when_the_producer_project_conflicts(
     with running_hub(tmp_path, HUB_A) as hub_a:
         declared = run_synapse(
             hub_a,
-            "agent-a",
+            "other-project/agent-a",
             "task",
             "declare",
             "producer",

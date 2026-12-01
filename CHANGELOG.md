@@ -53,6 +53,20 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet now requires exactly `synapse-channel==0.99.70` (the `otel` extra
+  included), verified against the published PyPI wheel and sdist digests and
+  the wheel's attestation (tag `v0.99.70`, source `219dc0ce`). Fleet follows
+  three Core behaviour changes:
+  - **Core 0.99.66:** a forwarded repeat by the live holder renews the lease
+    with a fresh epoch;
+  - **Core 0.99.69:** a bare task id may be scoped only to its caller's project,
+    so the OTel fixture declares through `fleet-otel/agent-*` seats;
+  - **Core 0.99.69:** row-MAC keys rotate in a ring; `incident timeline` passes
+    a `RowMacRing` to the record source as it does a key, its types now say so,
+    and `RowMacRing` joins the consumed federation symbols.
+
+  Hub wire 7, federation store 1 and Core's dependencies are unchanged; see
+  [docs/core-compatibility.md](docs/core-compatibility.md).
 - `SyncDaemon.run()` validates optional advisory observed-export targets before
   acquiring the writer lock and isolates runtime advisory export limit or
   destination I/O failures (`ValueError` / `OSError`): the previous complete

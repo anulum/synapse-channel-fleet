@@ -62,7 +62,7 @@ remain mandatory.
 ## Shared-pool reservations (not yet enforced)
 
 `synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
-DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.64 hub started
+DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.70 hub started
 with `--spend-ledger`. The request goes through that peer's config entry:
 pinned TLS, client identity, and live federation-store policy enforcement
 (revocation, expiry, and namespace grants checked before each attempt) when it
@@ -326,4 +326,4 @@ Claim-only rows have null board provenance. A null conflict means the retained
 mirror contains no unresolved divergence, not that unreachable or absent peers
 agree. Peer `last_success_at` remains the separate freshness evidence; replaying
 a checkpoint does not make observations fresh. These fields work with the
-Core 0.99.64 product pin and survive checkpoint replay and pruning.
+Core 0.99.70 product pin and survive checkpoint replay and pruning.
