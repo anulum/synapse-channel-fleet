@@ -95,7 +95,7 @@ provenance, conflict sets, and `cycle-rejected` status across checkpointing and
 pruning while keeping ordinary same-hub update streams bounded. The
 checkpoint becomes the causal-history horizon: a later event that names an
 older pruned snapshot remains visibly unresolved because that parent can no
-longer be verified. The default 16 MiB checkpoint byte bound refuses unreviewed
+longer be verified. The default 8 MiB bound (`MAX_CHECKPOINT_BYTES`) refuses unreviewed
 growth before any prune; callers with a reviewed larger logical state may pass
 an explicit positive `max_bytes` bound to `JournalCheckpoint.to_bytes`,
 `write_checkpoint`, `load_checkpoint`, `write_checkpoint_at`, and
