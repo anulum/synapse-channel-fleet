@@ -30,10 +30,10 @@ flowchart TD
     ROOT --> CURSOR["cursor/&lt;peer&gt;.cursor<br/>exact durable resume sequence"]
     ROOT --> JOURNAL["journal/&lt;peer&gt;.jsonl<br/>mutable active suffix"]
     ROOT --> SEGROOT["journal/segments/&lt;peer&gt;/"]
-    SEGROOT --> MANIFEST["manifest.json<br/>checksummed ordered chain"]
+    SEGROOT --> MANIFEST["manifest.json<br/>checksummed ordered chain and bound journal instance"]
     SEGROOT --> SEALED["&lt;range&gt;.jsonl<br/>owner-only read-only segments"]
     SEGROOT --> PRUNE["prune-plan-v1.json + .prune-quarantine-v1<br/>explicit retention only"]
-    ROOT --> CHECKPOINT["checkpoint/observed-v2.json<br/>checksummed causal fold basis and chain proofs"]
+    ROOT --> CHECKPOINT["checkpoint/observed.json<br/>checksummed causal fold basis, chain proofs and bound instances"]
 ```
 
 The cursor is not evidence by itself. A healthy peer requires the active suffix,

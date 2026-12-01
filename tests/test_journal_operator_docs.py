@@ -28,7 +28,7 @@ def test_journal_recovery_maps_every_durable_state_layer() -> None:
         "journal/segments/&lt;peer&gt;/",
         "manifest.json",
         "prune-plan-v1.json",
-        "checkpoint/observed-v2.json",
+        "checkpoint/observed.json",
     ):
         assert surface in text
 

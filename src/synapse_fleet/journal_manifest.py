@@ -13,15 +13,23 @@ import re
 from dataclasses import dataclass
 from typing import cast
 
+from synapse_channel.federation_api import JournalInstance
+
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_instance_binding import (
+    checked_journal_instance,
+    journal_instance_from_json,
+    journal_instance_to_json,
+)
 from synapse_fleet.journal_manifest_codec import (
     canonical_json_bytes,
     decode_manifest_envelope,
     encode_manifest_envelope,
     sha256_hex,
 )
+from synapse_fleet.journal_schema_versions import SchemaTable, readable_body
 
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 """Current journal segment-manifest schema version."""
 
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -39,7 +47,7 @@ _RECORD_FIELDS = frozenset(
         "chain_sha256",
     }
 )
-_MANIFEST_FIELDS = frozenset(
+_MANIFEST_FIELDS_V1 = frozenset(
     {
         "version",
         "peer_id",
@@ -49,6 +57,14 @@ _MANIFEST_FIELDS = frozenset(
         "segments",
     }
 )
+_MANIFEST_FIELDS_V2 = _MANIFEST_FIELDS_V1 | {"min_reader_version", "journal_instance"}
+MANIFEST_SCHEMA = SchemaTable(
+    label="segment manifest",
+    current=MANIFEST_VERSION,
+    fields={1: _MANIFEST_FIELDS_V1, 2: _MANIFEST_FIELDS_V2},
+    min_reader={2: 2},
+)
+"""Readable manifest versions: version one carries no journal instance."""
 
 
 def _integer(value: object, label: str, *, positive: bool = False) -> int:
@@ -281,18 +297,24 @@ class SegmentRecord:
 
 @dataclass(frozen=True)
 class SegmentManifest:
-    """Ordered retained segment chain with one pruned-prefix anchor."""
+    """Ordered retained segment chain with one pruned-prefix anchor.
+
+    ``journal_instance`` is the peer journal this mirror is bound to, or
+    ``None`` while the peer is unbound.
+    """
 
     peer_id: str
     base_last_seq: int = 0
     base_chain_sha256: str | None = None
     next_ordinal: int = 1
     segments: tuple[SegmentRecord, ...] = ()
+    journal_instance: JournalInstance | None = None
 
     def __post_init__(self) -> None:
-        """Validate the base anchor and every retained chain link."""
+        """Validate the base anchor, the bound instance and every chain link."""
         if not isinstance(self.peer_id, str) or not self.peer_id:
             raise JournalIntegrityError("segment manifest peer_id must be non-empty")
+        checked_journal_instance(self.journal_instance, "manifest journal_instance")
         _integer(self.base_last_seq, "manifest base_last_seq")
         base_chain = _digest(
             self.base_chain_sha256,
@@ -336,6 +358,7 @@ class SegmentManifest:
             base_chain_sha256=self.base_chain_sha256,
             next_ordinal=record.ordinal + 1,
             segments=(*self.segments, record),
+            journal_instance=self.journal_instance,
         )
 
     def prune_through(
@@ -370,20 +393,23 @@ class SegmentManifest:
                         base_chain_sha256=record.chain_sha256,
                         next_ordinal=self.next_ordinal,
                         segments=self.segments[index + 1 :],
+                        journal_instance=self.journal_instance,
                     ),
                     removed,
                 )
         raise JournalIntegrityError("checkpoint segment chain is not retained by the manifest")
 
     def to_dict(self) -> dict[str, object]:
-        """Return the strict version-one manifest mapping."""
+        """Return the strict current-version manifest mapping."""
         return {
             "version": MANIFEST_VERSION,
+            "min_reader_version": MANIFEST_SCHEMA.min_reader[MANIFEST_VERSION],
             "peer_id": self.peer_id,
             "base_last_seq": self.base_last_seq,
             "base_chain_sha256": self.base_chain_sha256,
             "next_ordinal": self.next_ordinal,
             "segments": [record.to_dict() for record in self.segments],
+            "journal_instance": journal_instance_to_json(self.journal_instance),
         }
 
     def to_bytes(self) -> bytes:
@@ -392,7 +418,11 @@ class SegmentManifest:
 
 
 def decode_manifest(raw: bytes, peer_id: str) -> SegmentManifest:
-    """Decode and verify one checksummed version-one manifest.
+    """Decode and verify one checksummed manifest of a readable version.
+
+    Version one decodes with no journal instance. A newer manifest is read as
+    the current version when it declares this reader old enough, under the
+    rules of :mod:`synapse_fleet.journal_schema_versions`.
 
     Parameters
     ----------
@@ -411,13 +441,7 @@ def decode_manifest(raw: bytes, peer_id: str) -> SegmentManifest:
     JournalIntegrityError
         If JSON, fields, checksum, version, peer, or chain validation fails.
     """
-    body = decode_manifest_envelope(raw)
-    if set(body) != _MANIFEST_FIELDS:
-        raise JournalIntegrityError("segment manifest fields are invalid")
-    manifest = body
-    version = _integer(manifest["version"], "manifest version", positive=True)
-    if version != MANIFEST_VERSION:
-        raise JournalIntegrityError(f"unsupported segment manifest version {version}")
+    version, manifest = readable_body(decode_manifest_envelope(raw), MANIFEST_SCHEMA)
     stored_peer = manifest["peer_id"]
     if not isinstance(stored_peer, str) or stored_peer != peer_id:
         raise JournalIntegrityError("segment manifest peer_id does not match its path")
@@ -434,4 +458,9 @@ def decode_manifest(raw: bytes, peer_id: str) -> SegmentManifest:
         ),
         next_ordinal=_integer(manifest["next_ordinal"], "manifest next_ordinal", positive=True),
         segments=tuple(SegmentRecord.from_dict(record) for record in raw_segments),
+        journal_instance=(
+            journal_instance_from_json(manifest["journal_instance"], "manifest journal_instance")
+            if version >= 2
+            else None
+        ),
     )

@@ -21,10 +21,11 @@ Each peer uses these surfaces below the daemon state directory:
 
 ```text
 journal/<peer>.jsonl                         mutable active suffix
-journal/segments/<peer>/manifest.json       checksummed ordered chain
+journal/segments/<peer>/manifest.json       checksummed ordered chain and bound instance
 journal/segments/<peer>/<range>.jsonl       owner-only read-only segment
 cursor/<peer>.cursor                        exact durable tail
-checkpoint/observed-v2.json                 checksummed causal global fold basis
+checkpoint/observed.json                    checksummed causal global fold basis
+checkpoint/observed-v2.json                 a 0.12.0 checkpoint, read only until replaced
 ```
 
 The manifest records every segment's sequence range, byte count, content
@@ -85,7 +86,7 @@ synapse-fleet journal checkpoint \
 Checkpoint creation first verifies every cursor and segment chain, then force
 seals each non-empty active suffix. It stores per-peer cursors and chain
 proofs, cumulative event counts, and the order-preserving event basis needed
-to reproduce Core's observed-state fold. Version two retains the latest task
+to reproduce Core's observed-state fold. Since version two it retains the latest task
 snapshot per hub/task, every available content-bound parent in those heads'
 causal closure, the canonical intermediate same-hub bridge suppressing any
 remote head, and a minimal canonical cycle witness whenever a task's causal
@@ -131,7 +132,7 @@ same checkpoint is a verified no-op.
 Core 0.99.18 introduced content-bound task parents and payload-free board
 conflicts, so an `observed-v1.json` file cannot prove the version-two causal
 basis. It is never imported as version two. An unpruned journal can create a
-fresh `observed-v2.json` from its complete retained history. If a version-one
+fresh checkpoint from its complete retained history. If a version-one
 checkpoint already authorised prefix pruning, restore the complete journal
 from backup before upgrading; verification otherwise fails closed on the
 unproven compacted base.
@@ -140,6 +141,42 @@ The verify report includes `retained_bytes`, `sealed_segment_count`,
 `oldest_segment_at`, `base_last_seq`, `checkpoint_cursor`,
 `replay_suffix_events`, and `prunable_segments`. Disk capacity planning must
 include every peer and the checkpoint itself.
+
+## Schema versions, newer state and rollback
+
+The segment manifest is at version 2 and the checkpoint at version 3. Both
+record the journal instance each peer is bound to (`null` while it is unbound),
+so a replaced peer journal cannot pass verification against them.
+
+- **Reading older state.** A version-one manifest still reads, with no bound
+  instance. A Fleet 0.12.0 checkpoint stays in `checkpoint/observed-v2.json`
+  and is read only while `checkpoint/observed.json` does not exist. The next
+  checkpoint writes `observed.json`, makes it durable, and only then removes
+  `observed-v2.json`. If both files exist after a crash, `observed.json` is read.
+- **No fallback.** An `observed.json` that exists but is unreadable, unsafe or
+  invalid stops verification. Fleet never reads the older file in its place.
+- **Reading newer state.** Every new document names the oldest reader that may
+  read it, `min_reader_version`. A document from a newer Fleet whose reader is
+  newer than this one is refused, with both versions named. One that declares
+  this reader old enough is read as this reader's current version, and its
+  unknown top-level fields are dropped on the next write. A newer Fleet declares
+  an older reader only when the fields it adds are safe to drop that way.
+  Unknown fields on a version this Fleet knows are always refused.
+- **Rolling back to Fleet 0.12.0 needs a mirror rebuild.** 0.12.0 reads neither
+  the version-two manifest nor `observed.json`. The mirror is derived from the
+  peers, so rebuild it:
+
+  ```bash
+  systemctl stop synapse-fleet-sync@hubA
+  mv /var/lib/synapse-fleet/hubA /var/lib/synapse-fleet/hubA.before-rollback
+  # install Fleet 0.12.0, then start it on the same configuration
+  systemctl start synapse-fleet-sync@hubA
+  ```
+
+  `synapse-fleet sync run --config FILE` on an empty `state_dir` drains every
+  peer again from its first retained event. A rebuilt mirror holds only what
+  each peer still serves: keep the moved directory until the rebuilt mirror is
+  verified, and move it back to roll forward again.
 
 ## Interrupted seal and prune recovery
 

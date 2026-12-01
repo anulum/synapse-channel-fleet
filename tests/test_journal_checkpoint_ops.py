@@ -14,6 +14,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
+from synapse_channel.federation_api import JournalInstance
 
 from journal_test_support import cursor_path, journal_path, segment_dir, segment_paths
 from synapse_fleet import journal_checkpoint_ops
@@ -28,6 +29,7 @@ from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_manifest import SegmentManifest
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_replay import JournalReplayFollower
+from synapse_fleet.journal_segments import write_manifest
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -446,3 +448,58 @@ def test_checkpoint_verification_stays_on_one_state_root_generation(
     monkeypatch.setattr(original, "peers_at", peers_then_restore)
 
     assert verify_checkpoint(original) == expected
+
+
+_BOUND = JournalInstance(instance="0f" * 16, floor=3)
+_OTHER = JournalInstance(instance="f0" * 16, floor=3)
+
+
+def _sealed_peer(tmp_path):
+    journal = PeerJournal(
+        tmp_path / "state",
+        policy=JournalPolicy(segment_max_bytes=1, segment_max_events=1),
+    )
+    journal.append_events(
+        "hub-a",
+        [StoredEvent(1, 10.0, EventKind.LEDGER_TASK, {"task_id": "t"})],
+    )
+    return journal
+
+
+def test_checkpoint_proof_binds_the_manifest_journal_instance(tmp_path):
+    """A bound proof refuses a manifest that is unbound or bound elsewhere."""
+    journal = _sealed_peer(tmp_path)
+    checkpoint = persist_checkpoint(journal, clock=lambda: 20.0)
+    state = journal.segment_state("hub-a")
+    unbound_proof = checkpoint.peers["hub-a"]
+    assert unbound_proof.journal_instance is None
+    bound_proof = replace(unbound_proof, journal_instance=_BOUND)
+    bound_state = replace(state, manifest=replace(state.manifest, journal_instance=_BOUND))
+    other_state = replace(state, manifest=replace(state.manifest, journal_instance=_OTHER))
+
+    verify_checkpoint_proof("hub-a", bound_state, 1, bound_proof)
+    verify_checkpoint_proof("hub-a", bound_state, 1, unbound_proof)
+    verify_checkpoint_proof("hub-a", state, 1, unbound_proof)
+    for manifest_state in (state, other_state):
+        with pytest.raises(JournalIntegrityError, match="not bound to the journal instance"):
+            verify_checkpoint_proof("hub-a", manifest_state, 1, bound_proof)
+
+
+def test_persisted_checkpoint_proves_the_manifest_binding_and_catches_its_loss(tmp_path):
+    """persist_checkpoint copies each binding; a replaced or wiped binding then fails."""
+    journal = _sealed_peer(tmp_path)
+    state_dir = tmp_path / "state"
+    manifest = journal.segment_state("hub-a").manifest
+    write_manifest(segment_dir(state_dir, "hub-a"), replace(manifest, journal_instance=_BOUND))
+
+    checkpoint = persist_checkpoint(journal, clock=lambda: 30.0)
+
+    assert checkpoint.peers["hub-a"].journal_instance == _BOUND
+    assert verify_checkpoint(journal) == checkpoint
+    for replacement in (None, _OTHER):
+        current = journal.segment_state("hub-a").manifest
+        write_manifest(
+            segment_dir(state_dir, "hub-a"), replace(current, journal_instance=replacement)
+        )
+        with pytest.raises(JournalIntegrityError, match="not bound to the journal instance"):
+            verify_checkpoint(journal)

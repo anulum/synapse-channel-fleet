@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Persisted journal documents declare the oldest reader that may read them
+  (`min_reader_version`, `synapse_fleet.journal_schema_versions`). A manifest or
+  checkpoint from a newer Fleet is refused with both versions named when it
+  needs a newer reader, and is read as this Fleet's current version when it
+  declares this reader old enough, dropping only its unknown top-level fields.
+  Unknown fields on a known version are still refused, and Fleet configuration
+  is unchanged.
+
 - Root `SECURITY.md` documenting supported versions, private vulnerability
   reporting, offline artefact and DSSE v1 verification, and explicit
   private-delivery release-integrity dispositions, alongside root `REUSE.toml`
@@ -67,6 +75,17 @@ SYNAPSE Fleet — change history
 
   Hub wire 7, federation store 1 and Core's dependencies are unchanged; see
   [docs/core-compatibility.md](docs/core-compatibility.md).
+- Segment manifests are written at version 2 and checkpoints at version 3, which
+  record the journal instance each peer is bound to (`null` while unbound) and
+  check it between the manifest and the checkpoint. Checkpoints move to the
+  stable name `checkpoint/observed.json`. A version-one manifest and a 0.12.0
+  `checkpoint/observed-v2.json` still read; the legacy checkpoint is read only
+  while `observed.json` does not exist, an unreadable `observed.json` never
+  falls back to it, and it is removed once `observed.json` is durable.
+  **Rolling back to Fleet 0.12.0 needs a mirror rebuild,** because 0.12.0 reads
+  neither file: stop the daemon, move the state directory aside, and start
+  0.12.0's `synapse-fleet sync run --config FILE` on an empty `state_dir`
+  ([docs/journal-retention.md](docs/journal-retention.md#schema-versions-newer-state-and-rollback)).
 - `SyncDaemon.run()` validates optional advisory observed-export targets before
   acquiring the writer lock and isolates runtime advisory export limit or
   destination I/O failures (`ValueError` / `OSError`): the previous complete

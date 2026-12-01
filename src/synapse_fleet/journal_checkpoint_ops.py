@@ -103,8 +103,16 @@ def verify_checkpoint_proof(
     Raises
     ------
     JournalIntegrityError
-        If pruning lacks a checkpoint, the cursor regressed, or the current
-        manifest no longer descends from the checkpoint's proven chain.
+        If pruning lacks a checkpoint, the cursor regressed, the manifest is no
+        longer bound to the journal instance the checkpoint proves, or the
+        current manifest no longer descends from the checkpoint's proven chain.
+
+    Notes
+    -----
+    A proof that carries no instance accepts any manifest binding: the peer
+    may have bound after that checkpoint, and the next checkpoint proves it. A
+    proof that carries one refuses a manifest bound elsewhere or unbound, so
+    neither a replaced manifest nor a wiped binding passes verification.
     """
     manifest = state.manifest
     if proof is None:
@@ -113,6 +121,11 @@ def verify_checkpoint_proof(
                 f"pruned segment base for {peer_id!r} has no checkpoint proof"
             )
         return
+    if proof.journal_instance is not None and manifest.journal_instance != proof.journal_instance:
+        raise JournalIntegrityError(
+            f"segment manifest for {peer_id!r} is not bound to the journal instance "
+            "its checkpoint proves"
+        )
     if proof.cursor > cursor:
         raise JournalIntegrityError(
             f"checkpoint cursor {proof.cursor} for {peer_id!r} exceeds durable cursor {cursor}"
@@ -252,6 +265,7 @@ def persist_checkpoint(
                 sealed_last_seq=state.manifest.sealed_last_seq,
                 sealed_chain_sha256=state.manifest.head_chain_sha256,
                 event_count=(prior.event_count if prior is not None else 0) + len(suffix),
+                journal_instance=state.manifest.journal_instance,
             )
         checkpoint = JournalCheckpoint.create(
             created_at=clock(),

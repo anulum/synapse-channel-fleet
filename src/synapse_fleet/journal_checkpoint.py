@@ -21,6 +21,7 @@ from typing import NoReturn, cast
 from synapse_channel.federation_api import (
     EventKind,
     HubEvent,
+    JournalInstance,
     StoredEvent,
     fold_observed_state,
     merge_event_logs,
@@ -29,6 +30,8 @@ from synapse_channel.federation_api import (
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     atomic_replace_bytes_at,
+    durable_unlink,
+    durable_unlink_at,
     ensure_owner_directory,
     ensure_owner_subdirectory,
     open_owner_directory_nofollow,
@@ -41,16 +44,32 @@ from synapse_fleet.journal_codec import (
     is_known_kind,
 )
 from synapse_fleet.journal_filesystem import stat_at
+from synapse_fleet.journal_instance_binding import (
+    checked_journal_instance,
+    journal_instance_from_json,
+    journal_instance_to_json,
+)
+from synapse_fleet.journal_schema_versions import SchemaTable, readable_body
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
 )
 
-CHECKPOINT_VERSION = 2
+CHECKPOINT_VERSION = 3
 """Current observed-state checkpoint schema version."""
 
-CHECKPOINT_FILE_NAME = "observed-v2.json"
-"""Current checkpoint filename beneath the state checkpoint directory."""
+CHECKPOINT_FILE_NAME = "observed.json"
+"""Checkpoint filename for version three and every later version.
+
+The name carries no version, so an older reader still finds a newer writer's
+checkpoint and decides from its ``min_reader_version`` whether it may read it.
+"""
+
+LEGACY_CHECKPOINT_VERSION = 2
+"""Version written by Fleet releases before the journal-instance binding."""
+
+LEGACY_CHECKPOINT_FILE_NAME = "observed-v2.json"
+"""Version-two checkpoint, read only when no current checkpoint exists."""
 
 MAX_OPAQUE_ANCHORS = 1_024
 """Maximum uninterpreted peer events retained verbatim in one checkpoint."""
@@ -90,7 +109,7 @@ _BASELINE_KINDS = frozenset(
 No supported Core kept these opaque, so a surplus anchor of one is never legitimate.
 """
 _SHA256_CHARS = frozenset("0123456789abcdef")
-_PEER_FIELDS = frozenset(
+_PEER_FIELDS_V2 = frozenset(
     {
         "cursor",
         "base_last_seq",
@@ -100,10 +119,19 @@ _PEER_FIELDS = frozenset(
         "event_count",
     }
 )
+_PEER_FIELDS_V3 = _PEER_FIELDS_V2 | {"journal_instance"}
 _ANCHOR_FIELDS = frozenset({"hub_id", "seq", "ts", "kind", "payload"})
 _LEGACY_STATE_FIELDS = frozenset({"board", "progress", "observed_claims"})
-_CHECKPOINT_FIELDS = frozenset({"version", "created_at", "peers", "anchors", "observed_state"})
+_CHECKPOINT_FIELDS_V2 = frozenset({"version", "created_at", "peers", "anchors", "observed_state"})
+_CHECKPOINT_FIELDS_V3 = _CHECKPOINT_FIELDS_V2 | {"min_reader_version"}
 _ENVELOPE_FIELDS = frozenset({"checkpoint", "sha256"})
+CHECKPOINT_SCHEMA = SchemaTable(
+    label="journal checkpoint",
+    current=CHECKPOINT_VERSION,
+    fields={CHECKPOINT_VERSION: _CHECKPOINT_FIELDS_V3},
+    min_reader={CHECKPOINT_VERSION: CHECKPOINT_VERSION},
+)
+"""Versions readable from the stable checkpoint file; version two lives only in the legacy file."""
 
 
 class _DuplicateField(ValueError):
@@ -267,7 +295,12 @@ def _verify_minimal(anchors: tuple[HubEvent, ...]) -> None:
 
 @dataclass(frozen=True)
 class CheckpointPeer:
-    """One peer cursor and the segment-chain range proven by a checkpoint."""
+    """One peer cursor and the segment-chain range proven by a checkpoint.
+
+    ``journal_instance`` is the peer journal the manifest was bound to when the
+    checkpoint was written, or ``None`` for an unbound peer and for every peer
+    of a version-two checkpoint.
+    """
 
     cursor: int
     base_last_seq: int
@@ -275,9 +308,11 @@ class CheckpointPeer:
     sealed_last_seq: int
     sealed_chain_sha256: str | None
     event_count: int = 0
+    journal_instance: JournalInstance | None = None
 
     def __post_init__(self) -> None:
-        """Validate cursor ordering and paired sequence/digest fields."""
+        """Validate cursor ordering, paired sequence/digest fields and the instance."""
+        checked_journal_instance(self.journal_instance, "checkpoint peer journal_instance")
         _integer(self.cursor, "checkpoint peer cursor")
         _integer(self.base_last_seq, "checkpoint peer base_last_seq")
         _integer(self.sealed_last_seq, "checkpoint peer sealed_last_seq")
@@ -308,12 +343,22 @@ class CheckpointPeer:
             "sealed_last_seq": self.sealed_last_seq,
             "sealed_chain_sha256": self.sealed_chain_sha256,
             "event_count": self.event_count,
+            "journal_instance": journal_instance_to_json(self.journal_instance),
         }
 
     @classmethod
-    def from_dict(cls, value: object) -> CheckpointPeer:
-        """Decode one exact peer proof mapping."""
-        if not isinstance(value, dict) or set(value) != _PEER_FIELDS:
+    def from_dict(cls, value: object, *, legacy: bool = False) -> CheckpointPeer:
+        """Decode one exact peer proof mapping.
+
+        Parameters
+        ----------
+        value : object
+            Candidate decoded JSON object.
+        legacy : bool, optional
+            Decode a version-two proof, which carries no journal instance.
+        """
+        fields = _PEER_FIELDS_V2 if legacy else _PEER_FIELDS_V3
+        if not isinstance(value, dict) or set(value) != fields:
             raise JournalIntegrityError("checkpoint peer fields are invalid")
         peer = cast("dict[str, object]", value)
         return cls(
@@ -331,12 +376,19 @@ class CheckpointPeer:
                 optional=True,
             ),
             event_count=_integer(peer["event_count"], "checkpoint peer event_count"),
+            journal_instance=(
+                None
+                if legacy
+                else journal_instance_from_json(
+                    peer["journal_instance"], "checkpoint peer journal_instance"
+                )
+            ),
         )
 
 
 @dataclass(frozen=True)
 class JournalCheckpoint:
-    """Version-two Core-observed state plus exact causal replay anchors."""
+    """Core-observed state plus exact causal replay anchors."""
 
     created_at: float
     peers: Mapping[str, CheckpointPeer]
@@ -426,9 +478,10 @@ class JournalCheckpoint:
         )
 
     def to_dict(self) -> dict[str, object]:
-        """Return the strict version-two checkpoint mapping."""
+        """Return the strict current-version checkpoint mapping."""
         return {
             "version": CHECKPOINT_VERSION,
+            "min_reader_version": CHECKPOINT_SCHEMA.min_reader[CHECKPOINT_VERSION],
             "created_at": self.created_at,
             "peers": {peer_id: peer.to_dict() for peer_id, peer in sorted(self.peers.items())},
             "anchors": [
@@ -490,13 +543,18 @@ def _decode_anchor(value: object) -> HubEvent:
     )
 
 
-def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
-    """Decode and self-verify a version-two journal checkpoint.
+def decode_checkpoint(raw: bytes, *, legacy: bool = False) -> JournalCheckpoint:
+    """Decode and self-verify one journal checkpoint.
 
     Parameters
     ----------
     raw : bytes
         Exact checkpoint bytes.
+    legacy : bool, optional
+        Read the version-two document of ``LEGACY_CHECKPOINT_FILE_NAME``, and
+        only that version. Otherwise read the current version, or a newer one
+        that declares this reader old enough
+        (:mod:`synapse_fleet.journal_schema_versions`).
 
     Returns
     -------
@@ -517,14 +575,23 @@ def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
         raise JournalIntegrityError("journal checkpoint envelope fields are invalid")
     envelope = cast("dict[str, object]", decoded)
     body = envelope["checkpoint"]
-    if not isinstance(body, dict) or set(body) != _CHECKPOINT_FIELDS:
+    if not isinstance(body, dict):
         raise JournalIntegrityError("journal checkpoint fields are invalid")
-    if _digest(envelope["sha256"], "journal checkpoint sha256") != _sha256(_canonical_bytes(body)):
+    stored = cast("dict[str, object]", body)
+    if legacy:
+        if set(stored) != _CHECKPOINT_FIELDS_V2:
+            raise JournalIntegrityError("journal checkpoint fields are invalid")
+        checkpoint = stored
+    else:
+        _version, checkpoint = readable_body(stored, CHECKPOINT_SCHEMA)
+    if _digest(envelope["sha256"], "journal checkpoint sha256") != _sha256(
+        _canonical_bytes(stored)
+    ):
         raise JournalIntegrityError("journal checkpoint checksum does not match its content")
-    checkpoint = cast("dict[str, object]", body)
-    version = _integer(checkpoint["version"], "journal checkpoint version")
-    if version != CHECKPOINT_VERSION:
-        raise JournalIntegrityError(f"unsupported journal checkpoint version {version}")
+    if legacy:
+        version = _integer(checkpoint["version"], "journal checkpoint version")
+        if version != LEGACY_CHECKPOINT_VERSION:
+            raise JournalIntegrityError(f"unsupported journal checkpoint version {version}")
     raw_peers = checkpoint["peers"]
     raw_anchors = checkpoint["anchors"]
     observed_state = checkpoint["observed_state"]
@@ -536,15 +603,51 @@ def decode_checkpoint(raw: bytes) -> JournalCheckpoint:
         raise JournalIntegrityError("journal checkpoint observed_state must be an object")
     return JournalCheckpoint(
         created_at=_finite_float(checkpoint["created_at"], "checkpoint created_at"),
-        peers={str(peer_id): CheckpointPeer.from_dict(peer) for peer_id, peer in raw_peers.items()},
+        peers={
+            str(peer_id): CheckpointPeer.from_dict(peer, legacy=legacy)
+            for peer_id, peer in raw_peers.items()
+        },
         anchors=tuple(_decode_anchor(anchor) for anchor in raw_anchors),
         observed_state=cast("dict[str, object]", observed_state),
     )
 
 
 def checkpoint_path(state_dir: str | Path) -> Path:
-    """Return the canonical version-two checkpoint path."""
+    """Return the canonical current checkpoint path."""
     return Path(state_dir) / "checkpoint" / CHECKPOINT_FILE_NAME
+
+
+def _read_leaf(directory_descriptor: int, name: str, limit: int) -> bytes | None:
+    """Return one owner-only checkpoint leaf, or ``None`` when it does not exist."""
+    try:
+        stat_at(directory_descriptor, name)
+        return read_owner_only_file_at(
+            directory_descriptor,
+            name,
+            label="journal checkpoint",
+            max_bytes=limit,
+            expected_posix_mode=0o600,
+            require_single_link=True,
+        )
+    except FileNotFoundError:
+        return None
+    except UnsafeInputFileError as exc:
+        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from None
+    except OSError:
+        raise JournalIntegrityError("journal checkpoint is unreadable") from None
+
+
+def _load_from_directory(directory_descriptor: int, limit: int) -> JournalCheckpoint | None:
+    """Read the current checkpoint, or the legacy one only when none exists.
+
+    A current checkpoint that exists but cannot be read or decoded refuses; it
+    never falls back to the legacy file, which may be older than it.
+    """
+    raw = _read_leaf(directory_descriptor, CHECKPOINT_FILE_NAME, limit)
+    if raw is not None:
+        return decode_checkpoint(raw)
+    legacy = _read_leaf(directory_descriptor, LEGACY_CHECKPOINT_FILE_NAME, limit)
+    return None if legacy is None else decode_checkpoint(legacy, legacy=True)
 
 
 def load_checkpoint_at(
@@ -577,24 +680,9 @@ def load_checkpoint_at(
     if directory_descriptor is None:
         return None
     try:
-        stat_at(directory_descriptor, CHECKPOINT_FILE_NAME)
-        raw = read_owner_only_file_at(
-            directory_descriptor,
-            CHECKPOINT_FILE_NAME,
-            label="journal checkpoint",
-            max_bytes=limit,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except FileNotFoundError:
-        return None
-    except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from None
-    except OSError:
-        raise JournalIntegrityError("journal checkpoint is unreadable") from None
+        return _load_from_directory(directory_descriptor, limit)
     finally:
         os.close(directory_descriptor)
-    return decode_checkpoint(raw)
 
 
 def write_checkpoint_at(
@@ -604,6 +692,10 @@ def write_checkpoint_at(
     max_bytes: int | None = None,
 ) -> None:
     """Persist one checkpoint beneath a held owner state root.
+
+    The legacy version-two file is removed only after the current file and
+    its directory entry are durable, so a crash leaves either both files, of
+    which the current one is read, or the current one alone.
 
     Parameters
     ----------
@@ -627,6 +719,12 @@ def write_checkpoint_at(
             CHECKPOINT_FILE_NAME,
             payload,
             label="journal checkpoint",
+        )
+        durable_unlink_at(
+            directory_descriptor,
+            LEGACY_CHECKPOINT_FILE_NAME,
+            label="legacy journal checkpoint",
+            missing_ok=True,
         )
     finally:
         os.close(directory_descriptor)
@@ -662,24 +760,9 @@ def load_checkpoint(
     if directory_descriptor is None:
         return None
     try:
-        stat_at(directory_descriptor, path.name)
-        raw = read_owner_only_file_at(
-            directory_descriptor,
-            path.name,
-            label="journal checkpoint",
-            max_bytes=limit,
-            expected_posix_mode=0o600,
-            require_single_link=True,
-        )
-    except FileNotFoundError:
-        return None
-    except UnsafeInputFileError as exc:
-        raise JournalIntegrityError(f"journal checkpoint is unreadable: {exc}") from None
-    except OSError:
-        raise JournalIntegrityError("journal checkpoint is unreadable") from None
+        return _load_from_directory(directory_descriptor, limit)
     finally:
         os.close(directory_descriptor)
-    return decode_checkpoint(raw)
 
 
 def write_checkpoint(
@@ -689,6 +772,9 @@ def write_checkpoint(
     max_bytes: int | None = None,
 ) -> Path:
     """Atomically persist one owner-only versioned checkpoint.
+
+    As :func:`write_checkpoint_at`, the legacy version-two file is removed
+    only after the current one is durable.
 
     Parameters
     ----------
@@ -709,4 +795,9 @@ def write_checkpoint(
     path = checkpoint_path(state_dir)
     ensure_owner_directory(path.parent, label="journal checkpoint directory")
     atomic_replace_bytes(path, payload, label="journal checkpoint")
+    durable_unlink(
+        path.with_name(LEGACY_CHECKPOINT_FILE_NAME),
+        label="legacy journal checkpoint",
+        missing_ok=True,
+    )
     return path
