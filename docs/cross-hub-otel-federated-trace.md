@@ -16,6 +16,10 @@ pushes the result through Core's OTLP/HTTP exporter. The shipped entry point is
 An installed Fleet environment provides it at
 `/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/otel_federated_trace.sh`.
 
+Use `OTEL_CROSS_HUB_VALIDATOR` to override the bundled validator. If the
+ceremony reports a retired override, remove that setting from the environment
+before retrying. An empty value still counts as set.
+
 A positive local verdict proves that a collector-side raw OTLP request contains
 the exact stable span identities, service, hub set, trace count, and resolvable
 cross-hub links committed by the Fleet export receipt. It does **not** prove

@@ -791,11 +791,10 @@ SYNAPSE Fleet — change history
 - Names describe what they do instead of citing internal planning codes.
   Operator-visible effects:
   - the demonstration scripts install under
-    `share/synapse-fleet/demos/cross-hub/` (was `demos/d3/`) and the runbooks
+    `share/synapse-fleet/demos/cross-hub/` and the runbooks
     are `docs/cross-hub-*.md`;
-  - the federated OTel validator override is `OTEL_CROSS_HUB_VALIDATOR`; a
-    value still set under the former name stops the ceremony with a clear
-    message instead of being ignored;
+  - the federated OTel validator override is `OTEL_CROSS_HUB_VALIDATOR`.
+    A retired override stops the ceremony, even when set to an empty value.
   - the compatibility manifest schema is
     `synapse-fleet.core-compatibility.v3`; its four evidence profiles are
     `cross-hub-audit-equality`, `cross-hub-dependency-unblock`,

@@ -77,10 +77,9 @@ die() {
     exit 2
 }
 
-# The validator override was renamed. A value under the former name is refused,
-# never silently ignored, so an operator script cannot keep a stale override.
+# Refuse the retired override even when it is empty, before any phase starts.
 if [[ -n "${OTEL_D3_VALIDATOR+set}" ]]; then
-    die "OTEL_D3_VALIDATOR is no longer read; set OTEL_CROSS_HUB_VALIDATOR instead"
+    die "retired validator override is set. Use OTEL_CROSS_HUB_VALIDATOR instead."
 fi
 
 require_value() {

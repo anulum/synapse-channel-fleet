@@ -57,8 +57,9 @@ def test_common_library_refuses_direct_execution() -> None:
     assert "must be sourced" in result.stderr
 
 
-def test_script_refuses_the_former_validator_override_name() -> None:
-    """A stale override under the old variable name stops the ceremony instead of vanishing."""
+@pytest.mark.parametrize("value", ["", "/tmp/retired-validator.py"])
+def test_script_refuses_the_former_validator_override_name(value: str) -> None:
+    """Refuse both empty and nonempty retired overrides with the current setting."""
     result = subprocess.run(
         [str(BASH), str(SCRIPT), "export"],
         cwd=ROOT,
@@ -66,10 +67,13 @@ def test_script_refuses_the_former_validator_override_name() -> None:
         capture_output=True,
         text=True,
         timeout=15,
-        env={"PATH": "/usr/bin:/bin", "OTEL_D3_VALIDATOR": "/tmp/validator.py"},
+        env={"PATH": "/usr/bin:/bin", "OTEL_D3_VALIDATOR": value},
     )
     assert result.returncode == 2
-    assert "set OTEL_CROSS_HUB_VALIDATOR instead" in result.stderr
+    assert result.stdout == ""
+    assert result.stderr == (
+        "error: retired validator override is set. Use OTEL_CROSS_HUB_VALIDATOR instead.\n"
+    )
 
 
 def test_script_refuses_duplicate_and_phase_foreign_options() -> None:
