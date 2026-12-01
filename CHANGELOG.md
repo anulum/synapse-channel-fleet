@@ -1670,9 +1670,9 @@ SYNAPSE Fleet — change history
   (fail-closed), and a doctor TLS prober reading the true expiry through the
   pin. Wired end to end: a trust-config peer's fetcher connects only through
   its pinned connector, and `synapse-fleet doctor --trust-config` probes
-  pinned peers through their certificate. Found live in D-phase: the soak hub
-  moved to `wss://` with a pinned self-signed certificate and the default
-  connector (system trust store) refused it before the application gate ran.
+  pinned peers through their certificate. When a followed hub switched to
+  `wss://` with a pinned self-signed certificate, the default connector
+  rejected it during the TLS handshake because it used the system trust store.
 - Observed board surfaces lease-claims: the fold now walks the union of
   declared board tasks and observed claims, so a claim without a declared
   task (a worktree/lease claim) renders with its `observed@<hub>` tag instead

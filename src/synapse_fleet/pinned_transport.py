@@ -11,13 +11,12 @@ Federated hubs commonly present privately issued certificates (the
 operator ceremony pins the exact certificate; no public CA is involved),
 but the core transport's default connector negotiates ``wss://`` against
 the system trust store — a pinned self-signed peer is refused before the
-application-layer gate ever runs. Found live in D-phase: the soak hub
-switched to ``wss://`` with a pinned EC certificate and the sync daemon
-could not complete the handshake. This module is the missing transport
-leg: an ``ssl.SSLContext`` whose only trust anchor is the pinned
-certificate, a connector that refuses to carry a pinned peer over
-plaintext (fail-closed), and a TLS expiry prober for the doctor built
-from the same material.
+application-layer gate ever runs. The sync daemon could not complete the
+handshake when a followed hub switched to ``wss://`` with a pinned EC
+certificate. This module supplies an ``ssl.SSLContext`` whose only trust
+anchor is the pinned certificate, a connector that refuses to carry a
+pinned peer over plaintext (fail-closed), and a TLS expiry prober for
+the doctor built from the same material.
 """
 
 from __future__ import annotations
