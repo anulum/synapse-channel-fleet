@@ -422,7 +422,8 @@ Fleet reads:
 - **The federation surface (grown, nothing removed).**
   `synapse_channel.federation_api` grows from 110 names in 0.99.64 to 150 in
   0.99.70. Fleet consumes 114 of them: `RowMacRing`, `JournalInstance`,
-  `PUBLIC_VIEW_VERSION` and `public_event_view` are new. Hub wire 7,
+  `PUBLIC_VIEW_VERSION`, `public_event_view` and `EventLogReader` are new, and
+  `run_root` is no longer one. Hub wire 7,
   federation store 1 and Core's base and `otel` dependencies are unchanged.
 - **A forwarded repeat renews the lease (Core 0.99.66).** When the live holder
   repeats a claim through a peer hub, the owning hub now renews it as it renews
@@ -454,7 +455,8 @@ Fleet reads:
   every reader that renders or exports mirrored rows reads the view (see
   [the public view in the mirror](journal-recovery.md#the-public-view-in-the-mirror)).
   A kind its Core does not know is journalled as served, which is safe only
-  because Core never removes an event kind. View `public-v2` serves no
+  because Core never removes an event kind. Source and mirror Merkle roots
+  commit the view and name it in their receipts. View `public-v2` serves no
   delivery receipt `dead_lettered` flag, so the mirrored dead-letter count of
   `synapse-fleet health` is always `0`.
 - **The peer journal instance on the pull wire (Core 0.99.65).** Core's network

@@ -24,6 +24,7 @@ from synapse_fleet import cli
 from synapse_fleet.journal_audit_files import MIRROR_RECEIPT_KIND
 from synapse_fleet.journal_merkle import _verified_complete_events
 from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_public_view import MIRROR_VIEW, viewed_events
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
@@ -52,13 +53,18 @@ def test_json_receipt_matches_the_core_root_and_through_boundary(
 
     assert _command(state, "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload == {"peer_id": "hub-b", **root_to_json(build_root(events))}
+    assert payload == {
+        "peer_id": "hub-b",
+        **root_to_json(build_root(viewed_events(events))),
+        "view": MIRROR_VIEW,
+    }
 
     assert _command(state, "--through", "2", "--json") == 0
     through = json.loads(capsys.readouterr().out)
     assert through == {
         "peer_id": "hub-b",
-        **root_to_json(build_root(events, through_seq=2)),
+        **root_to_json(build_root(viewed_events(events), through_seq=2)),
+        "view": MIRROR_VIEW,
     }
 
 
@@ -69,11 +75,12 @@ def test_expected_root_match_and_mismatch_are_machine_gates(
     state = tmp_path / "state"
     events = [event(1), event(2)]
     PeerJournal(state).append_events("hub-b", events)
-    expected = build_root(events).root
+    expected = build_root(viewed_events(events)).root
 
     assert _command(state, "--expect", expected.upper()) == 0
     captured = capsys.readouterr()
     assert "peer mirror: hub-b" in captured.out
+    assert f"view: {MIRROR_VIEW}" in captured.out
     assert f"root matches: {expected}" in captured.err
 
     wrong = "0" * 64
@@ -95,7 +102,7 @@ def test_signed_json_receipt_uses_the_core_attestation_envelope(
     PeerJournal(state).append_events("hub-b", events)
     key_path = tmp_path / "mirror.key"
     public_key = generate_receipt_signing_key(key_path)
-    expected = build_root(events).root
+    expected = build_root(viewed_events(events)).root
 
     assert (
         _command(
@@ -112,7 +119,10 @@ def test_signed_json_receipt_uses_the_core_attestation_envelope(
     receipt = json.loads(captured.out)
     assert receipt["receipt_kind"] == MIRROR_RECEIPT_KIND
     assert receipt["peer_id"] == "hub-b"
-    assert receipt["verification"]["merkle"] == root_to_json(build_root(events))
+    assert receipt["verification"]["merkle"] == {
+        **root_to_json(build_root(viewed_events(events))),
+        "view": MIRROR_VIEW,
+    }
     assert receipt["comparison"] == {
         "expected_root": expected,
         "matches_expected": True,
@@ -208,3 +218,28 @@ def test_pruned_mirror_refuses_to_masquerade_as_a_full_log_root(
     error = capsys.readouterr().err
     assert "full-log Merkle root unavailable" in error
     assert "pruned events through seq 2" in error
+
+
+def test_the_mirror_root_commits_the_view_of_a_row_journalled_raw(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A raw claim an older Fleet journalled is committed as the view its owner now serves."""
+    state = tmp_path / "state"
+    raw_claim = event(
+        1,
+        kind="claim",
+        payload={
+            "task_id": "T1",
+            "owner": "agent-a",
+            "status": "claimed",
+            "quota_principal": "principal-a",
+            "via_peer": "hub-z",
+        },
+    )
+    PeerJournal(state).append_events("hub-b", [raw_claim])
+
+    assert _command(state, "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["root"] == build_root(viewed_events([raw_claim])).root
+    assert payload["root"] != build_root([raw_claim]).root

@@ -84,9 +84,9 @@ nothing beyond that record.
   `journal repair-cursor` action can only move an ahead
   cursor backward to the verified journal tail. `journal source-merkle` and
   `journal merkle --source-receipt ... --source-key ...` produce independently
-  signed Core-compatible commitments after authenticating the transferred
-  source boundary; `journal audit-equality` verifies both deployment signatures
-  and equal log state offline.
+  signed Core-compatible commitments of the public view after authenticating
+  the transferred source boundary; `journal audit-equality` verifies both
+  deployment signatures, the same named view and equal log state offline.
 - **Maintenance evidence** — `maintenance preview` validates a proposed
   configuration, signed licence, pinned TLS material, retained rollback copy,
   service dependencies and live authenticated peer state before an operator

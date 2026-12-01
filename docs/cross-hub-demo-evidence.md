@@ -9,9 +9,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 
 # Cross-hub signed audit-equality demonstration
 
-This scenario proves one bounded statement: a source hub database and a
-complete Fleet mirror commit to the same RFC 6962 log state, and two distinct
-deployment keys attest those commitments. A third machine can verify the two
+This scenario proves one bounded statement: the public view of a source hub
+database and a complete Fleet mirror commit to the same RFC 6962 log state, and
+two distinct deployment keys attest those commitments. A third machine can verify the two
 signatures and equality offline, with only the receipts and public keys.
 
 The shipped script is [`demos/cross-hub/audit_equality.sh`](../demos/cross-hub/audit_equality.sh).
@@ -28,8 +28,15 @@ A positive offline verdict means all of the following passed:
 2. both carried a complete Core-compatible Merkle commitment;
 3. each commitment had a valid Ed25519 signature from its explicitly supplied
    public key;
-4. the source and mirror keys were distinct; and
-5. `root`, `tree_size`, `first_seq`, and `last_seq` were equal.
+4. the source and mirror keys were distinct;
+5. both commitments named the same view; and
+6. `root`, `tree_size`, `first_seq`, and `last_seq` were equal.
+
+Both roots commit Core's public multi-hub view (`public-v2`) of the rows: a
+follower holds only what the owner serves. The view is named inside the signed
+commitment, so it cannot be changed without breaking the signature. A raw
+commitment, from a Core release receipt or an earlier Fleet receipt, never
+equals a viewed one.
 
 `through_seq` is signed but is not an equality field. The source's zero value
 means “complete current database”; the mirror normally records the source
@@ -75,9 +82,10 @@ bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/audit_equality
 
 For an encrypted event store, add the owner-only
 `--db-key-file /run/credentials/synapse-db-key` option. The phase calls Fleet's
-`journal source-merkle`, which delegates database commitment construction to
-the pinned Core `run_root` API and emits the standard Core receipt-signature
-envelope.
+`journal source-merkle`. It reads the database through the pinned Core's
+read-only `EventLogReader`, passes each row through Core's `public_event_view`,
+commits the rows with Core's `build_root`, and emits the standard Core
+receipt-signature envelope.
 
 Transfer `hub-a-source.json` and the source host's public `.pub` key to the
 mirror host. The mirror phase verifies this signature before reading or signing

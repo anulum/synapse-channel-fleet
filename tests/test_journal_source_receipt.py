@@ -20,6 +20,7 @@ from journal_test_support import event
 from synapse_fleet.journal_audit_receipt import verify_source_receipt
 from synapse_fleet.journal_audit_signing import build_signed_source_receipt
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_public_view import MIRROR_VIEW
 
 
 def _source_bundle(tmp_path: Path) -> tuple[Path, Path, dict[str, object]]:
@@ -41,13 +42,16 @@ def test_fleet_source_envelope_verifies_with_its_current_schema(tmp_path: Path) 
     verified = verify_source_receipt(receipt_path=receipt, key_path=public_key)
     assert verified.commitment.tree_size == 2
     assert verified.source_id == "hub-a"
+    assert verified.view == MIRROR_VIEW
 
 
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
         ("receipt_kind", "foreign", "source receipt kind"),
-        ("schema_version", 2, "source receipt schema_version"),
+        ("schema_version", 3, "source receipt schema_version"),
+        ("schema_version", True, "source receipt schema_version"),
+        ("schema_version", 2.0, "source receipt schema_version"),
         ("source_id", "../hub", "invalid source_id"),
     ],
 )

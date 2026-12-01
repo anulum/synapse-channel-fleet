@@ -22,8 +22,11 @@ from synapse_fleet.journal_audit_files import (
     MIRROR_RECEIPT_KIND,
     SOURCE_RECEIPT_KIND,
     AuditCommitment,
+    commitment_view,
+    describe_view,
     extract_audit_commitment,
     read_audit_receipt,
+    receipt_schema_version,
     valid_audit_identifier,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -51,6 +54,9 @@ class AuditEquality:
         mirror explicitly commits the source receipt's ``last_seq`` prefix.
     source_key_id, mirror_key_id : str
         Distinct trusted receipt-signing key fingerprints.
+    view : str
+        The view both signed commitments name: Fleet's mirror view, or
+        ``"raw"`` for two commitments that name none.
     """
 
     peer_id: str
@@ -62,6 +68,7 @@ class AuditEquality:
     mirror_through_seq: int
     source_key_id: str
     mirror_key_id: str
+    view: str
 
     def to_dict(self) -> dict[str, object]:
         """Return the stable machine-readable equality verdict.
@@ -69,11 +76,13 @@ class AuditEquality:
         Returns
         -------
         dict[str, object]
-            Versioned positive verdict with both key ids and prefix boundaries.
+            Versioned positive verdict with the shared view, both key ids and
+            prefix boundaries.
         """
         return {
             "schema_version": AUDIT_RECEIPT_SCHEMA_VERSION,
             "status": "verified",
+            "view": self.view,
             "root": self.root,
             "tree_size": self.tree_size,
             "first_seq": self.first_seq,
@@ -95,10 +104,11 @@ class AuditEquality:
         Returns
         -------
         str
-            Shared root, sequence bounds, and both attesting key ids.
+            Shared view, root, sequence bounds, and both attesting key ids.
         """
         return (
-            f"audit equality verified: root={self.root} events={self.tree_size} "
+            f"audit equality verified: view={self.view} root={self.root} "
+            f"events={self.tree_size} "
             f"seq={self.first_seq}..{self.last_seq} source_key={self.source_key_id} "
             f"mirror_key={self.mirror_key_id} mirror_peer={self.peer_id}"
         )
@@ -117,11 +127,14 @@ class VerifiedAuditCommitment:
     source_id : str or None
         Fleet source label when the receipt uses the Fleet schema; ``None``
         for a compatible Core release receipt.
+    view : str
+        The view the signed commitment names, or ``"raw"`` when it names none.
     """
 
     commitment: AuditCommitment
     key_id: str
     source_id: str | None
+    view: str
 
 
 def verify_source_receipt(
@@ -131,9 +144,12 @@ def verify_source_receipt(
 ) -> VerifiedAuditCommitment:
     """Verify one source receipt before a mirror commits its stated prefix.
 
-    Fleet-native source receipts require the current schema, kind, and a safe
-    source identifier. A Core release receipt without Fleet's ``receipt_kind``
-    remains accepted because it uses the same signed Merkle envelope.
+    Fleet-native source receipts require the current or legacy schema, the
+    source kind, and a safe source identifier. A Core release receipt without
+    Fleet's ``receipt_kind`` remains accepted because it uses the same signed
+    Merkle envelope. A current receipt must name Fleet's mirror view inside its
+    signed commitment; a legacy or Core receipt names none and commits the raw
+    journal.
 
     Parameters
     ----------
@@ -150,7 +166,8 @@ def verify_source_receipt(
     Raises
     ------
     JournalIntegrityError
-        If the receipt schema, identifier, commitment, or signature is refused.
+        If the receipt schema, identifier, view, commitment, or signature is
+        refused.
     """
     receipt = read_audit_receipt(receipt_path, label="source")
     commitment = extract_audit_commitment(receipt, label="source")
@@ -159,14 +176,12 @@ def verify_source_receipt(
     if kind is not None:
         if kind != SOURCE_RECEIPT_KIND:
             raise JournalIntegrityError(f"source receipt kind must be {SOURCE_RECEIPT_KIND!r}")
-        if receipt.get("schema_version") != AUDIT_RECEIPT_SCHEMA_VERSION:
-            raise JournalIntegrityError(
-                f"source receipt schema_version must be {AUDIT_RECEIPT_SCHEMA_VERSION}"
-            )
+        receipt_schema_version(receipt, label="source")
         raw_source_id = receipt.get("source_id")
         if not valid_audit_identifier(raw_source_id):
             raise JournalIntegrityError("source receipt has an invalid source_id")
         source_id = raw_source_id
+    view = commitment_view(receipt, label="source")
     key = load_receipt_verification_key(key_path)
     check = check_receipt_merkle_signature(
         receipt,
@@ -178,6 +193,7 @@ def verify_source_receipt(
         commitment=commitment,
         key_id=key.key_id,
         source_id=source_id,
+        view=view,
     )
 
 
@@ -207,7 +223,9 @@ def verify_audit_equality(
     ------
     JournalIntegrityError
         If a receipt is malformed, unsigned, signed by the wrong key, uses the
-        same deployment key on both sides, or commits a different log state.
+        same deployment key on both sides, names an unknown view, commits a
+        different view from the other receipt (a viewed source against a raw
+        mirror, or the reverse), or commits a different log state.
     """
     source_verified = verify_source_receipt(
         receipt_path=source_receipt_path,
@@ -218,10 +236,7 @@ def verify_audit_equality(
 
     if mirror.get("receipt_kind") != MIRROR_RECEIPT_KIND:
         raise JournalIntegrityError(f"mirror receipt kind must be {MIRROR_RECEIPT_KIND!r}")
-    if mirror.get("schema_version") != AUDIT_RECEIPT_SCHEMA_VERSION:
-        raise JournalIntegrityError(
-            f"mirror receipt schema_version must be {AUDIT_RECEIPT_SCHEMA_VERSION}"
-        )
+    receipt_schema_version(mirror, label="mirror")
     peer_id = mirror.get("peer_id")
     if not valid_audit_identifier(peer_id):
         raise JournalIntegrityError("mirror receipt has an invalid peer_id")
@@ -229,6 +244,7 @@ def verify_audit_equality(
         raise JournalIntegrityError(
             "source receipt source_id and mirror receipt peer_id must match"
         )
+    mirror_view = commitment_view(mirror, label="mirror")
 
     mirror_key = load_receipt_verification_key(mirror_key_path)
     if source_verified.key_id == mirror_key.key_id:
@@ -243,6 +259,12 @@ def verify_audit_equality(
     if mirror_check.status != "pass":
         raise JournalIntegrityError(f"mirror receipt signature refused: {mirror_check.reason}")
 
+    if source_verified.view != mirror_view:
+        raise JournalIntegrityError(
+            "audit equality refused: the source receipt commits "
+            f"{describe_view(source_verified.view)} but the mirror receipt commits "
+            f"{describe_view(mirror_view)}"
+        )
     if (
         source_verified.commitment.root,
         source_verified.commitment.tree_size,
@@ -270,4 +292,5 @@ def verify_audit_equality(
         mirror_through_seq=mirror_commitment.through_seq,
         source_key_id=source_verified.key_id,
         mirror_key_id=mirror_key.key_id,
+        view=mirror_view,
     )

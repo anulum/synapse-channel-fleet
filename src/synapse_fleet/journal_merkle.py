@@ -5,30 +5,39 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — signed source and peer-mirror Merkle commitments
-"""Derive Core-compatible RFC 6962 roots from source databases and mirrors."""
+"""Derive Core-compatible RFC 6962 roots from source databases and mirrors.
+
+Both sides commit the public view of their rows: a follower can hold only what
+an owner serves, so equality means the mirror holds exactly that view. Each
+root is Core's own ``build_root`` over the viewed rows; Core's leaf rule is
+unchanged.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from synapse_channel.federation_api import (
+    EventLogReader,
     MerkleRoot,
     StoredEvent,
     build_root,
     render_root_markdown,
     root_to_json,
-    run_root,
     verify_root,
 )
 
+from synapse_fleet.journal_audit_files import COMMITMENT_VIEW_FIELD, describe_view
 from synapse_fleet.journal_audit_receipt import verify_source_receipt
 from synapse_fleet.journal_audit_signing import (
     build_signed_mirror_receipt,
     build_signed_source_receipt,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_public_view import MIRROR_VIEW, viewed_events
 from synapse_fleet.peer_journal import PeerJournal
 
 
@@ -44,7 +53,10 @@ def configure_merkle_parser(
     """
     merkle = actions.add_parser(
         "merkle",
-        help="commit one complete verified peer mirror to a Core-compatible Merkle root",
+        help=(
+            "commit the public view of one complete verified peer mirror to a "
+            "Core-compatible Merkle root"
+        ),
     )
     merkle.add_argument("--state-dir", required=True, help="daemon state directory")
     merkle.add_argument("--peer", required=True, help="peer mirror to commit")
@@ -59,7 +71,7 @@ def configure_merkle_parser(
         "--expect",
         default="",
         metavar="ROOT",
-        help="require the mirror root to equal this source-hub root",
+        help="require the mirror root to equal this source-hub root of the public view",
     )
     merkle.add_argument(
         "--source-receipt",
@@ -83,7 +95,7 @@ def configure_merkle_parser(
 
     source = actions.add_parser(
         "source-merkle",
-        help="sign a Core Merkle commitment derived directly from a hub database",
+        help="sign a Core Merkle commitment of the public view of a hub database",
     )
     source.add_argument("--db", required=True, help="source hub event-store database")
     source.add_argument("--source-id", required=True, help="stable source-hub identifier")
@@ -116,11 +128,52 @@ def _root_payload(
     matches: bool | None,
 ) -> dict[str, object]:
     """Return a stable receipt without embedding mirrored event bodies."""
-    payload = {"peer_id": peer_id, **root_to_json(root)}
+    payload = {"peer_id": peer_id, **root_to_json(root), COMMITMENT_VIEW_FIELD: MIRROR_VIEW}
     if expected:
         payload["expected_root"] = expected
         payload["matches_expected"] = matches
     return payload
+
+
+def public_view_source_root(
+    db_path: str | Path,
+    *,
+    through_seq: int | None = None,
+    key_file: str | Path | None = None,
+) -> MerkleRoot:
+    """Commit the public view of a hub event store to a Core Merkle root.
+
+    The store is opened read-only through Core's ``EventLogReader``, the same
+    reader ``run_root`` uses, which refuses a missing store and creates
+    nothing. Each row is passed through Core's public view before Core's
+    ``build_root`` commits it. For a store whose rows the view leaves unchanged,
+    the root equals ``run_root``'s.
+
+    Parameters
+    ----------
+    db_path : str or pathlib.Path
+        Hub event-store database; it must exist, and nothing is created.
+    through_seq : int or None, optional
+        Inclusive sequence ceiling; ``None`` commits the whole log.
+    key_file : str or pathlib.Path or None, optional
+        Owner-only SQLCipher key file of an encrypted store.
+
+    Returns
+    -------
+    MerkleRoot
+        The commitment over the viewed rows.
+
+    Raises
+    ------
+    ValueError
+        If the store is missing or Core refuses to open it read-only.
+    """
+    reader = EventLogReader(Path(db_path), key_file=key_file)
+    try:
+        events = viewed_events(reader.iter_events(through_seq=through_seq))
+    finally:
+        reader.close()
+    return build_root(events, through_seq=through_seq)
 
 
 def _verified_complete_events(journal: PeerJournal, peer_id: str) -> list[StoredEvent]:
@@ -138,7 +191,11 @@ def _verified_complete_events(journal: PeerJournal, peer_id: str) -> list[Stored
 
 
 def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
-    """Commit one strict mirror and optionally gate it against a source root.
+    """Commit the public view of one strict mirror and optionally gate it.
+
+    A source receipt must name the same view: a receipt that commits the raw
+    journal is refused before the mirror is read, because the two roots could
+    match only by accident of which kinds the log holds.
 
     Parameters
     ----------
@@ -157,7 +214,8 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
     ValueError
         If receipt-mode or signing options conflict.
     JournalIntegrityError
-        If source authentication or mirror verification fails.
+        If source authentication fails, the source receipt commits another
+        view, or mirror verification fails.
     """
     if args.through is not None and args.through < 0:
         raise ValueError("--through must be a non-negative sequence")
@@ -177,6 +235,12 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
             raise JournalIntegrityError(
                 "source receipt source_id and selected mirror peer must match"
             )
+        if source.view != MIRROR_VIEW:
+            raise JournalIntegrityError(
+                f"source receipt commits {describe_view(source.view)}, but a Fleet mirror "
+                f"commits view {MIRROR_VIEW!r}; sign the source again with this release's "
+                "`synapse-fleet journal source-merkle`"
+            )
         through = source.commitment.last_seq
         expected = source.commitment.root
     else:
@@ -186,7 +250,7 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
         if args.peer not in journal.peers():
             raise ValueError(f"peer {args.peer!r} has no durable mirror")
         events = _verified_complete_events(journal, args.peer)
-    root = build_root(events, through_seq=through)
+    root = build_root(viewed_events(events), through_seq=through)
     matches = verify_root(root.root, expected) if expected else None
 
     if args.json:
@@ -212,6 +276,7 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
         )
     else:
         print(f"peer mirror: {args.peer}")
+        print(f"view: {MIRROR_VIEW}")
         print(render_root_markdown(root))
 
     if matches is True:
@@ -227,7 +292,7 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
 
 
 def run_source_merkle_command(args: argparse.Namespace) -> int:
-    """Commit a source hub database and emit its signed audit receipt.
+    """Commit the public view of a source hub database and emit its signed receipt.
 
     Parameters
     ----------
@@ -251,7 +316,7 @@ def run_source_merkle_command(args: argparse.Namespace) -> int:
     if not args.json:
         raise ValueError("source-merkle requires --json so the signed receipt is emitted")
     try:
-        root = run_root(
+        root = public_view_source_root(
             args.db,
             through_seq=args.through,
             key_file=args.db_key_file,

@@ -18,7 +18,8 @@ Fleet therefore holds and reads only the view:
 - the drain journals, and a checkpoint anchors, the view of every event of a
   kind this Core knows (see :func:`journalled_events`);
 - the follower fingerprints and folds the view of every event, anchors included;
-- every reader that renders or exports mirrored rows reads the view of every row.
+- every reader that renders or exports mirrored rows reads the view of every row;
+- source and mirror Merkle roots commit the view and name it in their receipts.
 
 The view is idempotent, so an older raw row and the viewed row a newer owner
 serves for it become the same event here.

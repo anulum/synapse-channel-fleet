@@ -16,15 +16,33 @@ import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeGuard
+from typing import TypeGuard, cast
 
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_public_view import MIRROR_VIEW
 
 MAX_AUDIT_RECEIPT_BYTES = 1_048_576
 """Maximum accepted source or mirror receipt size."""
 
-AUDIT_RECEIPT_SCHEMA_VERSION = 1
-"""Schema version for Fleet source, mirror, and equality receipts."""
+AUDIT_RECEIPT_SCHEMA_VERSION = 2
+"""Schema version for Fleet source, mirror, and equality receipts.
+
+A version-two receipt names, inside its signed Merkle commitment, the view its
+root commits, so the name cannot be changed without breaking the signature.
+"""
+
+LEGACY_AUDIT_RECEIPT_SCHEMA_VERSION = 1
+"""Schema version of Fleet receipts written before the view was named.
+
+Their roots, like those of Core release receipts, commit rows as the signer read
+them, with no view applied. They still verify, and match only each other.
+"""
+
+RAW_COMMITMENT = "raw"
+"""The view label of a commitment over rows read with no view applied."""
+
+COMMITMENT_VIEW_FIELD = "view"
+"""The signed Merkle-commitment field naming the view a root commits."""
 
 MIRROR_RECEIPT_KIND = "synapse-fleet-peer-mirror-merkle"
 """Receipt discriminator for a Fleet peer-mirror commitment."""
@@ -152,6 +170,113 @@ def read_audit_receipt(path: str | Path, *, label: str) -> dict[str, object]:
     if not isinstance(decoded, dict):
         raise JournalIntegrityError(f"{label} receipt must be a JSON object")
     return decoded
+
+
+def receipt_schema_version(receipt: Mapping[str, object], *, label: str) -> int:
+    """Return a Fleet receipt's exact schema version, current or legacy.
+
+    Parameters
+    ----------
+    receipt : collections.abc.Mapping[str, object]
+        Parsed Fleet source or mirror receipt.
+    label : str
+        Operator-facing role included in refusal messages.
+
+    Returns
+    -------
+    int
+        :data:`AUDIT_RECEIPT_SCHEMA_VERSION` or
+        :data:`LEGACY_AUDIT_RECEIPT_SCHEMA_VERSION`.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the version is absent, not an exact integer, or not one of the two.
+    """
+    version = receipt.get("schema_version")
+    # An exact int only: a bool, or a float such as 2.0, compares equal to an int.
+    if type(version) is not int or version not in (
+        LEGACY_AUDIT_RECEIPT_SCHEMA_VERSION,
+        AUDIT_RECEIPT_SCHEMA_VERSION,
+    ):
+        raise JournalIntegrityError(
+            f"{label} receipt schema_version must be {LEGACY_AUDIT_RECEIPT_SCHEMA_VERSION} "
+            f"or {AUDIT_RECEIPT_SCHEMA_VERSION}"
+        )
+    return version
+
+
+def commitment_view(receipt: Mapping[str, object], *, label: str) -> str:
+    """Return the view a receipt's signed Merkle commitment names.
+
+    A current Fleet receipt must name :data:`MIRROR_VIEW`, the view a Fleet
+    mirror holds. A legacy Fleet receipt, or a Core release receipt without a
+    Fleet ``receipt_kind``, names none and commits rows read with no view
+    applied, labelled :data:`RAW_COMMITMENT`.
+
+    Parameters
+    ----------
+    receipt : collections.abc.Mapping[str, object]
+        Parsed receipt whose commitment :func:`extract_audit_commitment` and,
+        for a Fleet receipt, whose version :func:`receipt_schema_version`
+        already accepted.
+    label : str
+        Operator-facing role included in refusal messages.
+
+    Returns
+    -------
+    str
+        :data:`MIRROR_VIEW` or :data:`RAW_COMMITMENT`.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If a current receipt names no view or an unknown one, or another receipt
+        names a view at all.
+    """
+    verification = cast("Mapping[str, object]", receipt["verification"])
+    merkle = cast("Mapping[str, object]", verification["merkle"])
+    version = receipt.get("schema_version")
+    current = (
+        receipt.get("receipt_kind") is not None
+        and type(version) is int
+        and version == AUDIT_RECEIPT_SCHEMA_VERSION
+    )
+    if COMMITMENT_VIEW_FIELD not in merkle:
+        if current:
+            raise JournalIntegrityError(
+                f"{label} receipt schema_version {AUDIT_RECEIPT_SCHEMA_VERSION} must name "
+                "the view its Merkle commitment commits"
+            )
+        return RAW_COMMITMENT
+    if not current:
+        raise JournalIntegrityError(
+            f"{label} receipt names a view, which only a schema_version "
+            f"{AUDIT_RECEIPT_SCHEMA_VERSION} Fleet receipt does"
+        )
+    view = merkle[COMMITMENT_VIEW_FIELD]
+    if view != MIRROR_VIEW:
+        raise JournalIntegrityError(
+            f"{label} receipt names an unknown view {view!r}; this Fleet commits view "
+            f"{MIRROR_VIEW!r}"
+        )
+    return MIRROR_VIEW
+
+
+def describe_view(view: str) -> str:
+    """Return the operator-facing name of what a commitment's root commits.
+
+    Parameters
+    ----------
+    view : str
+        :data:`MIRROR_VIEW` or :data:`RAW_COMMITMENT`.
+
+    Returns
+    -------
+    str
+        ``"the raw journal"`` or ``"view '<name>'"``.
+    """
+    return "the raw journal" if view == RAW_COMMITMENT else f"view {view!r}"
 
 
 def _non_negative_int(value: object, *, field: str, label: str) -> int:

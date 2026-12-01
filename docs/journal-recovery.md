@@ -414,8 +414,8 @@ cursor, restart suffix event count, and checkpoint-prunable segment count.
 
 ## Signed audit equality
 
-With the daemon stopped, `journal merkle` can commit a complete peer mirror to
-the same RFC 6962 root representation used by Core:
+With the daemon stopped, `journal merkle` can commit the public view of a
+complete peer mirror to the same RFC 6962 root representation used by Core:
 
 ```bash
 synapse-fleet journal merkle \
@@ -437,9 +437,22 @@ source receipt before deriving either value.
 
 `journal source-merkle` derives and signs the source commitment directly from a
 Core hub database; its optional `--db-key-file` supports the encrypted event
-store. `journal audit-equality` then reads only the two receipts and two public
-keys. It requires distinct deployment keys, valid signatures, and equal root,
-tree size, and sequence bounds. See
+store. Both sides commit the public view: a follower holds only what the owner
+serves, so equality means that the mirror holds exactly that view. Each root is
+Core's `build_root` over the viewed rows, with Core's leaf rule unchanged.
+
+Receipts are at `schema_version` 2 and name the view inside the signed Merkle
+commitment (`"view": "public-v2"`), so relabelling a receipt breaks its
+signature. A receipt from an earlier Fleet (`schema_version` 1), or a Core
+release receipt, names no view and commits the raw journal.
+
+`journal audit-equality` then reads only the two receipts and two public
+keys. It requires distinct deployment keys, valid signatures, the same named
+view, and equal root, tree size, and sequence bounds. It refuses a viewed source
+against a raw mirror and a raw source against a viewed mirror, even when the
+roots agree, and it refuses a view this Fleet does not commit. Two raw receipts
+written before the view still verify each other. `journal merkle
+--source-receipt` refuses a raw source receipt before it reads the mirror. See
 [Cross-hub signed audit equality](cross-hub-demo-evidence.md) for the complete transfer
 ceremony and its evidence boundary.
 

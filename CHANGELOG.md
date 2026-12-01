@@ -73,6 +73,17 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- `synapse-fleet journal source-merkle` and `journal merkle` commit the public
+  view of their rows, so audit equality holds between an owner and a mirror
+  that holds what the owner serves, private accounting and withheld kinds
+  included. Source and mirror receipts move to `schema_version` 2 and name the
+  view inside the signed commitment (`"view": "public-v2"`); `journal
+  audit-equality` requires the same named view, refuses a viewed receipt against
+  a raw one in either direction and an unknown view, still verifies two raw
+  receipts written before the view, and names the view in its verdict. `journal
+  merkle --source-receipt` refuses a raw source receipt before reading the
+  mirror ([docs/journal-recovery.md](docs/journal-recovery.md#signed-audit-equality)).
+
 - Fleet holds and reads only Core's public multi-hub view (`public-v2`) of
   mirrored rows (`synapse_fleet.journal_public_view`):
   - the drain journals, and checkpoints anchor, the view of every row of a kind
