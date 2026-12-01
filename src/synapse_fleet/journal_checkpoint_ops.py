@@ -178,6 +178,24 @@ def _verify_checkpoint_at(
     return checkpoint
 
 
+def verify_checkpoint_at(journal: ReplayJournal, state_descriptor: int) -> JournalCheckpoint | None:
+    """Verify the checkpoint beneath a state root the caller already holds.
+
+    Parameters
+    ----------
+    journal : ReplayJournal
+        Strict journal storage facade.
+    state_descriptor : int
+        Held owner state root, for example under a writer lease.
+
+    Returns
+    -------
+    JournalCheckpoint | None
+        Verified checkpoint, or ``None`` when none exists.
+    """
+    return _verify_checkpoint_at(journal, state_descriptor)
+
+
 def verify_checkpoint(journal: ReplayJournal) -> JournalCheckpoint | None:
     """Load a checkpoint only when every durable proof still matches.
 
@@ -277,3 +295,68 @@ def persist_checkpoint(
         if verified != checkpoint:
             raise JournalIntegrityError("journal checkpoint postcondition verification failed")
         return checkpoint
+
+
+def checkpoint_without_peer(
+    journal: ReplayJournal,
+    state_descriptor: int,
+    checkpoint: JournalCheckpoint,
+    peer_id: str,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> JournalCheckpoint:
+    """Return a fresh checkpoint over every other peer of ``checkpoint``.
+
+    The new fold is built from sequence one of each remaining peer, so it can
+    only stand for peers whose full history is still retained. Each proof keeps
+    that peer's manifest binding.
+
+    Parameters
+    ----------
+    journal : ReplayJournal
+        Strict journal storage facade.
+    state_descriptor : int
+        Held owner state root.
+    checkpoint : JournalCheckpoint
+        Current verified checkpoint that names ``peer_id``.
+    peer_id : str
+        Peer whose contribution the new checkpoint drops.
+    clock : Callable[[], float]
+        UNIX wall clock stamped into the new checkpoint.
+
+    Returns
+    -------
+    JournalCheckpoint
+        Self-verified checkpoint without ``peer_id``.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If a remaining peer was pruned, or its cursor and journal disagree.
+    """
+    proofs: dict[str, CheckpointPeer] = {}
+    events: list[HubEvent] = []
+    for remaining in sorted(set(checkpoint.peers) - {peer_id}):
+        state = journal.segment_state_at(state_descriptor, remaining)
+        cursor = journal.cursor_at(state_descriptor, remaining)
+        if state.manifest.base_last_seq != 0:
+            raise JournalIntegrityError(
+                f"peer {remaining!r} was pruned against the combined checkpoint; "
+                "it cannot be rebuilt without that peer's pruned history"
+            )
+        if state.tail != cursor:
+            raise JournalIntegrityError(
+                f"checkpoint rebuild refused for {remaining!r}: "
+                f"cursor {cursor} differs from tail {state.tail}"
+            )
+        events.extend(HubEvent.from_stored(remaining, event) for event in state.events)
+        proofs[remaining] = CheckpointPeer(
+            cursor=cursor,
+            base_last_seq=0,
+            base_chain_sha256=None,
+            sealed_last_seq=state.manifest.sealed_last_seq,
+            sealed_chain_sha256=state.manifest.head_chain_sha256,
+            event_count=len(state.events),
+            journal_instance=state.manifest.journal_instance,
+        )
+    return JournalCheckpoint.create(created_at=clock(), peers=proofs, events=events)

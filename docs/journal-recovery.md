@@ -460,6 +460,57 @@ whose Core sends no instance, any release before 0.99.65, stays unbound. A
 restart never clears a binding; only an explicit operator rebind of that peer
 does.
 
+### Rebind a replaced peer
+
+First confirm with the peer hub's operator that its journal really was
+replaced. Then stop the daemon and rebind only that peer, naming the bound
+instance exactly as the refusal printed it:
+
+```bash
+systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal rebind-peer \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --peer hubB \
+  --archive-dir /var/lib/synapse-fleet/rebind-hubB-2026-12-01 \
+  --expected-instance <instance named in the refusal> \
+  --reason "hubB restored from its 2026-11-30 backup" --json
+systemctl start synapse-fleet-sync@hubA
+```
+
+The command takes the writer lease and refuses while the daemon runs. It works
+in this order, each step durable before the next:
+
+1. It copies every file of that peer, and the checkpoint, into the archive
+   directory, with `rebind-record.json`. The record holds the previous instance,
+   cursor and segment count, the checkpoint action, the reason, and each copied
+   file's size and SHA-256.
+2. It leaves the checkpoint alone when it does not cover the peer. It removes the
+   checkpoint when the peer was its only member, and otherwise rebuilds it over
+   the other peers from their first events, keeping their bindings.
+3. It removes the peer's cursor, its active journal and its segment directory.
+
+Afterwards `synapse-fleet journal verify` passes, and the next sync reads the
+peer from its first event and binds the new instance. The command never writes
+`status.json`.
+
+It refuses, before changing anything, in each of these cases:
+
+- `--expected-instance` is missing or wrong for a bound peer, or given for an
+  unbound one;
+- the archive path exists, lies inside the state directory, or is reached
+  through a symbolic link;
+- a prune or seal of the peer, or of a peer the checkpoint covers, is
+  unfinished (run `synapse-fleet journal verify` first);
+- **another peer the checkpoint covers was pruned against it.** Its history
+  before the prune is gone, so the combined checkpoint cannot be rebuilt
+  without it. Move the whole state directory aside instead, as for a rollback
+  rebuild, and resync every peer into a new one.
+
+If the command is interrupted, run it again with a new `--archive-dir`. It
+completes the rebind, or names why it cannot: for example, once the segment
+manifest is already gone, the peer is no longer bound and the rerun needs no
+`--expected-instance`.
+
 ## Refused states
 
 Journal and checkpoint refusals use authored messages. Verification retains the

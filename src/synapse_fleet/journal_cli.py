@@ -23,6 +23,7 @@ from synapse_fleet.journal_merkle import (
     run_merkle_command,
     run_source_merkle_command,
 )
+from synapse_fleet.journal_rebind import RebindReport, rebind_peer
 from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import PruneReport, prune_before_checkpoint
 from synapse_fleet.peer_identity import validate_peer_id
@@ -61,6 +62,25 @@ def configure_journal_parser(parser: argparse.ArgumentParser) -> None:
     repair.add_argument("--state-dir", required=True, help="daemon state directory")
     repair.add_argument("--peer", required=True, help="peer id to repair")
     repair.add_argument("--json", action="store_true", help="render the post-repair JSON report")
+
+    rebind = actions.add_parser(
+        "rebind-peer",
+        help="archive one peer's mirror and clear it so it binds to its replaced journal",
+    )
+    rebind.add_argument("--state-dir", required=True, help="daemon state directory")
+    rebind.add_argument("--peer", required=True, help="peer id whose journal was replaced")
+    rebind.add_argument(
+        "--archive-dir",
+        required=True,
+        help="new directory outside the state directory for the forensic copy",
+    )
+    rebind.add_argument(
+        "--expected-instance",
+        default=None,
+        help="the bound journal instance named in the refusal (required when bound)",
+    )
+    rebind.add_argument("--reason", default="", help="operator note stored in the record")
+    rebind.add_argument("--json", action="store_true", help="render the rebind JSON summary")
 
     checkpoint = actions.add_parser(
         "checkpoint",
@@ -203,6 +223,14 @@ def _render_prune_reports(reports: list[PruneReport], *, as_json: bool) -> None:
         print(report.render())
 
 
+def _render_rebind(report: RebindReport, *, as_json: bool) -> None:
+    """Render the rebind summary as stable JSON or one line."""
+    if as_json:
+        print(json.dumps(report.to_dict(), sort_keys=True))
+        return
+    print(report.render())
+
+
 def _explicit_peer_ids(args: argparse.Namespace) -> list[str] | None:
     """Validate and normalize state-backed explicit peer selectors."""
     selected = getattr(args, "peer", None)
@@ -308,6 +336,18 @@ def run_journal_command(args: argparse.Namespace) -> int:
 
         if args.journal_action == "merkle":
             return run_merkle_command(args, journal)
+
+        if args.journal_action == "rebind-peer":
+            with journal.writer_lock("journal-rebind-peer"):
+                rebind = rebind_peer(
+                    journal,
+                    args.peer,
+                    archive_dir=args.archive_dir,
+                    expected_instance=args.expected_instance,
+                    reason=args.reason,
+                )
+            _render_rebind(rebind, as_json=args.json)
+            return 0
 
         with journal.writer_lock("journal-repair"):
             _require_retained_peers(journal, selected_peer_ids)

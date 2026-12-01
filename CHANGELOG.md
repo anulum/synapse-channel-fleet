@@ -14,6 +14,18 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `synapse-fleet journal rebind-peer --state-dir DIR --peer ID --archive-dir DIR
+  [--expected-instance ID] [--reason TEXT] [--json]` clears one peer whose hub
+  journal was replaced, so its next sync binds the new instance. Under the
+  writer lease it copies the peer's files and the checkpoint into a new
+  owner-only archive outside the state directory, with `rebind-record.json`.
+  It then leaves, removes or rebuilds the combined checkpoint, and removes the
+  peer's cursor, active journal and segment directory, each step durable before
+  the next. A bound peer must be confirmed with its exact instance. The command
+  refuses before any change when another checkpointed peer was pruned against
+  the checkpoint, and a rerun after an interruption completes the rebind
+  ([docs/journal-recovery.md](docs/journal-recovery.md#rebind-a-replaced-peer)).
+
 - Persisted journal documents declare the oldest reader that may read them
   (`min_reader_version`, `synapse_fleet.journal_schema_versions`). A manifest or
   checkpoint from a newer Fleet is refused with both versions named when it

@@ -78,8 +78,10 @@ nothing beyond that record.
   add-new-then-revoke-old pin/key rotation, revoke/reinstate, list).
   `journal verify` reports strict mirror/cursor, disk, segment-age, checkpoint,
   replay-suffix, and prunable-prefix health. `journal checkpoint` persists the
-  verified fold basis; `journal prune --before-checkpoint` is the only deletion
-  path. The explicit `journal repair-cursor` action can only move an ahead
+  verified fold basis; `journal prune --before-checkpoint` is the only path that
+  deletes retained history, and `journal rebind-peer` clears one peer whose hub
+  journal was replaced only after archiving every file it removes. The explicit
+  `journal repair-cursor` action can only move an ahead
   cursor backward to the verified journal tail. `journal source-merkle` and
   `journal merkle --source-receipt ... --source-key ...` produce independently
   signed Core-compatible commitments after authenticating the transferred
