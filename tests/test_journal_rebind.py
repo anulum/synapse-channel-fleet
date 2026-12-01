@@ -439,8 +439,10 @@ def test_an_unsealed_unbound_peer_archives_its_active_journal(tmp_path):
     ],
 )
 def test_an_unreadable_file_stops_the_rebind_before_any_change(tmp_path, monkeypatch, error, match):
-    """Every read failure is a named refusal, and nothing is archived or removed."""
-    journal = _mirror(tmp_path / "state")
+    """Every read failure is a named refusal; the state is untouched and no record is written."""
+    state = tmp_path / "state"
+    journal = _mirror(state)
+    before = _tree(state)
 
     def refuse(*_args, **_kwargs):
         raise error
@@ -449,8 +451,10 @@ def test_an_unreadable_file_stops_the_rebind_before_any_change(tmp_path, monkeyp
     archive = tmp_path / "archive"
     with pytest.raises(JournalIntegrityError, match=match):
         _rebind(journal, archive)
-    assert not archive.exists()
-    assert "hub-b" in journal.peers()
+    assert not (archive / REBIND_RECORD_NAME).exists()
+    assert {name: data for name, data in _tree(state).items() if "lock" not in name} == {
+        name: data for name, data in before.items() if "lock" not in name
+    }
 
 
 def test_a_peer_left_behind_fails_the_postcondition(tmp_path, monkeypatch):
@@ -521,3 +525,31 @@ def test_a_checkpoint_that_still_names_the_peer_fails_verification(tmp_path, mon
     )
     with pytest.raises(JournalIntegrityError, match="checkpoint peers are missing durable state"):
         _rebind(journal, tmp_path / "archive")
+
+
+def test_the_archive_holds_one_file_in_memory_at_a_time(tmp_path, monkeypatch):
+    """Each leaf is written before the next is read, and the record comes last."""
+    journal = _mirror(tmp_path / "state")
+    with journal.writer_lock("checkpoint"):
+        journal.create_checkpoint()
+    events = []
+    real_read = journal_rebind._read
+    real_write = journal_rebind.atomic_replace_bytes
+
+    def read(directory, name, **kwargs):
+        events.append(("read", name))
+        return real_read(directory, name, **kwargs)
+
+    def write(path, data, **kwargs):
+        events.append(("write", path.name))
+        return real_write(path, data, **kwargs)
+
+    monkeypatch.setattr(journal_rebind, "_read", read)
+    monkeypatch.setattr(journal_rebind, "atomic_replace_bytes", write)
+    _rebind(journal, tmp_path / "archive")
+
+    assert events[-1] == ("write", REBIND_RECORD_NAME)
+    leaves = events[:-1]
+    names = [name for _step, name in leaves[::2]]
+    assert len(names) >= 4
+    assert leaves == [step for name in names for step in (("read", name), ("write", name))]

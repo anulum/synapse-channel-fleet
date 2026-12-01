@@ -463,11 +463,14 @@ does.
 ### Rebind a replaced peer
 
 First confirm with the peer hub's operator that its journal really was
-replaced. Then stop the daemon and rebind only that peer, naming the bound
-instance exactly as the refusal printed it:
+replaced. Then stop the daemon, run `synapse-fleet journal verify` so that an
+interrupted seal or prune is recovered and leaves no stray file the rebind
+would refuse to read, and rebind only that peer, naming the bound instance
+exactly as the refusal printed it:
 
 ```bash
 systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal verify --state-dir /var/lib/synapse-fleet/hubA
 synapse-fleet journal rebind-peer \
   --state-dir /var/lib/synapse-fleet/hubA \
   --peer hubB \
@@ -481,9 +484,10 @@ The command takes the writer lease and refuses while the daemon runs. It works
 in this order, each step durable before the next:
 
 1. It copies every file of that peer, and the checkpoint, into the archive
-   directory, with `rebind-record.json`. The record holds the previous instance,
+   directory one file at a time, so it holds no more than one segment in memory,
+   and writes `rebind-record.json` last. The record holds the previous instance,
    cursor and segment count, the checkpoint action, the reason, and each copied
-   file's size and SHA-256.
+   file's size and SHA-256. An archive without the record is incomplete.
 2. It leaves the checkpoint alone when it does not cover the peer. It removes the
    checkpoint when the peer was its only member, and otherwise rebuilds it over
    the other peers from their first events, keeping their bindings.

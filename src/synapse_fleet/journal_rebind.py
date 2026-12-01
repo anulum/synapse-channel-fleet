@@ -207,61 +207,47 @@ def _read(descriptor: int, name: str, *, label: str, max_bytes: int, sealed: boo
         raise JournalIntegrityError(f"{label} is unreadable") from None
 
 
-@dataclass
-class _Snapshot:
-    """The files one rebind archives, each with its relative path."""
+@dataclass(frozen=True)
+class _Leaf:
+    """One file the rebind archives: its directory below the state root and its custody."""
 
-    files: list[tuple[tuple[str, ...], str, bytes]]
+    parts: tuple[str, ...]
+    name: str
+    label: str
+    max_bytes: int
+    sealed: bool = False
+
+
+@dataclass
+class _Survey:
+    """What the rebind will archive and remove, read without holding any file's bytes."""
+
+    leaves: list[_Leaf]
     cursor: int
     segment_names: list[str]
     journal_instance: JournalInstance | None
     segment_count: int
 
 
-def _copy_if_present(
-    files: list[tuple[tuple[str, ...], str, bytes]],
-    descriptor: int,
-    parts: tuple[str, ...],
-    name: str,
-    *,
-    label: str,
-    max_bytes: int,
-    sealed: bool = False,
-) -> None:
-    """Append one leaf's bytes to the archive list when the leaf exists."""
-    if name in set(names_at(descriptor)):
-        files.append(
-            (parts, name, _read(descriptor, name, label=label, max_bytes=max_bytes, sealed=sealed))
-        )
-
-
-def _snapshot(journal: PeerJournal, root: int, peer_id: str) -> _Snapshot:
-    """Read every surviving file of the peer and of the checkpoint."""
-    files: list[tuple[tuple[str, ...], str, bytes]] = []
+def _survey(journal: PeerJournal, root: int, peer_id: str) -> _Survey:
+    """List every surviving file of the peer and of the checkpoint, and read the manifest."""
+    leaves: list[_Leaf] = []
     segment_names: list[str] = []
     instance: JournalInstance | None = None
     segment_count = 0
+    cursor_name = f"{peer_id}.cursor"
+    journal_name = f"{peer_id}.jsonl"
     with ExitStack() as custody:
         cursor_dir = custody.enter_context(_required(root, "cursor", label="cursor directory"))
-        _copy_if_present(
-            files,
-            cursor_dir,
-            ("cursor",),
-            f"{peer_id}.cursor",
-            label="peer cursor",
-            max_bytes=MAX_CURSOR_BYTES,
-        )
+        if cursor_name in set(names_at(cursor_dir)):
+            leaves.append(_Leaf(("cursor",), cursor_name, "peer cursor", MAX_CURSOR_BYTES))
         journal_dir = custody.enter_context(
             _required(root, "journal", label="peer-journal directory")
         )
-        _copy_if_present(
-            files,
-            journal_dir,
-            ("journal",),
-            f"{peer_id}.jsonl",
-            label="active journal",
-            max_bytes=MAX_ACTIVE_JOURNAL_BYTES,
-        )
+        if journal_name in set(names_at(journal_dir)):
+            leaves.append(
+                _Leaf(("journal",), journal_name, "active journal", MAX_ACTIVE_JOURNAL_BYTES)
+            )
         segment_root = custody.enter_context(
             _required(journal_dir, "segments", label="segment root")
         )
@@ -275,32 +261,27 @@ def _snapshot(journal: PeerJournal, root: int, peer_id: str) -> _Snapshot:
             segment_names = sorted(names_at(segment_dir))
             for name in segment_names:
                 is_manifest = name == MANIFEST_FILE_NAME
-                _copy_if_present(
-                    files,
-                    segment_dir,
-                    ("journal", "segments", peer_id),
-                    name,
-                    label=f"segment file {name!r}",
-                    max_bytes=MAX_SEGMENT_MANIFEST_BYTES
-                    if is_manifest
-                    else MAX_SEALED_SEGMENT_BYTES,
-                    sealed=not is_manifest,
+                leaves.append(
+                    _Leaf(
+                        ("journal", "segments", peer_id),
+                        name,
+                        f"segment file {name!r}",
+                        MAX_SEGMENT_MANIFEST_BYTES if is_manifest else MAX_SEALED_SEGMENT_BYTES,
+                        sealed=not is_manifest,
+                    )
                 )
         checkpoint_dir = custody.enter_context(
             _optional(root, "checkpoint", label="journal checkpoint directory")
         )
         if checkpoint_dir is not None:
+            present = set(names_at(checkpoint_dir))
             for name in (CHECKPOINT_FILE_NAME, LEGACY_CHECKPOINT_FILE_NAME):
-                _copy_if_present(
-                    files,
-                    checkpoint_dir,
-                    ("checkpoint",),
-                    name,
-                    label="journal checkpoint",
-                    max_bytes=MAX_CHECKPOINT_BYTES,
-                )
-    return _Snapshot(
-        files=files,
+                if name in present:
+                    leaves.append(
+                        _Leaf(("checkpoint",), name, "journal checkpoint", MAX_CHECKPOINT_BYTES)
+                    )
+    return _Survey(
+        leaves=leaves,
         cursor=journal.cursor_at(root, peer_id),
         segment_names=segment_names,
         journal_instance=instance,
@@ -308,16 +289,47 @@ def _snapshot(journal: PeerJournal, root: int, peer_id: str) -> _Snapshot:
     )
 
 
-def _write_archive(target: Path, snapshot: _Snapshot, record: dict[str, object]) -> None:
-    """Write every copied file and the record into a new archive, each one durable."""
+@contextmanager
+def _source_directory(root: int, parts: tuple[str, ...]) -> Iterator[int]:
+    """Hold the directory below the state root that one leaf lives in."""
+    with ExitStack() as custody:
+        descriptor = root
+        for part in parts:
+            descriptor = custody.enter_context(
+                _required(descriptor, part, label=f"rebind source directory {part!r}")
+            )
+        yield descriptor
+
+
+def _write_archive(target: Path, root: int, survey: _Survey, record: dict[str, object]) -> None:
+    """Copy each leaf into a new archive one at a time, then write the record last.
+
+    Only one file's bytes are held at a time: each leaf is read with its custody,
+    written durably, hashed and dropped before the next is read, so the archive of
+    a long-lived mirror needs no more memory than its largest segment.
+    """
     ensure_owner_directory(target, label="rebind archive directory")
-    for parts, name, data in snapshot.files:
-        directory = target.joinpath(*parts)
-        ensure_owner_directory(directory, label="rebind archive directory")
-        atomic_replace_bytes(directory / name, data, label="rebind archive file")
+    archived: list[dict[str, object]] = []
+    for leaf in survey.leaves:
+        with _source_directory(root, leaf.parts) as directory:
+            data = _read(
+                directory, leaf.name, label=leaf.label, max_bytes=leaf.max_bytes, sealed=leaf.sealed
+            )
+        destination = target.joinpath(*leaf.parts)
+        ensure_owner_directory(destination, label="rebind archive directory")
+        atomic_replace_bytes(destination / leaf.name, data, label="rebind archive file")
+        archived.append(
+            {
+                "path": "/".join((*leaf.parts, leaf.name)),
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
+        del data
     atomic_replace_bytes(
         target / REBIND_RECORD_NAME,
-        json.dumps(record, sort_keys=True, indent=2).encode("ascii") + b"\n",
+        json.dumps({**record, "archived_files": archived}, sort_keys=True, indent=2).encode("ascii")
+        + b"\n",
         label="rebind record",
     )
 
@@ -455,8 +467,8 @@ def rebind_peer(
                 "it, so it cannot be rebuilt without them. Move the whole state directory "
                 "aside and resync every peer into a new one"
             )
-        snapshot = _snapshot(journal, root, peer_id)
-        bound = snapshot.journal_instance
+        survey = _survey(journal, root, peer_id)
+        bound = survey.journal_instance
         if bound is not None and expected_instance is None:
             raise ValueError(
                 f"peer {peer_id!r} is bound to journal instance {bound.instance}; "
@@ -476,23 +488,15 @@ def rebind_peer(
             "schema_version": REBIND_RECORD_VERSION,
             "peer_id": peer_id,
             "previous_journal_instance": journal_instance_to_json(bound),
-            "previous_cursor": snapshot.cursor,
-            "previous_segment_count": snapshot.segment_count,
+            "previous_cursor": survey.cursor,
+            "previous_segment_count": survey.segment_count,
             "checkpoint_action": plan.action,
             "rebind_at": clock(),
             "reason": reason,
-            "archived_files": [
-                {
-                    "path": "/".join((*parts, name)),
-                    "bytes": len(data),
-                    "sha256": hashlib.sha256(data).hexdigest(),
-                }
-                for parts, name, data in snapshot.files
-            ],
         }
-        _write_archive(target, snapshot, record)
+        _write_archive(target, root, survey, record)
         _apply_checkpoint(journal, root, peer_id, plan, clock)
-        _remove_peer_files(root, peer_id, snapshot.segment_names)
+        _remove_peer_files(root, peer_id, survey.segment_names)
         if peer_id in journal.peers_at(root):
             raise JournalIntegrityError(f"peer {peer_id!r} still has mirror state after the rebind")
         verify_checkpoint_at(journal, root)
@@ -500,7 +504,7 @@ def rebind_peer(
         peer_id=peer_id,
         archive_dir=str(target),
         previous_journal_instance=bound,
-        previous_cursor=snapshot.cursor,
-        previous_segment_count=snapshot.segment_count,
+        previous_cursor=survey.cursor,
+        previous_segment_count=survey.segment_count,
         checkpoint_action=plan.action,
     )
