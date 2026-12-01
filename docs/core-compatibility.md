@@ -166,14 +166,10 @@ The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Since Core 0.99.50 every static production Core
 import goes through `synapse_channel.federation_api`, Core's one promised import
 surface for federation consumers, and a test refuses any other static Core
-import. Core's own guard keeps that surface equal to this inventory, name by
-name. Three literal dynamic imports remain, owned by Fleet. The compatibility
-runtime calls `import_module("synapse_channel")` to bind provenance. `nt_file_security.py`
-and `safe_input_files.py` call `import_module("synapse_channel.core.secure_path")`
-for the Windows owner-only SID/DACL check. Core does not yet offer that proof
-on the federation surface, so the test allow-lists those calls and refuses any
-other literal dynamic Core import. Offering the proof on the federation
-surface, then moving the Windows calls, stays open. The compatibility validator also
+import. With Core 0.99.70, Fleet's Windows owner-only SID/DACL checks import
+five public symbols from this interface at the Windows call sites. Fleet's
+inventory covers 119 symbols. The only literal dynamic Core import loads
+`synapse_channel` to bind package provenance. The compatibility validator also
 reads Core's wire and federation-store versions from the modules that define
 them, because the diagnostic N-1 Core predates the interface. It keeps those
 two module names, `synapse_channel.core.protocol` and
@@ -421,7 +417,7 @@ Fleet reads:
 
 - **The federation surface (grown, nothing removed).**
   `synapse_channel.federation_api` grows from 110 names in 0.99.64 to 150 in
-  0.99.70. Fleet consumes 114 of them: `RowMacRing`, `JournalInstance`,
+  0.99.70. At admission Fleet consumed 114 of them: `RowMacRing`, `JournalInstance`,
   `PUBLIC_VIEW_VERSION`, `public_event_view` and `EventLogReader` are new, and
   `run_root` is no longer one. Hub wire 7,
   federation store 1 and Core's base and `otel` dependencies are unchanged.

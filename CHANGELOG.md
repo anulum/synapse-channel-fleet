@@ -73,6 +73,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet's Windows owner-only trust inputs and journal security checks use
+  the released `synapse_channel.federation_api` policy and identity exports.
+  The packaged compatibility contract validates those public exports.
+
 - `synapse-fleet journal source-merkle` and `journal merkle` commit the public
   view of their rows, so audit equality holds between an owner and a mirror
   that holds what the owner serves, private accounting and withheld kinds

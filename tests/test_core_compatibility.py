@@ -164,11 +164,9 @@ def test_manifest_exactly_covers_production_core_imports() -> None:
 def test_production_code_imports_core_only_through_the_federation_interface() -> None:
     """Keep static Core imports on the federation surface and name every other Core module.
 
-    Three literal dynamic imports stay, each named here. The compatibility
-    runtime loads ``synapse_channel`` to bind provenance. ``nt_file_security.py``
-    and ``safe_input_files.py`` load ``synapse_channel.core.secure_path`` for the
-    Windows SID/DACL proof. Owner: fleet. Reason: Core does not yet offer that
-    proof on ``synapse_channel.federation_api``.
+    The compatibility runtime alone uses a literal dynamic import,
+    ``synapse_channel``, to bind package provenance. The Windows SID/DACL
+    proof uses the federation interface from the Windows-only call sites.
 
     Two Core modules are named in the compatibility runtime's table of version
     seams and imported through it: ``synapse_channel.core.protocol`` (the wire
@@ -185,8 +183,6 @@ def test_production_code_imports_core_only_through_the_federation_interface() ->
     assert set(imports.static) == {"synapse_channel.federation_api"}
     assert imports.dynamic == {
         "src/synapse_fleet/core_compatibility_runtime.py": ("synapse_channel",),
-        "src/synapse_fleet/nt_file_security.py": ("synapse_channel.core.secure_path",),
-        "src/synapse_fleet/safe_input_files.py": ("synapse_channel.core.secure_path",),
     }
     assert imports.named == {
         "src/synapse_fleet/core_compatibility_runtime.py": (
@@ -282,7 +278,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert windows_trust.released_core_version == "0.99.70"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
-            "synapse_channel.core.secure_path",
+            "synapse_channel.federation_api",
             (
                 "SecurePathError",
                 "WindowsAce",

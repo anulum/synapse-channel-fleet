@@ -13,9 +13,7 @@ import ctypes
 import errno
 from collections.abc import Iterator
 from contextlib import contextmanager
-from importlib import import_module
 from pathlib import Path
-from typing import Any
 
 from synapse_fleet.nt_file_api import native_file_api
 from synapse_fleet.nt_file_types import AceHeader, AclHeader
@@ -23,8 +21,9 @@ from synapse_fleet.nt_file_types import AceHeader, AclHeader
 
 def current_sid() -> str:
     """Resolve the current process identity through the admitted public Core API."""
-    module = import_module("synapse_channel.core.secure_path")
-    identity = module.current_user_key()
+    from synapse_channel.federation_api import current_user_key
+
+    identity = current_user_key()
     if identity.kind != "windows_sid":
         raise OSError(errno.ENOTSUP, "native journal owner identity is unavailable")
     return str(identity.value)
@@ -116,8 +115,13 @@ def assert_owner_only_descriptor(descriptor: int) -> None:
         header = ctypes.cast(dacl, ctypes.POINTER(AclHeader)).contents
         if header.AclSize < ctypes.sizeof(AclHeader):
             raise OSError(errno.EPERM, "native journal DACL is invalid")
-        module = import_module("synapse_channel.core.secure_path")
-        aces: list[Any] = []
+        from synapse_channel.federation_api import (
+            SecurePathError,
+            WindowsAce,
+            evaluate_windows_owner_only_policy,
+        )
+
+        aces: list[WindowsAce] = []
         start = int(dacl.value)
         end = start + header.AclSize
         for index in range(header.AceCount):
@@ -137,9 +141,9 @@ def assert_owner_only_descriptor(descriptor: int) -> None:
                 raise OSError(errno.EPERM, "native journal DACL grant type is unsupported")
             mask = ctypes.c_uint32.from_address(address + 4).value
             entry_sid = _sid_string(ctypes.c_void_p(address + 8))
-            aces.append(module.WindowsAce(ace_type=entry.AceType, mask=mask, sid=entry_sid))
+            aces.append(WindowsAce(ace_type=entry.AceType, mask=mask, sid=entry_sid))
         try:
-            module.evaluate_windows_owner_only_policy(
+            evaluate_windows_owner_only_policy(
                 path=Path("<held journal object>"),
                 purpose="native journal",
                 owner_sid=sid,
@@ -147,7 +151,7 @@ def assert_owner_only_descriptor(descriptor: int) -> None:
                 dacl_present=True,
                 aces=tuple(aces),
             )
-        except module.SecurePathError:
+        except SecurePathError:
             raise OSError(errno.EPERM, "native journal grants access to another user") from None
     finally:
         api.free(security)

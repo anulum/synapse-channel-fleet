@@ -20,7 +20,6 @@ import errno
 import ntpath
 import os
 import stat
-from importlib import import_module
 from pathlib import Path
 
 DEFAULT_MAX_INPUT_FILE_BYTES = 1_048_576
@@ -51,14 +50,13 @@ def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
     the packaged capability contract records the conditional public symbol.
     """
     try:
-        module = import_module("synapse_channel.core.secure_path")
-        validator = module.assert_owner_only_file_path
-    except (AttributeError, ModuleNotFoundError):
+        from synapse_channel.federation_api import assert_owner_only_file_path
+    except (AttributeError, ImportError):
         raise UnsafeInputFileError(
             f"{label} owner validation is unavailable in the installed Core"
         ) from None
     try:
-        validator(path, purpose=label)
+        assert_owner_only_file_path(path, purpose=label)
     except Exception:
         raise UnsafeInputFileError(f"{label} owner validation failed") from None
 
