@@ -30,6 +30,7 @@ from synapse_fleet.journal_codec import (
     unknown_kinds,
     validate_event_batch,
 )
+from synapse_fleet.journal_public_view import journalled_events, viewed_events
 from synapse_fleet.peer_journal import PeerJournal
 
 _LOGGER = logging.getLogger("synapse_fleet.drain")
@@ -188,8 +189,9 @@ def _warn_forward_compatible_kinds(
 ) -> None:
     """Log once, at WARNING, that a peer sent a kind this core cannot interpret.
 
-    The events are still stored and forwarded — a newer peer is expected, not a
-    fault — but an operator must know the local build is behind the fleet. A
+    The events are still stored as served and forwarded — a newer peer is
+    expected, not a fault — but an operator must know the local build is behind
+    the fleet, and reads them only as the withheld stub of its public view. A
     supplied ``warned`` set suppresses repeats so a persistent kind does not
     flood the log every poll.
     """
@@ -206,8 +208,9 @@ def _warn_forward_compatible_kinds(
     for kind in remembered:
         _LOGGER.warning(
             "peer %r sent forward-compatible event kind %r this core does not "
-            "interpret; storing and forwarding it verbatim. Upgrade the fleet "
-            "core to interpret it.",
+            "interpret; storing and forwarding it as served, and reading it only as "
+            "the withheld stub of this core's public view. Upgrade the fleet core "
+            "to interpret it.",
             peer_id,
             kind,
         )
@@ -247,11 +250,13 @@ def _durable_overlap_for_follower(
 ) -> list[StoredEvent]:
     """Return verified durable catch-up events and reject wire disagreement.
 
-    A lagging follower (``after_seq < durable_before``) never receives raw wire
-    events for sequences already at or below the durable cursor. Instead, any
-    overlapping wire events must match the locally verified journal byte for
-    byte in canonical JSON, and only locally retained durable events are
-    forwarded to the follower.
+    A lagging follower (``after_seq < durable_before``) never receives wire
+    events for sequences already at or below the durable cursor. Instead, the
+    public view of any overlapping wire event must match the public view of the
+    locally verified durable event byte for byte in canonical JSON, and only
+    the views of locally retained durable events are forwarded to the follower.
+    A durable row journalled raw, before its owner served the view, therefore
+    agrees with the viewed row the owner serves for it again.
     """
     if after_seq == durable_before:
         return []
@@ -262,7 +267,9 @@ def _durable_overlap_for_follower(
             f"{state.manifest.base_last_seq}; cannot replay past cursor {after_seq}"
         )
     durable_events = journal.read_events(peer_id)
-    durable_overlap = [event for event in durable_events if after_seq < event.seq <= durable_before]
+    durable_overlap = viewed_events(
+        event for event in durable_events if after_seq < event.seq <= durable_before
+    )
     if wire_overlap:
         durable_by_seq = {
             event.seq: canonical_event_json(
@@ -270,7 +277,7 @@ def _durable_overlap_for_follower(
             )
             for event in durable_overlap
         }
-        for event in wire_overlap:
+        for event in viewed_events(wire_overlap):
             wire_json = canonical_event_json(
                 event, peer_id=peer_id, location=f"overlap event seq {event.seq}"
             )
@@ -297,8 +304,12 @@ async def drain_peer(
     Every fetched page is validated whole for strict structure, monotonic
     positive sequence order, and cursor progression before any durable write or
     follower delivery, and is checked against the peer's journal-instance
-    binding, an empty page included. Each completed page is journalled before the follower
-    consumes it, and the follower receives only verified durable events — never
+    binding, an empty page included. The public view of each validated event of
+    a known kind is what is journalled, so a mirror holds no private field even
+    from an owner that predates the view; a kind this core does not know is
+    journalled as served. Overlaps are compared, and the follower folds, as views.
+    Each completed page is journalled before the follower consumes it, and the
+    follower receives only verified durable events — never
     unvalidated wire events at or below the durable cursor. When an event limit
     cuts a page, the follower sees only the durable prefix, so its cursor never
     leads the journal. A full page that advances neither cursor is a protocol
@@ -390,7 +401,7 @@ async def drain_peer(
                     f"peer {peer_id!r} returned {_page.raw_size} events above page limit "
                     f"{batch_limit}"
                 )
-            validated = validate_event_batch(peer_id, raw_events, after_seq=0)
+            validated = journalled_events(validate_event_batch(peer_id, raw_events, after_seq=0))
             if after_seq > _durable_before:
                 raise JournalIntegrityError(
                     f"follower cursor {after_seq} leads durable journal cursor "

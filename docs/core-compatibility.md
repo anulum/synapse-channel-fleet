@@ -421,7 +421,8 @@ Fleet reads:
 
 - **The federation surface (grown, nothing removed).**
   `synapse_channel.federation_api` grows from 110 names in 0.99.64 to 150 in
-  0.99.70. Fleet consumes 111 of them: `RowMacRing` is new. Hub wire 7,
+  0.99.70. Fleet consumes 114 of them: `RowMacRing`, `JournalInstance`,
+  `PUBLIC_VIEW_VERSION` and `public_event_view` are new. Hub wire 7,
   federation store 1 and Core's base and `otel` dependencies are unchanged.
 - **A forwarded repeat renews the lease (Core 0.99.66).** When the live holder
   repeats a claim through a peer hub, the owning hub now renews it as it renews
@@ -448,11 +449,17 @@ Fleet reads:
   the public view of each event: claim snapshots without private accounting,
   and constant `{"_withheld": "public-v2"}` stubs for kinds no follower reads.
   Core asks to upgrade followers before owners, and Fleet is a follower. Fleet
-  stores and forwards the served rows verbatim. Adopting the view in Fleet's own
-  fingerprints and checkpoint is a following Fleet change.
+  holds and reads only that view: it journals and anchors the view of every row
+  of a kind its Core knows, folds and fingerprints the view of every row, and
+  every reader that renders or exports mirrored rows reads the view (see
+  [the public view in the mirror](journal-recovery.md#the-public-view-in-the-mirror)).
+  A kind its Core does not know is journalled as served, which is safe only
+  because Core never removes an event kind. View `public-v2` serves no
+  delivery receipt `dead_lettered` flag, so the mirrored dead-letter count of
+  `synapse-fleet health` is always `0`.
 - **The peer journal instance on the pull wire (Core 0.99.65).** Core's network
   and store fetchers expose `last_journal_instance`. Fleet binds each mirrored
-  peer to it in a following journal change.
+  peer to it (see [a replaced peer journal](journal-recovery.md#a-replaced-peer-journal)).
 
 ## Capability ownership and release state
 

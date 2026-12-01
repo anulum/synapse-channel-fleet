@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
+from synapse_channel.core.fleet_health import build_local_fleet_health
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
@@ -22,6 +23,7 @@ from synapse_fleet.fleet_health import (
     build_fleet_health,
     render_fleet_health,
 )
+from synapse_fleet.journal_public_view import MIRROR_VIEW
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 from synapse_fleet.wire_compatibility import WireCompatibility
@@ -136,7 +138,8 @@ def test_aggregates_core_health_and_unresolved_partition_lifecycle(tmp_path: Pat
     assert report.peer_count == 1
     assert report.retained_events == 3
     assert report.expired_claims == 1
-    assert report.dead_lettered_messages == 1
+    # The public view serves no dead-letter flag, so a mirror never counts one.
+    assert report.dead_lettered_messages == 0
     assert report.partition_events == 1
     assert report.heal_events == 0
     assert report.active_partitions == 1
@@ -144,7 +147,12 @@ def test_aggregates_core_health_and_unresolved_partition_lifecycle(tmp_path: Pat
         assert secret not in encoded
 
 
-def test_dead_letter_without_escalation_is_amber(tmp_path: Path) -> None:
+def test_a_mirrored_dead_letter_is_never_counted_under_the_public_view(tmp_path: Path) -> None:
+    """A dead letter journalled raw is read through the view, which serves no flag.
+
+    The mirrored count is structurally zero under view ``public-v2``; it is not a
+    claim that no message was dead-lettered.
+    """
     journal = PeerJournal(tmp_path)
     journal.append_events(
         "peer",
@@ -152,6 +160,58 @@ def test_dead_letter_without_escalation_is_amber(tmp_path: Path) -> None:
     )
 
     report = build_fleet_health(tmp_path, clock=lambda: 50.0)
+
+    assert MIRROR_VIEW == "public-v2"
+    assert report.level == "green"
+    assert report.dead_lettered_messages == 0
+    assert report.retained_events == 1
+
+
+def test_mirrored_contention_survives_the_public_view_and_is_amber(tmp_path: Path) -> None:
+    """Two live claims on one path in one worktree stay visible through the view."""
+    journal = PeerJournal(tmp_path)
+    claim = {"status": "claimed", "lease_expires_at": 500.0, "worktree": "main"}
+    journal.append_events(
+        "peer",
+        [
+            _event(
+                1,
+                EventKind.CLAIM,
+                {
+                    **claim,
+                    "task_id": "a",
+                    "owner": "agent-a",
+                    "paths": ["src/x.py"],
+                    "quota_principal": "secret-principal",
+                },
+            ),
+            _event(
+                2,
+                EventKind.CLAIM,
+                {
+                    **claim,
+                    "task_id": "b",
+                    "owner": "agent-b",
+                    "paths": ["src/x.py"],
+                    "via_peer": "secret-forwarder",
+                },
+            ),
+        ],
+    )
+
+    report = build_fleet_health(tmp_path, clock=lambda: 50.0)
+
+    assert report.contention_pairs == 1
+    assert report.expired_claims == 0
+    assert report.level == "amber"
+
+
+def test_a_dead_letter_on_a_hubs_own_rows_is_amber() -> None:
+    """Core's health over a hub's own, unviewed rows still counts the dead letter."""
+    report = build_local_fleet_health(
+        [_event(1, EventKind.DELIVERY_RECEIPT_IMMEDIATE, {"dead_lettered": True})],
+        generated_at=50.0,
+    )
 
     assert report.level == "amber"
     assert report.dead_lettered_messages == 1

@@ -349,6 +349,40 @@ each protected operation and on a half-second idle heartbeat. Status and
 observed export include a versioned writer-generation field when produced by
 an active daemon; an absent field is not proof of a current generation.
 
+## The public view in the mirror
+
+A peer hub serves its journal through Core's public multi-hub view
+(`public-v2`). Claim snapshots arrive without their private accounting, and
+operation records without their request key. Every kind no follower reads
+arrives as the constant stub `{"_withheld": "public-v2"}`. A hub that predates
+the view, any release before 0.99.66, served its rows raw. Fleet holds and reads
+only the view:
+
+- **Journalling.** The drain journals the view of every row of a kind this Core
+  knows, including rows from a hub that still serves them raw. A kind this Core
+  does not know is journalled exactly as served. Only a newer hub can send such
+  a kind, and that hub has already applied its own view. This rests on Core
+  never removing an event kind: a hub that predates the view can only send kinds
+  this Core knows, so every one of its rows is journalled as its view.
+- **Following.** The follower fingerprints and folds the view of every row. A
+  row first mirrored raw, then served again as a view, is the same event and
+  not an equivocation. When a lagging follower re-reads rows the mirror already
+  holds, the drain compares their views.
+- **Checkpoints.** A checkpoint anchors and folds the view; a kind this Core
+  does not know stays an opaque anchor as served. The first checkpoint written
+  after an upgrade removes every private field from the anchors and the fold.
+  A checkpoint an older Fleet wrote with raw anchors still verifies and seeds a
+  replay.
+- **Readers.** `synapse-fleet health`, pool advice, the ops mirror checks, the
+  observed view and the federated OTel export read every row through the view.
+
+Sealed segments are immutable, so rows an older Fleet journalled raw keep their
+private fields on disk, although no reader shows them. To re-mirror such a peer
+in the view only, clear it with `journal rebind-peer` as described in
+[Rebind a replaced peer](#rebind-a-replaced-peer). A bound peer is confirmed with
+its bound instance (`--expected-instance`), which the same hub journal still
+reports. Its next sync then mirrors it again from sequence one.
+
 ## Verify state
 
 Stop the daemon so the command can take the same writer lock:

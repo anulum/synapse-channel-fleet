@@ -27,6 +27,7 @@ from synapse_channel.federation_api import (
 
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_public_view import viewed_events, viewed_hub_events
 
 _FINGERPRINT_DOMAIN = b"synapse-channel:multihub-event-fingerprint:v1\x00"
 _MAX_PAYLOAD_DEPTH = 64
@@ -168,6 +169,11 @@ class JournalReplayPlan:
 class JournalReplayFollower:
     """Core-compatible follower seeded by checkpoint cursors and anchor events.
 
+    As Core's own follower does, it fingerprints and folds only the public view
+    of every event, its anchors included. A raw row from an owner that predates
+    the view and the viewed row a newer owner serves for it are the same event
+    here, so an owner's upgrade raises no false equivocation.
+
     Parameters
     ----------
     cursors : Mapping[str, int]
@@ -198,7 +204,7 @@ class JournalReplayFollower:
             for peer_id, cursor in raw_cursors.items()
         ):
             raise JournalIntegrityError("journal replay cursors are invalid")
-        supplied = tuple(anchors)
+        supplied = viewed_hub_events(anchors)
         if supplied != tuple(merge_event_logs(supplied)):
             raise JournalIntegrityError("journal replay anchors duplicate or reorder")
         fingerprints: dict[tuple[str, int], str] = {}
@@ -234,8 +240,9 @@ class JournalReplayFollower:
     async def poll(self, peer_id: str, fetch: EventFetcher) -> ObservedState:
         """Fetch, content-validate, and fold one peer suffix past its cursor.
 
-        Exact duplicates of already-retained events remain idempotent. Any
-        conflicting content for a retained ``(peer_id, seq)`` identity raises
+        Every fetched event is viewed first. Exact duplicates of already-retained
+        events, compared as views, remain idempotent. Any conflicting viewed
+        content for a retained ``(peer_id, seq)`` identity raises
         :class:`JournalIntegrityError` without mutating follower state, as do
         unseen sequences at or below the peer's cursor or non-monotonic batches.
 
@@ -265,7 +272,7 @@ class JournalReplayFollower:
         candidate_fingerprints = dict(self._fingerprints)
         high_water = self._cursors.get(peer_id, 0)
 
-        for event in tag_events(peer_id, fetched):
+        for event in tag_events(peer_id, viewed_events(fetched)):
             digest = event_fingerprint(event)
             identity = event.identity
             if event.seq <= high_water:

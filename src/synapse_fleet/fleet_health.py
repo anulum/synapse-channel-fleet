@@ -12,6 +12,12 @@ reuses Core's authoritative local health computation for every retained mirror,
 then adds the durable multi-hub partition/heal lifecycle that Core 0.99.12 made
 queryable.  The report is counts-only: no hub ids, identities, task ids, paths,
 messages, notes, namespace names, or event payloads leave the projection.
+
+A mirror holds what its owner serves, so every retained row is read through
+Core's public view, a row journalled raw before the owner served the view
+included. That view does not serve a delivery receipt's ``dead_lettered`` flag,
+so the mirrored dead-letter count is always zero: it is not a health claim, and
+zero does not mean that no message was dead-lettered.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from synapse_channel.federation_api import EventKind, StoredEvent, build_local_f
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, load_fleet_config
+from synapse_fleet.journal_public_view import viewed_events
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
@@ -319,7 +326,7 @@ def build_fleet_health(
     active_partitions = 0
     peers = journal.peers()
     for peer_id in peers:
-        events = journal.read_events(peer_id, recover=False)
+        events = viewed_events(journal.read_events(peer_id, recover=False))
         local_reports.append(build_local_fleet_health(events, generated_at=generated_at))
         partitions, heals, active = _partition_lifecycle(events)
         partition_events += partitions

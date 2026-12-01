@@ -257,8 +257,9 @@ async def test_lagging_follower_without_wire_overlap_still_replays_durable_suffi
     [
         # Direct payload forgery on existing seq 2.
         StoredEvent(2, 2.0, "claim", {"task_id": "forged-overlap", "owner": "attacker"}),
-        # Subtle Python bool/int equivocation: durable has {"flag": True}, wire sends {"flag": 1}.
-        StoredEvent(2, 2.0, "task_update", {"task_id": "t2", "flag": 1}),
+        # Subtle Python bool/int equivocation in a served field: durable has
+        # {"epoch": True}, wire sends {"epoch": 1}.
+        StoredEvent(2, 2.0, "task_update", {"task_id": "t2", "epoch": 1}),
         # Forged event inside a gap within (after_seq=1, durable_before=10].
         StoredEvent(5, 5.0, "claim", {"task_id": "forged-gap-overlap", "owner": "attacker"}),
     ],
@@ -271,9 +272,9 @@ async def test_lagging_follower_rejects_disagreeing_wire_overlap_before_appendin
     journal.append_events(
         "hub-b",
         [
-            StoredEvent(1, 1.0, "task_update", {"task_id": "t1", "flag": True}),
-            StoredEvent(2, 2.0, "task_update", {"task_id": "t2", "flag": True}),
-            StoredEvent(10, 10.0, "task_update", {"task_id": "t10", "flag": True}),
+            StoredEvent(1, 1.0, "task_update", {"task_id": "t1", "epoch": True}),
+            StoredEvent(2, 2.0, "task_update", {"task_id": "t2", "epoch": True}),
+            StoredEvent(10, 10.0, "task_update", {"task_id": "t10", "epoch": True}),
         ],
     )
     lagging = JournalReplayFollower(cursors={"hub-b": 1}, anchors=())
@@ -357,3 +358,71 @@ async def test_full_overlap_page_without_follower_progress_raises_protocol_error
             fetcher=fetcher,
             budget=DrainBudget(),
         )
+
+
+async def test_a_wire_overlap_differing_only_in_an_unserved_field_is_no_disagreement(
+    tmp_path: Path,
+) -> None:
+    """The view hides a field the owner never serves on both sides, as Core's follower does."""
+    journal = PeerJournal(tmp_path / "state")
+    journal.append_events(
+        "hub-b",
+        [
+            StoredEvent(1, 1.0, "task_update", {"task_id": "t1", "status": "open"}),
+            StoredEvent(
+                2, 2.0, "task_update", {"task_id": "t2", "status": "open", "via_peer": "hub-z"}
+            ),
+        ],
+    )
+    lagging = JournalReplayFollower(cursors={"hub-b": 1}, anchors=())
+    reread = StoredEvent(
+        2, 2.0, "task_update", {"task_id": "t2", "status": "open", "via_peer": "hub-other"}
+    )
+    fresh = StoredEvent(3, 3.0, "task_update", {"task_id": "t3", "status": "open"})
+
+    async def fetcher(_after_seq: int) -> Sequence[StoredEvent]:
+        return [reread, fresh]
+
+    result = await drain_peer(
+        peer_id="hub-b",
+        batch_limit=10,
+        follower=lagging,
+        journal=journal,
+        fetcher=fetcher,
+        budget=DrainBudget(),
+    )
+
+    assert result.new_events == 1
+    assert journal.cursor("hub-b") == lagging.cursor("hub-b") == 3
+    assert "via_peer" not in repr(lagging.observed())
+
+
+async def test_a_reread_unknown_kind_is_compared_as_its_stub_on_both_sides(
+    tmp_path: Path,
+) -> None:
+    """An unknown kind kept as served is compared as the stub, as Core's follower sees it."""
+    journal = PeerJournal(tmp_path / "state")
+    kept = StoredEvent(2, 2.0, "mailbox_watermark_v_next", {"watermark": 41})
+    journal.append_events(
+        "hub-b",
+        [StoredEvent(1, 1.0, "task_update", {"task_id": "t1", "status": "open"}), kept],
+    )
+    lagging = JournalReplayFollower(cursors={"hub-b": 1}, anchors=())
+    served_again = StoredEvent(2, 2.0, "mailbox_watermark_v_next", {"watermark": 42})
+    fresh = StoredEvent(3, 3.0, "task_update", {"task_id": "t3", "status": "open"})
+
+    async def fetcher(_after_seq: int) -> Sequence[StoredEvent]:
+        return [served_again, fresh]
+
+    result = await drain_peer(
+        peer_id="hub-b",
+        batch_limit=10,
+        follower=lagging,
+        journal=journal,
+        fetcher=fetcher,
+        budget=DrainBudget(),
+    )
+
+    assert result.new_events == 1
+    assert journal.read_events("hub-b")[1] == kept
+    assert lagging.cursor("hub-b") == 3

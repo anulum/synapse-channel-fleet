@@ -367,6 +367,14 @@ contention and ordinary dead letters are amber. The schema is deliberately
 counts-only: peer ids, agent identities, tasks, namespaces, messages, paths,
 notes, and event payloads are never emitted.
 
+Retained rows are read through Core's public multi-hub view, the rows a hub
+served raw before it adopted the view included (see
+[the public view in the mirror](journal-recovery.md#the-public-view-in-the-mirror)).
+View `public-v2` does not serve a delivery receipt's `dead_lettered` flag, so
+`dead_lettered_messages` is always `0` for mirrored rows. That count is not a
+health claim, and `0` does not mean that no message was dead-lettered. Escalated
+dead letters are still counted, by their kind.
+
 Use `synapse-fleet health --config FLEET.json --json` for deployment readiness.
 This stricter offline mode resolves the same optional `--credentials-dir` as the
 daemon, compares configured peers with retained journals and the last atomic

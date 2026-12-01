@@ -49,6 +49,7 @@ from synapse_fleet.journal_instance_binding import (
     journal_instance_from_json,
     journal_instance_to_json,
 )
+from synapse_fleet.journal_public_view import journalled_hub_events
 from synapse_fleet.journal_schema_versions import SchemaTable, readable_body
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
@@ -453,7 +454,14 @@ class JournalCheckpoint:
         peers: Mapping[str, CheckpointPeer],
         events: Iterable[HubEvent],
     ) -> JournalCheckpoint:
-        """Build a checkpoint from prior anchors plus verified suffix events.
+        """Build a checkpoint from the public view of prior anchors and suffix events.
+
+        Every event of a kind this Core knows is anchored and folded as its view,
+        so the first checkpoint written after a peer's rows were mirrored raw
+        removes every private field from the anchors and the fold. A kind this
+        Core does not know stays an opaque anchor exactly as served. An anchor
+        stays an event, so a checkpoint an older Fleet wrote with raw anchors
+        still verifies and seeds a replay.
 
         Parameters
         ----------
@@ -462,14 +470,14 @@ class JournalCheckpoint:
         peers : Mapping[str, CheckpointPeer]
             Current per-peer cursors and segment proofs.
         events : Iterable[HubEvent]
-            Prior anchors and new suffix events.
+            Prior anchors and new suffix events, raw or already viewed.
 
         Returns
         -------
         JournalCheckpoint
-            Minimal anchors with the exact Core fold captured alongside them.
+            Minimal viewed anchors with the exact Core fold captured alongside them.
         """
-        anchors = checkpoint_anchors(events)
+        anchors = checkpoint_anchors(journalled_hub_events(events))
         return cls(
             created_at=created_at,
             peers=dict(peers),

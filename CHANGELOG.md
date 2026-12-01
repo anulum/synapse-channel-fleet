@@ -73,6 +73,21 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Fleet holds and reads only Core's public multi-hub view (`public-v2`) of
+  mirrored rows (`synapse_fleet.journal_public_view`):
+  - the drain journals, and checkpoints anchor, the view of every row of a kind
+    this Core knows; a kind it does not know is kept exactly as served;
+  - the follower fingerprints and folds the view of every row, anchors included;
+  - `synapse-fleet health`, pool advice, the ops mirror checks, the observed
+    view and the federated OTel export read every row through the view, and the
+    OTel snapshot commits the viewed rows.
+
+  Sealed segments keep what an older Fleet journalled; `journal rebind-peer`
+  re-mirrors a peer in the view only. View `public-v2` serves no delivery
+  receipt `dead_lettered` flag, so the mirrored `dead_lettered_messages` count
+  of `synapse-fleet health` is always `0`, which is not a health claim
+  ([docs/journal-recovery.md](docs/journal-recovery.md#the-public-view-in-the-mirror)).
+
 - Fleet now requires exactly `synapse-channel==0.99.70` (the `otel` extra
   included), verified against the published PyPI wheel and sdist digests and
   the wheel's attestation (tag `v0.99.70`, source `219dc0ce`). Fleet follows
@@ -117,6 +132,12 @@ SYNAPSE Fleet — change history
   partition/offline signals remain fail-closed (`UNKNOWN_INQUIRE`).
 
 ### Fixed
+
+- A peer first mirrored raw, before its hub served the public view, and then
+  served as views no longer stops the mirror: a lagging follower's re-read of
+  rows the mirror holds is compared as views instead of being refused as
+  `disagreeing with durable journal`, and the follower no longer reports the
+  re-read as an equivocation.
 
 - A peer hub whose journal was replaced, restored from a backup or recreated
   under the same id, no longer has the rows below Fleet's cursor silently
@@ -207,6 +228,12 @@ SYNAPSE Fleet — change history
   while keeping unverified or stalled peers blocked (`cursor_not_advanced`).
 
 ### Security
+
+- A Fleet mirror no longer journals or checkpoints the private accounting a
+  hub before Core 0.99.66 served raw (a claim snapshot's `quota_principal` and
+  `via_peer`, an operation record's `request_key`, and the payload of every
+  kind no follower reads), and no reader renders or exports it from rows an
+  older Fleet journalled.
 
 - Every pinned peer consumer now enforces the federation store's active policy
   (revocation, `expires_at`, and granted namespaces) fail-closed through

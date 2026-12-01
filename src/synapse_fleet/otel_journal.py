@@ -43,6 +43,7 @@ from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
 from synapse_fleet.journal_inspection import inspect_peer_in_root
 from synapse_fleet.journal_inventory import retained_peers_at
+from synapse_fleet.journal_public_view import viewed_events
 from synapse_fleet.journal_retention import prune_pending_at
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_status import STATUS_FILE_NAME
@@ -397,7 +398,14 @@ def _build_hub_snapshot(
     age_limit: float,
     skew_limit: float,
 ) -> tuple[HubJournalSnapshot, int]:
-    """Validate one peer's status, tail continuity, and Merkle commitment."""
+    """Validate one peer's status, tail continuity, and Merkle commitment.
+
+    Only the public view of the peer's rows is kept and committed, so a row an
+    older Fleet journalled raw exports no private field, and the commitment is
+    built over the same view as the mirror root ``synapse-fleet journal merkle``
+    signs.
+    """
+    events = tuple(viewed_events(events))
     cursor, skew, last_success = _peer_status(
         peer_id,
         peer_status,

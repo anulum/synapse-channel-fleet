@@ -42,6 +42,7 @@ from synapse_channel.federation_api import (
     validate_advert,
 )
 
+from synapse_fleet.journal_public_view import viewed_hub_events
 from synapse_fleet.journal_snapshot import read_mirror_plan
 
 ADVISORY_NOTICE = "pool options are advisory; they never grant, reserve or spend anything"
@@ -308,7 +309,10 @@ def advise_pools(
 
 
 def mirrored_events(state_dir: str | Path) -> tuple[HubEvent, ...]:
-    """Return the verified retained mirror: checkpoint anchors plus each peer's suffix.
+    """Return the public view of the verified retained mirror.
+
+    The mirror is the checkpoint anchors plus each peer's suffix; a row an older
+    Fleet journalled raw is returned as its public view, like every other row.
 
     Parameters
     ----------
@@ -318,7 +322,7 @@ def mirrored_events(state_dir: str | Path) -> tuple[HubEvent, ...]:
     Returns
     -------
     tuple[HubEvent, ...]
-        Every retained event, tagged with the peer it was mirrored from.
+        The view of every retained event, tagged with the peer it was mirrored from.
 
     Raises
     ------
@@ -334,7 +338,7 @@ def mirrored_events(state_dir: str | Path) -> tuple[HubEvent, ...]:
         for peer_id, events in sorted(plan.suffixes.items())
         for event in events
     )
-    return (*anchors, *suffix)
+    return viewed_hub_events((*anchors, *suffix))
 
 
 def render_pool_advice(advice: PoolAdvice) -> str:

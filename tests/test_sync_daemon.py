@@ -364,9 +364,10 @@ async def test_run_refuses_cursor_mismatch_before_polling_or_status_write(tmp_pa
 
 
 async def test_real_eventstore_contract(tmp_path):
+    """A real store is mirrored whole, each row as the public view a follower holds."""
     store = EventStore(tmp_path / "peer.db")
     for index in range(1, 6):
-        store.append("task_update", {"task": f"t{index}"})
+        store.append("task_update", {"task_id": f"t{index}", "via_peer": "hub-z"})
     link = PeerLink(peer_id="hub-b", uri="ws://peer:8876", batch_limit=2)
     journal = PeerJournal(tmp_path / "state")
     stored_fetch = store_fetcher(store)
@@ -387,7 +388,7 @@ async def test_real_eventstore_contract(tmp_path):
     await daemon.run_cycle()
     mirrored = journal.read_events("hub-b")
     assert [e.seq for e in mirrored] == [1, 2, 3, 4, 5]
-    assert mirrored[0].payload == {"task": "t1"}
+    assert mirrored[0].payload == {"task_id": "t1"}
     store.close()
 
 
