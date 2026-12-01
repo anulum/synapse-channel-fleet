@@ -1676,7 +1676,8 @@ SYNAPSE Fleet — change history
 - Observed board surfaces lease-claims: the fold now walks the union of
   declared board tasks and observed claims, so a claim without a declared
   task (a worktree/lease claim) renders with its `observed@<hub>` tag instead
-  of silently disappearing. Found live in D-phase on the soak-hub probe claim.
+  of silently disappearing. This was observed on a peer that exposed a
+  worktree claim before declaring the corresponding task.
 
 ### Changed
 

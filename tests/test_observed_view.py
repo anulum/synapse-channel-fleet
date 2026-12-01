@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal, cast
 
 import pytest
 from synapse_channel.core.multihub_fold import fold_observed_state
@@ -25,6 +26,7 @@ from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.observed_view import (
     ADVISORY_NOTICE,
+    ObservedFleetView,
     build_observed_view,
     render_observed_view,
 )
@@ -36,11 +38,23 @@ from synapse_fleet.sync_status import PeerSyncStatus, SyncStatus, write_status
 NOW = 1_000_000.0
 
 
+def _only_serialised_row(
+    view: ObservedFleetView, collection: Literal["peers", "tasks"]
+) -> dict[str, object]:
+    """Read the single expected row from the view's public serialisation."""
+    rows = view.to_dict()[collection]
+    assert isinstance(rows, list)
+    (row,) = rows
+    assert isinstance(row, dict)
+    return cast("dict[str, object]", row)
+
+
 @pytest.mark.parametrize("checkpointed", [False, True])
 @pytest.mark.parametrize("limit", ["pages", "events"])
 async def test_observed_drain_completion_from_real_store(
     tmp_path: Path, checkpointed: bool, limit: str
 ) -> None:
+    """Report partial and completed drain state through both CLI output modes."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     store = EventStore(tmp_path / "peer.db")
@@ -58,7 +72,7 @@ async def test_observed_drain_completion_from_real_store(
         if checkpointed:
             journal.create_checkpoint(clock=lambda: NOW)
         partial = await build_observed_view(state)
-        partial_peer = partial.to_dict()["peers"][0]
+        partial_peer = _only_serialised_row(partial, "peers")
         assert partial_peer["consecutive_failures"] == 0
         assert partial_peer["last_success_at"] is not None
         assert partial_peer["caught_up"] is False
@@ -77,7 +91,7 @@ async def test_observed_drain_completion_from_real_store(
             if caught_up:
                 await restarted.run(state_dir=str(state), stop=lambda: True, sleeper=asyncio.sleep)
             view = await build_observed_view(state)
-            row = view.to_dict()["peers"][0]
+            row = _only_serialised_row(view, "peers")
             assert row["caught_up"] is caught_up
             assert row["budget_exhausted_reason"] == reason
             assert row["cursor"] == 1
@@ -109,6 +123,7 @@ async def test_observed_drain_completion_from_real_store(
 async def test_peer_status_unknown_and_observation_time(
     tmp_path: Path, checkpointed: bool, status_kind: str
 ) -> None:
+    """Keep the peer's observed status distinct from the view generation time."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "task", "open")])
@@ -175,6 +190,7 @@ async def test_peer_status_unknown_and_observation_time(
 async def test_board_conflict_and_provenance_survive_projection(
     tmp_path: Path, checkpointed: bool
 ) -> None:
+    """Preserve an unresolved peer conflict and its source in the CLI projection."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
     left = _ledger_task(1, "shared", "open", "left title")
@@ -189,11 +205,13 @@ async def test_board_conflict_and_provenance_survive_projection(
     if checkpointed:
         journal.create_checkpoint(clock=lambda: NOW)
     view = await build_observed_view(state, clock=lambda: NOW)
-    row = view.to_dict()["tasks"][0]
-    assert row["board_provenance"] == expected.board_provenance["shared"].to_dict()
+    row = _only_serialised_row(view, "tasks")
+    provenance = row["board_provenance"]
+    assert isinstance(provenance, dict)
+    assert provenance == expected.board_provenance["shared"].to_dict()
     assert row["board_conflict"] == expected.board_conflicts["shared"].to_dict()
     assert row["status"] == "done"
-    assert row["board_provenance"]["authoritative"] is False
+    assert provenance["authoritative"] is False
     rendered = render_observed_view(view)
     assert "[display@hub-b]" in rendered
     assert "[conflict: unresolved; hubs=hub-a,hub-b]" in rendered
@@ -213,7 +231,8 @@ async def test_board_conflict_and_provenance_survive_projection(
             assert "[conflict: unresolved; hubs=hub-a,hub-b]" in result.stdout
 
 
-def _ledger_task(seq, task_id, status, title=""):
+def _ledger_task(seq: int, task_id: str, status: str, title: str = "") -> StoredEvent:
+    """Make a declared task event for a peer journal."""
     return StoredEvent(
         seq=seq,
         ts=1000.0 + seq,
@@ -222,26 +241,31 @@ def _ledger_task(seq, task_id, status, title=""):
     )
 
 
-def _claim(seq, task_id, owner):
+def _claim(seq: int, task_id: str, owner: str) -> StoredEvent:
+    """Make a claim event with the given owner and task."""
     return StoredEvent(
         seq=seq, ts=1000.0 + seq, kind="claim", payload={"task_id": task_id, "owner": owner}
     )
 
 
-def _release(seq, task_id):
+def _release(seq: int, task_id: str) -> StoredEvent:
+    """Make a release event for the claimed task."""
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="release", payload={"task_id": task_id})
 
 
-def _progress(seq, note):
+def _progress(seq: int, note: str) -> StoredEvent:
+    """Make an advisory progress event for the observed view."""
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="ledger_progress", payload={"note": note})
 
 
 @pytest.fixture()
-def state(tmp_path):
+def state(tmp_path: Path) -> Path:
+    """Give each test an isolated Fleet state directory."""
     return tmp_path / "state"
 
 
-async def test_empty_mirror_renders_hint(state):
+async def test_empty_mirror_renders_hint(state: Path) -> None:
+    """Tell the operator when no peer has been mirrored."""
     view = await build_observed_view(state, clock=lambda: NOW)
     assert view.peers == []
     rendered = render_observed_view(view)
@@ -249,7 +273,8 @@ async def test_empty_mirror_renders_hint(state):
     assert "no mirrored peers" in rendered
 
 
-async def test_board_claims_and_progress_fold_from_real_kinds(state):
+async def test_board_claims_and_progress_fold_from_real_kinds(state: Path) -> None:
+    """Fold the declared task, its claim and recorded progress."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b",
@@ -269,7 +294,8 @@ async def test_board_claims_and_progress_fold_from_real_kinds(state):
     assert task.claim_hub == "hub-b"
 
 
-async def test_release_clears_the_observed_claim(state):
+async def test_release_clears_the_observed_claim(state: Path) -> None:
+    """Clear a released claim while keeping the declared task."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b",
@@ -281,7 +307,8 @@ async def test_release_clears_the_observed_claim(state):
     assert task.claim_hub is None
 
 
-async def test_last_writer_wins_across_peers(state):
+async def test_last_writer_wins_across_peers(state: Path) -> None:
+    """Keep a single task when peers publish the same task identifier."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     journal.append_events("hub-c", [_ledger_task(1, "t1", "done")])
@@ -291,43 +318,57 @@ async def test_last_writer_wins_across_peers(state):
     assert task.status in {"open", "done"}, "merged order decides the winner deterministically"
 
 
-async def test_lease_claim_without_declared_task_surfaces(state):
-    """D1 regression: a lease-claim with no declared board task must render.
+async def test_lease_claim_without_declared_task_surfaces(state: Path) -> None:
+    """Render a worktree claim observed on a peer before its task is declared.
 
-    Mirrors the real soak-ws payload shape observed live in D-phase —
-    a worktree/lease claim carries its own status and never appears on
-    the declared board, yet it is exactly what an operator watches for.
+    A worktree claim carries its own status, even when the declared board
+    has no matching task. Both CLI output modes must retain its origin.
     """
     journal = PeerJournal(state)
     journal.append_events(
-        "soak-ws",
+        "journal-peer",
         [
             StoredEvent(
                 seq=1,
                 ts=1001.0,
                 kind="claim",
                 payload={
-                    "task_id": "d1-soak-probe",
-                    "owner": "SYNAPSE-CHANNEL/d1-probe",
+                    "task_id": "inspect-recovery-journal",
+                    "owner": "SYNAPSE-CHANNEL/peer-inspector",
                     "status": "claimed",
-                    "worktree": "d1-soak-probe",
+                    "worktree": "peer-journal-inspection",
                 },
             )
         ],
     )
     view = await build_observed_view(state, clock=lambda: NOW)
     (task,) = view.tasks
-    assert task.task_id == "d1-soak-probe"
+    assert task.task_id == "inspect-recovery-journal"
     assert task.status == "claimed"
     assert task.title == ""
-    assert task.claimed_by == "SYNAPSE-CHANNEL/d1-probe"
-    assert task.claim_hub == "soak-ws"
+    assert task.claimed_by == "SYNAPSE-CHANNEL/peer-inspector"
+    assert task.claim_hub == "journal-peer"
     rendered = render_observed_view(view)
-    assert "d1-soak-probe" in rendered
-    assert "[observed@soak-ws]" in rendered
+    assert "inspect-recovery-journal" in rendered
+    assert "[observed@journal-peer]" in rendered
+
+    executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
+    assert executable is not None
+    argv = [executable, "observed", "--state-dir", str(state)]
+    for flags in ([], ["--json"]):
+        result = await asyncio.to_thread(
+            subprocess.run, argv + flags, capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, result.stderr
+        if flags:
+            (row,) = json.loads(result.stdout)["tasks"]
+            assert row == _only_serialised_row(view, "tasks")
+        else:
+            assert result.stdout == rendered
 
 
-async def test_lease_claim_status_defaults_to_claimed(state):
+async def test_lease_claim_status_defaults_to_claimed(state: Path) -> None:
+    """Default a lease-only claim to claimed when its status is absent."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b",
@@ -346,7 +387,8 @@ async def test_lease_claim_status_defaults_to_claimed(state):
     assert task.claimed_by == "bob"
 
 
-async def test_released_lease_claim_leaves_no_row(state):
+async def test_released_lease_claim_leaves_no_row(state: Path) -> None:
+    """Remove the lease-only row when its claim is released."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b",
@@ -356,7 +398,8 @@ async def test_released_lease_claim_leaves_no_row(state):
     assert view.tasks == []
 
 
-async def test_claim_without_owner_reports_unknown(state):
+async def test_claim_without_owner_reports_unknown(state: Path) -> None:
+    """Render an unspecified claim owner as unknown."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b",
@@ -369,7 +412,8 @@ async def test_claim_without_owner_reports_unknown(state):
     assert view.tasks[0].claimed_by == "unknown"
 
 
-async def test_peer_rows_join_the_status_snapshot(state):
+async def test_peer_rows_join_the_status_snapshot(state: Path) -> None:
+    """Join the known peer with its real status snapshot."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     state.mkdir(exist_ok=True)
@@ -393,7 +437,10 @@ async def test_peer_rows_join_the_status_snapshot(state):
     assert peer.consecutive_failures == 2
 
 
-async def test_snapshot_rows_without_string_peer_ids_are_ignored(state, monkeypatch):
+async def test_snapshot_rows_without_string_peer_ids_are_ignored(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the mirror readable when the status projection supplies an invalid peer ID."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     monkeypatch.setattr(
@@ -412,7 +459,8 @@ async def test_snapshot_rows_without_string_peer_ids_are_ignored(state, monkeypa
     assert view.peers[0].last_success_at is None
 
 
-async def test_malformed_status_entries_fail_closed(state):
+async def test_malformed_status_entries_fail_closed(state: Path) -> None:
+    """Refuse malformed peer entries from the status file."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     status_path = state / "status.json"
@@ -424,7 +472,8 @@ async def test_malformed_status_entries_fail_closed(state):
         await build_observed_view(state, clock=lambda: NOW)
 
 
-async def test_status_with_non_list_peers_fails_closed(state):
+async def test_status_with_non_list_peers_fails_closed(state: Path) -> None:
+    """Refuse a status file whose peers field is not an array."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     status_path = state / "status.json"
@@ -434,7 +483,8 @@ async def test_status_with_non_list_peers_fails_closed(state):
         await build_observed_view(state, clock=lambda: NOW)
 
 
-async def test_corrupt_mirror_fails_closed(state):
+async def test_corrupt_mirror_fails_closed(state: Path) -> None:
+    """Refuse to render an unreadable peer journal."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     (state / "journal" / "hub-b.jsonl").write_text("garbage\n")
@@ -442,7 +492,8 @@ async def test_corrupt_mirror_fails_closed(state):
         await build_observed_view(state, clock=lambda: NOW)
 
 
-async def test_rendering_tags_every_claim_with_its_hub(state):
+async def test_rendering_tags_every_claim_with_its_hub(state: Path) -> None:
+    """Show the source hub next to the observed claim."""
     journal = PeerJournal(state)
     journal.append_events(
         "hub-b", [_ledger_task(1, "t1", "open", "title"), _claim(2, "t1", "alice")]
@@ -454,16 +505,18 @@ async def test_rendering_tags_every_claim_with_its_hub(state):
     assert "last_sync=unknown" in rendered
 
 
-async def test_to_dict_carries_the_advisory_notice(state):
+async def test_to_dict_carries_the_advisory_notice(state: Path) -> None:
+    """Keep the advisory notice and task identity in the serialised view."""
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_ledger_task(1, "t1", "open")])
     view = await build_observed_view(state, clock=lambda: NOW)
     payload = view.to_dict()
     assert payload["advisory"] == ADVISORY_NOTICE
-    assert payload["tasks"][0]["task_id"] == "t1"
+    assert _only_serialised_row(view, "tasks")["task_id"] == "t1"
 
 
-async def test_checkpoint_suffix_view_is_byte_identical_before_and_after_prune(state):
+async def test_checkpoint_suffix_view_is_byte_identical_before_and_after_prune(state: Path) -> None:
+    """Keep the serialised view identical across checkpoint pruning."""
     journal = PeerJournal(
         state,
         policy=JournalPolicy(segment_max_bytes=1_000_000, segment_max_events=1),
