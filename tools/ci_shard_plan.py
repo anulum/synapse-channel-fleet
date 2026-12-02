@@ -19,7 +19,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from defusedxml.ElementTree import ParseError, fromstring
 from tools.ci_shard_schedule import (
     current_costs,
     module_partitions,
@@ -273,6 +272,10 @@ def junit_durations(path: Path, selected: Sequence[str]) -> dict[str, float]:
         content = source.read(16 * 1024 * 1024 + 1)
     if len(content) > 16 * 1024 * 1024 or b"<!DOCTYPE" in content:
         raise ValueError("JUnit report exceeds its byte limit or includes a document type")
+    # Imported here rather than at module level: CI loads and checks shard plans with the bare setup
+    # interpreter, which has no third-party packages; only reading a JUnit report needs defusedxml.
+    from defusedxml.ElementTree import ParseError, fromstring
+
     try:
         report = fromstring(content.decode("utf-8"), forbid_dtd=True, forbid_external=True)
     except ParseError as error:

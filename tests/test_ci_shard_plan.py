@@ -11,10 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from tools.ci_shard_plan import junit_durations, load_plan, write_plan
+
+ROOT = Path(__file__).resolve().parents[1]
 
 IDENTITY = {
     "source": "a" * 40,
@@ -41,6 +46,32 @@ def test_cold_plan_is_immutable_and_even(
     assert "cold plan" in capsys.readouterr().out
     with pytest.raises(FileExistsError):
         write_plan(path, IDENTITY, NODES, 2, {})
+
+
+def test_plans_load_on_an_interpreter_without_defusedxml(tmp_path: Path) -> None:
+    """The bare CI setup interpreter loads and checks plans; only JUnit reading needs defusedxml."""
+    path = tmp_path / "plan.json"
+    write_plan(path, IDENTITY, NODES, 2, {})
+    probe = (
+        "import sys\n"
+        "sys.modules['defusedxml'] = None\n"
+        "sys.modules['defusedxml.ElementTree'] = None\n"
+        "from pathlib import Path\n"
+        "import tools.ci_shard_native\n"
+        "from tools.ci_shard_plan import load_plan\n"
+        "print(len(load_plan(Path(sys.argv[1])).shards))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe, str(path)],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "2"
 
 
 @pytest.mark.parametrize(
