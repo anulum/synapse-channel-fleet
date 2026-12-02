@@ -1661,7 +1661,7 @@ SYNAPSE Fleet — change history
   acceptance test covers CLI revoke/reinstate, add-new-before-retire
   key/certificate rotation across a live TLS proxy, retired-material denial,
   and corrupt/unreadable recovery without daemon restart.
-- C3 NAT/proxy deployment validation + runbook: an end-to-end test
+- NAT/proxy deployment validation + runbook: an end-to-end test
   (`tests/test_proxy_deployment.py`) pulls a live hub through a real
   TLS-terminating WebSocket reverse proxy with the fleet's pinned
   transport — the pull drains through the middlebox, the per-peer
@@ -1703,7 +1703,7 @@ SYNAPSE Fleet — change history
 
 ### Added
 
-- C2 clock-skew record: the sync daemon reads the pinned core transport's
+- Clock-skew record: the sync daemon reads the pinned core transport's
   per-connection clock-skew measurement and records it per peer in the
   status snapshot (`clock_skew_seconds`; a failed poll keeps the last
   measured value). `synapse-fleet sync status` renders `skew=+N.Ns`;
@@ -1780,9 +1780,9 @@ SYNAPSE Fleet — change history
   change (stays version 2); the federation consumer surface is untouched.
   Seam check (19 consumed primitives) and the full suite (157 tests, 100%
   line+branch) pass against installed PyPI 0.98.8; `pip check` clean.
-  Both D-phase sides now run the same released core for the C4 soak.
+  Both sides now run the same released core for the soak.
 - Raise the pinned core to `synapse-channel==0.98.7` (from `0.98.6`): the
-  Phase 3+2 release — durable per-identity mailbox with reconnect
+  release — durable per-identity mailbox with reconnect
   auto-replay, wire ACK with `WIRE_PROTOCOL_VERSION` 1→2 (advertise-only),
   and the waiter fix. Zero fleet impact, verified at source before the
   bump: the fleet transport reads no version field, `_await_snapshot`

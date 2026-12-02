@@ -17,7 +17,7 @@ read-only against peers and needs only outbound WebSocket.
 # 1. system user + install (once)
 adduser --system --group --home /opt/synapse-fleet synapse-fleet
 python3 -m venv /opt/synapse-fleet/.venv
-# private index per the D6 install story (scoped credential from the vault)
+# Install from the private index using a scoped credential from the vault.
 /opt/synapse-fleet/.venv/bin/pip install \
   --index-url https://LICENSEE:TOKEN@remanentia.com/wheels/simple/ \
   synapse-channel-fleet
