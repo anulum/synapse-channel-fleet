@@ -12,8 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import re
+import statistics
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -49,7 +49,6 @@ def validate_durations(raw: object) -> dict[str, float]:
             or PurePosixPath(module).is_absolute()
             or ".." in PurePosixPath(module).parts
             or type(seconds) not in (float, int)
-            or not math.isfinite(seconds)
             or not 0 <= seconds <= 86400
         ):
             raise ValueError("invalid module duration")
@@ -66,25 +65,25 @@ def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def load_snapshot(path: Path) -> tuple[str, dict[str, dict[str, float]]]:
-    """Read one bounded immutable scheduling input for the entire matrix.
+def read_shard_json(path: Path) -> tuple[str, object]:
+    """Read one bounded ordinary JSON file with no duplicate fields.
 
     Parameters
     ----------
     path : Path
-        Ordinary JSON file with format1 and an interpreters mapping.
+        Ordinary JSON scheduling or execution evidence file.
 
     Returns
     -------
-    tuple[str, dict[str, dict[str, float]]]
-        File digest and validated interpreter profiles; missing history is empty.
+    tuple[str, object]
+        File digest and decoded contents.
 
     Raises
     ------
     OSError
         If the supplied file cannot be read.
     ValueError
-        If the snapshot or any interpreter's weights violate the contract.
+        If the file is not ordinary, bounded or unambiguous JSON.
     """
     if path.is_symlink() or not path.is_file():
         raise ValueError("timing input must be an ordinary file")
@@ -92,7 +91,28 @@ def load_snapshot(path: Path) -> tuple[str, dict[str, dict[str, float]]]:
         content = source.read(16 * 1024 * 1024 + 1)
     if len(content) > 16 * 1024 * 1024:
         raise ValueError("timing input exceeds its byte limit")
-    decoded = json.loads(content, object_pairs_hook=_distinct)
+    return hashlib.sha256(content).hexdigest(), json.loads(content, object_pairs_hook=_distinct)
+
+
+def load_snapshot(path: Path) -> tuple[str, dict[str, dict[str, float]]]:
+    """Read and validate one immutable timing input for the complete matrix.
+
+    Parameters
+    ----------
+    path : Path
+        Ordinary JSON file with a format version and interpreter profiles.
+
+    Returns
+    -------
+    tuple[str, dict[str, dict[str, float]]]
+        File digest and validated interpreter profiles.
+
+    Raises
+    ------
+    ValueError
+        If the snapshot or any interpreter's weights violate the contract.
+    """
+    digest, decoded = read_shard_json(path)
     if (
         not isinstance(decoded, dict)
         or set(decoded) != {"format", "interpreters"}
@@ -103,10 +123,33 @@ def load_snapshot(path: Path) -> tuple[str, dict[str, dict[str, float]]]:
         raise ValueError("invalid timing input format")
     profiles: dict[str, dict[str, float]] = {}
     for version, observations in decoded["interpreters"].items():
-        if re.fullmatch(r"[0-9]+\.[0-9]+", version) is None:
+        if re.fullmatch(r"(?:windows-)?[0-9]+\.[0-9]+", version) is None:
             raise ValueError("invalid timing interpreter")
         profiles[version] = validate_durations(observations)
-    return hashlib.sha256(content).hexdigest(), profiles
+    return digest, profiles
+
+
+def current_costs(modules: Sequence[str], durations: Mapping[str, float]) -> dict[str, float]:
+    """Return measured scheduling costs for the current modules only.
+
+    Parameters
+    ----------
+    modules : sequence of str
+        Current distinct module names.
+    durations : mapping of str to float
+        Recorded module seconds, possibly from a different inventory.
+
+    Returns
+    -------
+    dict[str, float]
+        Live costs with median advice for unknown modules, or empty for a cold plan.
+    """
+    weights = validate_durations(dict(durations))
+    current = {module: weights[module] for module in modules if module in weights}
+    if not current:
+        return {}
+    fallback = statistics.median(current.values())
+    return {module: current.get(module, fallback) for module in modules}
 
 
 def module_partitions(
@@ -121,7 +164,7 @@ def module_partitions(
     count : int
         Worker population, between1 and128.
     durations : mapping of str to float
-        Historical module seconds; unknown modules use their current test count.
+        Historical module seconds; unknown modules use the median measured cost.
 
     Returns
     -------
@@ -139,19 +182,22 @@ def module_partitions(
         node_ids
     ):
         raise ValueError("invalid complete collection")
-    weights = validate_durations(dict(durations))
     modules: dict[str, list[str]] = {}
     for node in sorted(node_ids):
         modules.setdefault(node.split("::", 1)[0], []).append(node)
-    costs = {
-        module: max(weights.get(module, float(len(ids))), 1e-9) for module, ids in modules.items()
-    }
+    costs = current_costs(tuple(modules), durations)
     assignments: list[list[str]] = [[] for _ in range(count)]
+    if not costs:
+        for index, nodes in enumerate(modules.values()):
+            assignments[index % count].extend(nodes)
+        return tuple(tuple(sorted(assignment)) for assignment in assignments)
     loads = [0.0] * count
+    module_counts = [0] * count
     for module in sorted(modules, key=lambda name: (-costs[name], name)):
-        worker = min(range(count), key=lambda index: (loads[index], index))
+        worker = min(range(count), key=lambda index: (loads[index], module_counts[index], index))
         assignments[worker].extend(modules[module])
         loads[worker] += costs[module]
+        module_counts[worker] += 1
     return tuple(tuple(sorted(assignment)) for assignment in assignments)
 
 

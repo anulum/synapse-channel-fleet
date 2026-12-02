@@ -123,17 +123,17 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_journal_checkpoint_platforms.py",
-            "true",
-            "missing required command",
+            "            tests/test_journal_checkpoint_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_licence_portable_inputs.py",
-            "true",
-            "missing required command",
+            "            tests/test_licence_portable_inputs.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
-        ("ci.yml", "-W error::ResourceWarning", "", "missing required command"),
+        ("ci.yml", "-W error::ResourceWarning", "", "package planner must discover"),
         (
             "codeql.yml",
             "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
@@ -161,15 +161,15 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_otel_receipt_pressure_platforms.py",
-            "true",
-            "missing required command",
+            "            tests/test_otel_receipt_pressure_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_otel_receipt_platforms.py",
-            "true",
-            "missing required command",
+            "            tests/test_otel_receipt_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         ("ci.yml", "tests/receipt_sharing_support.py", "", "missing required command"),
         ("ci.yml", "tests/lock_lifecycle_support.py", "", "missing required command"),
@@ -181,9 +181,9 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_journal_retention_plan_platforms.py",
-            "",
-            "missing required command",
+            "            tests/test_journal_retention_plan_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         ("ci.yml", "tests/maintenance_live_support.py", "", "missing required command"),
         (
@@ -194,9 +194,9 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_safe_input_name_platforms.py",
-            "",
-            "missing required command",
+            "            tests/test_safe_input_name_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
@@ -206,16 +206,16 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_maintenance_preview_platforms.py "
-            "tests/test_maintenance_live_platforms.py",
-            "true",
-            "missing required command",
+            "            tests/test_maintenance_preview_platforms.py "
+            "tests/test_maintenance_live_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_journal_lock_platforms.py",
-            "true",
-            "missing required command",
+            "            tests/test_journal_lock_platforms.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
@@ -225,15 +225,15 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "python -m pytest -q tests/test_cli_without_posix_locks.py",
-            "true",
-            "missing required command",
+            "            tests/test_cli_without_posix_locks.py\n",
+            "            tests/test_unqualified.py\n",
+            "native custody selections",
         ),
         (
             "ci.yml",
             "-W error::pytest.PytestUnraisableExceptionWarning",
             "",
-            "missing required command",
+            "package planner must discover",
         ),
         (
             "ci.yml",
@@ -273,7 +273,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -402,7 +402,7 @@ def test_contract_rejects_missing_workflow_and_nonstandard_retry(tmp_path: Path)
         ("job", "must be a mapping"),
         ("steps", "steps must be a list"),
         ("step", r"steps\[0\] must be a mapping"),
-        ("history-permission", "actions: read"),
+        ("history-permission", "unexpected permissions"),
         ("shard", "shard contract"),
     ],
 )
@@ -436,7 +436,9 @@ def test_public_contract_rejects_malformed_workflow_shapes(
         path = root / ".github/workflows/ci.yml"
         text = path.read_text()
         if case == "history-permission":
-            text = text.replace("actions: read", "actions: none", 1)
+            text = text.replace(
+                "      contents: read", "      contents: read\n      actions: read", 1
+            )
         else:
             text = text.replace("max-parallel: 8", "max-parallel: 7", 1)
     path.write_text(text)

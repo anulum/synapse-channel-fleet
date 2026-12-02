@@ -60,48 +60,52 @@ requires 100% coverage.
 
 ## Complete package shards
 
-The package matrix contains Python 3.11–3.13 and two whole-module shards for
-each interpreter, with at most eight package workers. All workers perform
-current pytest discovery. Historical module timings affect placement only;
-new modules fall back to their current test count, and removed tests cannot
-return through history. Modules stay together to retain their fixture scope.
+The `timings` job collects the installed package suite under Python 3.11,
+3.12 and 3.13 before the test jobs start. It publishes one immutable
+whole-module plan per interpreter and generates the worker indices from the
+same count. The default is two package workers per interpreter, with at most
+eight running at once. Growth can be accommodated by changing
+`PACKAGE_SHARDS` in that job.
 
-A single `timings` job selects the previous successful push to main, excluding
-pull-request head branches, and reads that run's timing artifact. It validates its bounded JSON contents and publishes one immutable
-input named for the current source SHA and run attempt. Missing history uses
-an empty snapshot. Every worker and aggregate downloads those same bytes.
-Only that history reader needs `actions: read`; the other quality jobs retain
-`contents: read` and workflow permissions remain empty.
+The planner restores JUnit timing history from the main-only Actions cache
+prefix. It rejects malformed or nonfinite values before testing. The longest
+modules are placed first, with the live historical median used for new modules.
+Modules absent from the current collection do not affect placement. With no
+matching history, the planner announces a cold start and distributes sorted
+modules evenly. With history, it reports projected shard times. A projection
+above the 15-minute advisory target reports the longest modules and a shard
+count that would meet the target when a whole-module assignment can do so.
 
-Workers retain actual discovery, selected IDs, setup/call/teardown completion,
-platform, interpreter, configuration digest and observed module durations.
-Failed or prematurely stopped executions cannot produce a successful package
-artifact. Indexed artifact names bind source, attempt, interpreter and shard;
-the metadata also binds the exact run and common timing input. Coverage bytes
-carry their own digest, and ambiguous JSON fields are refused. Each artifact
-also records the SHA-256 of every measured source file. When a worker ran on
-another patch release of the same interpreter, its installed package sits under
-a different absolute prefix; the aggregate maps that worker root onto its own
-source root only after every measured file is byte-identical, and refuses
-otherwise.
+Each package worker validates the exact run, configuration, planned count and
+complete pytest collection before applying its assigned selection. Successful
+receipts bind the selected test IDs and actual setup, call and teardown outcomes
+to the shared plan's digest. Workers seal the JUnit report and branch data with
+separate digests and record the SHA-256 of every measured source file.
+The aggregate verifies the identity and bytes of measured sources before
+mapping installed paths across interpreter patch releases.
 
-The existing `quality (3.xx)` checks always run and first require success from
-every package worker and tooling job. Each then requires exactly two complete,
-disjoint selections covering the identical current inventory before combining
-actual branch data. Missing, duplicate, foreign or altered artifacts fail
-qualification. The package 93.97% gate applies to the complete union;
-subprocess and genuine container observations remain part of that coverage.
-The zero floor on an individual worker is an accumulation setting, not a
-package acceptance gate. Tool coverage retains its separate 100% gate.
+The existing `quality (3.xx)` checks always report and first require every
+package and tooling job to succeed. Each verifies the planned selection of
+every worker, exactly-once ownership of the current inventory and agreement
+with the JUnit report. It combines package data, including subprocess and
+genuine container measurements, and applies the 93.97% floor to the complete
+union. Workers use a zero floor while recording coverage. The tooling coverage
+gate remains 100%.
 
-Each successful aggregate emits one interpreter timing profile. After every
-aggregate succeeds, a standard-library merge requires the complete four-version
-profile set and publishes `fleet-shard-timings` for a later run. Failed or
-cancelled runs never refresh accepted history. The separate native Windows
-custody job retains its original commands and prerequisites.
+The `native-windows-custody` check downloads a plan of the original groups
+and planned test functions. The native tool writes one argument file per group.
+The workflow runs a separate pytest process for each file in planner order.
+After every group passes, the native tool checks the execution receipts and
+bounded JUnit reports against the plan. Every collected native parameter
+variant contributes to the Windows timing profile. The JUnit parser refuses
+document types and external references.
 
-Elapsed-time improvements require successful hosted before/after runs; the
-scheduling and artifact tests alone do not establish a measured speedup.
+The history job requires all package quality checks and native custody to
+succeed before merging their four timing profiles. A successful push to main
+saves that history under a key containing the run ID and attempt. Pull requests
+restore history and produce ordinary run artifacts. The Actions timing cache is
+written only by main. Hosted elapsed-time comparisons are needed to quantify a
+speedup against the previous workflow.
 
 The package suite treats resource leaks and unraisable exceptions as failures.
 A Python 3.13 SQLite warning may surface during a later test when garbage is
@@ -324,6 +328,8 @@ pytest -q \
   tests/test_hook_python.py \
   tests/test_repack_sdist.py \
   tests/test_ci_shard_schedule.py \
+  tests/test_ci_shard_native.py \
+  tests/test_ci_shard_plan.py \
   tests/test_pytest_shard.py \
   tests/test_ci_shard_artifacts.py \
   tests/test_ci_shard_workflow.py \

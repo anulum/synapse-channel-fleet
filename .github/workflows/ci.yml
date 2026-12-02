@@ -23,54 +23,113 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
+    env:
+      PACKAGE_SHARDS: "2"
+    outputs:
+      indices: ${{ steps.plan.outputs.indices }}
+      count: ${{ steps.plan.outputs.count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python311
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python312
         with:
           python-version: "3.12"
-      - name: Select one immutable timing input for the complete matrix
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python313
+        with:
+          python-version: "3.13"
+      - name: Restore successful main timing history
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: timing-cache/timings.json
+          key: fleet-ci-junit-v1-lookup-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fleet-ci-junit-v1-main-
+      - name: Plan every package lane before any tests run
+        id: plan
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          PYTHON311: ${{ steps.python311.outputs.python-path }}
+          PYTHON312: ${{ steps.python312.outputs.python-path }}
+          PYTHON313: ${{ steps.python313.outputs.python-path }}
+          NATIVE_CUSTODY: |
+            tests/test_sync_status_platforms.py
+            tests/test_licence_portable_inputs.py
+            tests/test_cli_without_posix_locks.py
+            tests/test_cli_signal_platforms.py
+            tests/test_native_console_process_platforms.py
+            tests/test_cli_offline_platforms.py
+            tests/test_cli_doctor_platforms.py
+            tests/test_token_source_platforms.py
+            tests/test_doctor_live_platforms.py
+            tests/test_doctor_tls_platforms.py
+            tests/test_maintenance_process_platforms.py tests/test_maintenance_dependencies.py
+            tests/test_maintenance_preview_platforms.py tests/test_maintenance_live_platforms.py
+            tests/test_peer_probe_failure_platforms.py
+            tests/test_claim_forward_cli_platforms.py tests/test_spend_cli_platforms.py tests/test_otel_cli_platforms.py
+            tests/test_otel_status_platforms.py
+            tests/test_otel_receipt_platforms.py
+            tests/test_journal_lock_platforms.py
+            tests/test_attachment_staging_lock.py
+            tests/test_journal_retention_plan_platforms.py
+            tests/test_journal_checkpoint_platforms.py
+            tests/test_safe_input_name_platforms.py
+            tests/test_otel_receipt_pressure_platforms.py
+            tests/test_otel_receipt_envelopes_platforms.py tests/test_otel_receipt_semantics_platforms.py
+            tests/test_otel_refusal_cli_platforms.py
+            tests/test_otel_export_logs.py
+            tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed
         run: |
           set -euo pipefail
-          mkdir -p timing-input
-          previous="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
-          artifact=""
-          if [ -n "$previous" ]; then
-            artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == "fleet-shard-timings" and .expired == false)] | if length > 1 then error("duplicate timing history") else .[0].id // empty end')"
+          mkdir -p timing-cache
+          if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then
+            printf '%s\n' '{"format":1,"interpreters":{}}' > timing-cache/timings.json
           fi
-          if [ -n "$artifact" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > timing-history.zip
-          fi
-          python - <<'PYCODE'
+          "$PYTHON312" -c 'from pathlib import Path; from tools.ci_shard_schedule import load_snapshot; load_snapshot(Path("timing-cache/timings.json"))'
+          for version in 311 312 313; do
+            interpreter="PYTHON$version"
+            "${!interpreter}" -m venv "$RUNNER_TEMP/fleet-plan-$version"
+            planner="$RUNNER_TEMP/fleet-plan-$version/bin/python"
+            for attempt in 1 2 3; do
+              if "$planner" -m pip install --disable-pip-version-check \
+                --require-hashes -r .github/requirements/requirements-test.txt; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                exit 1
+              fi
+              sleep "$((attempt * 5))"
+            done
+            "$planner" -m pip install --disable-pip-version-check --no-deps .
+            "$planner" -m pytest -p tools.pytest_shard --collect-only -qq \
+              --ci-shard-count="$PACKAGE_SHARDS" --ci-shard-plan="shard-plan/3.${version:1}.json" \
+              --ci-shard-timings=timing-cache/timings.json \
+              -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
+          done
+          "$PYTHON312" -m tools.ci_shard_native plan --package shard-plan/3.12.json \
+            --timings timing-cache/timings.json --output shard-plan/native-windows.json
+          "$PYTHON312" - <<'PYCODE'
           import json
-          import zipfile
+          import os
           from pathlib import Path
-          from tools.ci_shard_schedule import load_snapshot
+          from tools.ci_shard_plan import load_plan
 
-          archive = Path("timing-history.zip")
-          output = Path("timing-input/timings.json")
-          if archive.exists():
-              with zipfile.ZipFile(archive) as bundle:
-                  if bundle.namelist() != ["timings.json"]:
-                      raise ValueError("unexpected timing archive members")
-                  entry = bundle.getinfo("timings.json")
-                  if entry.file_size > 16 * 1024 * 1024:
-                      raise ValueError("timing archive exceeds its byte limit")
-                  with bundle.open(entry) as stream:
-                      content = stream.read(16 * 1024 * 1024 + 1)
-                  if len(content) > 16 * 1024 * 1024:
-                      raise ValueError("timing archive exceeds its byte limit")
-                  output.write_bytes(content)
-          else:
-              output.write_text(json.dumps({"format": 1, "interpreters": {}}) + "\n")
-          load_snapshot(output)
+          count = int(os.environ["PACKAGE_SHARDS"])
+          for version in ("3.11", "3.12", "3.13"):
+              plan = load_plan(Path("shard-plan") / f"{version}.json")
+              if len(plan.shards) != count or plan.identity["python"] != version:
+                  raise ValueError(f"plan and package matrix disagree for Python {version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"count={count}", file=output)
+              print(f"indices={json.dumps(list(range(count)))}", file=output)
           PYCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: fleet-timing-input-${{ github.sha }}-${{ github.run_attempt }}
-          path: timing-input/timings.json
+          name: fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}
+          path: shard-plan/
           if-no-files-found: error
 
   tests:
@@ -83,7 +142,7 @@ jobs:
       max-parallel: 8
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
-        shard: [0, 1]
+        shard: ${{ fromJSON(needs.timings.outputs.indices) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -107,11 +166,11 @@ jobs:
           done
       - name: Install Fleet source without dependency resolution
         run: python -m pip install --disable-pip-version-check --no-deps .
-      - name: Restore the common immutable timing input
+      - name: Restore the immutable shard plans
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: fleet-timing-input-${{ github.sha }}-${{ github.run_attempt }}
-          path: timing-input
+          name: fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}
+          path: shard-plan
       - name: Install native fault-test prerequisites
         run: |
           sudo apt-get update
@@ -121,16 +180,20 @@ jobs:
           docker info
           docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
       - name: Run package shard
+        env:
+          SHARD_COUNT: ${{ needs.timings.outputs.count }}
         run: >-
           python -m pytest -p tools.pytest_shard
-          --ci-shard-index=${{ matrix.shard }} --ci-shard-count=2
-          --ci-shard-output=ci-report.json --ci-shard-timings=timing-input/timings.json
+          --ci-shard-index=${{ matrix.shard }} --ci-shard-count="$SHARD_COUNT"
+          --ci-shard-output=ci-report.json --ci-shard-plan=shard-plan/${{ matrix.python-version }}.json
+          --junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total
           --cov --cov-fail-under=0
           -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
       - name: Seal the completed package artifact
         run: >-
           python tools/ci_shard_artifacts.py pack --manifest ci-report.json
-          --data .coverage --timings timing-input/timings.json --output ci-artifact
+          --data .coverage --plan shard-plan/${{ matrix.python-version }}.json
+          --junit junit.xml --output ci-artifact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fleet-shard-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}-${{ matrix.shard }}
@@ -139,6 +202,7 @@ jobs:
 
   checks:
     runs-on: ubuntu-latest
+    needs: [timings]
     permissions:
       contents: read
     strategy:
@@ -183,7 +247,7 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: Private-access ledger
@@ -267,6 +331,8 @@ jobs:
             tests/test_hook_python.py \
             tests/test_repack_sdist.py \
             tests/test_ci_shard_schedule.py \
+            tests/test_ci_shard_native.py \
+            tests/test_ci_shard_plan.py \
             tests/test_pytest_shard.py \
             tests/test_ci_shard_artifacts.py \
             tests/test_ci_shard_workflow.py \
@@ -274,7 +340,7 @@ jobs:
 
   quality:
     runs-on: ubuntu-latest
-    needs: [tests, checks]
+    needs: [timings, tests, checks]
     if: always()
     permissions:
       contents: read
@@ -320,19 +386,20 @@ jobs:
           merge-multiple: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: fleet-timing-input-${{ github.sha }}-${{ github.run_attempt }}
-          path: timing-input
+          name: fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}
+          path: shard-plan
       - name: Certify complete package coverage
         env:
           SOURCE_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           PYTHON_PROFILE: ${{ matrix.python-version }}
+          SHARD_COUNT: ${{ needs.timings.outputs.count }}
         run: >-
           python tools/ci_shard_artifacts.py verify --root ci-shards
           --source "$SOURCE_SHA" --run "$RUN_ID" --attempt "$RUN_ATTEMPT"
-          --python "$PYTHON_PROFILE" --count 2 --config pyproject.toml
-          --timings timing-input/timings.json --output ci-complete --fail-under 93.97
+          --python "$PYTHON_PROFILE" --count "$SHARD_COUNT" --config pyproject.toml
+          --plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}
@@ -341,7 +408,7 @@ jobs:
 
   timing-history:
     runs-on: ubuntu-latest
-    needs: [quality]
+    needs: [quality, native-windows-custody]
     permissions:
       contents: read
     steps:
@@ -355,17 +422,25 @@ jobs:
           path: timing-profiles
           merge-multiple: false
       - name: Merge all qualified interpreter observations
-        run: >-
-          python -m tools.ci_shard_schedule merge --root timing-profiles
-          --python 3.11 3.12 3.13 --output timings.json
+        run: |
+          mkdir -p timing-cache
+          python -m tools.ci_shard_schedule merge --root timing-profiles \
+            --python 3.11 3.12 3.13 windows-3.12 --output timing-cache/timings.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fleet-shard-timings
-          path: timings.json
+          path: timing-cache/timings.json
           if-no-files-found: error
+      - name: Save JUnit timing history from successful main workers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: timing-cache/timings.json
+          key: fleet-ci-junit-v1-main-${{ github.run_id }}-${{ github.run_attempt }}
 
   native-windows-custody:
     runs-on: windows-latest
+    needs: [timings]
     permissions:
       contents: read
     steps:
@@ -391,34 +466,24 @@ jobs:
           done
       - name: Install Fleet source without dependency resolution
         run: python -m pip install --disable-pip-version-check --no-deps .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}
+          path: shard-plan
       - name: Exercise native Windows custody boundaries
         shell: bash
         run: |
-          python -m pytest -q tests/test_sync_status_platforms.py
-          python -m pytest -q tests/test_licence_portable_inputs.py
-          python -m pytest -q tests/test_cli_without_posix_locks.py
-          python -m pytest -q tests/test_cli_signal_platforms.py
-          python -m pytest -q tests/test_native_console_process_platforms.py
-          python -m pytest -q tests/test_cli_offline_platforms.py
-          python -m pytest -q tests/test_cli_doctor_platforms.py
-          python -m pytest -q tests/test_token_source_platforms.py
-          python -m pytest -q tests/test_doctor_live_platforms.py
-          python -m pytest -q tests/test_doctor_tls_platforms.py
-          python -m pytest -q tests/test_maintenance_process_platforms.py tests/test_maintenance_dependencies.py
-          python -m pytest -q tests/test_maintenance_preview_platforms.py tests/test_maintenance_live_platforms.py
-          python -m pytest -q tests/test_peer_probe_failure_platforms.py
-          python -m pytest -q tests/test_claim_forward_cli_platforms.py tests/test_spend_cli_platforms.py tests/test_otel_cli_platforms.py
-          python -m pytest -q tests/test_otel_status_platforms.py
-          python -m pytest -q tests/test_otel_receipt_platforms.py
-          python -m pytest -q tests/test_journal_lock_platforms.py
-          python -m pytest -q tests/test_attachment_staging_lock.py
-          python -m pytest -q tests/test_journal_retention_plan_platforms.py
-          python -m pytest -q tests/test_journal_checkpoint_platforms.py
-          python -m pytest -q tests/test_safe_input_name_platforms.py
-          python -m pytest -q tests/test_otel_receipt_pressure_platforms.py
-          python -m pytest -q tests/test_otel_receipt_envelopes_platforms.py tests/test_otel_receipt_semantics_platforms.py
-          python -m pytest -q tests/test_otel_refusal_cli_platforms.py
-          python -m pytest -q tests/test_otel_export_logs.py
-          python -m pytest -q \
-            tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks \
-            tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed
+          set -euo pipefail
+          python -m tools.ci_shard_native prepare --plan shard-plan/native-windows.json \
+            --config pyproject.toml --output native-results
+          while IFS= read -r arguments; do
+            mapfile -t pytest_args < "$arguments"
+            python -m pytest "${pytest_args[@]}"
+          done < native-results/arguments.txt
+          python -m tools.ci_shard_native verify --plan shard-plan/native-windows.json \
+            --config pyproject.toml --output native-results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-windows-3.12
+          path: native-results/timings.json
+          if-no-files-found: error

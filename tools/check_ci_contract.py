@@ -35,28 +35,16 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
         "mypy --strict tests/test_journal_retention_plan_platforms.py",
-        "python -m pytest -q tests/test_journal_retention_plan_platforms.py",
         "mypy --strict tests/test_journal_checkpoint_platforms.py "
         "tests/checkpoint_permission_support.py",
-        "python -m pytest -q tests/test_journal_checkpoint_platforms.py",
         "mypy --strict tests/test_safe_input_name_platforms.py",
-        "python -m pytest -q tests/test_safe_input_name_platforms.py",
         'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage"',
         "mypy --strict tests/test_proxy_deployment.py",
         "mypy --strict tests/test_licence_portable_inputs.py",
-        "python -m pytest -q tests/test_licence_portable_inputs.py",
         "mypy --strict tests/test_cli_without_posix_locks.py",
-        "python -m pytest -q tests/test_cli_without_posix_locks.py",
-        "python -m pytest -q tests/test_otel_receipt_pressure_platforms.py",
-        "python -m pytest -q tests/test_otel_receipt_platforms.py",
         "tests/receipt_sharing_support.py",
         "tests/lock_lifecycle_support.py",
         "tests/maintenance_live_support.py",
-        (
-            "python -m pytest -q tests/test_maintenance_preview_platforms.py "
-            "tests/test_maintenance_live_platforms.py"
-        ),
-        "python -m pytest -q tests/test_journal_lock_platforms.py",
         (
             "mypy --strict tests/spend_owner_support.py tests/test_spend_client.py "
             "tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py"
@@ -64,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -226,10 +214,6 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
-        if name == "ci.yml" and job_name == "timings":
-            allowed |= {"actions"}
-            if permissions.get("actions") != "read":
-                raise CIContractError("ci.yml timing history must grant actions: read")
         if name == "codeql.yml":
             # In a private repository the analysis upload reads its own workflow run.
             allowed |= {"security-events", "actions"}

@@ -66,12 +66,12 @@ repos:
           python tools/hook_python.py -m mypy --strict --explicit-package-bases
           tools/build_provenance_input.py tools/check_action_pins.py
           tools/check_ci_contract.py tools/check_licence_boundary.py
-          tools/repack_sdist.py tools/ci_shard_schedule.py tools/pytest_shard.py
+          tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
           tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
           tests/test_check_private_access.py
-          tests/test_repack_sdist.py tests/test_ci_shard_schedule.py
+          tests/test_repack_sdist.py tests/test_ci_shard_schedule.py tests/test_ci_shard_plan.py tests/test_ci_shard_native.py
           tests/test_pytest_shard.py tests/test_ci_shard_artifacts.py
           tests/test_ci_shard_workflow.py
         language: system

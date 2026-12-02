@@ -9,16 +9,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
-import sys
 from pathlib import Path
 from typing import cast
 
 import pytest
-from tools.ci_shard_schedule import load_snapshot, module_partitions
+from tools.ci_shard_plan import ShardPlan, load_plan, run_identity, write_plan
+from tools.ci_shard_schedule import load_snapshot
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -27,17 +25,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     Parameters
     ----------
     parser : pytest.Parser
-        Active pytest command parser receiving the four shard options.
+        Active pytest command parser receiving the planning and execution options.
     """
     group = parser.getgroup("fleet-ci-shards")
     for name in ("index", "count"):
         group.addoption("--ci-shard-" + name, type=int)
-    for name in ("output", "timings"):
+    for name in ("output", "timings", "plan"):
         group.addoption("--ci-shard-" + name, type=Path)
+    group.addoption("--ci-shard-native-batch", action="store_true")
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Refuse partial profiles and malformed history before test execution.
+    """Use real collection to plan a lane or execute one preplanned shard.
 
     Parameters
     ----------
@@ -47,30 +46,85 @@ def pytest_configure(config: pytest.Config) -> None:
     Raises
     ------
     pytest.UsageError
-        If activation is partial, the source is not exact or timing input is invalid.
+        If activation is partial, the run is unbound or its immutable input is invalid.
     """
     index = cast("int | None", config.getoption("ci_shard_index"))
     count = cast("int | None", config.getoption("ci_shard_count"))
     output = cast("Path | None", config.getoption("ci_shard_output"))
     timings = cast("Path | None", config.getoption("ci_shard_timings"))
-    if (index, count, output, timings) == (None, None, None, None):
+    path = cast("Path | None", config.getoption("ci_shard_plan"))
+    native = bool(config.getoption("ci_shard_native_batch"))
+    if not native and (index, count, output, timings, path) == (None, None, None, None, None):
+        return
+    identity = run_identity(config.inipath)
+    if (
+        count is None
+        or not 1 <= count <= 128
+        or path is None
+        or re.fullmatch(r"[0-9a-f]{40}", identity["source"]) is None
+    ):
+        raise pytest.UsageError("complete shards require all options and an exact source SHA")
+    if (
+        config.getoption("collectonly")
+        and not native
+        and index is None
+        and output is None
+        and timings is not None
+    ):
+        try:
+            _, profiles = load_snapshot(timings)
+        except (OSError, ValueError) as error:
+            raise pytest.UsageError(f"invalid shared timing input: {error}") from error
+        config.pluginmanager.register(
+            PlanningCollection(path, identity, count, profiles.get(identity["python"], {}))
+        )
         return
     if (
         index is None
-        or count is None
-        or output is None
-        or timings is None
-        or not 1 <= count <= 128
         or not 0 <= index < count
-        or re.fullmatch(r"[0-9a-f]{40}", os.environ.get("GITHUB_SHA", "")) is None
+        or output is None
+        or timings is not None
+        or (native and count != 1)
     ):
-        raise pytest.UsageError("complete shards require all options and an exact source SHA")
+        raise pytest.UsageError("complete shards require all options and valid worker coordinates")
     try:
-        snapshot, profiles = load_snapshot(timings)
-        durations = profiles.get(f"{sys.version_info.major}.{sys.version_info.minor}", {})
+        plan = load_plan(path)
+        if len(plan.shards) != count or plan.identity != identity:
+            raise ValueError("matrix population or run identity differs")
     except (OSError, ValueError) as error:
-        raise pytest.UsageError(f"invalid shared timing input: {error}") from error
-    config.pluginmanager.register(ShardExecution(config, index, count, output, snapshot, durations))
+        raise pytest.UsageError(f"invalid shared shard plan: {error}") from error
+    config.pluginmanager.register(ShardExecution(config, index, output, plan, native=native))
+
+
+class PlanningCollection:
+    """Publish a single immutable plan after successful collect-only discovery."""
+
+    def __init__(
+        self, path: Path, identity: dict[str, str], count: int, durations: dict[str, float]
+    ) -> None:
+        self.path, self.identity, self.count, self.durations = path, identity, count, durations
+
+    def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
+        """Persist the complete selection only after successful pytest discovery.
+
+        Parameters
+        ----------
+        session : pytest.Session
+            Collection session with the actual discovered test items.
+        exitstatus : int
+            Original collection status.
+        """
+        if exitstatus == 0:
+            try:
+                write_plan(
+                    self.path,
+                    self.identity,
+                    [item.nodeid for item in session.items],
+                    self.count,
+                    self.durations,
+                )
+            except (OSError, ValueError) as error:
+                raise pytest.UsageError(f"cannot publish shard plan: {error}") from error
 
 
 class ShardExecution:
@@ -80,33 +134,32 @@ class ShardExecution:
     ----------
     config : pytest.Config
         Active invocation and its actual pytest configuration path.
-    index, count : int
-        Zero-based worker index and complete worker population.
+    index : int
+        Zero-based worker index in the plan.
     output : Path
         Receipt destination for successful or unsuccessful execution.
-    snapshot : str
-        SHA-256 of the shared immutable timing input.
-    durations : dict[str, float]
-        Validated historical module costs in seconds for this interpreter.
+    plan : ShardPlan
+        Authoritative run identity, complete inventory and per-worker selection.
+    native : bool
+        Expand only the variants of the planned test functions on Windows.
     """
 
     def __init__(
         self,
         config: pytest.Config,
         index: int,
-        count: int,
         output: Path,
-        snapshot: str,
-        durations: dict[str, float],
+        plan: ShardPlan,
+        *,
+        native: bool,
     ) -> None:
-        self.config, self.index, self.count = config, index, count
-        self.output, self.snapshot, self.durations = output, snapshot, durations
+        self.config, self.index, self.output, self.plan = config, index, output, plan
+        self.native = native
         self.inventory: list[str] = []
         self.selected: list[str] = []
         self.completed: set[str] = set()
         self.called: set[str] = set()
         self.skipped: set[str] = set()
-        self.observed: dict[str, float] = {}
         self.failed = False
 
     @pytest.hookimpl(trylast=True)
@@ -121,32 +174,32 @@ class ShardExecution:
         Raises
         ------
         pytest.UsageError
-            On duplicate collection identities or an empty worker selection.
+            If the actual collection has drifted from the planner's inventory.
         """
         self.inventory = sorted(item.nodeid for item in items)
-        try:
-            self.selected = list(
-                module_partitions(self.inventory, self.count, self.durations)[self.index]
-            )
-        except ValueError as error:
-            raise pytest.UsageError(str(error)) from error
-        if not self.selected:
-            raise pytest.UsageError("indexed worker has no tests")
+        planned_inventory = (
+            tuple(sorted({node.split("[", 1)[0] for node in self.inventory}))
+            if self.native
+            else tuple(self.inventory)
+        )
+        if planned_inventory != self.plan.inventory or len(set(self.inventory)) != len(
+            self.inventory
+        ):
+            raise pytest.UsageError("actual pytest collection differs from the shared shard plan")
+        self.selected = self.inventory if self.native else list(self.plan.shards[self.index])
         chosen = set(self.selected)
         deselected = [item for item in items if item.nodeid not in chosen]
         items[:] = [item for item in items if item.nodeid in chosen]
         self.config.hook.pytest_deselected(items=deselected)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        """Observe actual setup, call and teardown results and elapsed durations.
+        """Observe actual setup, call and teardown results.
 
         Parameters
         ----------
         report : pytest.TestReport
-            Actual phase outcome and elapsed duration in seconds.
+            Actual phase outcome.
         """
-        module = report.nodeid.split("::", 1)[0]
-        self.observed[module] = self.observed.get(module, 0.0) + report.duration
         self.failed = self.failed or report.failed
         if report.when == "call":
             self.called.add(report.nodeid)
@@ -173,24 +226,17 @@ class ShardExecution:
         )
         if exitstatus == 0 and not success:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
-        configuration = self.config.inipath.read_bytes() if self.config.inipath else b""
         record = {
-            "format": 1,
-            "source": os.environ["GITHUB_SHA"],
-            "run": os.environ.get("GITHUB_RUN_ID", "local"),
-            "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
-            "python": f"{sys.version_info.major}.{sys.version_info.minor}",
-            "platform": sys.platform,
-            "configuration": hashlib.sha256(configuration).hexdigest(),
+            "format": 2,
+            **self.plan.identity,
             "index": self.index,
-            "count": self.count,
-            "snapshot": self.snapshot,
+            "count": len(self.plan.shards),
+            "plan": self.plan.digest,
             "inventory": self.inventory,
             "selected": self.selected,
             "completed": sorted(self.completed),
             "called": sorted(self.called),
             "skipped": sorted(self.skipped),
-            "durations": self.observed,
             "success": success,
             "status": int(session.exitstatus),
         }

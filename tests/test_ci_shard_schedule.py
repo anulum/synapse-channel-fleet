@@ -35,7 +35,7 @@ def test_current_collection_is_complete_and_module_coherent() -> None:
         "tests/test_new.py::test_1",
     ]
     cold = module_partitions(ids, 2, {})
-    assert cold == ((ids[0], ids[1]), (ids[2], ids[3]))
+    assert cold == ((ids[0], ids[1], ids[3]), (ids[2],))
     warm = module_partitions(
         ids[::-1], 2, {"tests/test_a.py": 0, "tests/test_b.py": 20, "tests/test_removed.py": 900}
     )
@@ -59,6 +59,7 @@ def test_current_collection_is_complete_and_module_coherent() -> None:
         {"test.py": "1"},
         {"test.py": -1},
         {"test.py": 86401},
+        {"test.py": 10**400},
         {"test.py": float("inf")},
         {"test.py": float("nan")},
     ],

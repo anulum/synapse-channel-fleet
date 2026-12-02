@@ -182,18 +182,30 @@ def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str
     assert (result.returncode == 0) == (tests == checks == "success")
 
 
-@pytest.mark.parametrize("case", ["missing-event", "wrong-status", "not-text"])
-def test_history_reader_refuses_fork_branch_or_failed_run_selection(case: str) -> None:
-    """The actual workflow must select accepted history from successful main pushes."""
+@pytest.mark.parametrize(
+    ("job", "name", "field", "value"),
+    [
+        ("timings", "Restore successful main timing history", "uses", "actions/cache@wrong"),
+        ("timings", "Restore successful main timing history", "with", {}),
+        ("timings", "Restore successful main timing history", "if", "always()"),
+        ("timing-history", "Save JUnit timing history from successful main workers", "if", None),
+        (
+            "timing-history",
+            "Save JUnit timing history from successful main workers",
+            "if",
+            "github.ref == 'refs/heads/main'",
+        ),
+        ("timing-history", "Save JUnit timing history from successful main workers", "with", {}),
+        ("timings", "Plan every package lane before any tests run", "id", "replaced"),
+        ("timings", "Plan every package lane before any tests run", "run", "true"),
+        ("tests", "Run package shard", "env", {"SHARD_COUNT": "999"}),
+    ],
+)
+def test_planner_matrix_and_cache_custody_are_mandatory(
+    job: str, name: str, field: str, value: object
+) -> None:
+    """Refuse incomplete planning and publication outside successful main attempts."""
     workflow = _workflow()
-    reader = _step(workflow, "timings", "Select one immutable timing input for the complete matrix")
-    run = reader["run"]
-    assert isinstance(run, str)
-    if case == "missing-event":
-        reader["run"] = run.replace("&event=push", "")
-    elif case == "wrong-status":
-        reader["run"] = run.replace("&status=success", "&status=completed")
-    else:
-        reader["run"] = None
-    with pytest.raises(ValueError, match="successful main push"):
+    _step(workflow, job, name)[field] = value
+    with pytest.raises(ValueError):
         validate_shard_workflow(workflow)

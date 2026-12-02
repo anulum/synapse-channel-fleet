@@ -26,7 +26,7 @@ from coverage.exceptions import CoverageException
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.ci_shard_schedule import load_snapshot, module_partitions, validate_durations
+from tools.ci_shard_plan import ShardPlan, config_digest, junit_durations, load_plan
 
 
 def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -85,31 +85,28 @@ def _position(record: dict[str, object]) -> tuple[int, int]:
     return index, count
 
 
-def _complete(record: dict[str, object], timings: Path) -> None:
+def _complete(record: dict[str, object], plan: ShardPlan) -> None:
     index, count = _position(record)
     full, selected = _ids(record, "inventory"), _ids(record, "selected")
-    digest, profiles = load_snapshot(timings)
-    durations = profiles.get(_text(record, "python"), {})
-    expected = list(module_partitions(full, count, durations)[index])
     if (
         type(record.get("format")) is not int
-        or record["format"] != 1
+        or record["format"] != 2
         or record.get("success") is not True
         or type(record.get("status")) is not int
         or record["status"] != 0
-        or not selected
-        or selected != expected
+        or count != len(plan.shards)
+        or tuple(full) != plan.inventory
+        or tuple(selected) != plan.shards[index]
         or _ids(record, "completed") != selected
         or set(_ids(record, "called")) | set(_ids(record, "skipped")) != set(selected)
         or not set(_ids(record, "called")).issubset(selected)
         or not set(_ids(record, "skipped")).issubset(selected)
     ):
         raise ValueError("incomplete or misidentified execution")
-    if record.get("snapshot") != digest:
-        raise ValueError("worker used a different common timing input")
-    observed = validate_durations(record.get("durations"))
-    if set(observed) != {node.split("::", 1)[0] for node in selected}:
-        raise ValueError("timing observations do not match executed modules")
+    if record.get("plan") != plan.digest or any(
+        record.get(field) != value for field, value in plan.identity.items()
+    ):
+        raise ValueError("worker used a different shared shard plan")
 
 
 def _coverage_input(path: Path, digest: object | None = None) -> str:
@@ -154,7 +151,7 @@ def _source_digests(data: Path) -> dict[str, str]:
     return digests
 
 
-def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
+def pack(manifest: Path, data: Path, plan: Path, junit: Path, output: Path) -> None:
     """Publish only completed actual-platform execution and branch data.
 
     The artifact also records the SHA-256 of every measured source file, so the
@@ -166,8 +163,10 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
         Receipt from the real indexed pytest command.
     data : Path
         Accumulated branch/subprocess/container coverage produced by that worker.
-    timings : Path
-        Immutable shared scheduling input.
+    plan : Path
+        Immutable shared plan for this execution lane.
+    junit : Path
+        Successful pytest JUnit report for the planned and completed selection.
     output : Path
         New directory for the immutable indexed artifact.
 
@@ -180,7 +179,7 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
         If inputs are unreadable or the output already exists.
     """
     execution = _read(manifest)
-    _complete(execution, timings)
+    _complete(execution, load_plan(plan))
     if (
         execution.get("platform") != sys.platform
         or execution.get("python") != f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -188,13 +187,17 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
         raise ValueError("execution platform or interpreter differs from this runner")
     digest = _coverage_input(data)
     sources = _source_digests(data)
+    junit_durations(junit, _ids(execution, "selected"))
+    junit_digest = _digest(junit)
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(data, output / "coverage.data")
+    shutil.copyfile(junit, output / "junit.xml")
     metadata = {
-        "format": 2,
+        "format": 3,
         "profile": "fleet-package",
         "execution": execution,
         "coverage": digest,
+        "junit": junit_digest,
         "sources": sources,
     }
     (output / "artifact.json").write_text(
@@ -204,14 +207,16 @@ def pack(manifest: Path, data: Path, timings: Path, output: Path) -> None:
 
 def _bound(metadata: dict[str, object], expected: dict[str, str], count: int) -> dict[str, object]:
     if (
-        set(metadata) != {"format", "profile", "execution", "coverage", "sources"}
+        set(metadata) != {"format", "profile", "execution", "coverage", "junit", "sources"}
         or type(metadata["format"]) is not int
-        or metadata["format"] != 2
+        or metadata["format"] != 3
         or metadata["profile"] != "fleet-package"
     ):
         raise ValueError("invalid package artifact profile")
     if re.fullmatch(r"[0-9a-f]{64}", _text(metadata, "coverage")) is None:
         raise ValueError("invalid coverage digest")
+    if re.fullmatch(r"[0-9a-f]{64}", _text(metadata, "junit")) is None:
+        raise ValueError("invalid JUnit digest")
     sources = _object(metadata["sources"])
     if not sources or not all(
         isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -345,7 +350,7 @@ def verify(
     python: str,
     count: int,
     config: Path,
-    timings: Path,
+    plan: Path,
     output: Path,
     floor: float = 93,
 ) -> None:
@@ -368,8 +373,8 @@ def verify(
         Complete expected worker population.
     config : Path
         Original package coverage and pytest configuration.
-    timings : Path
-        Exact common scheduling input used by every worker.
+    plan : Path
+        Exact lane plan used by every worker.
     output : Path
         New directory for complete coverage and observed timing reports.
     floor : float, optional
@@ -394,19 +399,26 @@ def verify(
         attempt=attempt,
         python=python,
         platform="linux",
-        configuration=hashlib.sha256(config.read_bytes()).hexdigest(),
+        configuration=config_digest(config),
     )
+    schedule = load_plan(plan)
+    if schedule.identity != expected or len(schedule.shards) != count:
+        raise ValueError("shared plan identity or matrix population differs")
     artifacts = [_read(path) for path in paths]
     records = [_bound(artifact, expected, count) for artifact in artifacts]
     _union(records, count)
     coverage_paths: list[Path] = []
     observed: dict[str, float] = {}
     for path, artifact, execution in zip(paths, artifacts, records, strict=True):
-        _complete(execution, timings)
+        _complete(execution, schedule)
         data = path.parent / "coverage.data"
         _coverage_input(data, artifact["coverage"])
         coverage_paths.append(data)
-        observed.update(validate_durations(execution["durations"]))
+        junit = path.parent / "junit.xml"
+        elapsed = junit_durations(junit, _ids(execution, "selected"))
+        if _digest(junit) != artifact["junit"]:
+            raise ValueError("packaged JUnit report digest differs")
+        observed.update(elapsed)
     _measure(coverage_paths, artifacts, config, output, floor)
     (output / "timings.json").write_text(
         json.dumps({"format": 1, "interpreters": {python: observed}}, sort_keys=True) + "\n",
@@ -425,10 +437,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     publish = commands.add_parser("pack")
-    for name in ("manifest", "data", "timings", "output"):
+    for name in ("manifest", "data", "plan", "junit", "output"):
         publish.add_argument("--" + name, type=Path, required=True)
     check = commands.add_parser("verify")
-    for name in ("root", "config", "timings", "output"):
+    for name in ("root", "config", "plan", "output"):
         check.add_argument("--" + name, type=Path, required=True)
     for name in ("source", "run", "attempt", "python"):
         check.add_argument("--" + name, required=True)
@@ -437,7 +449,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "pack":
-            pack(args.manifest, args.data, args.timings, args.output)
+            pack(args.manifest, args.data, args.plan, args.junit, args.output)
         else:
             verify(
                 args.root,
@@ -447,7 +459,7 @@ def main() -> int:
                 args.python,
                 args.count,
                 args.config,
-                args.timings,
+                args.plan,
                 args.output,
                 args.fail_under,
             )

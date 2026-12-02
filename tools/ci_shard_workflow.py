@@ -13,6 +13,18 @@ from collections.abc import Mapping
 from typing import cast
 
 PYTHONS = ["3.11", "3.12", "3.13"]
+NATIVE_LANE = "windows-3.12"
+REQUIRED_NATIVE_GROUPS = {
+    "tests/test_cli_without_posix_locks.py",
+    "tests/test_journal_checkpoint_platforms.py",
+    "tests/test_journal_lock_platforms.py",
+    "tests/test_journal_retention_plan_platforms.py",
+    "tests/test_licence_portable_inputs.py",
+    "tests/test_maintenance_preview_platforms.py tests/test_maintenance_live_platforms.py",
+    "tests/test_otel_receipt_platforms.py",
+    "tests/test_otel_receipt_pressure_platforms.py",
+    "tests/test_safe_input_name_platforms.py",
+}
 TOOL_TESTS = [
     "build_provenance_input",
     "check_action_pins",
@@ -23,34 +35,58 @@ TOOL_TESTS = [
     "hook_python",
     "repack_sdist",
     "ci_shard_schedule",
+    "ci_shard_native",
+    "ci_shard_plan",
     "pytest_shard",
     "ci_shard_artifacts",
     "ci_shard_workflow",
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
-    "--ci-shard-index=${{ matrix.shard }} --ci-shard-count=2 "
-    "--ci-shard-output=ci-report.json --ci-shard-timings=timing-input/timings.json "
+    '--ci-shard-index=${{ matrix.shard }} --ci-shard-count="$SHARD_COUNT" '
+    "--ci-shard-output=ci-report.json --ci-shard-plan=shard-plan/${{ matrix.python-version }}.json "
+    "--junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
     "--cov --cov-fail-under=0 "
     "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
 )
 PACK_COMMAND = (
     "python tools/ci_shard_artifacts.py pack --manifest ci-report.json "
-    "--data .coverage --timings timing-input/timings.json --output ci-artifact"
+    "--data .coverage --plan shard-plan/${{ matrix.python-version }}.json "
+    "--junit junit.xml --output ci-artifact"
 )
 VERIFY_COMMAND = (
     "python tools/ci_shard_artifacts.py verify --root ci-shards "
     '--source "$SOURCE_SHA" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" '
-    '--python "$PYTHON_PROFILE" --count 2 --config pyproject.toml '
-    "--timings timing-input/timings.json --output ci-complete --fail-under 93.97"
+    '--python "$PYTHON_PROFILE" --count "$SHARD_COUNT" --config pyproject.toml '
+    '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97'
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
-HISTORY_LOOKUP = (
-    'previous="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/'
-    "runs?branch=main&event=push&status=success&per_page=1\" --jq '.workflow"
-    "_runs[0].id // empty')\""
+PLANNING_COMMAND = (
+    '"$planner" -m pytest -p tools.pytest_shard --collect-only -qq '
+    '--ci-shard-count="$PACKAGE_SHARDS" --ci-shard-plan="shard-plan/3.${version:1}.json" '
+    "--ci-shard-timings=timing-cache/timings.json "
+    "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
 )
-INPUT_NAME = "fleet-timing-input-${{ github.sha }}-${{ github.run_attempt }}"
+NATIVE_PLAN_COMMAND = (
+    '"$PYTHON312" -m tools.ci_shard_native plan --package shard-plan/3.12.json '
+    "--timings timing-cache/timings.json --output shard-plan/native-windows.json"
+)
+NATIVE_RUN_COMMAND = (
+    "set -euo pipefail\n"
+    "python -m tools.ci_shard_native prepare --plan shard-plan/native-windows.json "
+    "--config pyproject.toml --output native-results\n"
+    'while IFS= read -r arguments; do\n    mapfile -t pytest_args < "$arguments"\n'
+    '    python -m pytest "${pytest_args[@]}"\n'
+    "done < native-results/arguments.txt\n"
+    "python -m tools.ci_shard_native verify --plan shard-plan/native-windows.json "
+    "--config pyproject.toml --output native-results"
+)
+PLAN_NAME = "fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}"
+PLAN_COUNT = "${{ needs.timings.outputs.count }}"
+CACHE_PATH = "timing-cache/timings.json"
+CACHE_PREFIX = "fleet-ci-junit-v1-main-"
+CACHE_SUFFIX = "${{ github.run_id }}-${{ github.run_attempt }}"
+CACHE_SCOPE = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 SHARD_NAME = (
     "fleet-shard-${{ github.sha }}-${{ github.run_attempt }}-"
     "${{ matrix.python-version }}-${{ matrix.shard }}"
@@ -116,14 +152,35 @@ def _matrix(job: Mapping[str, object], *, shards: bool = False) -> None:
     matrix = _mapping(strategy.get("matrix"))
     expected: dict[str, object] = {"python-version": PYTHONS}
     if shards:
-        expected["shard"] = [0, 1]
-        indices = matrix.get("shard")
-        if not isinstance(indices, list) or any(type(index) is not int for index in indices):
-            raise ValueError("shard indices must be integers")
+        expected["shard"] = "${{ fromJSON(needs.timings.outputs.indices) }}"
         if strategy.get("max-parallel") != 8:
             raise ValueError("package worker concurrency must remain bounded")
     if matrix != expected or strategy.get("fail-fast") is not False:
         raise ValueError("complete interpreter/shard matrix changed")
+
+
+def _cache(jobs: Mapping[str, object]) -> None:
+    entries: list[tuple[str, str, Mapping[str, object]]] = []
+    for job, value in jobs.items():
+        for step in _steps(_mapping(value)):
+            uses = step.get("uses")
+            if isinstance(uses, str) and uses.startswith(("actions/cache@", "actions/cache/")):
+                entries.append((job, uses.partition("@")[0], step))
+    expected = [("timing-history", "actions/cache/save"), ("timings", "actions/cache/restore")]
+    if sorted((job, action) for job, action, _ in entries) != expected:
+        raise ValueError("timing cache must be restored by the planner and saved by history")
+    writer, reader = (step for _, _, step in sorted(entries, key=lambda entry: entry[0]))
+    if "if" in reader or reader.get("with") != {
+        "path": CACHE_PATH,
+        "key": "fleet-ci-junit-v1-lookup-" + CACHE_SUFFIX,
+        "restore-keys": CACHE_PREFIX,
+    }:
+        raise ValueError("timing cache must restore the main-only prefix")
+    if writer.get("if") != CACHE_SCOPE or writer.get("with") != {
+        "path": CACHE_PATH,
+        "key": CACHE_PREFIX + CACHE_SUFFIX,
+    }:
+        raise ValueError("timing cache may only save unique successful main attempts")
 
 
 def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
@@ -149,19 +206,36 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "native-windows-custody",
     }:
         raise ValueError("complete CI job ownership changed")
-    reader = _step(
-        _mapping(jobs["timings"]), "Select one immutable timing input for the complete matrix"
-    )
-    lookup = reader.get("run")
-    if not isinstance(lookup, str) or HISTORY_LOOKUP not in {
-        line.strip() for line in lookup.splitlines()
-    }:
-        raise ValueError("timing history must come from a successful main push")
+    planner = _mapping(jobs["timings"])
+    planning = _step(planner, "Plan every package lane before any tests run")
+    if (
+        planner.get("outputs")
+        != {
+            "indices": "${{ steps.plan.outputs.indices }}",
+            "count": "${{ steps.plan.outputs.count }}",
+        }
+        or planning.get("id") != "plan"
+    ):
+        raise ValueError("package matrix must use the shared planner outputs")
+    run = _normal(planning.get("run"))
+    if _normal(PLANNING_COMMAND) not in run:
+        raise ValueError("package planner must discover and schedule real pytest modules")
+    native_selectors = _mapping(planning.get("env")).get("NATIVE_CUSTODY")
+    if (
+        _normal(NATIVE_PLAN_COMMAND) not in run
+        or not isinstance(native_selectors, str)
+        or not REQUIRED_NATIVE_GROUPS.issubset(native_selectors.splitlines())
+    ):
+        raise ValueError("planner must record the native custody selections")
+    _cache(jobs)
     tests, checks, quality = (_mapping(jobs[name]) for name in ("tests", "checks", "quality"))
     _matrix(tests, shards=True)
     _matrix(checks)
     _matrix(quality)
-    if tests.get("needs") != ["timings"] or quality.get("needs") != ["tests", "checks"]:
+    native = _mapping(jobs["native-windows-custody"])
+    if any(job.get("needs") != ["timings"] for job in (tests, checks, native)) or quality.get(
+        "needs"
+    ) != ["timings", "tests", "checks"]:
         raise ValueError("mandatory shard or tool prerequisite removed")
     if quality.get("if") != "always()":
         raise ValueError("quality aggregate must always report")
@@ -176,20 +250,33 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     _command(tests, "Run package shard", SHARD_COMMAND)
     _command(tests, "Seal the completed package artifact", PACK_COMMAND)
     _command(quality, "Certify complete package coverage", VERIFY_COMMAND)
+    _command(native, "Exercise native Windows custody boundaries", NATIVE_RUN_COMMAND)
+    for job, name in (
+        (tests, "Run package shard"),
+        (quality, "Certify complete package coverage"),
+    ):
+        if _mapping(_step(job, name).get("env")).get("SHARD_COUNT") != PLAN_COUNT:
+            raise ValueError("package execution and aggregation must use the planned count")
     tool_command = (
         'export COVERAGE_FILE="${RUNNER_TEMP}/fleet-ci-tools.coverage" python -m pytest -q '
         + " ".join(f"tests/test_{name}.py" for name in TOOL_TESTS)
         + " --cov=tools --cov-branch --cov-fail-under=100"
     )
     _command(checks, "CI tool tests with complete line and branch coverage", tool_command)
-    _artifact(_mapping(jobs["timings"]), "upload", INPUT_NAME, "timing-input/timings.json")
-    for job in (tests, quality):
-        _artifact(job, "download", INPUT_NAME, "timing-input")
+    _artifact(planner, "upload", PLAN_NAME, "shard-plan/")
+    for job in (tests, quality, native):
+        _artifact(job, "download", PLAN_NAME, "shard-plan")
     _artifact(tests, "upload", SHARD_NAME, "ci-artifact/")
     _artifact(quality, "download", SHARD_NAME.replace("${{ matrix.shard }}", "*"), "ci-shards")
     _artifact(quality, "upload", PROFILE_NAME, "ci-complete/timings.json")
+    _artifact(
+        native,
+        "upload",
+        PROFILE_NAME.replace("${{ matrix.python-version }}", NATIVE_LANE),
+        "native-results/timings.json",
+    )
     history = _mapping(jobs["timing-history"])
-    if history.get("needs") != ["quality"] or "if" in history:
+    if history.get("needs") != ["quality", "native-windows-custody"] or "if" in history:
         raise ValueError("timing history requires every successful aggregate")
     _artifact(
         history,
@@ -200,7 +287,8 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     _command(
         history,
         "Merge all qualified interpreter observations",
+        "mkdir -p timing-cache\n"
         "python -m tools.ci_shard_schedule merge --root timing-profiles "
-        "--python " + " ".join(PYTHONS) + " --output timings.json",
+        "--python " + " ".join([*PYTHONS, NATIVE_LANE]) + " --output " + CACHE_PATH,
     )
-    _artifact(history, "upload", "fleet-shard-timings", "timings.json")
+    _artifact(history, "upload", "fleet-shard-timings", CACHE_PATH)

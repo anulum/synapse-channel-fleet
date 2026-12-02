@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -66,21 +67,41 @@ def _execute(
     (project / "test_other.py").write_text(
         f"from {importer} import classify\ndef test_other():\n    assert " + comparison + "\n"
     )
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("COVERAGE_", "COV_CORE_"))
+    }
+    environment.update(
+        PYTHONPATH=str(ROOT),
+        GITHUB_SHA=SOURCE,
+        GITHUB_RUN_ID="actual-run",
+        GITHUB_RUN_ATTEMPT="2",
+    )
+    discovery = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "tools.pytest_shard",
+            "--collect-only",
+            "--ci-shard-count=2",
+            "--ci-shard-plan=plan.json",
+            "--ci-shard-timings=timings.json",
+        ],
+        cwd=project,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert discovery.returncode == 0, discovery.stdout + discovery.stderr
     for index in (0, 1):
         worker = root / f"worker-{index}"
         worker.mkdir()
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith(("COVERAGE_", "COV_CORE_"))
-        }
-        environment.update(
-            PYTHONPATH=str(ROOT),
-            GITHUB_SHA=SOURCE,
-            GITHUB_RUN_ID="actual-run",
-            GITHUB_RUN_ATTEMPT="2",
-            COVERAGE_FILE=str(worker / "coverage.data"),
-        )
+        environment["COVERAGE_FILE"] = str(worker / "coverage.data")
         result = subprocess.run(
             [
                 sys.executable,
@@ -94,7 +115,11 @@ def _execute(
                 f"--ci-shard-index={index}",
                 "--ci-shard-count=2",
                 f"--ci-shard-output={worker / 'receipt.json'}",
-                "--ci-shard-timings=timings.json",
+                "--ci-shard-plan=plan.json",
+                "--junitxml",
+                str(worker / "junit.xml"),
+                "-o",
+                "junit_family=xunit1",
             ],
             cwd=project,
             env=environment,
@@ -107,7 +132,8 @@ def _execute(
         pack(
             worker / "receipt.json",
             worker / "coverage.data",
-            project / "timings.json",
+            project / "plan.json",
+            worker / "junit.xml",
             root / "artifacts" / f"shard-{index}",
         )
     return root
@@ -138,7 +164,7 @@ def _verify(root: Path, output: str = "qualified", *, floor: float = 93, count: 
         VERSION,
         count,
         root / "project/pyproject.toml",
-        root / "project/timings.json",
+        root / "project/plan.json",
         root / output,
         floor,
     )
@@ -180,7 +206,7 @@ def test_real_undercovered_execution_never_publishes_qualified_history(
     ("field", "value"),
     [
         ("format", True),
-        ("format", 2),
+        ("format", 1),
         ("success", False),
         ("status", 1),
         ("status", False),
@@ -198,8 +224,7 @@ def test_real_undercovered_execution_never_publishes_qualified_history(
         ("completed", []),
         ("called", []),
         ("called", ["test_foreign.py::test_foreign"]),
-        ("snapshot", "b" * 64),
-        ("durations", {}),
+        ("plan", "b" * 64),
         ("python", None),
         ("python", "0.0"),
         ("platform", "foreign"),
@@ -221,7 +246,8 @@ def test_incomplete_execution_receipts_cannot_be_packed(
         pack(
             manifest,
             root / "worker-0/coverage.data",
-            root / "project/timings.json",
+            root / "project/plan.json",
+            root / "worker-0/junit.xml",
             root / "new-artifact",
         )
     assert not (root / "new-artifact").exists()
@@ -244,7 +270,8 @@ def test_unreadable_receipt_files_are_refused(executed: Path, tmp_path: Path, ca
         pack(
             manifest,
             root / "worker-0/coverage.data",
-            root / "project/timings.json",
+            root / "project/plan.json",
+            root / "worker-0/junit.xml",
             root / "new-artifact",
         )
 
@@ -289,7 +316,8 @@ def test_actual_branch_data_is_mandatory(executed: Path, tmp_path: Path, case: s
         pack(
             root / "worker-0/receipt.json",
             data,
-            root / "project/timings.json",
+            root / "project/plan.json",
+            root / "worker-0/junit.xml",
             root / "new-artifact",
         )
 
@@ -312,6 +340,8 @@ def test_actual_branch_data_is_mandatory(executed: Path, tmp_path: Path, case: s
         "swapped-selections",
         "failed-execution",
         "altered-data",
+        "altered-junit",
+        "invalid-junit-digest",
         "invalid-digest",
         "missing-digest",
         "wrong-profile",
@@ -321,7 +351,8 @@ def test_actual_branch_data_is_mandatory(executed: Path, tmp_path: Path, case: s
         "foreign-sources",
         "extra-field",
         "execution-shape",
-        "changed-snapshot",
+        "changed-plan",
+        "foreign-plan",
     ],
 )
 def test_incomplete_or_foreign_artifact_union_is_refused(
@@ -342,8 +373,17 @@ def test_incomplete_or_foreign_artifact_union_is_refused(
     elif case == "altered-data":
         with (metadata.parent / "coverage.data").open("ab") as stream:
             stream.write(b"changed")
-    elif case == "changed-snapshot":
-        (root / "project/timings.json").write_text('{"format":1,"interpreters":{}}\n')
+    elif case == "altered-junit":
+        xml = metadata.parent / "junit.xml"
+        xml.write_bytes(xml.read_bytes() + b"\n")
+    elif case == "changed-plan":
+        plan = root / "project/plan.json"
+        plan.write_text(plan.read_text() + "\n")
+    elif case == "foreign-plan":
+        plan = root / "project/plan.json"
+        foreign = json.loads(plan.read_text())
+        foreign["identity"]["run"] = "foreign"
+        plan.write_text(json.dumps(foreign))
     else:
         fields = {
             "foreign-source": "source",
@@ -377,6 +417,8 @@ def test_incomplete_or_foreign_artifact_union_is_refused(
             execution["success"] = False
         elif case == "invalid-digest":
             record["coverage"] = "invalid"
+        elif case == "invalid-junit-digest":
+            record["junit"] = "invalid"
         elif case == "missing-digest":
             record["coverage"] = None
         elif case == "wrong-profile":
@@ -397,6 +439,32 @@ def test_incomplete_or_foreign_artifact_union_is_refused(
     with pytest.raises(ValueError):
         _verify(root)
     assert not (root / "qualified/timings.json").exists()
+
+
+@pytest.mark.parametrize("field", ["platform", "python"])
+def test_worker_cannot_pack_another_platforms_qualified_plan(
+    executed: Path, tmp_path: Path, field: str
+) -> None:
+    """A self-consistent foreign plan and receipt still cannot seal local coverage."""
+    root = _copy(executed, tmp_path)
+    plan = root / "project/plan.json"
+    manifest = root / "worker-0/receipt.json"
+    foreign = json.loads(plan.read_text())
+    value = "win32" if field == "platform" else "0.0"
+    foreign["identity"][field] = value
+    plan.write_text(json.dumps(foreign))
+    receipt = _read(manifest)
+    receipt[field] = value
+    receipt["plan"] = hashlib.sha256(plan.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="runner"):
+        pack(
+            manifest,
+            root / "worker-0/coverage.data",
+            plan,
+            root / "worker-0/junit.xml",
+            root / "new-artifact",
+        )
 
 
 @pytest.mark.parametrize(
@@ -426,8 +494,10 @@ def test_workflow_script_pack_verify_and_refusal(executed: Path, tmp_path: Path)
             str(root / "worker-0/receipt.json"),
             "--data",
             str(root / "worker-0/coverage.data"),
-            "--timings",
-            str(root / "project/timings.json"),
+            "--plan",
+            str(root / "project/plan.json"),
+            "--junit",
+            str(root / "worker-0/junit.xml"),
             "--output",
             str(root / "script-artifact"),
         ],
@@ -453,8 +523,8 @@ def test_workflow_script_pack_verify_and_refusal(executed: Path, tmp_path: Path)
         "2",
         "--config",
         str(root / "project/pyproject.toml"),
-        "--timings",
-        str(root / "project/timings.json"),
+        "--plan",
+        str(root / "project/plan.json"),
         "--output",
         str(root / "script-union"),
     ]
@@ -487,7 +557,8 @@ def test_duplicate_receipt_and_artifact_fields_are_refused(
             pack(
                 path,
                 root / "worker-0/coverage.data",
-                root / "project/timings.json",
+                root / "project/plan.json",
+                root / "worker-0/junit.xml",
                 root / "new-artifact",
             )
 
@@ -524,7 +595,7 @@ def _verify_relocated(root: Path, output: str = "qualified") -> None:
         VERSION,
         2,
         moved / "pyproject.toml",
-        moved / "timings.json",
+        moved / "plan.json",
         root / output,
         100,
     )
@@ -589,7 +660,8 @@ def test_a_measured_source_missing_on_the_worker_cannot_be_packed(tmp_path: Path
         pack(
             root / "worker-0/receipt.json",
             root / "worker-0/coverage.data",
-            root / "project/timings.json",
+            root / "project/plan.json",
+            root / "worker-0/junit.xml",
             root / "new-artifact",
         )
 
