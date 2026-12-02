@@ -26,8 +26,8 @@ from spend_owner_support import (
     OPERATOR_KEYS,
     OWNER,
     ledger,
-    losses_time_out,
     lossy_proxy,
+    one_name_at_a_time,
     owner_hub,
     reservation,
     served,
@@ -42,6 +42,16 @@ from synapse_fleet.spend_client import (
 from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
 
 FAST = RetryPolicy(attempts=3, initial_backoff=0.01, max_backoff=0.02)
+
+
+@pytest.fixture(autouse=True)
+def _one_name_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every request waits for its answer and for the owner to let go of the caller's name.
+
+    A loaded host can answer late or keep the previous connection's name bound for a
+    while; neither may decide an outcome here (``spend_owner_support.one_name_at_a_time``).
+    """
+    one_name_at_a_time(monkeypatch)
 
 
 def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> ResilientSpendClient:
@@ -87,7 +97,7 @@ async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_replies=1) as proxy:
-        losses_time_out(monkeypatch, proxy)
+        one_name_at_a_time(monkeypatch, proxy)
         outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and outcome.usable and outcome.recovered
     assert outcome.attempts == 2  # the reserve that timed out, then the query
@@ -100,7 +110,7 @@ async def test_a_request_that_never_arrived_is_sent_again(
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_requests=1) as proxy:
-        losses_time_out(monkeypatch, proxy)
+        one_name_at_a_time(monkeypatch, proxy)
         outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and not outcome.recovered
     assert outcome.attempts == 3  # lost reserve, query finding nothing, reserve again
@@ -113,7 +123,7 @@ async def test_a_failed_query_falls_back_to_an_idempotent_reserve(
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner, lossy_proxy(owner, lose_replies=2) as proxy:
-        losses_time_out(monkeypatch, proxy)
+        one_name_at_a_time(monkeypatch, proxy)
         outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and not outcome.recovered
     assert outcome.attempts == 3  # lost reserve, lost query, replayed reserve
@@ -180,7 +190,7 @@ async def test_a_lost_settlement_reply_is_retried_idempotently(
             "final": False,
         }
         async with lossy_proxy(owner, lose_replies=1) as proxy:
-            losses_time_out(monkeypatch, proxy)
+            one_name_at_a_time(monkeypatch, proxy)
             settled = await _client(proxy.uri, signer).settle(settle)
     assert settled["settled"] is True
     assert len([e for e in spend.audit("pool-a") if e["kind"] == "settlement"]) == 1
@@ -351,7 +361,7 @@ async def test_a_grantee_reads_the_headroom_and_a_lost_reply_is_retried(
     async with served(hub) as owner:
         await _client(owner, signer).reserve(reservation())
         async with lossy_proxy(owner, lose_replies=1) as proxy:
-            losses_time_out(monkeypatch, proxy)
+            one_name_at_a_time(monkeypatch, proxy)
             reading = await _client(proxy.uri, signer).status("pool-a")
         hidden = await _client(owner, signer).status("pool-z")
     status = reading["status"]

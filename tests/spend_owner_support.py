@@ -121,6 +121,10 @@ def owner_hub(tmp_path: Path, spend: SpendLedger) -> tuple[SynapseHub, PeerRegis
     return hub, PeerRegistrationSigner(key, "fleet-a-key")
 
 
+_SERVED: dict[str, SynapseHub] = {}
+"""In-process owner hubs by the URI :func:`served` yields, so a request can find its owner."""
+
+
 @contextlib.asynccontextmanager
 async def served(hub: SynapseHub) -> AsyncIterator[str]:
     """Serve ``hub`` on a free loopback port and yield its URI."""
@@ -140,8 +144,11 @@ async def served(hub: SynapseHub) -> AsyncIterator[str]:
             writer.close()
             await writer.wait_closed()
             break
-        yield f"ws://127.0.0.1:{port}"
+        uri = f"ws://127.0.0.1:{port}"
+        _SERVED[uri] = hub
+        yield uri
     finally:
+        _SERVED.pop(f"ws://127.0.0.1:{port}", None)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -161,6 +168,7 @@ class LossyProxy:
     """
 
     uri: str
+    backend: str
     _dropped: dict[int, asyncio.Event] = field(default_factory=dict)
     replies_held: asyncio.Event = field(default_factory=asyncio.Event)
     _release: asyncio.Event = field(default_factory=asyncio.Event)
@@ -199,7 +207,7 @@ async def lossy_proxy(
     the test calls :meth:`LossyProxy.release_replies`.
     """
     connections = 0
-    proxy = LossyProxy(uri="")
+    proxy = LossyProxy(uri="", backend=backend)
 
     async def handler(client: ServerConnection) -> None:
         nonlocal connections
@@ -241,23 +249,36 @@ async def lossy_proxy(
         yield proxy
 
 
-def losses_time_out(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy) -> None:
-    """Make each spend request through ``proxy`` time out exactly when the proxy loses it.
+async def _released(owner: SynapseHub, name: str) -> None:
+    """Wait until ``owner`` no longer holds ``name``, the condition a next request needs.
 
-    The real transport still carries every request. An answer that comes is waited for
-    up to :data:`ANSWER_TIMEOUT`; a request or reply the proxy dropped raises the
-    transport's timeout error at once, as a client that waited out its timeout would.
-    The ``n``-th request to the proxy's URI is its ``n``-th connection; requests to any
-    other URI pass through with the same long limit. No outcome then depends on how
-    fast a loaded host answers.
+    The owner binds one live socket per name and closes a second one (4009, name
+    conflict). Between two requests the previous connection may still hold the name,
+    on a loaded host for a while; this waits for the owner's own registry, not a time.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + ANSWER_TIMEOUT
+    while name in owner.online_agents():
+        assert loop.time() < deadline, f"the owner kept {name!r} bound for {ANSWER_TIMEOUT}s"
+        await asyncio.sleep(0.005)
+
+
+def one_name_at_a_time(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy | None = None) -> None:
+    """Make every spend request independent of how fast a loaded host answers.
+
+    Each request waits for its answer up to :data:`ANSWER_TIMEOUT`, and then until the
+    in-process owner (:func:`served`) lets go of the caller's name, so the next request
+    never meets the previous connection's name. With ``proxy``, the ``n``-th request to
+    its URI raises the transport's timeout error once the proxy has dropped that
+    request or its ``spend_result`` and the owner has let go of the name, as a client
+    that waited out its timeout would; requests to any other URI behave as above.
     """
     requests = itertools.count()
 
-    async def request_or_timeout(action: str, document: Any, **options: Any) -> dict[str, Any]:
-        options = {**options, "timeout": ANSWER_TIMEOUT}
-        if options.get("uri") != proxy.uri:
-            return await request_spend(action, document, **options)
-        index = next(requests)
+    async def answer_or_loss(
+        index: int, action: str, document: Any, options: dict[str, Any]
+    ) -> dict[str, Any]:
+        assert proxy is not None
         answer = asyncio.ensure_future(request_spend(action, document, **options))
         lost = asyncio.ensure_future(proxy.dropped(index).wait())
         await asyncio.wait({answer, lost}, return_when=asyncio.FIRST_COMPLETED)
@@ -269,7 +290,19 @@ def losses_time_out(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy) -> None:
             await answer
         raise SpendTransportTimeoutError(f"the proxy lost request {index}; query by key")
 
-    monkeypatch.setattr(spend_client, "request_spend", request_or_timeout)
+    async def request(action: str, document: Any, **options: Any) -> dict[str, Any]:
+        options = {**options, "timeout": ANSWER_TIMEOUT}
+        via_proxy = proxy is not None and options.get("uri") == proxy.uri
+        owner = _SERVED.get(proxy.backend if via_proxy and proxy else str(options.get("uri")))
+        try:
+            if via_proxy:
+                return await answer_or_loss(next(requests), action, document, options)
+            return await request_spend(action, document, **options)
+        finally:
+            if owner is not None:
+                await _released(owner, str(options.get("local_id")))
+
+    monkeypatch.setattr(spend_client, "request_spend", request)
 
 
 def write_json(path: Path, document: object) -> Path:
