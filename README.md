@@ -10,6 +10,10 @@ SYNAPSE Fleet — package overview
 
 # SYNAPSE CHANNEL Fleet (commercial tier)
 
+<p align="center">
+  <img src="docs/assets/synapse_channel_fleet_header.png" width="1280" alt="SYNAPSE CHANNEL FLEET — multi-machine fleet fabric for SYNAPSE CHANNEL">
+</p>
+
 Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL. **Not open
 source** — licensed to named licensees under the SYNAPSE Enterprise
 Licence Agreement (see `LICENSE`). Distributed as a private wheel, never
