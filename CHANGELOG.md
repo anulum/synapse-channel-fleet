@@ -176,6 +176,15 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The spend client tests no longer depend on how fast a loaded host answers. They
+  used a 1 s answer timeout to simulate lost frames, so a slow in-process owner
+  failed different tests on each run. Now the test proxy reports each lost
+  request or `spend_result` as an event, and the client times out on that event
+  at once. Answers that do come get a long limit. The delayed-reply CLI test holds
+  the owner's answer until the revocation is recorded instead of sleeping, and the
+  expiry test advances an injected clock. Under a deliberate 1.5 s owner delay the
+  old tests fail 14 times, and the new ones pass.
+
 - A peer first mirrored raw, before its hub served the public view, and then
   served as views no longer stops the mirror: a lagging follower's re-read of
   rows the mirror holds is compared as views instead of being refused as

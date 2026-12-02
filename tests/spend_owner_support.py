@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.identity_binding import enroll_identity_key, load_identity_trust_bundle
 from synapse_channel.core.identity_keys import (
@@ -28,11 +31,13 @@ from synapse_channel.core.identity_keys import (
 from synapse_channel.core.multihub_serving_config import load_multihub_serving_config
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.spend_ledger import SpendLedger
+from synapse_channel.federation_api import SpendTransportTimeoutError, request_spend
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from multihub_serving_test_support import write_multihub_test_material
+from synapse_fleet import spend_client
 
 FOLLOWER = "fleet-a"
 OWNER = "owner-hub"
@@ -142,17 +147,59 @@ async def served(hub: SynapseHub) -> AsyncIterator[str]:
             await task
 
 
+ANSWER_TIMEOUT = 30.0
+"""Seconds a test client waits for an answer that does come; a loss never waits for it."""
+
+
+@dataclass
+class LossyProxy:
+    """A running lossy proxy: where to reach it, and what it did with each connection.
+
+    Connections are numbered in the order the proxy accepts them. A spend client sends
+    one request per connection and one request at a time, so connection ``n`` carries
+    the client's ``n``-th request.
+    """
+
+    uri: str
+    _dropped: dict[int, asyncio.Event] = field(default_factory=dict)
+    replies_held: asyncio.Event = field(default_factory=asyncio.Event)
+    _release: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def dropped(self, index: int) -> asyncio.Event:
+        """Return the event set once connection ``index`` lost its request or its reply."""
+        return self._dropped.setdefault(index, asyncio.Event())
+
+    def release_replies(self) -> None:
+        """Let every held reply through, now and from then on."""
+        self._release.set()
+
+
+def _is_spend_result(frame: Any) -> bool:
+    """Return whether a hub frame is the answer to a spend request."""
+    try:
+        document = json.loads(frame)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(document, dict) and document.get("type") == "spend_result"
+
+
 @contextlib.asynccontextmanager
 async def lossy_proxy(
-    backend: str, *, lose_replies: int = 0, lose_requests: int = 0, delay_replies: float = 0.0
-) -> AsyncIterator[str]:
+    backend: str, *, lose_replies: int = 0, lose_requests: int = 0, hold_replies: bool = False
+) -> AsyncIterator[LossyProxy]:
     """A real websocket proxy that loses the first replies or requests, then relays.
 
     ``lose_replies`` connections deliver their request but never see the answer;
-    ``lose_requests`` connections never deliver their request at all; every relayed
-    reply is held back ``delay_replies`` seconds.
+    ``lose_requests`` connections never deliver their request at all. Each loss sets
+    that connection's :meth:`LossyProxy.dropped` event when the lost frame is dropped:
+    the client's request, or the owner's ``spend_result`` (the hub may send other frames
+    first). A test thus learns of a loss from the proxy instead of from a wall-clock
+    timeout, and a lost answer is known to be committed by then. With
+    ``hold_replies`` every answer waits in the proxy, which sets ``replies_held``, until
+    the test calls :meth:`LossyProxy.release_replies`.
     """
     connections = 0
+    proxy = LossyProxy(uri="")
 
     async def handler(client: ServerConnection) -> None:
         nonlocal connections
@@ -162,16 +209,27 @@ async def lossy_proxy(
         drop_reply = lose_requests <= index < lose_requests + lose_replies
         async with connect(backend) as upstream:
 
-            async def forward(source: Any, sink: Any, drop: bool, delay: float) -> None:
+            async def forward(
+                source: Any, sink: Any, drop: bool, hold: bool, lost: Callable[[Any], bool]
+            ) -> None:
                 with contextlib.suppress(ConnectionClosed):
                     async for frame in source:
-                        if not drop:
-                            await asyncio.sleep(delay)
-                            await sink.send(frame)
+                        if drop:
+                            if lost(frame):
+                                proxy.dropped(index).set()
+                            continue
+                        if hold:
+                            proxy.replies_held.set()
+                            await proxy._release.wait()
+                        await sink.send(frame)
 
             tasks = [
-                asyncio.create_task(forward(client, upstream, drop_request, 0.0)),
-                asyncio.create_task(forward(upstream, client, drop_reply, delay_replies)),
+                asyncio.create_task(
+                    forward(client, upstream, drop_request, False, lambda _frame: True)
+                ),
+                asyncio.create_task(
+                    forward(upstream, client, drop_reply, hold_replies, _is_spend_result)
+                ),
             ]
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in tasks:
@@ -179,7 +237,39 @@ async def lossy_proxy(
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async with serve(handler, "127.0.0.1", 0) as server:
-        yield f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        proxy.uri = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        yield proxy
+
+
+def losses_time_out(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy) -> None:
+    """Make each spend request through ``proxy`` time out exactly when the proxy loses it.
+
+    The real transport still carries every request. An answer that comes is waited for
+    up to :data:`ANSWER_TIMEOUT`; a request or reply the proxy dropped raises the
+    transport's timeout error at once, as a client that waited out its timeout would.
+    The ``n``-th request to the proxy's URI is its ``n``-th connection; requests to any
+    other URI pass through with the same long limit. No outcome then depends on how
+    fast a loaded host answers.
+    """
+    requests = itertools.count()
+
+    async def request_or_timeout(action: str, document: Any, **options: Any) -> dict[str, Any]:
+        options = {**options, "timeout": ANSWER_TIMEOUT}
+        if options.get("uri") != proxy.uri:
+            return await request_spend(action, document, **options)
+        index = next(requests)
+        answer = asyncio.ensure_future(request_spend(action, document, **options))
+        lost = asyncio.ensure_future(proxy.dropped(index).wait())
+        await asyncio.wait({answer, lost}, return_when=asyncio.FIRST_COMPLETED)
+        if answer.done():
+            lost.cancel()
+            return answer.result()
+        answer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await answer
+        raise SpendTransportTimeoutError(f"the proxy lost request {index}; query by key")
+
+    monkeypatch.setattr(spend_client, "request_spend", request_or_timeout)
 
 
 def write_json(path: Path, document: object) -> Path:

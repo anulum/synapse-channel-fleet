@@ -243,7 +243,12 @@ async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_prox
 async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_grant(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The CLI reads the revocation store when it classifies, not before the request."""
+    """The CLI reads the revocation store when it classifies, not before the request.
+
+    The proxy holds the owner's answer: the grant is already committed when
+    ``replies_held`` is set, the revocation is recorded then, and only afterwards is the
+    answer released. No sleep decides the order.
+    """
     from spend_owner_support import lossy_proxy
 
     spend = ledger(tmp_path)
@@ -266,7 +271,7 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
         OPERATOR_KEY,
         "operator-1",
     )
-    async with served(hub) as owner, lossy_proxy(owner, delay_replies=2.0) as uri:
+    async with served(hub) as owner, lossy_proxy(owner, hold_replies=True) as proxy:
         config = write_json(
             tmp_path / "fleet.json",
             {
@@ -281,7 +286,7 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
                     "max_events": 10,
                     "max_peer_seconds": 5,
                 },
-                "peers": [{"id": "owner-hub", "uri": uri, "interval": 1, "limit": 10}],
+                "peers": [{"id": "owner-hub", "uri": proxy.uri, "interval": 1, "limit": 10}],
                 "identity": {
                     "key_file": str(tmp_path / "fleet-a-identity.pem"),
                     "key_id": "fleet-a-key",
@@ -307,8 +312,9 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
                 ],
             )
         )
-        await asyncio.sleep(0.8)  # the request is at the owner; its reply is still held back
+        await proxy.replies_held.wait()  # the grant is committed; its answer waits here
         RevocationStore(store_dir, keys=OPERATOR_KEYS).add(signed)
+        proxy.release_replies()
         code = await running
     out = json.loads(capsys.readouterr().out)
     assert code == 1

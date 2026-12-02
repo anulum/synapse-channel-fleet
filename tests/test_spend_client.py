@@ -21,10 +21,12 @@ from synapse_channel.core.spend_ledger import SpendLedger
 from websockets.asyncio.server import ServerConnection, serve
 
 from spend_owner_support import (
+    ANSWER_TIMEOUT,
     OPERATOR_KEY,
     OPERATOR_KEYS,
     OWNER,
     ledger,
+    losses_time_out,
     lossy_proxy,
     owner_hub,
     reservation,
@@ -46,7 +48,7 @@ def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> Resilie
     options.setdefault("revocations", tuple)
     options.setdefault("owner_hub_id", OWNER)
     return ResilientSpendClient(
-        uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=1.0, **options
+        uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=ANSWER_TIMEOUT, **options
     )
 
 
@@ -79,31 +81,40 @@ async def test_a_grant_is_usable_replayed_by_key_and_settled(tmp_path: Path) -> 
     assert len(_grants(spend)) == 1
 
 
-async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(tmp_path: Path) -> None:
+async def test_a_lost_reply_is_recovered_by_key_without_a_second_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
-    async with served(hub) as owner, lossy_proxy(owner, lose_replies=1) as uri:
-        outcome = await _client(uri, signer).reserve(reservation())
+    async with served(hub) as owner, lossy_proxy(owner, lose_replies=1) as proxy:
+        losses_time_out(monkeypatch, proxy)
+        outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and outcome.usable and outcome.recovered
     assert outcome.attempts == 2  # the reserve that timed out, then the query
     assert len(_grants(spend)) == 1
 
 
-async def test_a_request_that_never_arrived_is_sent_again(tmp_path: Path) -> None:
+async def test_a_request_that_never_arrived_is_sent_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
-    async with served(hub) as owner, lossy_proxy(owner, lose_requests=1) as uri:
-        outcome = await _client(uri, signer).reserve(reservation())
+    async with served(hub) as owner, lossy_proxy(owner, lose_requests=1) as proxy:
+        losses_time_out(monkeypatch, proxy)
+        outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and not outcome.recovered
     assert outcome.attempts == 3  # lost reserve, query finding nothing, reserve again
     assert len(_grants(spend)) == 1
 
 
-async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path: Path) -> None:
+async def test_a_failed_query_falls_back_to_an_idempotent_reserve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
-    async with served(hub) as owner, lossy_proxy(owner, lose_replies=2) as uri:
-        outcome = await _client(uri, signer).reserve(reservation())
+    async with served(hub) as owner, lossy_proxy(owner, lose_replies=2) as proxy:
+        losses_time_out(monkeypatch, proxy)
+        outcome = await _client(proxy.uri, signer).reserve(reservation())
     assert outcome.admitted and not outcome.recovered
     assert outcome.attempts == 3  # lost reserve, lost query, replayed reserve
     assert len(_grants(spend)) == 1
@@ -153,7 +164,9 @@ async def test_interrupted_handshake_fails_closed_with_the_bounded_retry_budget(
     assert handshakes == 6
 
 
-async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path: Path) -> None:
+async def test_a_lost_settlement_reply_is_retried_idempotently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner:
@@ -166,8 +179,9 @@ async def test_a_lost_settlement_reply_is_retried_idempotently(tmp_path: Path) -
             "provenance": "billed",
             "final": False,
         }
-        async with lossy_proxy(owner, lose_replies=1) as uri:
-            settled = await _client(uri, signer).settle(settle)
+        async with lossy_proxy(owner, lose_replies=1) as proxy:
+            losses_time_out(monkeypatch, proxy)
+            settled = await _client(proxy.uri, signer).settle(settle)
     assert settled["settled"] is True
     assert len([e for e in spend.audit("pool-a") if e["kind"] == "settlement"]) == 1
 
@@ -224,14 +238,22 @@ def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path: Path
 
 
 async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_path: Path) -> None:
-    """The stored grant replays byte for byte, but expiry blocks new work."""
+    """The stored grant replays byte for byte, but expiry blocks new work.
+
+    "Later" is the client's injected clock half a second past the owner's stamped
+    expiry, so no outcome depends on how long the host takes to answer.
+    """
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as uri:
-        client = _client(uri, signer, max_clock_skew_seconds=0)
-        fresh = await client.reserve(reservation(wall_seconds=2))
-        await asyncio.sleep(2.5)
-        replayed = await client.reserve(reservation(wall_seconds=2))
+        fresh = await _client(uri, signer, max_clock_skew_seconds=0).reserve(
+            reservation(wall_seconds=600)
+        )
+        expiry = datetime.fromisoformat(str(fresh.response["expires_at"]).replace("Z", "+00:00"))
+        later = _client(
+            uri, signer, max_clock_skew_seconds=0, clock=lambda: expiry + timedelta(seconds=0.5)
+        )
+        replayed = await later.reserve(reservation(wall_seconds=600))
         cautious = _client(uri, signer, max_clock_skew_seconds=30)
         short = await cautious.reserve(reservation(key="k2", wall_seconds=20))
     assert fresh.usable and replayed.admitted and not replayed.usable
@@ -321,13 +343,16 @@ async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
     assert outcome.admitted and not outcome.usable
 
 
-async def test_a_grantee_reads_the_headroom_and_a_lost_reply_is_retried(tmp_path: Path) -> None:
+async def test_a_grantee_reads_the_headroom_and_a_lost_reply_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spend = ledger(tmp_path)
     hub, signer = owner_hub(tmp_path, spend)
     async with served(hub) as owner:
         await _client(owner, signer).reserve(reservation())
-        async with lossy_proxy(owner, lose_replies=1) as uri:
-            reading = await _client(uri, signer).status("pool-a")
+        async with lossy_proxy(owner, lose_replies=1) as proxy:
+            losses_time_out(monkeypatch, proxy)
+            reading = await _client(proxy.uri, signer).status("pool-a")
         hidden = await _client(owner, signer).status("pool-z")
     status = reading["status"]
     assert reading["found"] is True and isinstance(status, dict)
@@ -367,3 +392,37 @@ async def test_without_a_revocation_source_no_reservation_is_sent(tmp_path: Path
     assert isinstance(SpendDisabledError("x"), ValueError)
     assert len(_grants(spend)) == 1  # only the enabled client's grant
     assert reading["found"] is True and settled["settled"] is True
+
+
+async def test_the_proxy_holds_answers_and_reports_only_a_lost_spend_result() -> None:
+    """The lossy proxy the timing-free tests rely on: what it holds, drops and reports.
+
+    A held answer has not reached the client while the proxy holds it, and arrives once
+    released. A lost answer sets ``dropped`` only when the dropped frame is the
+    ``spend_result``, not on an earlier hub frame.
+    """
+    from websockets.asyncio.client import connect
+
+    async def owner(connection: ServerConnection) -> None:
+        await connection.recv()
+        await connection.send(json.dumps({"type": "system", "message": "welcome"}))
+        await connection.send(json.dumps({"type": "spend_result", "spend_result": {}}))
+
+    async with serve(owner, "127.0.0.1", 0) as server:
+        backend = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with lossy_proxy(backend, hold_replies=True) as proxy:
+            async with connect(proxy.uri) as client:
+                await client.send("request")
+                await proxy.replies_held.wait()
+                pending = asyncio.ensure_future(client.recv())
+                await asyncio.sleep(0)
+                assert not pending.done()  # held in the proxy, not on the wire
+                proxy.release_replies()
+                assert json.loads(await pending)["type"] == "system"
+                assert json.loads(await client.recv())["type"] == "spend_result"
+
+        async with lossy_proxy(backend, lose_replies=1) as proxy:
+            async with connect(proxy.uri) as client:
+                await client.send("request")
+                await proxy.dropped(0).wait()
+            assert not proxy.dropped(1).is_set()
