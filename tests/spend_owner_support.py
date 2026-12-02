@@ -203,8 +203,9 @@ async def lossy_proxy(
     the client's request, or the owner's ``spend_result`` (the hub may send other frames
     first). A test thus learns of a loss from the proxy instead of from a wall-clock
     timeout, and a lost answer is known to be committed by then. With
-    ``hold_replies`` every answer waits in the proxy, which sets ``replies_held``, until
-    the test calls :meth:`LossyProxy.release_replies`.
+    ``hold_replies`` the owner's ``spend_result`` waits in the proxy, which sets
+    ``replies_held``, until the test calls :meth:`LossyProxy.release_replies`; earlier
+    hub frames pass at once, so the answer is committed when ``replies_held`` is set.
     """
     connections = 0
     proxy = LossyProxy(uri="", backend=backend)
@@ -226,7 +227,7 @@ async def lossy_proxy(
                             if lost(frame):
                                 proxy.dropped(index).set()
                             continue
-                        if hold:
+                        if hold and lost(frame):
                             proxy.replies_held.set()
                             await proxy._release.wait()
                         await sink.send(frame)
@@ -284,6 +285,8 @@ def one_name_at_a_time(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy | None
         await asyncio.wait({answer, lost}, return_when=asyncio.FIRST_COMPLETED)
         if answer.done():
             lost.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await lost
             return answer.result()
         answer.cancel()
         with contextlib.suppress(asyncio.CancelledError):

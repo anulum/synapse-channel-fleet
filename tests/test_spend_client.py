@@ -407,9 +407,9 @@ async def test_without_a_revocation_source_no_reservation_is_sent(tmp_path: Path
 async def test_the_proxy_holds_answers_and_reports_only_a_lost_spend_result() -> None:
     """The lossy proxy the timing-free tests rely on: what it holds, drops and reports.
 
-    A held answer has not reached the client while the proxy holds it, and arrives once
-    released. A lost answer sets ``dropped`` only when the dropped frame is the
-    ``spend_result``, not on an earlier hub frame.
+    Only the ``spend_result`` is held: an earlier hub frame reaches the client at once,
+    and the held answer arrives only once released. A lost answer sets ``dropped``
+    only when the dropped frame is the ``spend_result``, not on an earlier hub frame.
     """
     from websockets.asyncio.client import connect
 
@@ -423,13 +423,15 @@ async def test_the_proxy_holds_answers_and_reports_only_a_lost_spend_result() ->
         async with lossy_proxy(backend, hold_replies=True) as proxy:
             async with connect(proxy.uri) as client:
                 await client.send("request")
+                # The owner's earlier frame is not held: it arrives before any release.
+                first = await asyncio.wait_for(client.recv(), ANSWER_TIMEOUT)
+                assert json.loads(first)["type"] == "system"
                 await proxy.replies_held.wait()
                 pending = asyncio.ensure_future(client.recv())
                 await asyncio.sleep(0)
-                assert not pending.done()  # held in the proxy, not on the wire
+                assert not pending.done()  # the spend_result is held in the proxy
                 proxy.release_replies()
-                assert json.loads(await pending)["type"] == "system"
-                assert json.loads(await client.recv())["type"] == "spend_result"
+                assert json.loads(await pending)["type"] == "spend_result"
 
         async with lossy_proxy(backend, lose_replies=1) as proxy:
             async with connect(proxy.uri) as client:

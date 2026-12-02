@@ -313,6 +313,7 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
             )
         )
         await proxy.replies_held.wait()  # the grant is committed; its answer waits here
+        assert [event["kind"] for event in spend.audit("pool-a")][-1] == "grant"
         RevocationStore(store_dir, keys=OPERATOR_KEYS).add(signed)
         proxy.release_replies()
         code = await running
