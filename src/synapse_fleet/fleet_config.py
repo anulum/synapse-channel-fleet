@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -22,9 +23,13 @@ from urllib.parse import urlsplit
 from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES, JournalPolicy
 from synapse_fleet.peer_identity import PEER_ID_PATTERN
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
+from synapse_fleet.spend_keys import RevocationKeyError, revocation_keys
 
-FLEET_CONFIG_VERSION = 2
+FLEET_CONFIG_VERSION = 3
 """Current Fleet runtime-configuration schema version."""
+
+SUPPORTED_FLEET_CONFIG_VERSIONS = frozenset({2, FLEET_CONFIG_VERSION})
+"""Versions that load. Version 2 has no ``spend`` section, so it loads with spend disabled."""
 
 _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
     {
@@ -37,7 +42,14 @@ _REQUIRED_TOP_LEVEL_FIELDS = frozenset(
         "peers",
     }
 )
-_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {"journal", "identity", "local_hub", "pool_links"}
+_TOP_LEVEL_FIELDS = _REQUIRED_TOP_LEVEL_FIELDS | {
+    "journal",
+    "identity",
+    "local_hub",
+    "pool_links",
+    "spend",
+}
+_SPEND_FIELDS = frozenset({"revocation_store", "revocation_keys"})
 _SCHEDULER_FIELDS = frozenset({"max_concurrency", "max_pages", "max_events", "max_peer_seconds"})
 _JOURNAL_FIELDS = frozenset({"segment_max_bytes", "segment_max_events"})
 _IDENTITY_FIELDS = frozenset({"key_file", "key_id"})
@@ -180,6 +192,23 @@ class PoolLinkConfig:
 
 
 @dataclass(frozen=True)
+class SpendConfig:
+    """Where this follower keeps owner revocations, and the keys that may sign them.
+
+    Parameters
+    ----------
+    revocation_store : Path
+        Owner-only directory of verified owner revocations.
+    revocation_keys : Mapping[str, str]
+        Pinned operator keys, key id to base64 raw Ed25519 public key; at least one.
+        A revocation verifies only under one of them.
+    """
+
+    revocation_store: Path
+    revocation_keys: Mapping[str, str]
+
+
+@dataclass(frozen=True)
 class PeerConfig:
     """Strict configuration for one followed peer.
 
@@ -248,6 +277,11 @@ class FleetConfig:
         Optional local Core endpoint for committing fetched attachments.
     pool_links : tuple[PoolLinkConfig, ...]
         Operator links from advertised pool aliases to spend pool ids.
+    spend : SpendConfig | None
+        The revocation store and its pinned keys, or ``None`` when spend is
+        disabled. Without it no reservation is sent.
+    version : int
+        The document's schema version.
     """
 
     path: Path
@@ -261,6 +295,8 @@ class FleetConfig:
     identity: IdentityKeyConfig | None = None
     local_hub: LocalHubConfig | None = None
     pool_links: tuple[PoolLinkConfig, ...] = ()
+    spend: SpendConfig | None = None
+    version: int = FLEET_CONFIG_VERSION
 
 
 def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -641,6 +677,38 @@ def _parse_pool_links(value: object, *, peer_ids: frozenset[str]) -> tuple[PoolL
     return tuple(links)
 
 
+def _parse_spend(value: object, *, base: Path) -> SpendConfig:
+    """Parse the spend section; enabling spend needs at least one pinned revocation key."""
+    if not isinstance(value, dict):
+        raise FleetConfigError("spend must be an object")
+    spend = cast("dict[str, object]", value)
+    _require_fields(spend, allowed=_SPEND_FIELDS, required=_SPEND_FIELDS, label="spend")
+    try:
+        keys = revocation_keys(spend["revocation_keys"])
+    except RevocationKeyError as exc:
+        raise FleetConfigError(f"spend {exc}") from None
+    return SpendConfig(
+        revocation_store=_resolve_path(
+            spend["revocation_store"], "spend revocation_store", base=base
+        ),
+        revocation_keys=keys,
+    )
+
+
+def _config_version(document: dict[str, object]) -> int:
+    """Return a supported schema version; only the current version may enable spend."""
+    version = document["version"]
+    if (
+        isinstance(version, bool)
+        or not isinstance(version, int)
+        or version not in SUPPORTED_FLEET_CONFIG_VERSIONS
+    ):
+        raise FleetConfigError("unsupported fleet config version")
+    if "spend" in document and version != FLEET_CONFIG_VERSION:
+        raise FleetConfigError(f"spend needs fleet config version {FLEET_CONFIG_VERSION}")
+    return version
+
+
 def _parse_peer(
     value: object,
     *,
@@ -731,7 +799,7 @@ def parse_fleet_config(
     *,
     credentials_directory: Path | None = None,
 ) -> FleetConfig:
-    """Parse one version-two Fleet runtime configuration.
+    """Parse one version-2 or version-3 Fleet runtime configuration.
 
     Parameters
     ----------
@@ -760,9 +828,7 @@ def parse_fleet_config(
         required=_REQUIRED_TOP_LEVEL_FIELDS,
         label="fleet config",
     )
-    version = document["version"]
-    if isinstance(version, bool) or not isinstance(version, int) or version != FLEET_CONFIG_VERSION:
-        raise FleetConfigError("unsupported fleet config version")
+    version = _config_version(document)
     raw_peers = document["peers"]
     if not isinstance(raw_peers, list) or not raw_peers:
         raise FleetConfigError("peers must be a non-empty list")
@@ -825,6 +891,8 @@ def parse_fleet_config(
             if "pool_links" in document
             else ()
         ),
+        spend=_parse_spend(document["spend"], base=base) if "spend" in document else None,
+        version=version,
     )
 
 

@@ -175,7 +175,7 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
         "max_events": 5000,
         "max_peer_seconds": 10.0,
     }
-    assert example["version"] == 2
+    assert example["version"] == 3 and "spend" not in example  # spend stays disabled
     assert example["licence_file"] == "credential:peer_fleet.licence.json"
     assert example["licence_trust_store"] == "/etc/synapse-fleet/licence-trust.json"
     parsed = load_fleet_config(
@@ -183,6 +183,7 @@ def test_systemd_unit_uses_config_and_protected_credentials_without_secret_argv(
         credentials_directory=tmp_path / "runtime-credentials",
     )
     assert [peer.peer_id for peer in parsed.peers] == ["hubB", "hubC"]
+    assert parsed.version == 3 and parsed.spend is None
     assert parsed.licence_file == tmp_path / "runtime-credentials/peer_fleet.licence.json"
     assert str(parsed.licence_trust_store) == "/etc/synapse-fleet/licence-trust.json"
     assert parsed.peers[0].token_file == tmp_path / "runtime-credentials/peer_hubB.token"

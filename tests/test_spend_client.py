@@ -31,13 +31,18 @@ from spend_owner_support import (
     write_json,
 )
 from synapse_fleet.claim_forwarding import RetryPolicy
-from synapse_fleet.spend_client import ResilientSpendClient, SpendOwnerUnavailable
+from synapse_fleet.spend_client import (
+    ResilientSpendClient,
+    SpendDisabledError,
+    SpendOwnerUnavailable,
+)
 from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
 
 FAST = RetryPolicy(attempts=3, initial_backoff=0.01, max_backoff=0.02)
 
 
 def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> ResilientSpendClient:
+    options.setdefault("revocations", tuple)
     return ResilientSpendClient(
         uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=1.0, **options
     )
@@ -103,7 +108,9 @@ async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path: Path
 
 
 async def test_an_unreachable_owner_fails_closed() -> None:
-    client = ResilientSpendClient(uri="ws://127.0.0.1:9", local_id="fleet-a", retry=FAST)
+    client = ResilientSpendClient(
+        uri="ws://127.0.0.1:9", local_id="fleet-a", retry=FAST, revocations=tuple
+    )
     with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
         await client.reserve(reservation())
     with pytest.raises(SpendOwnerUnavailable, match="settlement"):
@@ -126,7 +133,9 @@ async def test_interrupted_handshake_fails_closed_with_the_bounded_retry_budget(
 
     async with await asyncio.start_server(disconnect, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        client = ResilientSpendClient(uri=f"ws://127.0.0.1:{port}", local_id="fleet-a", retry=FAST)
+        client = ResilientSpendClient(
+            uri=f"ws://127.0.0.1:{port}", local_id="fleet-a", retry=FAST, revocations=tuple
+        )
         with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
             await client.reserve(reservation())
         with pytest.raises(SpendOwnerUnavailable, match="settlement"):
@@ -158,7 +167,7 @@ async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path: P
     hub, signer = owner_hub(tmp_path, spend)
     store_dir = tmp_path / "revocations"
     store_dir.mkdir(mode=0o700)
-    store = RevocationStore(store_dir)
+    store = RevocationStore(store_dir, keys=OPERATOR_KEYS)
     checkpoint = spend.checkpoint("pool-a")
     signed = sign_owner_revocation(
         {
@@ -175,8 +184,8 @@ async def test_a_grant_of_a_revoked_epoch_is_admitted_but_not_usable(tmp_path: P
         OPERATOR_KEY,
         "operator-1",
     )
-    store.add(signed, OPERATOR_KEYS)
-    store.add(signed, OPERATOR_KEYS)  # recording the same revocation twice is harmless
+    store.add(signed)
+    store.add(signed)  # recording the same revocation twice is harmless
     async with served(hub) as uri:
         outcome = await _client(uri, signer, revocations=store.load).reserve(reservation())
     assert outcome.admitted and not outcome.usable
@@ -188,19 +197,19 @@ def test_the_revocation_store_verifies_on_write_and_on_every_read(tmp_path: Path
     shared.mkdir()
     shared.chmod(0o755)
     with pytest.raises(RevocationStoreError):
-        RevocationStore(shared)
+        RevocationStore(shared, keys=OPERATOR_KEYS)
     store_dir = tmp_path / "revocations"
     store_dir.mkdir(mode=0o700)
-    store = RevocationStore(store_dir)
+    store = RevocationStore(store_dir, keys=OPERATOR_KEYS)
     with pytest.raises(RevocationStoreError, match="documented fields"):
-        store.add({"revocation": {}, "key_id": "x", "signature": "y"}, OPERATOR_KEYS)
+        store.add({"revocation": {}, "key_id": "x", "signature": "y"})
     tampered = store_dir / "tampered.json"
     write_json(tampered, {"keys": OPERATOR_KEYS, "document": {"revocation": {}}})
     with pytest.raises(RevocationStoreError, match="tampered.json is invalid"):
         store.load()
     os.remove(tampered)
     write_json(store_dir / "garbage.json", "not a record")
-    with pytest.raises(RevocationStoreError, match="garbage.json is invalid"):
+    with pytest.raises(RevocationStoreError, match="garbage.json must hold exactly"):
         store.load()
 
 
@@ -220,7 +229,9 @@ async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_pa
     assert short.admitted and not short.usable  # within the clock-skew margin
     assert spend.status("pool-a", now=datetime.now(UTC))["outstanding"] == "40"
     with pytest.raises(ValueError, match="non-negative"):
-        ResilientSpendClient(uri="ws://x", local_id="fleet-a", max_clock_skew_seconds=-1)
+        ResilientSpendClient(
+            uri="ws://x", local_id="fleet-a", revocations=tuple, max_clock_skew_seconds=-1
+        )
 
 
 @pytest.mark.parametrize(
@@ -284,9 +295,9 @@ async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
 
     async with serve(handler, "127.0.0.1", 0) as server:
         uri = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        outcome = await ResilientSpendClient(uri=uri, local_id="fleet-a", retry=FAST).reserve(
-            reservation()
-        )
+        outcome = await ResilientSpendClient(
+            uri=uri, local_id="fleet-a", retry=FAST, revocations=tuple
+        ).reserve(reservation())
     assert outcome.admitted and not outcome.usable
 
 
@@ -311,3 +322,28 @@ async def test_a_status_read_without_an_answer_is_unavailable(tmp_path: Path) ->
         pass
     with pytest.raises(SpendOwnerUnavailable, match="status read"):
         await _client(owner, signer).status("pool-a")
+
+
+async def test_without_a_revocation_source_no_reservation_is_sent(tmp_path: Path) -> None:
+    """Spend disabled: reserve refuses before any request; settle and status still work."""
+    spend = ledger(tmp_path)
+    hub, signer = owner_hub(tmp_path, spend)
+    async with served(hub) as uri:
+        granted = await _client(uri, signer).reserve(reservation())
+        disabled = _client(uri, signer, revocations=None)
+        with pytest.raises(SpendDisabledError, match="spend is not configured"):
+            await disabled.reserve(reservation(key="k2"))
+        reading = await disabled.status("pool-a")
+        settled = await disabled.settle(
+            {
+                "pool_id": "pool-a",
+                "reservation_id": granted.response["reservation_id"],
+                "usage_ref": "u-disabled",
+                "amount": "1",
+                "provenance": "billed",
+                "final": True,
+            }
+        )
+    assert isinstance(SpendDisabledError("x"), ValueError)
+    assert len(_grants(spend)) == 1  # only the enabled client's grant
+    assert reading["found"] is True and settled["settled"] is True

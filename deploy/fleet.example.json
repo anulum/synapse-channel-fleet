@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "local_id": "hubA",
   "state_dir": "/var/lib/synapse-fleet/hubA",
   "licence_file": "credential:peer_fleet.licence.json",

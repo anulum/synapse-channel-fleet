@@ -25,6 +25,10 @@ client adds what a follower needs on an unreliable network:
   Revocations are read again at every classification. A grant that is not usable may
   still be settled, but it must not start new work. A replayed or recovered answer is
   the owner's original grant, so its expiry is checked here, at the time of use.
+- **No reservation without revocations.** A client built without a revocation source
+  (a Fleet config without its ``spend`` section) refuses to reserve before it sends
+  anything, because it could not tell a fenced grant from a usable one. Settlements and
+  headroom reads need no revocations.
 
 The client fails closed. When the owner cannot be reached after the configured
 attempts it raises :class:`SpendOwnerUnavailable`, and the caller must not start
@@ -79,6 +83,10 @@ class SpendOwnerUnavailable(RuntimeError):
     """The pool owner gave no answer within the retry budget; start no paid work."""
 
 
+class SpendDisabledError(ValueError):
+    """No revocation source is configured, so no reservation may be sent."""
+
+
 @dataclass(frozen=True)
 class SpendOutcome:
     """The owner's answer to one reservation, and whether work may start on it.
@@ -121,8 +129,9 @@ class ResilientSpendClient:
         A connect token for a secured owner.
     retry : RetryPolicy
         Attempts and backoff for transport failures.
-    revocations : Callable[[], Sequence[OwnerRevocation]]
+    revocations : Callable[[], Sequence[OwnerRevocation]] or None
         Returns the verified revocations to fence grants with; read on every reserve.
+        ``None`` disables reservations: :meth:`reserve` refuses before sending.
     timeout : float
         Seconds to wait for one answer.
     sleep : Callable[[float], Awaitable[None]]
@@ -138,11 +147,11 @@ class ResilientSpendClient:
         *,
         uri: str,
         local_id: str,
+        revocations: Callable[[], Sequence[OwnerRevocation]] | None,
         connector: Connector | None = None,
         signer: PeerRegistrationSigner | None = None,
         token: str | None = None,
         retry: RetryPolicy | None = None,
-        revocations: Callable[[], Sequence[OwnerRevocation]] = tuple,
         timeout: float = DEFAULT_SPEND_TIMEOUT,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], datetime] = _utc_now,
@@ -181,21 +190,29 @@ class ResilientSpendClient:
 
         Raises
         ------
+        SpendDisabledError
+            When the client has no revocation source; nothing is sent.
         SpendOwnerUnavailable
             When no answer arrives within the retry budget.
         """
+        revocations = self._revocations
+        if revocations is None:
+            raise SpendDisabledError(
+                "spend is not configured: no revocation store and pinned keys, so no reservation"
+            )
         attempts = 0
         for retry_index in range(self._retry.attempts):
             if retry_index:
                 await self._sleep(self._retry.backoff(retry_index))
             attempts += 1
             try:
-                return self._outcome(await self._ask("reserve", document), False, attempts)
+                answer = await self._ask("reserve", document)
+                return self._outcome(answer, False, attempts, revocations)
             except SpendTransportTimeoutError:
                 attempts += 1
                 recovered = await self._recover(document)
                 if recovered is not None:
-                    return self._outcome(recovered, True, attempts)
+                    return self._outcome(recovered, True, attempts, revocations)
             except SpendTransportError:
                 continue
         raise SpendOwnerUnavailable(
@@ -213,7 +230,11 @@ class ResilientSpendClient:
         return response if found.get("found") is True and isinstance(response, Mapping) else None
 
     def _outcome(
-        self, response: Mapping[str, object], recovered: bool, attempts: int
+        self,
+        response: Mapping[str, object],
+        recovered: bool,
+        attempts: int,
+        revocations: Callable[[], Sequence[OwnerRevocation]],
     ) -> SpendOutcome:
         admitted = response.get("admitted") is True
         return SpendOutcome(
@@ -222,7 +243,7 @@ class ResilientSpendClient:
             usable=admitted
             and usable_grant(
                 response,
-                self._revocations(),
+                revocations(),
                 now=self._clock(),
                 min_remaining_seconds=self._max_clock_skew,
             ),

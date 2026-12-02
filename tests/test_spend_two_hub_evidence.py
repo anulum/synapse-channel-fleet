@@ -446,8 +446,8 @@ async def test_a_failed_owner_is_fenced_and_its_pool_continues_on_a_new_owner(
 
     store_dir = tmp_path / "revocations"
     store_dir.mkdir(mode=0o700)
-    store = RevocationStore(store_dir)
-    store.add(json.loads(signed.stdout), OPERATOR_KEYS)
+    store = RevocationStore(store_dir, keys=OPERATOR_KEYS)
+    store.add(json.loads(signed.stdout))
     with _owner(tmp_path, new_ledger, "new", hub_id="hub-owner-2") as hub:
         client = _client(hub, "fleet-a", revocations=store.load)
         fresh = await client.reserve(reservation(key="e2", upper_bound="40"))

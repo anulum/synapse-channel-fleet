@@ -53,13 +53,15 @@ rule needs independent automatic cleanup and exact before/after verification.
 See [cross-hub validation](cross-hub-validation.md) for the physical test scope
 and observed delivery semantics.
 
-## Version 2 schema
+## Version 3 schema
 
-The root object has exactly these fields:
+The current version is 3. A version-2 document still loads unchanged, with
+spend disabled; version 3 adds only the optional `spend` section, and `spend`
+in a version-2 document is refused. The root object has exactly these fields:
 
 | Field | Contract |
 | --- | --- |
-| `version` | Integer `2`; booleans and unknown versions fail. |
+| `version` | Integer `3`, or `2` for a document without `spend`; booleans and unknown versions fail. |
 | `local_id` | Non-empty identity presented to every peer. |
 | `state_dir` | Durable mirror/status directory; relative paths resolve beside the JSON file. |
 | `licence_file` | Owner-only offline signed licence; a path or `credential:NAME`. |
@@ -69,6 +71,7 @@ The root object has exactly these fields:
 | `identity` | Optional follower identity key, described below. |
 | `local_hub` | Optional local Core endpoint for committing fetched attachments, described below. |
 | `pool_links` | Optional operator links from advertised pool aliases to spend pool ids, described below. |
+| `spend` | Optional revocation store and pinned operator keys for shared-pool reservations, described below; version 3 only. |
 | `peers` | Non-empty ordered list with unique peer IDs. |
 
 `scheduler` requires positive `max_concurrency`, `max_pages`, `max_events`,
@@ -187,6 +190,40 @@ spend pool an advertised alias stands for. Each entry has exactly three fields:
 A (peer, alias) pair may appear once. The link is the operator's statement;
 Fleet cannot verify it from the advert, which never carries a pool id, and it is
 never sent to other hubs.
+
+## Spend
+
+The optional root `spend` object (version 3) enables `synapse-fleet spend
+reserve`. It has exactly two fields:
+
+| Field | Contract |
+| --- | --- |
+| `revocation_store` | The owner-only directory of owner revocations; a relative path resolves beside the JSON file. |
+| `revocation_keys` | A non-empty object from key id (`[A-Za-z0-9._:/@-]`, 1 to 128 characters) to the exact strict base64 of a raw 32-byte Ed25519 public key. |
+
+```json
+"spend": {
+  "revocation_store": "/var/lib/synapse-fleet/revocations",
+  "revocation_keys": {"operator-1": "<base64 raw Ed25519 public key>"}
+}
+```
+
+- **Pinned keys.** These are the operator keys allowed to sign an owner
+  revocation. `synapse-fleet spend revocation add --config FLEET.json --file
+  SIGNED.json` records a revocation only when one of them verifies it, and
+  records the signer's pinned key with it. Every read verifies every record
+  under the pinned keys again. A record naming a key that is not pinned, or a
+  record with malformed keys, refuses the whole read, so a record never
+  vouches for its own key. Removing a key from the configuration therefore
+  refuses every record it signed until that record is removed or the key is
+  pinned again.
+- **Load-time checks.** A `spend` object without both fields, with no keys,
+  with a key that is not strict base64 of exactly 32 bytes in its one
+  canonical spelling, or with a malformed key id is refused when the
+  configuration loads.
+- **Spend disabled.** Without the section, `spend reserve` exits 2 before it
+  sends anything, because it could not tell a fenced grant from a usable one.
+  `spend settle` and `spend status` do not need it.
 
 Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
 missing required fields, and inline fields named `token`, `secret`,

@@ -73,6 +73,25 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet configuration version 3 adds a `spend` section, and shared-pool
+  reservations need it** ([docs/fleet-configuration.md](docs/fleet-configuration.md#spend)).
+  - The section has exactly `revocation_store` (the owner-only revocation
+    directory) and `revocation_keys` (key id to the base64 raw Ed25519 public
+    key of each operator allowed to sign an owner revocation; at least one).
+  - Compatibility: a version-2 document still loads unchanged, with spend
+    disabled. `spend` in a version-2 document, or a `spend` section without
+    valid pinned keys, is refused when the configuration loads.
+  - With spend disabled, `synapse-fleet spend reserve` exits 2 before it sends
+    anything. `settle` and `status` work as before.
+  - `synapse-fleet config validate` names the document's own version.
+  - Migration: move the store and keys from the command line into the
+    configuration, set `"version": 3`, and drop the removed options listed
+    under Removed. For example, `spend reserve --config fleet.json --peer
+    owner --file req.json --revocations /var/lib/fleet/revocations` becomes
+    `spend reserve --config fleet.json --peer owner --file req.json` with
+    `"spend": {"revocation_store": "/var/lib/fleet/revocations",
+    "revocation_keys": {"operator-1": "<base64 public key>"}}` in `fleet.json`.
+
 - Fleet's Windows owner-only trust inputs and journal security checks use
   the released `synapse_channel.federation_api` policy and identity exports.
   The packaged compatibility contract validates those public exports.
@@ -145,6 +164,15 @@ SYNAPSE Fleet — change history
   confirmed connected tail when later lifecycle rows for that task carry
   neither `tail` nor connectivity flags, while later malformed `tail` values or
   partition/offline signals remain fail-closed (`UNKNOWN_INQUIRE`).
+
+### Removed
+
+- `synapse-fleet spend reserve|settle|status --revocations DIR` and
+  `synapse-fleet spend revocation add|list --dir DIR [--keys KEYS.json]`. The
+  store and its keys now come from the configuration's `spend` section:
+  `spend revocation add --config FLEET.json --file SIGNED.json` and
+  `spend revocation list --config FLEET.json`. A removed option is refused
+  with a usage error (exit 2), never ignored.
 
 ### Fixed
 
@@ -243,6 +271,19 @@ SYNAPSE Fleet — change history
   while keeping unverified or stalled peers blocked (`cursor_not_advanced`).
 
 ### Security
+
+- An owner revocation is trusted only under an operator key pinned in the
+  Fleet configuration. Before, `revocation add --keys` took the keys from a
+  file given with the command and stored them beside the revocation, and every
+  read verified the record under those stored keys, so a record could vouch
+  for its own key. Now `add` verifies under the pinned keys and records the
+  signer's pinned key alone. Each read verifies every record under the pinned
+  keys again, and refuses the whole read with the store's error when a record
+  names a key that is not pinned, has malformed keys (an empty or non-object
+  map, non-text or non-strict-base64 keys, a key that is not 32 bytes), or
+  has any other field. Fencing reads the store at every reservation, so a
+  reservation is never classified usable against revocations it could not
+  read.
 
 - A Fleet mirror no longer journals or checkpoints the private accounting a
   hub before Core 0.99.66 served raw (a claim snapshot's `quota_principal` and

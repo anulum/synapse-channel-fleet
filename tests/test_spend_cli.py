@@ -21,6 +21,7 @@ from otel_test_support import running_hub, write_live_fleet_config
 from spend_owner_support import (
     OPERATOR_KEY,
     OPERATOR_KEYS,
+    enable_spend,
     ledger,
     owner_hub,
     pool,
@@ -53,11 +54,15 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
         now=datetime.now(UTC),
     )
     revocations = tmp_path / "revocations"
-    revocations.mkdir(mode=0o700)
     with running_hub(tmp_path, hub_id, hub_arguments=("--spend-ledger", str(ledger_path))) as hub:
         config = write_live_fleet_config(tmp_path, state_dir=tmp_path / "state", hubs=(hub,))
         base = ["--config", str(config), "--peer", hub_id, "--timeout", "5"]
         request = write_json(tmp_path / "reserve.json", reservation())
+        # A version-2 config has no spend section: spend is disabled, nothing is sent.
+        code, out, err = _run(capsys, "reserve", *base, "--file", str(request))
+        assert (code, out) == (2, "") and "spend is not configured" in err
+        assert [e for e in spend.audit("pool-a") if e["kind"] == "grant"] == []
+        enable_spend(config, revocations)
         code, out, _err = _run(capsys, "reserve", *base, "--file", str(request))
         assert code == 0
         granted = json.loads(out)
@@ -107,36 +112,17 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
             OPERATOR_KEY,
             "operator-1",
         )
-        keys = write_json(tmp_path / "keys.json", OPERATOR_KEYS)
         signed_file = write_json(tmp_path / "signed.json", signed)
-        store = ["--dir", str(revocations)]
-        code, out, _err = _run(
-            capsys, "revocation", "add", *store, "--keys", str(keys), "--file", str(signed_file)
-        )
+        store = ["--config", str(config)]
+        code, out, _err = _run(capsys, "revocation", "add", *store, "--file", str(signed_file))
         assert code == 0 and json.loads(out)["revoked_epoch"] == 1
         code, out, _err = _run(capsys, "revocation", "list", *store)
         assert code == 0 and json.loads(out)["new_owner_hub_id"] == "hub-successor"
         fenced = write_json(tmp_path / "f.json", reservation(key="k3", upper_bound="1"))
-        code, out, _err = _run(
-            capsys, "reserve", *base, "--file", str(fenced), "--revocations", str(revocations)
-        )
+        code, out, _err = _run(capsys, "reserve", *base, "--file", str(fenced))
         assert code == 1
         assert json.loads(out)["response"]["admitted"] is True  # granted, but fenced
 
-        bad_keys = write_json(tmp_path / "bad-keys.json", ["not", "an", "object"])
-        assert (
-            _run(
-                capsys,
-                "revocation",
-                "add",
-                *store,
-                "--keys",
-                str(bad_keys),
-                "--file",
-                str(signed_file),
-            )[0]
-            == 2
-        )
         assert (
             _run(
                 capsys,
@@ -152,6 +138,9 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
         )
         assert _run(capsys, "reserve", *base[:4], "--timeout", "0", "--file", str(request))[0] == 2
         assert _run(capsys, "reserve", *base, "--file", str(tmp_path / "missing.json"))[0] == 2
+        not_an_object = write_json(tmp_path / "list.json", ["not", "an", "object"])
+        code, out, err = _run(capsys, "reserve", *base, "--file", str(not_an_object))
+        assert (code, out) == (2, "") and "must hold a JSON object" in err
 
     code, _out, err = _run(capsys, "reserve", *base, "--attempts", "1", "--file", str(request))
     assert code == 2 and "did not answer" in err  # the owner hub has stopped
@@ -188,6 +177,7 @@ async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_prox
                 },
             },
         )
+        enable_spend(config, tmp_path / "revocations")
         request = write_json(tmp_path / "reserve.json", reservation())
         code = await asyncio.to_thread(
             cli.main,
@@ -216,7 +206,6 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
     hub, _signer = owner_hub(tmp_path, spend)
     licence = write_licence_material(tmp_path, hub_limit=2)
     store_dir = tmp_path / "revocations"
-    store_dir.mkdir(mode=0o700)
     checkpoint = spend.checkpoint("pool-a")
     signed = sign_owner_revocation(
         {
@@ -255,6 +244,7 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
                 },
             },
         )
+        enable_spend(config, store_dir)
         request = write_json(tmp_path / "reserve.json", reservation())
         running = asyncio.create_task(
             asyncio.to_thread(
@@ -268,15 +258,13 @@ async def test_a_revocation_delivered_while_the_reply_is_delayed_fences_the_gran
                     "owner-hub",
                     "--file",
                     str(request),
-                    "--revocations",
-                    str(store_dir),
                     "--timeout",
                     "10",
                 ],
             )
         )
         await asyncio.sleep(0.8)  # the request is at the owner; its reply is still held back
-        RevocationStore(store_dir).add(signed, OPERATOR_KEYS)
+        RevocationStore(store_dir, keys=OPERATOR_KEYS).add(signed)
         code = await running
     out = json.loads(capsys.readouterr().out)
     assert code == 1

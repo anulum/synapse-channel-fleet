@@ -12,19 +12,25 @@ Fleet config, with that peer's pinned TLS trust and client identity, its token f
 and the config's ``identity`` key. The client retries idempotently and recovers a
 lost reply by key (:mod:`synapse_fleet.spend_client`).
 
+A reservation needs the config's ``spend`` section (Fleet config version 3): the
+revocation store and the operator keys pinned for it. Without that section spend is
+disabled and ``reserve`` refuses before it sends anything; ``settle`` and ``status``
+still work.
+
 Exit codes:
 - ``reserve``: 0 when the grant is admitted *and* usable; 1 when it is refused, or
-  admitted but fenced by a recorded revocation; 2 when the owner is unavailable or
-  the input is invalid.
+  admitted but fenced by a recorded revocation; 2 when the owner is unavailable, the
+  input is invalid or spend is not configured.
 - ``settle``: 0 when settled; 1 when refused; 2 as for ``reserve``.
 - ``status --pool ID``: 0 when the owner returned a reading (bound, settled,
   outstanding and headroom; only a grantee hub of the pool gets one); 1 when it
   found nothing to show this hub; 2 as for ``reserve``, including an owner older
   than Core 0.99.49, which refuses the action. A reading holds nothing.
 
-``revocation add --dir DIR --keys KEYS.json --file SIGNED.json`` records an owner
-revocation that the pool's operator keys verify. ``revocation list --dir DIR``
-prints the recorded revocations, each re-verified.
+``revocation add --config FLEET.json --file SIGNED.json`` records an owner revocation
+that one of the config's pinned keys verifies, in the config's revocation store.
+``revocation list --config FLEET.json`` prints the recorded revocations, each verified
+again under the pinned keys. Both exit 2 when spend is not configured.
 """
 
 from __future__ import annotations
@@ -59,6 +65,11 @@ from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
 _MAX_DOCUMENT_BYTES = 65_536
 
+_SPEND_NOT_CONFIGURED = (
+    "spend is not configured: add a spend section with revocation_store and "
+    "revocation_keys (fleet config version 3)"
+)
+
 
 class SpendCommandError(ValueError):
     """The command line or its input files are invalid."""
@@ -87,7 +98,6 @@ def configure_spend_parser(commands: argparse._SubParsersAction[argparse.Argumen
             action.add_argument("--pool", required=True, help="the pool id on the owner hub")
         else:
             action.add_argument("--file", required=True, help="owner-only JSON document")
-        action.add_argument("--revocations", default=None, help="revocation store directory")
         action.add_argument("--attempts", type=int, default=3, help="total transport attempts")
         action.add_argument("--initial-backoff", type=float, default=0.5)
         action.add_argument("--timeout", type=float, default=10.0, help="seconds per attempt")
@@ -100,11 +110,11 @@ def configure_spend_parser(commands: argparse._SubParsersAction[argparse.Argumen
     revocation = actions.add_parser("revocation", help="record or list owner revocations")
     revocation_actions = revocation.add_subparsers(dest="revocation_action", required=True)
     add = revocation_actions.add_parser("add", help="record a verified owner revocation")
-    add.add_argument("--dir", required=True, help="owner-only revocation store directory")
-    add.add_argument("--keys", required=True, help="the pool's operator keys (owner-only JSON)")
-    add.add_argument("--file", required=True, help="the signed revocation (owner-only JSON)")
     listing = revocation_actions.add_parser("list", help="print recorded revocations")
-    listing.add_argument("--dir", required=True, help="owner-only revocation store directory")
+    for parser in (add, listing):
+        parser.add_argument("--config", required=True, help="versioned Fleet JSON with spend")
+        parser.add_argument("--credentials-dir", default=None, help=argparse.SUPPRESS)
+    add.add_argument("--file", required=True, help="the signed revocation (owner-only JSON)")
 
 
 def _document(path: str) -> Any:
@@ -175,6 +185,21 @@ def _connector(
     return spend_connector(_authorised_connect)
 
 
+def revocation_store(config: FleetConfig) -> RevocationStore:
+    """Return the config's revocation store, checked against its pinned keys.
+
+    Raises
+    ------
+    SpendCommandError
+        When the config has no ``spend`` section.
+    RevocationStoreError
+        When the store directory is unsafe.
+    """
+    if config.spend is None:
+        raise SpendCommandError(_SPEND_NOT_CONFIGURED)
+    return RevocationStore(config.spend.revocation_store, keys=config.spend.revocation_keys)
+
+
 def spend_client_for(
     config: FleetConfig,
     peer: PeerConfig,
@@ -182,7 +207,6 @@ def spend_client_for(
     retry: RetryPolicy,
     timeout: float,
     max_clock_skew: float = 30.0,
-    revocations: str | None = None,
 ) -> ResilientSpendClient:
     """Return the spend client that reaches ``peer`` with its configured credentials.
 
@@ -198,15 +222,15 @@ def spend_client_for(
         Seconds per attempt.
     max_clock_skew : float, optional
         Seconds before expiry within which a grant is not usable.
-    revocations : str or None, optional
-        Owner revocation store directory, read again at classification time.
 
     Returns
     -------
     ResilientSpendClient
         A client using the peer's token, the identity signer and the pinned connector.
+        It reads the config's revocation store again at classification time; without
+        the config's ``spend`` section it refuses to reserve.
     """
-    store = RevocationStore(revocations) if revocations else None
+    store = revocation_store(config) if config.spend is not None else None
     token = (
         TokenFileSource(peer.token_file, peer.peer_id).read().value
         if peer.token_file is not None
@@ -222,7 +246,7 @@ def spend_client_for(
         token=token,
         retry=retry,
         # Read and verify the store again at classification time, after any delay (R3).
-        revocations=store.load if store is not None else tuple,
+        revocations=store.load if store is not None else None,
         timeout=timeout,
         max_clock_skew_seconds=max_clock_skew,
     )
@@ -239,7 +263,6 @@ def _client(args: argparse.Namespace) -> ResilientSpendClient:
         retry=retry,
         timeout=args.timeout,
         max_clock_skew=args.max_clock_skew,
-        revocations=args.revocations,
     )
 
 
@@ -287,15 +310,15 @@ def _run_request(args: argparse.Namespace) -> int:
 
 def _run_revocation(args: argparse.Namespace) -> int:
     try:
-        store = RevocationStore(args.dir)
+        config = load_fleet_config(args.config, credentials_directory=args.credentials_dir)
+        store = revocation_store(config)
         if args.revocation_action == "add":
-            keys = _object(args.keys)
-            revocation = store.add(_document(args.file), keys)
+            revocation = store.add(_document(args.file))
             print(json.dumps(revocation.body(), sort_keys=True))
         else:
             for item in store.load():
                 print(json.dumps(item.body(), sort_keys=True))
-    except (RevocationStoreError, SpendCommandError) as exc:
+    except (FleetConfigError, RevocationStoreError, SpendCommandError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0

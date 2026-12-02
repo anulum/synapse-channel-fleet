@@ -18,7 +18,6 @@ from synapse_channel.federation_api import PeerRegistrationSigner
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import (
-    FLEET_CONFIG_VERSION,
     FleetConfig,
     FleetConfigError,
     load_fleet_config,
@@ -337,7 +336,7 @@ def run_config_command(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(
-        f"valid fleet config version {FLEET_CONFIG_VERSION}: "
+        f"valid fleet config version {config.version}: "
         f"local_id={runtime.local_id!r}, peers={len(runtime.links)}"
     )
     return 0

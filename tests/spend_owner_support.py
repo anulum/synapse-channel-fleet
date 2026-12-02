@@ -187,3 +187,18 @@ def write_json(path: Path, document: object) -> Path:
     path.write_text(json.dumps(document), encoding="utf-8")
     path.chmod(0o600)
     return path
+
+
+def enable_spend(config: Path, store: Path, keys: dict[str, str] | None = None) -> Path:
+    """Turn a Fleet config into version 3 with a spend section pinning ``keys``.
+
+    The store directory is created owner-only when it does not exist yet.
+    """
+    store.mkdir(mode=0o700, exist_ok=True)
+    document = json.loads(config.read_text(encoding="utf-8"))
+    document["version"] = 3
+    document["spend"] = {
+        "revocation_store": str(store),
+        "revocation_keys": dict(OPERATOR_KEYS if keys is None else keys),
+    }
+    return write_json(config, document)

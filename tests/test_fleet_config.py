@@ -191,7 +191,7 @@ def test_duplicate_peer_ids_and_json_fields_are_rejected(tmp_path):
         (lambda document: document.pop("state_dir"), "missing fields: state_dir"),
         (lambda document: document.pop("licence_file"), "missing fields: licence_file"),
         (lambda document: document.update(version=1), "unsupported fleet config version"),
-        (lambda document: document.update(version=3), "unsupported fleet config version"),
+        (lambda document: document.update(version=4), "unsupported fleet config version"),
         (lambda document: document.update(version=True), "unsupported fleet config version"),
         (lambda document: document.update(local_id=" "), "local_id"),
         (lambda document: document.update(scheduler=[]), "scheduler must be an object"),

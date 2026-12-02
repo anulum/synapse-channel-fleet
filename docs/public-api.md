@@ -62,8 +62,10 @@ remain mandatory.
 ## Shared-pool reservations (not yet enforced)
 
 `synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
-DOC.json [--revocations DIR]` asks a pool owner hub, a Core 0.99.70 hub started
-with `--spend-ledger`. The request goes through that peer's config entry:
+DOC.json` asks a pool owner hub, a Core 0.99.70 hub started with
+`--spend-ledger`. A reservation needs the config's `spend` section (version 3;
+see [Spend](fleet-configuration.md#spend)): without it `reserve` exits 2 before
+it sends anything. The request goes through that peer's config entry:
 pinned TLS, client identity, and live federation-store policy enforcement
 (revocation, expiry, and namespace grants checked before each attempt) when it
 has `trust`, its `token_file`, and the config's `identity` key.
@@ -75,8 +77,8 @@ has `trust`, its `token_file`, and the config's `identity` key.
 - **Usable grant.** A grant is usable only while its owner-stamped expiry is
   more than `--max-clock-skew` seconds away (default 30), and while no recorded
   revocation fences its epoch. The client checks both when it classifies the
-  answer, including a replayed or recovered one, and re-reads the revocation
-  store at that time.
+  answer, including a replayed or recovered one, and re-reads the configured
+  revocation store at that time, verifying each record under the pinned keys.
 - **Headroom.** `synapse-fleet spend status --config FLEET.json --peer OWNER
   --pool ID` reads one pool's bound, settled, outstanding and headroom amounts,
   epoch, window and reading time from its owner. The owner answers only a
@@ -87,14 +89,19 @@ has `trust`, its `token_file`, and the config's `identity` key.
   - 0: the grant is admitted and usable.
   - 1: refused, or admitted but fenced by a recorded revocation. A fenced grant
     may still be settled, but it must not start new work.
-  - 2: the owner is unavailable or the input is invalid.
+  - 2: the owner is unavailable, the input is invalid, or spend is not
+    configured.
 
   Settlements are idempotent per usage reference.
 - **Revocations.** When an owner fails, its operator signs a revocation of the
   owner's epoch.
-  - `synapse-fleet spend revocation add --dir DIR --keys KEYS.json --file
-    SIGNED.json` records it only when the pool's operator keys verify it.
-  - `revocation list --dir DIR` prints the records, each verified again.
+  - `synapse-fleet spend revocation add --config FLEET.json --file
+    SIGNED.json` records it in the configured store only when one of the
+    config's pinned operator keys verifies it.
+  - `revocation list --config FLEET.json` prints the records, each verified
+    again under the pinned keys.
+  - The options `--revocations`, `--dir` and `--keys` were removed; the parser
+    refuses them (exit 2).
 
 The owner's ledger bounds reservations, but it cannot stop a provider from
 billing. Enforcement stays off until the two-hub evidence and an independent
