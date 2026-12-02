@@ -148,6 +148,50 @@ def test_fleet_reserves_settles_and_fences_through_its_config(
     assert code == 2 and "did not answer a status read" in err
 
 
+def test_a_grant_is_usable_only_from_the_owner_the_revocations_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The configured peer id is the answering owner; an equivocation makes no grant usable."""
+    hub_id = "hub-owner-epoch-2"
+    home = tmp_path / "owner-spend"
+    home.mkdir(mode=0o700)
+    ledger_path = home / "ledger.sqlite3"
+    SpendLedger(ledger_path, owner_hub_id=hub_id).configure(
+        pool(owner_hub_id=hub_id, epoch=2, grantees=[{"hub": FOLLOWER, "project": "PROJ"}]),
+        now=datetime.now(UTC),
+    )
+
+    def handed_to(owner: str) -> Path:
+        body = {
+            "pool_id": "pool-a",
+            "revoked_epoch": 1,
+            "new_epoch": 2,
+            "new_owner_hub_id": owner,
+            "ledger_sequence": 1,
+            "ledger_digest": "d" * 64,
+            "attestation": "host_retired",
+            "cause": "the epoch-1 owner was retired",
+            "issued_at": "2026-10-01T00:00:00Z",
+        }
+        signed = sign_owner_revocation(body, OPERATOR_KEY, "operator-1")
+        return write_json(tmp_path / f"to-{owner}.json", signed)
+
+    with running_hub(tmp_path, hub_id, hub_arguments=("--spend-ledger", str(ledger_path))) as hub:
+        config = write_live_fleet_config(tmp_path, state_dir=tmp_path / "state", hubs=(hub,))
+        enable_spend(config, tmp_path / "revocations")
+        base = ["--config", str(config), "--peer", hub_id, "--timeout", "5"]
+        add = ["revocation", "add", "--config", str(config), "--file"]
+        assert _run(capsys, *add, str(handed_to(hub_id)))[0] == 0
+        first = write_json(tmp_path / "r1.json", reservation(key="o1", upper_bound="1"))
+        code, out, _err = _run(capsys, "reserve", *base, "--file", str(first))
+        assert code == 0 and json.loads(out)["response"]["epoch"] == 2
+
+        assert _run(capsys, *add, str(handed_to("hub-elsewhere")))[0] == 0  # an equivocation
+        second = write_json(tmp_path / "r2.json", reservation(key="o2", upper_bound="1"))
+        code, out, _err = _run(capsys, "reserve", *base, "--file", str(second))
+        assert code == 1 and json.loads(out)["response"]["admitted"] is True
+
+
 async def test_fleet_signs_with_its_identity_key_when_the_owner_is_behind_a_proxy(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

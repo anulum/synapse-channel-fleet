@@ -101,6 +101,7 @@ def _client(
     return ResilientSpendClient(
         uri=hub.uri,
         local_id=local_id,
+        owner_hub_id=hub.hub_id,
         connector=connector,
         retry=retry,
         timeout=timeout,

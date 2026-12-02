@@ -215,7 +215,8 @@ def spend_client_for(
     config : FleetConfig
         Validated Fleet configuration (``local_id`` and identity key).
     peer : PeerConfig
-        The pool owner.
+        The pool owner. Its peer id is the owner's hub id: a grant is usable only when
+        the latest verified revocation of its pool, if any, names that hub.
     retry : RetryPolicy
         Bounded transport retries.
     timeout : float
@@ -241,6 +242,7 @@ def spend_client_for(
     return ResilientSpendClient(
         uri=peer.uri,
         local_id=config.local_id,
+        owner_hub_id=peer.peer_id,  # a peer's id is its hub id
         connector=_connector(peer),
         signer=configured_signer(config),
         token=token,

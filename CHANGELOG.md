@@ -272,6 +272,17 @@ SYNAPSE Fleet — change history
 
 ### Security
 
+- A reservation's grant is usable only when it answers the request and comes
+  from the owner the revocations name. Before, an admitted grant for another
+  pool or unit, with an empty reservation id or an epoch below 1, could be
+  classified usable, and so could a grant from an owner that a verified
+  revocation had replaced. Now the grant must carry the requested `pool_id` and
+  `unit`, a non-empty `reservation_id` and an epoch of at least 1. When the pool
+  has been revoked, the answering peer must be the one new owner the latest
+  revocation names. Two verified revocations of that epoch naming different
+  owners make no grant of the pool usable, whatever their order. A grant that
+  is not usable can still be settled.
+
 - An owner revocation is trusted only under an operator key pinned in the
   Fleet configuration. Before, `revocation add --keys` took the keys from a
   file given with the command and stored them beside the revocation, and every

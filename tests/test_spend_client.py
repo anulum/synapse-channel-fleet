@@ -23,6 +23,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from spend_owner_support import (
     OPERATOR_KEY,
     OPERATOR_KEYS,
+    OWNER,
     ledger,
     lossy_proxy,
     owner_hub,
@@ -43,6 +44,7 @@ FAST = RetryPolicy(attempts=3, initial_backoff=0.01, max_backoff=0.02)
 
 def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> ResilientSpendClient:
     options.setdefault("revocations", tuple)
+    options.setdefault("owner_hub_id", OWNER)
     return ResilientSpendClient(
         uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=1.0, **options
     )
@@ -109,7 +111,11 @@ async def test_a_failed_query_falls_back_to_an_idempotent_reserve(tmp_path: Path
 
 async def test_an_unreachable_owner_fails_closed() -> None:
     client = ResilientSpendClient(
-        uri="ws://127.0.0.1:9", local_id="fleet-a", retry=FAST, revocations=tuple
+        uri="ws://127.0.0.1:9",
+        local_id="fleet-a",
+        retry=FAST,
+        revocations=tuple,
+        owner_hub_id=OWNER,
     )
     with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
         await client.reserve(reservation())
@@ -134,7 +140,11 @@ async def test_interrupted_handshake_fails_closed_with_the_bounded_retry_budget(
     async with await asyncio.start_server(disconnect, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
         client = ResilientSpendClient(
-            uri=f"ws://127.0.0.1:{port}", local_id="fleet-a", retry=FAST, revocations=tuple
+            uri=f"ws://127.0.0.1:{port}",
+            local_id="fleet-a",
+            retry=FAST,
+            revocations=tuple,
+            owner_hub_id=OWNER,
         )
         with pytest.raises(SpendOwnerUnavailable, match="did not answer after 3 requests"):
             await client.reserve(reservation())
@@ -230,7 +240,11 @@ async def test_an_expired_grant_replayed_later_is_admitted_but_not_usable(tmp_pa
     assert spend.status("pool-a", now=datetime.now(UTC))["outstanding"] == "40"
     with pytest.raises(ValueError, match="non-negative"):
         ResilientSpendClient(
-            uri="ws://x", local_id="fleet-a", revocations=tuple, max_clock_skew_seconds=-1
+            uri="ws://x",
+            local_id="fleet-a",
+            revocations=tuple,
+            owner_hub_id=OWNER,
+            max_clock_skew_seconds=-1,
         )
 
 
@@ -281,7 +295,13 @@ async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
     expires_at: str | None,
 ) -> None:
     """Fail closed on the owner's answer itself: a real server answering an admitted grant."""
-    response: dict[str, object] = {"admitted": True, "pool_id": "pool-a", "epoch": 1}
+    response: dict[str, object] = {
+        "admitted": True,
+        "pool_id": "pool-a",
+        "epoch": 1,
+        "unit": "USD",
+        "reservation_id": "rsv-bound",
+    }  # bound to the request in every other respect, so only the expiry decides
     if expires_at is not None:
         response["expires_at"] = expires_at
 
@@ -296,7 +316,7 @@ async def test_an_admitted_answer_without_a_valid_expiry_is_not_usable(
     async with serve(handler, "127.0.0.1", 0) as server:
         uri = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         outcome = await ResilientSpendClient(
-            uri=uri, local_id="fleet-a", retry=FAST, revocations=tuple
+            uri=uri, local_id="fleet-a", retry=FAST, revocations=tuple, owner_hub_id=OWNER
         ).reserve(reservation())
     assert outcome.admitted and not outcome.usable
 

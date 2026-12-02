@@ -76,7 +76,12 @@ has `trust`, its `token_file`, and the config's `identity` key.
 - **No local grant.** A grant is never served from a local cache.
 - **Usable grant.** A grant is usable only while its owner-stamped expiry is
   more than `--max-clock-skew` seconds away (default 30), and while no recorded
-  revocation fences its epoch. The client checks both when it classifies the
+  revocation fences its epoch. It must also answer the request: the same
+  `pool_id` and `unit`, a non-empty `reservation_id` and an epoch of at least 1.
+  When the pool has been revoked, the peer that answered (its configured id is
+  its hub id) must be the one new owner the latest revocation names. Two
+  revocations of that epoch naming different owners make no grant of the pool
+  usable, in either order. The client checks all of this when it classifies the
   answer, including a replayed or recovered one, and re-reads the configured
   revocation store at that time, verifying each record under the pinned keys.
 - **Headroom.** `synapse-fleet spend status --config FLEET.json --peer OWNER
