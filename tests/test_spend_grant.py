@@ -178,6 +178,8 @@ async def _reserve(
 async def test_a_bound_grant_from_the_answering_owner_is_usable() -> None:
     """The control: a grant for the request, from an owner no revocation supersedes."""
     assert await _reserve(_answer()) == (True, True)
+    longest = "rsv:a/b@c." + "x" * 118  # 128 characters of Core's token alphabet
+    assert await _reserve(_answer(reservation_id=longest)) == (True, True)
     assert await _reserve(_answer(), revocations=(_revocation(1, OWNER),)) == (True, True)
 
 
@@ -190,6 +192,11 @@ async def test_a_bound_grant_from_the_answering_owner_is_usable() -> None:
         _answer(reservation_id=""),
         _answer(reservation_id=None),
         _answer(reservation_id=7),
+        _answer(reservation_id=" "),
+        _answer(reservation_id="rsv bound"),
+        _answer(reservation_id="rsv-bound\n"),
+        _answer(reservation_id="rsv-" + "x" * 125),
+        _answer(reservation_id="rsv#bound"),
         _answer(epoch=0),
         _answer(epoch=-1),
     ],
@@ -200,6 +207,11 @@ async def test_a_bound_grant_from_the_answering_owner_is_usable() -> None:
         "empty-reservation-id",
         "no-reservation-id",
         "number-reservation-id",
+        "blank-reservation-id",
+        "spaced-reservation-id",
+        "newline-reservation-id",
+        "long-reservation-id",
+        "symbol-reservation-id",
         "epoch-0",
         "negative-epoch",
     ],
@@ -207,7 +219,11 @@ async def test_a_bound_grant_from_the_answering_owner_is_usable() -> None:
 async def test_an_admitted_answer_that_does_not_answer_the_request_is_not_usable(
     answer: dict[str, object],
 ) -> None:
-    """Another pool or unit, a missing or empty reservation id, or an epoch below 1."""
+    """Another pool or unit, a reservation id that is not a plain token, or an epoch below 1.
+
+    A reservation id must be what Core's ``settle`` accepts (``[A-Za-z0-9._:/@-]{1,128}``),
+    so a usable grant is always one the follower can settle.
+    """
     assert await _reserve(answer) == (True, False)
 
 

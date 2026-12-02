@@ -28,13 +28,22 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from synapse_channel.federation_api import OwnerRevocation
 from synapse_channel.federation_api import usable_grant as _core_usable_grant
 
-_POOL_ID_PATTERN = re.compile(r"[A-Za-z0-9._:/@-]{1,128}")
-"""Core's plain-token rule for a pool id."""
+_PLAIN_TOKEN = re.compile(r"[A-Za-z0-9._:/@-]{1,128}")
+"""Core's plain-token rule, which pool ids and reservation ids follow."""
+
+
+def plain_token(value: object) -> bool:
+    """Return whether ``value`` is a plain token by Core's rule (``[A-Za-z0-9._:/@-]{1,128}``).
+
+    Core's ledger accepts a pool id or a reservation id only in this form, so a grant
+    whose ids break it can neither be bound to its pool nor be settled.
+    """
+    return isinstance(value, str) and _PLAIN_TOKEN.fullmatch(value) is not None
 
 
 def _grant_target(grant: Mapping[str, Any], expected_pool_id: str | None) -> str | None:
@@ -47,9 +56,9 @@ def _grant_target(grant: Mapping[str, Any], expected_pool_id: str | None) -> str
         return None
     if expected_pool_id is not None and pool_id != expected_pool_id:
         return None
-    if not isinstance(pool_id, str) or _POOL_ID_PATTERN.fullmatch(pool_id) is None:
+    if not plain_token(pool_id):
         return None
-    return pool_id
+    return cast(str, pool_id)
 
 
 def _handed_to(fences: list[OwnerRevocation], owner_hub_id: str | None) -> bool:

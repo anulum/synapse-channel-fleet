@@ -22,11 +22,12 @@ client adds what a follower needs on an unreliable network:
 - **Use boundary.** An admitted grant is *usable* only while it has not expired, with
   a margin for clock skew between this host and the owner, and while no verified owner
   revocation fences its epoch (:func:`synapse_fleet.spend_grant.usable_grant`). It must
-  also answer the request that was sent: the same pool and unit, a non-empty
-  reservation id and an epoch of at least 1. When the pool has been revoked, the hub
-  that answered must be the one new owner the latest revocation names; revocations of
-  that epoch naming different owners make no grant of the pool usable. Revocations are
-  read again at every classification. A grant that is not usable may still be settled,
+  also answer the request that was sent: the same pool and unit, a reservation id that
+  is a plain token by Core's rule (so it can be settled) and an epoch of at least 1.
+  When the pool has been revoked, the hub that answered must be the one new owner the
+  latest revocation names; revocations of that epoch naming different owners make no
+  grant of the pool usable. Revocations are read again at every classification. A
+  grant that is not usable may still be settled,
   but it must not start new work. A replayed or recovered answer is the owner's
   original grant, so its expiry is checked here, at the time of use.
 - **No reservation without revocations.** A client built without a revocation source
@@ -59,7 +60,7 @@ from synapse_channel.federation_api import (
 )
 
 from synapse_fleet.claim_forwarding import RetryPolicy
-from synapse_fleet.spend_grant import usable_grant
+from synapse_fleet.spend_grant import plain_token, usable_grant
 
 if TYPE_CHECKING:
     from synapse_fleet.pinned_transport import Connector as PinnedConnector
@@ -267,16 +268,18 @@ class ResilientSpendClient:
 
     @staticmethod
     def _answers(request: Mapping[str, Any], response: Mapping[str, object]) -> bool:
-        """Return whether ``response`` is a grant for ``request``'s pool and unit, with an id."""
+        """Return whether ``response`` is a grant for ``request``'s pool and unit.
+
+        Its reservation id must be a plain token by Core's rule, the form Core's
+        ``settle`` accepts, so a usable grant is always one this follower can settle.
+        """
         pool_id = request.get("pool_id")
         unit = request.get("unit")
-        reservation_id = response.get("reservation_id")
         return (
             isinstance(pool_id, str)
             and isinstance(unit, str)
             and response.get("unit") == unit
-            and isinstance(reservation_id, str)
-            and bool(reservation_id)
+            and plain_token(response.get("reservation_id"))
         )
 
     async def status(self, pool_id: str) -> Mapping[str, object]:

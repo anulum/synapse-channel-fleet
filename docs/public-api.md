@@ -77,7 +77,9 @@ has `trust`, its `token_file`, and the config's `identity` key.
 - **Usable grant.** A grant is usable only while its owner-stamped expiry is
   more than `--max-clock-skew` seconds away (default 30), and while no recorded
   revocation fences its epoch. It must also answer the request: the same
-  `pool_id` and `unit`, a non-empty `reservation_id` and an epoch of at least 1.
+  `pool_id` and `unit`, a `reservation_id` that is a plain token by Core's rule
+  (`[A-Za-z0-9._:/@-]`, 1 to 128 characters, the form `settle` accepts) and an
+  epoch of at least 1.
   When the pool has been revoked, the peer that answered (its configured id is
   its hub id) must be the one new owner the latest revocation names. Two
   revocations of that epoch naming different owners make no grant of the pool
