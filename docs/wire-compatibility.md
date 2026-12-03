@@ -37,10 +37,10 @@ Each peer in `sync status --json` has one additive optional field:
 ```json
 {
   "wire_compatibility": {
-    "local_version": 5,
+    "local_version": 7,
     "peer_version": 2,
     "effective_version": 2,
-    "warning": "peer wire protocol version 2 is older than local version 5; using compatibility version 2",
+    "warning": "peer wire protocol version 2 is older than local version 7; using compatibility version 2",
     "observed_at": 1783663000.0
   }
 }
@@ -53,8 +53,8 @@ snapshots that omit the field remain readable and render no wire label.
 Text status derives age from `observed_at`:
 
 ```text
-hubB: cursor=42 failures=0 last_error=None wire=local:5/peer:2/effective:2 age=8s
-  ! wire compatibility: peer wire protocol version 2 is older than local version 5; using compatibility version 2
+hubB: cursor=42 failures=0 last_error=None wire=local:7/peer:2/effective:2 age=8s
+  ! wire compatibility: peer wire protocol version 2 is older than local version 7; using compatibility version 2
 ```
 
 A transport failure preserves the last successful object and its original

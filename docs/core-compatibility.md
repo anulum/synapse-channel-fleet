@@ -52,9 +52,9 @@ operating any of them, so each is recorded as `core-owned` rather than supported
 
 | Capability | Core wire | Fleet position |
 | --- | --- | --- |
-| `session-bound-delivery` | 3 | Preserved. Delivery events travel through peer journals as ordinary Core events; Fleet does not admit or relay intents. |
+| `session-bound-delivery` | 3 | The `public-v2` mirror keeps `delivered` and `message_seq` from delivery receipts. Delivery-intent and forwarding rows with no public consumer keep their sequence and kind, with an `_withheld` payload. Fleet observes these records. The participants that acknowledge delivery and authorize execution use Core. |
 | `scoped-attachments` | 4 | Core serves and stores objects. `synapse-fleet attachment fetch` reads one object a peer hub's owner granted to this hub (Core's wire-6 peer reads) into a verified local file with a transfer receipt, and with `--import` commits it into this hub's own store through Core's signed upload; the capability stays Core-owned. See [attachment transfer](attachment-transfer.md). |
-| `cross-hub-message-forwarding` | 5 | Hub-to-hub forwarding configured on each Core hub. Fleet does not yet report outbox state or grants. |
+| `cross-hub-message-forwarding` | 5 | Core owns forwarding and its grants. Use `synapse federation` on the hub to inspect grants. Fleet’s `forward-backlog-view` reports the peer’s outbox backlog in `synapse-fleet doctor` when a health probe is configured. |
 
 Promotion of any of these rows to `supported` needs Fleet code that consumes
 the named Core symbols, a binding to the exact product Core version, and a
