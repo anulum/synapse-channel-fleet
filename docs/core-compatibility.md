@@ -15,25 +15,25 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.12.0 currently requires exactly `synapse-channel==0.99.70`, including
+Fleet 0.12.0 currently requires exactly `synapse-channel==0.99.71`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.70 is published as an immutable PyPI wheel with SHA-256
-`ab1d4ec6d8acaf5869740e75a9a85eb1b67dc8b27e8c5e98d5e16e1f72e14eb6`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.70/json; the wheel
-attestation names tag v0.99.70, its publish workflow and source commit
-`219dc0cef6da88b03747922605130b5973909b1a`). The pin is the latest published
+Core 0.99.71 is published as an immutable PyPI wheel with SHA-256
+`9d45c2ed349bcbac42e8c5ea9e404fee5ccaaa6a000b4baaba10a36a6b65001c`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.71/json; the wheel
+attestation names tag v0.99.71, its publish workflow and source commit
+`68f54e1dd6d7e236e0fe8a40c7c3e4244c1f1444`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.70 and the previous
+Compatibility CI exercises the current product Core 0.99.71 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -458,6 +458,32 @@ Fleet reads:
 - **The peer journal instance on the pull wire (Core 0.99.65).** Core's network
   and store fetchers expose `last_journal_instance`. Fleet binds each mirrored
   peer to it (see [a replaced peer journal](journal-recovery.md#a-replaced-peer-journal)).
+
+## Pool-bound spend grants from Core, admitted with 0.99.71
+
+Fleet moves from Core 0.99.70 to 0.99.71. For each surface Fleet reads:
+
+- **The federation surface (grown, nothing removed).** `synapse_channel.federation_api`
+  grows from 150 names to 151; the new name is `PUBLIC_VIEW_VERSIONS`, and no name
+  Fleet imports changed.
+- **Wire and store unchanged.** Hub wire 7, federation store 1 and store format 2
+  are the same as in 0.99.70, and Core's base dependencies are unchanged.
+- **Spend grants.** Core 0.99.71's `usable_grant` takes `expected_pool_id` and
+  `owner_hub_id` and fails closed when two verified revocations of the latest
+  revoked epoch name different new owners. Fleet carried that rule on top of
+  0.99.70 and now delegates to Core's; the case table in
+  `tests/test_spend_grant.py` passes unchanged.
+- **Public multi-hub view.** Core's current view is `public-v3`, in which
+  `delivery_receipt_immediate` also serves `dead_lettered`, and every earlier
+  released view stays available, frozen, by version. A Fleet mirror keeps
+  `public-v2` by name (`MIRROR_VIEW`): its journal, checkpoints and the Merkle
+  roots in its receipts were made under it, and a newer view would change what
+  an existing mirror commits. Moving mirrors to `public-v3`, which carries the
+  dead-letter count for fleet health, is its own change with its receipt rules.
+- **Refusals without a ledger row.** A spend request for an unknown pool or
+  from a caller the pool does not grant leaves no ledger row in 0.99.71; the
+  owner hub counts it in memory (`spend_unrecorded_refusals`). The requester
+  still receives the same uniform refusal.
 
 ## Capability ownership and release state
 

@@ -347,6 +347,9 @@ async def test_every_refusal_looks_the_same_to_the_requester(tmp_path: Path) -> 
         for answer in answers
     )
     assert foreign_answer in (None, NOT_ADMITTED)
+    # Core 0.99.71 refuses an unknown pool and a caller the pool does not grant without
+    # writing a ledger row; the hub counts them in memory (``spend_unrecorded_refusals``).
+    # The requester's answer above is the same either way.
     reasons = [e["body"]["reason"] for e in _audit(ledger_path) if e["kind"] == "refusal"]
     assert reasons == [
         "bound_exceeded",
@@ -354,7 +357,6 @@ async def test_every_refusal_looks_the_same_to_the_requester(tmp_path: Path) -> 
         "unit_mismatch",
         "price_revision_mismatch",
         "depth_exceeded",
-        "caller_not_granted",
     ]
 
 

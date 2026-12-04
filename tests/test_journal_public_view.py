@@ -27,7 +27,7 @@ from synapse_channel.core.multihub_public_view import is_withheld, public_event_
 from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.core.state_models import TaskClaim
 from synapse_channel.federation_api import (
-    PUBLIC_VIEW_VERSION,
+    PUBLIC_VIEW_VERSIONS,
     HubEvent,
     ObservedState,
     fold_observed_state,
@@ -313,7 +313,7 @@ async def test_a_withheld_row_keeps_the_mirror_contiguous_and_drops_its_payload(
         chats = [event for event in durable if event.kind == EventKind.CHAT]
         assert [event.seq for event in chats] == [2, 5]
         assert all(is_withheld(event) for event in chats)
-        assert chats[0].payload == {"_withheld": PUBLIC_VIEW_VERSION}
+        assert chats[0].payload == {"_withheld": MIRROR_VIEW}
         assert not _holds_secret(durable)
     finally:
         store.close()
@@ -357,7 +357,8 @@ async def test_a_payload_change_behind_a_stub_is_no_equivocation_as_in_core() ->
 
 def test_the_mirror_view_is_cores_public_view_version_two() -> None:
     """Pin the view a mirror commits, so a Core view change is a reviewed Fleet change."""
-    assert MIRROR_VIEW == PUBLIC_VIEW_VERSION == "public-v2"
+    assert MIRROR_VIEW == "public-v2"
+    assert MIRROR_VIEW in PUBLIC_VIEW_VERSIONS  # Core still serves the frozen view
 
 
 def test_the_view_helpers_keep_identity_and_return_unchanged_events_as_is() -> None:
@@ -398,7 +399,7 @@ def test_every_known_kind_from_a_raw_owner_is_journalled_as_its_view(kind: str) 
 
     (journalled,) = journalled_events([raw])
 
-    assert journalled == public_event_view(raw)
+    assert journalled == public_event_view(raw, version=MIRROR_VIEW)
     # Only ledger_task is served whole (a causal parent references its complete
     # content); every other known kind loses the request key at least.
     assert (journalled == raw) is (kind == EventKind.LEDGER_TASK)
@@ -420,7 +421,7 @@ async def test_a_raw_owners_claim_is_journalled_viewed_not_verbatim(tmp_path: Pa
             budget=DrainBudget(),
         )
         (durable,) = journal.read_events(PEER)
-        assert durable == public_event_view(raw)
+        assert durable == public_event_view(raw, version=MIRROR_VIEW)
         assert durable != raw
         assert not _holds_secret(durable)
     finally:

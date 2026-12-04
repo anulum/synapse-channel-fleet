@@ -7,10 +7,9 @@
 # SYNAPSE Fleet — whether a peer may start paid work on an owner's grant
 """Decide whether a grant is usable: Core's rule, with the pool and the answering owner bound.
 
-:func:`usable_grant` has the signature and the behaviour of Core's
-``synapse_channel.core.spend_epoch.usable_grant`` from the release that binds a
-grant to its pool and owner. The pinned Core 0.99.70 checks only admission,
-expiry and epoch fencing, so this module adds the rest on top of it:
+:func:`usable_grant` delegates to ``synapse_channel.core.spend_epoch.usable_grant``,
+which since Core 0.99.71 binds a grant to its pool and to the owner the latest
+revocation names:
 
 - the grant is admitted for a valid pool id and an epoch of at least 1;
 - with ``expected_pool_id``, the grant is for exactly that pool;
@@ -19,8 +18,9 @@ expiry and epoch fencing, so this module adds the rest on top of it:
   equivocation, and no grant of the pool is usable, whatever their order;
 - with ``owner_hub_id`` (the hub that answered), it is that one new owner.
 
-Once Fleet admits a Core release with that rule, this module delegates to it and the
-same case table must pass unchanged.
+Fleet carried this rule on top of Core 0.99.70. The case table in
+``tests/test_spend_grant.py`` was written against that copy and passes unchanged
+against Core's rule.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from synapse_channel.federation_api import OwnerRevocation
 from synapse_channel.federation_api import usable_grant as _core_usable_grant
@@ -44,38 +44,6 @@ def plain_token(value: object) -> bool:
     whose ids break it can neither be bound to its pool nor be settled.
     """
     return isinstance(value, str) and _PLAIN_TOKEN.fullmatch(value) is not None
-
-
-def _grant_target(grant: Mapping[str, Any], expected_pool_id: str | None) -> str | None:
-    """Return the admitted grant's pool, or ``None`` when its pool or epoch is unusable."""
-    pool_id = grant.get("pool_id")
-    epoch = grant.get("epoch")
-    if grant.get("admitted") is not True or isinstance(epoch, bool) or not isinstance(epoch, int):
-        return None
-    if epoch < 1:
-        return None
-    if expected_pool_id is not None and pool_id != expected_pool_id:
-        return None
-    if not plain_token(pool_id):
-        return None
-    return cast(str, pool_id)
-
-
-def _handed_to(fences: list[OwnerRevocation], owner_hub_id: str | None) -> bool:
-    """Return whether one pool's latest ``fences`` name one new owner, ``owner_hub_id`` if given.
-
-    With no fence there is nothing to check. Revocations of the latest revoked epoch
-    that name different new owners fail closed, so the answer never depends on order.
-    """
-    if not fences:
-        return True
-    latest = max(revocation.revoked_epoch for revocation in fences)
-    owners = {
-        revocation.new_owner_hub_id for revocation in fences if revocation.revoked_epoch == latest
-    }
-    if len(owners) != 1:
-        return False
-    return owner_hub_id is None or owners == {owner_hub_id}
 
 
 def usable_grant(
@@ -115,11 +83,11 @@ def usable_grant(
         When ``now`` has no UTC offset or ``min_remaining_seconds`` is not a
         non-negative number (Core's checks).
     """
-    fences = tuple(revocations)
-    usable_in_core = _core_usable_grant(
-        grant, fences, now=now, min_remaining_seconds=min_remaining_seconds
+    return _core_usable_grant(
+        grant,
+        revocations,
+        now=now,
+        min_remaining_seconds=min_remaining_seconds,
+        expected_pool_id=expected_pool_id,
+        owner_hub_id=owner_hub_id,
     )
-    pool_id = _grant_target(grant, expected_pool_id)
-    if not usable_in_core or pool_id is None:
-        return False
-    return _handed_to([fence for fence in fences if fence.pool_id == pool_id], owner_hub_id)

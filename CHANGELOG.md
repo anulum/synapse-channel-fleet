@@ -12,6 +12,10 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- **Fleet admits Core 0.99.71 (`pyproject.toml`, `.github/requirements/`, `.github/workflows/supply-chain.yml`, `src/synapse_fleet/core_compatibility.json`, `src/synapse_fleet/spend_grant.py`, `docs/core-compatibility.md`, operator documents and contract tests).** The exact `synapse-channel` pin and its `otel` extra move from 0.99.70 to 0.99.71 against the published PyPI wheel and sdist digests, which equal the release SHA256SUMS; the wheel's attestation names tag v0.99.71, the publish workflow and source commit 68f54e1d. Both hash locks, the supply-chain provenance wheel digest and the compatibility manifest follow. `usable_grant` now delegates to Core's rule, which binds a grant to its pool and to the owner the latest revocation names; the case table written against Fleet's earlier copy passes unchanged. A mirror keeps Core's public multi-hub view `public-v2` by name (`MIRROR_VIEW`) instead of following Core's new `public-v3`, so existing journals, checkpoints and receipt roots keep their meaning; Core still serves the frozen view. Core 0.99.71 refuses an unknown pool and an ungranted caller without writing a ledger row (counted in memory); the requester's answer is unchanged and the two-hub evidence test follows. Hub wire 7, federation store 1, store format 2 and Core's base dependencies are unchanged, and the diagnostic N-1 stays Core 0.99.5.
+
 ### Added
 
 - `synapse-fleet journal rebind-peer --state-dir DIR --peer ID --archive-dir DIR

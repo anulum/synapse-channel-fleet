@@ -37,7 +37,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from synapse_channel.federation_api import (
-    PUBLIC_VIEW_VERSION,
     HubEvent,
     StoredEvent,
     public_event_view,
@@ -45,8 +44,15 @@ from synapse_channel.federation_api import (
 
 from synapse_fleet.journal_codec import is_known_kind
 
-MIRROR_VIEW: str = PUBLIC_VIEW_VERSION
-"""The view a Fleet mirror holds and commits: Core's public multi-hub view."""
+MIRROR_VIEW: str = "public-v2"
+"""The view a Fleet mirror holds and commits: Core's public multi-hub view, version 2.
+
+Core keeps every released view available, frozen, by version. A mirror's journal, its
+checkpoints and the Merkle roots in its receipts were made under this view, so Fleet names
+it explicitly instead of following Core's newest view: a newer view applied to an older
+mirror would change what the mirror commits. Moving to a newer view is its own change, with
+its receipt rules.
+"""
 
 
 def viewed_events(events: Iterable[StoredEvent]) -> list[StoredEvent]:
@@ -63,7 +69,7 @@ def viewed_events(events: Iterable[StoredEvent]) -> list[StoredEvent]:
         One viewed event per input event; an event the view leaves unchanged is
         returned as the same object.
     """
-    return [public_event_view(event) for event in events]
+    return [public_event_view(event, version=MIRROR_VIEW) for event in events]
 
 
 def viewed_hub_event(event: HubEvent) -> HubEvent:
@@ -81,7 +87,7 @@ def viewed_hub_event(event: HubEvent) -> HubEvent:
         identity, time and kind with the viewed payload.
     """
     stored = StoredEvent(seq=event.seq, ts=event.ts, kind=event.kind, payload=dict(event.payload))
-    viewed = public_event_view(stored)
+    viewed = public_event_view(stored, version=MIRROR_VIEW)
     if viewed is stored:
         return event
     return HubEvent(
@@ -123,7 +129,10 @@ def journalled_events(events: Iterable[StoredEvent]) -> list[StoredEvent]:
         The public view of each event of a kind this Core knows, and each event
         of a kind it does not know unchanged, in the same order.
     """
-    return [public_event_view(event) if is_known_kind(event.kind) else event for event in events]
+    return [
+        public_event_view(event, version=MIRROR_VIEW) if is_known_kind(event.kind) else event
+        for event in events
+    ]
 
 
 def journalled_hub_events(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:

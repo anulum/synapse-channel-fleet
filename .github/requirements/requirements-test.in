@@ -21,6 +21,6 @@ types-defusedxml==0.7.0.20260504
 PyYAML==6.0.3
 ruff==0.17.3
 setuptools==84.2.1
-synapse-channel==0.99.70
+synapse-channel==0.99.71
 types-PyYAML==6.0.12.20261030
 wheel==0.48.0
