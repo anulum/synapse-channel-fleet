@@ -24,6 +24,7 @@ from synapse_fleet.journal_audit_files import (
     read_audit_receipt,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_public_view import MIRROR_VIEW
 
 _ROOT = "ab" * 32
 _RECEIPT: dict[str, object] = {
@@ -252,9 +253,9 @@ def test_commitment_view_counts_only_an_exact_int_schema_as_current() -> None:
     receipt = copy.deepcopy(_RECEIPT)
     verification = receipt["verification"]
     assert isinstance(verification, dict)
-    verification["merkle"] = {**verification["merkle"], "view": audit_files.MIRROR_VIEW}
+    verification["merkle"] = {**verification["merkle"], "view": MIRROR_VIEW}
     receipt.update(receipt_kind=audit_files.MIRROR_RECEIPT_KIND, schema_version=2)
-    assert audit_files.commitment_view(receipt, label="mirror") == audit_files.MIRROR_VIEW
+    assert audit_files.commitment_view(receipt, label="mirror") == MIRROR_VIEW
 
     receipt["schema_version"] = 2.0
     with pytest.raises(JournalIntegrityError, match="mirror receipt names a view"):

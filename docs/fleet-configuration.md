@@ -407,10 +407,12 @@ notes, and event payloads are never emitted.
 Retained rows are read through Core's public multi-hub view, the rows a hub
 served raw before it adopted the view included (see
 [the public view in the mirror](journal-recovery.md#the-public-view-in-the-mirror)).
-View `public-v2` does not serve a delivery receipt's `dead_lettered` flag, so
-`dead_lettered_messages` is always `0` for mirrored rows. That count is not a
-health claim, and `0` does not mean that no message was dead-lettered. Escalated
-dead letters are still counted, by their kind.
+View `public-v3` serves an immediate delivery receipt's `dead_lettered` flag, so
+`dead_lettered_messages` counts mirrored dead letters where the flag is present.
+A receipt served or stored under `public-v2` has no flag; it is counted as
+`dead_letter_unmeasured_receipts`, never as a dead letter or as proof that none
+happened, and it does not move the level. Escalated dead letters are still
+counted, by their kind.
 
 Use `synapse-fleet health --config FLEET.json --json` for deployment readiness.
 This stricter offline mode resolves the same optional `--credentials-dir` as the

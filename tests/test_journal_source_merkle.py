@@ -65,6 +65,7 @@ def test_authenticated_source_receipt_drives_the_mirror_prefix(
             build_signed_source_receipt(
                 source_id="hub-b",
                 root=build_root(viewed_events(events[:2])),
+                view=MIRROR_VIEW,
                 signing_key_path=source_private,
             )
         ),
@@ -110,6 +111,7 @@ def test_source_receipt_mode_refuses_partial_conflicting_or_tampered_input(
     document = build_signed_source_receipt(
         source_id="hub-a",
         root=build_root(events),
+        view=MIRROR_VIEW,
         signing_key_path=source_private,
     )
     source_receipt.write_text(json.dumps(document), encoding="utf-8")
@@ -304,8 +306,8 @@ def test_a_raw_source_receipt_is_refused_before_the_mirror_is_committed(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert (
-        f"source receipt commits the raw journal, but a Fleet mirror commits view {MIRROR_VIEW!r}"
-        in captured.err
+        "source receipt commits the raw journal, but a Fleet mirror commits "
+        "'public-v2', 'public-v3'" in captured.err
     )
 
 

@@ -73,7 +73,14 @@ def test_delivery_guide_describes_only_the_public_receipt_fields() -> None:
     """Keep delivery-source authority and withheld rows visible in the capability table."""
     core = (DOCS / "core-compatibility.md").read_text(encoding="utf-8").splitlines()
     delivery = next(line for line in core if line.startswith("| `session-bound-delivery`"))
-    for term in ("public-v2", "message_seq", "delivered", "_withheld", "acknowledge"):
+    for term in (
+        "public-v3",
+        "dead_lettered",
+        "message_seq",
+        "delivered",
+        "_withheld",
+        "acknowledge",
+    ):
         assert term in delivery
 
 
@@ -90,11 +97,14 @@ def seed_delivery_log(store: EventStore) -> dict[str, dict[str, object]]:
     expected: dict[str, dict[str, object]] = {}
     for index, kind in enumerate(RECEIPTS, start=1):
         public: dict[str, object] = {"delivered": index % 2 == 0, "message_seq": index}
+        if kind == EventKind.DELIVERY_RECEIPT_IMMEDIATE:
+            # View public-v3 serves the dead-letter flag of an immediate receipt only.
+            public["dead_lettered"] = True
         store.append(kind, {**public, "target": "local/recipient", "dead_lettered": True})
         expected[kind] = public
     for kind in WITHHELD:
         store.append(kind, {"intent_id": "only-at-source", "target": "local/recipient"})
-        expected[kind] = {"_withheld": "public-v2"}
+        expected[kind] = {"_withheld": "public-v3"}
     advert: dict[str, object] = {
         "hub_id": PEER,
         "advertiser": "build-team",
@@ -156,7 +166,7 @@ def check_signed_prefix(root: Path, count: int, capsys: pytest.CaptureFixture[st
     for path in (source, mirror):
         receipt = json.loads(path.read_text(encoding="utf-8"))
         assert receipt["schema_version"] == 2
-        assert receipt["verification"]["merkle"]["view"] == "public-v2"
+        assert receipt["verification"]["merkle"]["view"] == "public-v3"
     equality = verify_audit_equality(
         source_receipt_path=source,
         mirror_receipt_path=mirror,
@@ -164,7 +174,7 @@ def check_signed_prefix(root: Path, count: int, capsys: pytest.CaptureFixture[st
         mirror_key_path=f"{mirror_key}.pub",
     )
     assert equality.tree_size == count
-    assert equality.view == "public-v2"
+    assert equality.view == "public-v3"
 
 
 async def test_served_delivery_prefix_is_advisory_and_auditable(

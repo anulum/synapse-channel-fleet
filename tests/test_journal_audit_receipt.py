@@ -87,11 +87,13 @@ def _valid_bundle(
     source_document = build_signed_source_receipt(
         source_id="hub-a",
         root=build_root(events),
+        view=MIRROR_VIEW,
         signing_key_path=source_key,
     )
     mirror_document = build_signed_mirror_receipt(
         peer_id="hub-a",
         root=build_root(events, through_seq=2),
+        view=MIRROR_VIEW,
         signing_key_path=mirror_key,
     )
     source_receipt = tmp_path / "source.json"
@@ -167,6 +169,7 @@ def test_equality_requires_distinct_deployment_keys(tmp_path: Path) -> None:
     mirror_doc = build_signed_mirror_receipt(
         peer_id="hub-a",
         root=build_root([event(1), event(2)], through_seq=2),
+        view=MIRROR_VIEW,
         signing_key_path=source_private,
     )
     _write_json(mirror, mirror_doc)
@@ -238,6 +241,7 @@ def test_independently_signed_different_logs_never_form_equality(tmp_path: Path)
     different = build_signed_mirror_receipt(
         peer_id="hub-a",
         root=build_root([event(1)]),
+        view=MIRROR_VIEW,
         signing_key_path=tmp_path / "mirror.key",
     )
     _write_json(mirror, different)
@@ -292,6 +296,7 @@ def test_fleet_source_and_mirror_context_labels_must_agree(tmp_path: Path) -> No
     mirror_doc = build_signed_mirror_receipt(
         peer_id="hub-b",
         root=build_root([event(1), event(2)], through_seq=2),
+        view=MIRROR_VIEW,
         signing_key_path=tmp_path / "mirror.key",
     )
     _write_json(mirror, mirror_doc)
@@ -382,15 +387,15 @@ def test_an_unknown_view_name_is_refused(tmp_path: Path, receipt_label: str) -> 
     verification = document["verification"]
     assert isinstance(verification, dict)
     merkle = dict(verification["merkle"])
-    merkle["view"] = "public-v3"
+    merkle["view"] = "public-v9"
     document["verification"] = _signed(merkle, key)
     _write_json(target, document)
 
     with pytest.raises(
         JournalIntegrityError,
         match=(
-            f"{receipt_label} receipt names an unknown view 'public-v3'; "
-            f"this Fleet commits view {MIRROR_VIEW!r}"
+            f"{receipt_label} receipt names an unknown view 'public-v9'; "
+            "this Fleet commits 'public-v2', 'public-v3'"
         ),
     ):
         _equality(source, mirror, source_key, mirror_key)

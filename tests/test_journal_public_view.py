@@ -40,6 +40,7 @@ from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import KNOWN_EVENT_KINDS, JournalIntegrityError
 from synapse_fleet.journal_public_view import (
     MIRROR_VIEW,
+    MIRROR_VIEWS,
     journalled_events,
     journalled_hub_events,
     viewed_events,
@@ -355,10 +356,11 @@ async def test_a_payload_change_behind_a_stub_is_no_equivocation_as_in_core() ->
         await core.poll(PEER, serve(forged))
 
 
-def test_the_mirror_view_is_cores_public_view_version_two() -> None:
-    """Pin the view a mirror commits, so a Core view change is a reviewed Fleet change."""
-    assert MIRROR_VIEW == "public-v2"
-    assert MIRROR_VIEW in PUBLIC_VIEW_VERSIONS  # Core still serves the frozen view
+def test_the_mirror_view_is_cores_public_view_version_three() -> None:
+    """Pin the views a mirror commits, so a Core view change is a reviewed Fleet change."""
+    assert MIRROR_VIEW == "public-v3"
+    assert MIRROR_VIEWS == ("public-v2", "public-v3")
+    assert set(MIRROR_VIEWS) <= set(PUBLIC_VIEW_VERSIONS)  # Core still serves both frozen views
 
 
 def test_the_view_helpers_keep_identity_and_return_unchanged_events_as_is() -> None:

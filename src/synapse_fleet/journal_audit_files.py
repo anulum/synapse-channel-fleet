@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypeGuard, cast
 
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_public_view import MIRROR_VIEW
+from synapse_fleet.journal_public_view import MIRROR_VIEWS
 
 MAX_AUDIT_RECEIPT_BYTES = 1_048_576
 """Maximum accepted source or mirror receipt size."""
@@ -209,8 +209,8 @@ def receipt_schema_version(receipt: Mapping[str, object], *, label: str) -> int:
 def commitment_view(receipt: Mapping[str, object], *, label: str) -> str:
     """Return the view a receipt's signed Merkle commitment names.
 
-    A current Fleet receipt must name :data:`MIRROR_VIEW`, the view a Fleet
-    mirror holds. A legacy Fleet receipt, or a Core release receipt without a
+    A current Fleet receipt must name one of :data:`MIRROR_VIEWS`, the views a
+    Fleet mirror commits. A legacy Fleet receipt, or a Core release receipt without a
     Fleet ``receipt_kind``, names none and commits rows read with no view
     applied, labelled :data:`RAW_COMMITMENT`.
 
@@ -226,7 +226,7 @@ def commitment_view(receipt: Mapping[str, object], *, label: str) -> str:
     Returns
     -------
     str
-        :data:`MIRROR_VIEW` or :data:`RAW_COMMITMENT`.
+        One of :data:`MIRROR_VIEWS`, or :data:`RAW_COMMITMENT`.
 
     Raises
     ------
@@ -255,12 +255,12 @@ def commitment_view(receipt: Mapping[str, object], *, label: str) -> str:
             f"{AUDIT_RECEIPT_SCHEMA_VERSION} Fleet receipt does"
         )
     view = merkle[COMMITMENT_VIEW_FIELD]
-    if view != MIRROR_VIEW:
+    if not isinstance(view, str) or view not in MIRROR_VIEWS:
+        known = ", ".join(repr(name) for name in MIRROR_VIEWS)
         raise JournalIntegrityError(
-            f"{label} receipt names an unknown view {view!r}; this Fleet commits view "
-            f"{MIRROR_VIEW!r}"
+            f"{label} receipt names an unknown view {view!r}; this Fleet commits {known}"
         )
-    return MIRROR_VIEW
+    return view
 
 
 def describe_view(view: str) -> str:
@@ -269,7 +269,7 @@ def describe_view(view: str) -> str:
     Parameters
     ----------
     view : str
-        :data:`MIRROR_VIEW` or :data:`RAW_COMMITMENT`.
+        One of :data:`MIRROR_VIEWS`, or :data:`RAW_COMMITMENT`.
 
     Returns
     -------

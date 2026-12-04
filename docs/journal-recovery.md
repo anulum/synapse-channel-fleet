@@ -351,10 +351,13 @@ an active daemon; an absent field is not proof of a current generation.
 
 ## The public view in the mirror
 
-A peer hub serves its journal through Core's public multi-hub view
-(`public-v2`). Claim snapshots arrive without their private accounting, and
-operation records without their request key. Every kind no follower reads
-arrives as the constant stub `{"_withheld": "public-v2"}`. A hub that predates
+A peer hub serves its journal through Core's public multi-hub view, which Fleet
+journals as `public-v3`. Claim snapshots arrive without their private
+accounting, and operation records without their request key. Every kind no
+follower reads arrives as the constant stub `{"_withheld": "public-v3"}`. Rows
+journalled before this release were made under `public-v2`; they stay as they
+are, and Fleet tells the two apart by the one field that differs (see
+[mirrors on the public view `public-v3`](core-compatibility.md#mirrors-on-the-public-view-public-v3)). A hub that predates
 the view, any release before 0.99.66, served its rows raw. Fleet holds and reads
 only the view:
 
@@ -442,7 +445,8 @@ serves, so equality means that the mirror holds exactly that view. Each root is
 Core's `build_root` over the viewed rows, with Core's leaf rule unchanged.
 
 Receipts are at `schema_version` 2 and name the view inside the signed Merkle
-commitment (`"view": "public-v2"`), so relabelling a receipt breaks its
+commitment (`"view": "public-v3"`, or `"public-v2"` for a range that holds
+immediate receipts without their dead-letter flag), so relabelling a receipt breaks its
 signature. A receipt from an earlier Fleet (`schema_version` 1), or a Core
 release receipt, names no view and commits the raw journal.
 

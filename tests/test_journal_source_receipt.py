@@ -29,6 +29,7 @@ def _source_bundle(tmp_path: Path) -> tuple[Path, Path, dict[str, object]]:
     document = build_signed_source_receipt(
         source_id="hub-a",
         root=build_root([event(1), event(2)]),
+        view=MIRROR_VIEW,
         signing_key_path=private_key,
     )
     receipt = tmp_path / "source.json"

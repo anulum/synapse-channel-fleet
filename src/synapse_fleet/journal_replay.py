@@ -27,7 +27,12 @@ from synapse_channel.federation_api import (
 
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_public_view import viewed_events, viewed_hub_events
+from synapse_fleet.journal_public_view import (
+    pair_view,
+    viewed_events,
+    viewed_hub_event,
+    viewed_hub_events,
+)
 
 _FINGERPRINT_DOMAIN = b"synapse-channel:multihub-event-fingerprint:v1\x00"
 _MAX_PAYLOAD_DEPTH = 64
@@ -148,6 +153,31 @@ def event_fingerprint(event: HubEvent) -> str:
     digest.update(_frame(b"k", kind_bytes))
     digest.update(_frame(b"p", _encode_value(event.payload, depth=0, active=set())))
     return digest.hexdigest()
+
+
+def _same_under_pair_view(accepted: HubEvent, offered: HubEvent) -> bool:
+    """Return whether two copies of one row agree under their pair view.
+
+    A row accepted without the dead-letter flag and the same row re-served with it, or
+    the reverse, differ under the mirror view but are the same row; a real change in
+    any field the pair view keeps still differs.
+
+    Parameters
+    ----------
+    accepted : HubEvent
+        The copy already accepted for this identity.
+    offered : HubEvent
+        The copy a peer presents again.
+
+    Returns
+    -------
+    bool
+        ``True`` when both copies have the same fingerprint under their pair view.
+    """
+    view = pair_view(accepted, offered)
+    return event_fingerprint(viewed_hub_event(accepted, view=view)) == event_fingerprint(
+        viewed_hub_event(offered, view=view)
+    )
 
 
 @dataclass(frozen=True)
@@ -282,7 +312,10 @@ class JournalReplayFollower:
                         f"peer {peer_id!r} presented unseen historical sequence {event.seq} "
                         f"at or below cursor {high_water}"
                     )
-                if accepted != digest:
+                prior = candidate_events.get(identity)
+                if accepted != digest and (
+                    prior is None or not _same_under_pair_view(prior, event)
+                ):
                     raise JournalIntegrityError(
                         f"peer {peer_id!r} equivocated at sequence {event.seq}: "
                         f"accepted {accepted[:16]}, conflicting {digest[:16]}"

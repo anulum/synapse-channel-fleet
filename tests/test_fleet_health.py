@@ -138,8 +138,9 @@ def test_aggregates_core_health_and_unresolved_partition_lifecycle(tmp_path: Pat
     assert report.peer_count == 1
     assert report.retained_events == 3
     assert report.expired_claims == 1
-    # The public view serves no dead-letter flag, so a mirror never counts one.
-    assert report.dead_lettered_messages == 0
+    # View public-v3 serves the flag of an immediate receipt, so the mirror counts it.
+    assert report.dead_lettered_messages == 1
+    assert report.dead_letter_unmeasured_receipts == 0
     assert report.partition_events == 1
     assert report.heal_events == 0
     assert report.active_partitions == 1
@@ -147,12 +148,8 @@ def test_aggregates_core_health_and_unresolved_partition_lifecycle(tmp_path: Pat
         assert secret not in encoded
 
 
-def test_a_mirrored_dead_letter_is_never_counted_under_the_public_view(tmp_path: Path) -> None:
-    """A dead letter journalled raw is read through the view, which serves no flag.
-
-    The mirrored count is structurally zero under view ``public-v2``; it is not a
-    claim that no message was dead-lettered.
-    """
+def test_a_mirrored_dead_letter_is_measured_and_moves_the_level(tmp_path: Path) -> None:
+    """Under view ``public-v3`` a mirrored immediate receipt keeps its flag and is counted."""
     journal = PeerJournal(tmp_path)
     journal.append_events(
         "peer",
@@ -161,10 +158,39 @@ def test_a_mirrored_dead_letter_is_never_counted_under_the_public_view(tmp_path:
 
     report = build_fleet_health(tmp_path, clock=lambda: 50.0)
 
-    assert MIRROR_VIEW == "public-v2"
+    assert MIRROR_VIEW == "public-v3"
+    assert report.level == "amber"
+    assert report.dead_lettered_messages == 1
+    assert report.dead_letter_unmeasured_receipts == 0
+    assert report.retained_events == 1
+
+
+@pytest.mark.parametrize("flag", [None, "true", 1])
+def test_a_receipt_without_a_bool_flag_is_unmeasured_and_never_moves_the_level(
+    tmp_path: Path, flag: object
+) -> None:
+    """A receipt stored under ``public-v2``, or with a malformed flag, is not a measurement."""
+    payload: dict[str, object] = {"message_seq": 1}
+    if flag is not None:
+        payload["dead_lettered"] = flag
+    journal = PeerJournal(tmp_path)
+    journal.append_events(
+        "peer",
+        [
+            _event(1, EventKind.DELIVERY_RECEIPT_IMMEDIATE, payload),
+            _event(2, EventKind.DELIVERY_RECEIPT_IMMEDIATE, {"dead_lettered": False}),
+        ],
+    )
+
+    report = build_fleet_health(tmp_path, clock=lambda: 50.0)
+
     assert report.level == "green"
     assert report.dead_lettered_messages == 0
-    assert report.retained_events == 1
+    assert report.dead_letter_unmeasured_receipts == 1
+    assert report.to_dict()["dead_letter_unmeasured_receipts"] == 1
+    assert report.to_dict()["policy_version"] == 2
+    assert "policy=2 " in render_fleet_health(report)
+    assert "unmeasured_dead_letters=1 " in render_fleet_health(report)
 
 
 def test_mirrored_contention_survives_the_public_view_and_is_amber(tmp_path: Path) -> None:

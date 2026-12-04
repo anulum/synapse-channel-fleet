@@ -15,9 +15,10 @@ messages, notes, namespace names, or event payloads leave the projection.
 
 A mirror holds what its owner serves, so every retained row is read through
 Core's public view, a row journalled raw before the owner served the view
-included. That view does not serve a delivery receipt's ``dead_lettered`` flag,
-so the mirrored dead-letter count is always zero: it is not a health claim, and
-zero does not mean that no message was dead-lettered.
+included. The dead-letter count is measured only where a mirrored immediate
+delivery receipt carries its ``dead_lettered`` flag as a bool: rows served or
+stored under ``public-v2`` lack it, and they are counted apart as unmeasured
+receipts, never as zero dead letters. Only the measured count moves the level.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from synapse_channel.federation_api import EventKind, StoredEvent, build_local_f
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, load_fleet_config
-from synapse_fleet.journal_public_view import viewed_events
+from synapse_fleet.journal_public_view import DEAD_LETTER_FLAG, viewed_events
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
@@ -42,8 +43,12 @@ from synapse_fleet.sync_status import STATUS_FILE_NAME
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 from synapse_fleet.wire_compatibility import parse_wire_compatibility, wire_compatibility_warnings
 
-POLICY_VERSION = 1
-"""Version of Fleet's aggregate minimisation and lifecycle contract."""
+POLICY_VERSION = 2
+"""Version of Fleet's aggregate minimisation and lifecycle contract.
+
+Version 2 adds ``dead_letter_unmeasured_receipts`` and counts dead letters only where
+a mirrored immediate receipt carries its flag.
+"""
 
 
 DEFAULT_MAX_STATUS_AGE_SECONDS = 300.0
@@ -85,6 +90,7 @@ class FleetHealthReport:
     unpinned_peers: int = 0
     invalid_peer_inputs: int = 0
     local_identity_mismatch: bool = False
+    dead_letter_unmeasured_receipts: int = 0
 
     def to_dict(self) -> dict[str, object]:
         """Return the stable machine-readable counts-only report."""
@@ -97,6 +103,7 @@ class FleetHealthReport:
             "contention_pairs": self.contention_pairs,
             "expired_claims": self.expired_claims,
             "dead_lettered_messages": self.dead_lettered_messages,
+            "dead_letter_unmeasured_receipts": self.dead_letter_unmeasured_receipts,
             "recovered_messages": self.recovered_messages,
             "dead_letter_escalations": self.dead_letter_escalations,
             "partition_events": self.partition_events,
@@ -324,10 +331,12 @@ def build_fleet_health(
     partition_events = 0
     heal_events = 0
     active_partitions = 0
+    unmeasured = 0
     peers = journal.peers()
     for peer_id in peers:
         events = viewed_events(journal.read_events(peer_id, recover=False))
         local_reports.append(build_local_fleet_health(events, generated_at=generated_at))
+        unmeasured += _unmeasured_dead_letter_receipts(events)
         partitions, heals, active = _partition_lifecycle(events)
         partition_events += partitions
         heal_events += heals
@@ -356,6 +365,17 @@ def build_fleet_health(
         heal_events=heal_events,
         active_partitions=active_partitions,
         level=level,
+        dead_letter_unmeasured_receipts=unmeasured,
+    )
+
+
+def _unmeasured_dead_letter_receipts(events: Sequence[StoredEvent]) -> int:
+    """Count immediate receipts whose dead-letter flag is absent or not a bool."""
+    return sum(
+        1
+        for event in events
+        if event.kind == EventKind.DELIVERY_RECEIPT_IMMEDIATE
+        and not isinstance(event.payload.get(DEAD_LETTER_FLAG), bool)
     )
 
 
@@ -422,10 +442,11 @@ def build_configured_fleet_health(
 def render_fleet_health(report: FleetHealthReport) -> str:
     """Render a concise counts-only operator report."""
     return (
-        f"fleet health: {report.level} peers={report.peer_count} "
+        f"fleet health: {report.level} policy={POLICY_VERSION} peers={report.peer_count} "
         f"events={report.retained_events} contention={report.contention_pairs} "
         f"expired_claims={report.expired_claims} "
         f"dead_letters={report.dead_lettered_messages} "
+        f"unmeasured_dead_letters={report.dead_letter_unmeasured_receipts} "
         f"recoveries={report.recovered_messages} "
         f"escalations={report.dead_letter_escalations} "
         f"partitions={report.partition_events} heals={report.heal_events} "

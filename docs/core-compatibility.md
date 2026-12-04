@@ -52,7 +52,7 @@ operating any of them, so each is recorded as `core-owned` rather than supported
 
 | Capability | Core wire | Fleet position |
 | --- | --- | --- |
-| `session-bound-delivery` | 3 | The `public-v2` mirror keeps `delivered` and `message_seq` from delivery receipts. Delivery-intent and forwarding rows with no public consumer keep their sequence and kind, with an `_withheld` payload. Fleet observes these records. The participants that acknowledge delivery and authorize execution use Core. |
+| `session-bound-delivery` | 3 | The `public-v3` mirror keeps `delivered` and `message_seq` from delivery receipts, and `dead_lettered` from immediate ones. Delivery-intent and forwarding rows with no public consumer keep their sequence and kind, with an `_withheld` payload. Fleet observes these records. The participants that acknowledge delivery and authorize execution use Core. |
 | `scoped-attachments` | 4 | Core serves and stores objects. `synapse-fleet attachment fetch` reads one object a peer hub's owner granted to this hub (Core's wire-6 peer reads) into a verified local file with a transfer receipt, and with `--import` commits it into this hub's own store through Core's signed upload; the capability stays Core-owned. See [attachment transfer](attachment-transfer.md). |
 | `cross-hub-message-forwarding` | 5 | Core owns forwarding and its grants. Use `synapse federation` on the hub to inspect grants. Fleet’s `forward-backlog-view` reports the peer’s outbox backlog in `synapse-fleet doctor` when a health probe is configured. |
 
@@ -484,6 +484,37 @@ Fleet moves from Core 0.99.70 to 0.99.71. For each surface Fleet reads:
   from a caller the pool does not grant leaves no ledger row in 0.99.71; the
   owner hub counts it in memory (`spend_unrecorded_refusals`). The requester
   still receives the same uniform refusal.
+
+## Mirrors on the public view `public-v3`
+
+Fleet mirrors now journal Core's view `public-v3` (`MIRROR_VIEW`) and still read
+and commit `public-v2` (`MIRROR_VIEWS`). This supersedes the statements above
+that a mirror keeps `public-v2` and that its dead-letter count is always `0`.
+
+- **One field tells the views apart.** `public-v3` adds `dead_lettered` to
+  `delivery_receipt_immediate`; Core writes that flag on every immediate receipt.
+  A withheld stub also names its view, but it is fixed by the kind and the view,
+  so it never decides a comparison. An immediate receipt without the flag was
+  served or stored under `public-v2`, and every other row reads the same under
+  both views. Fleet reads a row's view from the row itself and keeps no record of
+  when a peer or Fleet changed views.
+- **Re-served rows.** A row stored without the flag and the same row re-served
+  with it, or the reverse after an owner is rolled back, are compared under
+  `public-v2`: the drain overlap and the replay follower raise no false
+  equivocation. Two copies that both carry the flag are compared with it, so a
+  changed flag still refuses. The follower always receives the row as stored.
+- **Receipts.** A mirror commitment names `public-v3` only when every immediate
+  receipt in its range carries the flag, and `public-v2` otherwise; the view is
+  fixed before anything is built or signed. Receipts made before this change name
+  `public-v2` and still verify. `journal source-merkle --view` chooses the source
+  view; a `public-v3` source over a range that holds receipts without the flag is
+  refused with the hint to sign it under `public-v2`.
+- **Health.** `dead_lettered_messages` counts flags that are `true`;
+  `dead_letter_unmeasured_receipts` counts immediate receipts whose flag is
+  absent or not a bool, and never moves the level. The health policy is
+  version 2.
+- **Core surface.** Fleet now also consumes `PUBLIC_VIEW_VERSIONS` and refuses to
+  start if a view it commits is not a released Core view.
 
 ## Capability ownership and release state
 

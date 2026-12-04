@@ -30,7 +30,7 @@ from synapse_fleet.journal_codec import (
     unknown_kinds,
     validate_event_batch,
 )
-from synapse_fleet.journal_public_view import journalled_events, viewed_events
+from synapse_fleet.journal_public_view import journalled_events, pair_view, viewed_events
 from synapse_fleet.peer_journal import PeerJournal
 
 _LOGGER = logging.getLogger("synapse_fleet.drain")
@@ -271,21 +271,30 @@ def _durable_overlap_for_follower(
         event for event in durable_events if after_seq < event.seq <= durable_before
     )
     if wire_overlap:
-        durable_by_seq = {
-            event.seq: canonical_event_json(
-                event, peer_id=peer_id, location=f"durable event seq {event.seq}"
-            )
-            for event in durable_overlap
-        }
-        for event in viewed_events(wire_overlap):
-            wire_json = canonical_event_json(
-                event, peer_id=peer_id, location=f"overlap event seq {event.seq}"
-            )
-            if durable_by_seq.get(event.seq) != wire_json:
+        durable_by_seq = {event.seq: event for event in durable_overlap}
+        for event in wire_overlap:
+            durable = durable_by_seq.get(event.seq)
+            if durable is None or not _same_row(durable, event, peer_id=peer_id):
                 raise JournalIntegrityError(
                     f"peer {peer_id!r} sent event seq {event.seq} disagreeing with durable journal"
                 )
+    # The pair view only decides the comparison: the follower receives each durable
+    # row as it is stored, never a copy downgraded because the wire copy lacked a field.
     return durable_overlap
+
+
+def _same_row(durable: StoredEvent, wire: StoredEvent, *, peer_id: str) -> bool:
+    """Return whether a durable row and its re-served copy agree under their pair view."""
+    view = pair_view(durable, wire)
+    (durable_view,) = viewed_events((durable,), view=view)
+    (wire_view,) = viewed_events((wire,), view=view)
+    durable_json = canonical_event_json(
+        durable_view, peer_id=peer_id, location=f"durable event seq {durable.seq}"
+    )
+    wire_json = canonical_event_json(
+        wire_view, peer_id=peer_id, location=f"overlap event seq {wire.seq}"
+    )
+    return durable_json == wire_json
 
 
 async def drain_peer(
