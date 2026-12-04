@@ -15,7 +15,7 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.12.0 currently requires exactly `synapse-channel==0.99.71`, including
+Fleet 0.13.0 currently requires exactly `synapse-channel==0.99.71`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
