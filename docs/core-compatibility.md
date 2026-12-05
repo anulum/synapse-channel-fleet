@@ -15,25 +15,25 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet 0.13.0 currently requires exactly `synapse-channel==0.99.71`, including
+Fleet's current source requires exactly `synapse-channel==0.99.72`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.71 is published as an immutable PyPI wheel with SHA-256
-`9d45c2ed349bcbac42e8c5ea9e404fee5ccaaa6a000b4baaba10a36a6b65001c`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.71/json; the wheel
-attestation names tag v0.99.71, its publish workflow and source commit
-`68f54e1dd6d7e236e0fe8a40c7c3e4244c1f1444`). The pin is the latest published
+Core 0.99.72 is published as an immutable PyPI wheel with SHA-256
+`1221d132b130b5941a9548a51b70ffd2d8285e2d5838085088652fe8f751c628`
+(Verified: https://pypi.org/pypi/synapse-channel/0.99.72/json; the wheel
+attestation names tag v0.99.72, its publish workflow and source commit
+`bce72d73a883189a1133c460c3885cfc6f26dcdc`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.71 and the previous
+Compatibility CI exercises the current product Core 0.99.72 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -515,6 +515,19 @@ that a mirror keeps `public-v2` and that its dead-letter count is always `0`.
   version 2.
 - **Core surface.** Fleet now also consumes `PUBLIC_VIEW_VERSIONS` and refuses to
   start if a view it commits is not a released Core view.
+
+## Core 0.99.72 admission
+
+The exact product pin and its OpenTelemetry extra use the published
+Core 0.99.72 wheel. The compatibility validator checks the installed
+distribution against Fleet's consumed Core symbol inventory, hub wire
+version 7 and federation-store version 1.
+
+Core 0.99.72 adds model routing and account-bound allowance readings,
+local guardrails, and signed MCP registry inspection with authenticated
+key rotation. Operators use those tools through Core. This release also
+requires finite operation-grant expiries and creates managed Claude Code
+plugin files with owner-only permissions.
 
 ## Capability ownership and release state
 

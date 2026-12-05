@@ -26,6 +26,13 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet admits Core 0.99.72.** The product pin and its OpenTelemetry extra
+  follow the verified PyPI release, including both hash locks and the
+  supply-chain provenance input. The pinned Core release provides model
+  routing, account-bound allowance readings, local guardrails and
+  signed MCP registry inspection. See the
+  [Core compatibility contract](docs/core-compatibility.md#core-09972-admission).
+
 - The README ends with the PROTOSCIENCE, ANULUM and Fortis Studio logos and
   the credit line "Developed by ANULUM / Fortis Studio under PROTOSCIENCE",
   before the text and data mining reservation. `docs/assets/brand/` carries

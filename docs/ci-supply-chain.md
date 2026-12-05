@@ -20,7 +20,7 @@ access it needs.
 | Workflow | Sole responsibility |
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
-| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.71 and diagnostic Core 0.99.5. |
+| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.72 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
@@ -191,9 +191,9 @@ hash. CI installs external Python dependencies only with `--require-hashes`.
 The local Fleet source or built wheel is then installed with `--no-deps`, so
 package metadata cannot initiate an unreviewed resolution.
 
-- `requirements-test.txt` binds the exact Core 0.99.71 product environment.
+- `requirements-test.txt` binds the exact Core 0.99.72 product environment.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
-  environment. Fleet's wheel metadata remains pinned to 0.99.71; the diagnostic
+  environment. Fleet's wheel metadata remains pinned to 0.99.72; the diagnostic
   validator is the only accepted check in this intentionally inconsistent
   environment.
 - `requirements-tools.txt` extends the current product environment with the
@@ -253,8 +253,8 @@ The supply-chain job uploads one private CI artifact containing:
 
 The provenance input binds the source repository, ref, commit, workflow, runner
 and Python version, every built subject digest, and the exact released Core
-0.99.71 wheel digest verified at PyPI
-(https://pypi.org/pypi/synapse-channel/0.99.71/json). The builder creates the file
+0.99.72 wheel digest verified at PyPI
+(https://pypi.org/pypi/synapse-channel/0.99.72/json). The builder creates the file
 owner-only and refuses symlinks, duplicate artifact names, oversized files,
 malformed hashes, and replacement of an existing output.
 
