@@ -61,6 +61,15 @@ VERIFY_COMMAND = (
     '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97'
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
+BASELINE_STEP = "Select package timing snapshot"
+BOOTSTRAP_COMMAND = (
+    "set -euo pipefail\n"
+    "mkdir -p timing-cache\n"
+    "if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then\n"
+    "  cp .github/ci-shard-baseline.json timing-cache/timings.json\n"
+    "  echo 'Fleet CI is using the committed package baseline.'\n"
+    "fi"
+)
 PLANNING_COMMAND = (
     '"$planner" -m pytest -p tools.pytest_shard --collect-only -qq '
     '--ci-shard-count="$PACKAGE_SHARDS" --ci-shard-plan="shard-plan/3.${version:1}.json" '
@@ -208,6 +217,14 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         raise ValueError("complete CI job ownership changed")
     planner = _mapping(jobs["timings"])
     planning = _step(planner, "Plan every package lane before any tests run")
+    _command(planner, BASELINE_STEP, BOOTSTRAP_COMMAND)
+    timing_steps = [
+        _step(planner, "Restore successful main timing history"),
+        _step(planner, BASELINE_STEP),
+        planning,
+    ]
+    if [step for step in _steps(planner) if step in timing_steps] != timing_steps:
+        raise ValueError("package timing jobs must restore, select and plan in order")
     if (
         planner.get("outputs")
         != {

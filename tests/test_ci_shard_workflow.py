@@ -12,10 +12,12 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from shutil import copyfile
 from typing import cast
 
 import pytest
 import yaml
+from tools.ci_shard_schedule import load_snapshot
 from tools.ci_shard_workflow import validate_shard_workflow
 
 ROOT = Path(__file__).parents[1]
@@ -182,6 +184,62 @@ def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str
     assert (result.returncode == 0) == (tests == checks == "success")
 
 
+@pytest.mark.parametrize("cache_state", ["missing", "restored", "dangling"])
+def test_workflow_selects_baseline_only_with_no_restored_path(
+    tmp_path: Path, cache_state: str
+) -> None:
+    """Run the shipped snapshot selection with real files and a dangling symlink."""
+    command = _step(_workflow(), "timings", "Select package timing snapshot")["run"]
+    assert isinstance(command, str)
+    baseline = ROOT / ".github/ci-shard-baseline.json"
+    workspace_baseline = tmp_path / ".github" / baseline.name
+    workspace_baseline.parent.mkdir()
+    copyfile(baseline, workspace_baseline)
+    restored = tmp_path / "timing-cache/timings.json"
+    restored.parent.mkdir()
+    prior_history = b'{"format":1,"interpreters":{"3.12":{"tests/test_ci_shard_workflow.py":1}}}'
+    if cache_state == "restored":
+        restored.write_bytes(prior_history)
+    if cache_state == "dangling":
+        restored.symlink_to(tmp_path / "missing.json")
+
+    result = subprocess.run(
+        ["bash", "-c", command],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+
+    if cache_state == "missing":
+        assert restored.read_bytes() == baseline.read_bytes()
+        _, profiles = load_snapshot(restored)
+        assert set(profiles) == {"3.11", "3.12", "3.13"}
+        assert all(profiles.values())
+        assert "using the committed package baseline" in result.stdout
+    elif cache_state == "restored":
+        assert restored.read_bytes() == prior_history
+        assert not result.stdout
+    else:
+        assert restored.is_symlink()
+        assert not result.stdout
+        with pytest.raises(ValueError, match="ordinary file"):
+            load_snapshot(restored)
+
+
+def test_workflow_selects_the_snapshot_after_cache_restore() -> None:
+    """Reject a fallback step moved ahead of the cache restore."""
+    workflow = _workflow()
+    bootstrap = _step(workflow, "timings", "Select package timing snapshot")
+    steps = _at(workflow, "jobs.timings")["steps"]
+    assert isinstance(steps, list)
+    steps.remove(bootstrap)
+    steps.insert(0, bootstrap)
+    with pytest.raises(ValueError, match="restore, select and plan in order"):
+        validate_shard_workflow(workflow)
+
+
 @pytest.mark.parametrize(
     ("job", "name", "field", "value"),
     [
@@ -196,6 +254,7 @@ def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str
             "github.ref == 'refs/heads/main'",
         ),
         ("timing-history", "Save JUnit timing history from successful main workers", "with", {}),
+        ("timings", "Select package timing snapshot", "run", "true"),
         ("timings", "Plan every package lane before any tests run", "id", "replaced"),
         ("timings", "Plan every package lane before any tests run", "run", "true"),
         ("tests", "Run package shard", "env", {"SHARD_COUNT": "999"}),

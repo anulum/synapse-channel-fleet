@@ -68,13 +68,19 @@ eight running at once. Growth can be accommodated by changing
 `PACKAGE_SHARDS` in that job.
 
 The planner restores JUnit timing history from the main-only Actions cache
-prefix. It rejects malformed or nonfinite values before testing. The longest
-modules are placed first, with the live historical median used for new modules.
-Modules absent from the current collection do not affect placement. With no
-matching history, the planner announces a cold start and distributes sorted
-modules evenly. With history, it reports projected shard times. A projection
-above the 15-minute advisory target reports the longest modules and a shard
-count that would meet the target when a whole-module assignment can do so.
+prefix. On a cache miss, it loads the committed Linux package baseline for
+Python 3.11, 3.12 and 3.13. This baseline contains the validated per-module
+seconds from the successful main run at `fab17f1`.
+[Fleet timing run](https://github.com/anulum/synapse-channel-fleet/actions/runs/47400906298)
+
+The planner validates the selected snapshot before testing and places the
+longest modules first. It estimates the cost of new modules with the median of
+current matching observations and ignores retired modules. An interpreter
+without matching observations uses the deterministic round-robin assignment.
+A projection above the 15-minute advisory target reports the longest modules
+and a shard count that would meet the target when a whole-module assignment
+can do so. The native Windows lane receives its own observed profile from the
+main timing cache when available.
 
 Each package worker validates the exact run, configuration, planned count and
 complete pytest collection before applying its assigned selection. Successful

@@ -48,6 +48,15 @@ jobs:
           path: timing-cache/timings.json
           key: fleet-ci-junit-v1-lookup-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fleet-ci-junit-v1-main-
+      - name: Select package timing snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p timing-cache
+          if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then
+            cp .github/ci-shard-baseline.json timing-cache/timings.json
+            echo 'Fleet CI is using the committed package baseline.'
+          fi
       - name: Plan every package lane before any tests run
         id: plan
         shell: bash
@@ -84,10 +93,6 @@ jobs:
             tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed
         run: |
           set -euo pipefail
-          mkdir -p timing-cache
-          if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then
-            printf '%s\n' '{"format":1,"interpreters":{}}' > timing-cache/timings.json
-          fi
           "$PYTHON312" -c 'from pathlib import Path; from tools.ci_shard_schedule import load_snapshot; load_snapshot(Path("timing-cache/timings.json"))'
           for version in 311 312 313; do
             interpreter="PYTHON$version"

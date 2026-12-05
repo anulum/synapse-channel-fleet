@@ -169,8 +169,9 @@ Access to another object's private members is held to a reviewed ledger; see
 
 The Python 3.11–3.13 package suite uses two complete module shards per
 interpreter, with at most eight package workers. Every worker discovers the
-current suite. One shared timing snapshot balances modules; absent observations
-fall back to current test counts. The existing `quality (3.xx)` checks require
+current suite. The planner balances modules using successful main timing
+history or the committed package baseline when the cache is cold. The existing
+`quality (3.xx)` checks require
 all package and tooling jobs, verify the complete disjoint test union, and
 apply the 93.97% package coverage floor after combining real branch data.
 CI tooling still requires 100% coverage, and native Windows custody remains a
