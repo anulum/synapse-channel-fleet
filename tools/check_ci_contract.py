@@ -89,6 +89,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "licence.yml": (
         "reuse lint",
         "tools/check_licence_boundary.py",
+        "mypy --strict tests/test_owner_mark_licences.py",
+        "python -m pytest -p no:cacheprovider tests/test_owner_mark_licences.py",
     ),
     "supply-chain.yml": (
         "python -m venv build/release",

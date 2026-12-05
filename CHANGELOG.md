@@ -12,6 +12,18 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `tests/test_owner_mark_licences.py` pins the licence of every owner brand
+  mark as REUSE itself resolves it. Each kit file and README logo must resolve
+  to exactly `LicenseRef-Owner-Supplied-Emblem`, and the header to its recorded
+  expression, which names it. The kit must also match its `SHA256SUMS`, with
+  no unlisted file. Without this test, a removed `.license` file passed
+  `reuse lint`, because the mark fell back to the enterprise licence. The
+  module needs the REUSE library, so the package job does not collect it
+  (`tests/conftest.py`). The licence job type-checks and runs it, and the CI
+  contract requires both commands.
+
 ### Changed
 
 - The README ends with the PROTOSCIENCE, ANULUM and Fortis Studio logos and

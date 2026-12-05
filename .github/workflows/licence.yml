@@ -48,3 +48,7 @@ jobs:
         run: reuse lint
       - name: Proprietary licence boundary
         run: python tools/check_licence_boundary.py .
+      - name: Owner brand marks keep their licence
+        run: |
+          mypy --strict tests/test_owner_mark_licences.py
+          python -m pytest -p no:cacheprovider tests/test_owner_mark_licences.py
