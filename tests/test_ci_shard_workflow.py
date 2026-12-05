@@ -56,6 +56,10 @@ def test_maintained_workflow_retains_complete_shards_and_original_gates() -> Non
         ("", "jobs", None),
         ("jobs", "tests", {1: "not-string"}),
         ("jobs", "unexpected", {}),
+        ("jobs.ci-gate", "name", "wrong-required-check"),
+        ("jobs.ci-gate", "needs", ["quality"]),
+        ("jobs.ci-gate", "if", "success()"),
+        ("jobs.ci-gate", "permissions", {"contents": "read"}),
         ("jobs.tests", "steps", None),
         ("jobs.tests.strategy.matrix", "python-version", ["3.12"]),
         ("jobs.tests.strategy.matrix", "shard", None),
@@ -94,6 +98,7 @@ def test_incomplete_job_graphs_are_refused(path: str, field: str, value: object)
         ("quality", "Certify complete package coverage", "run", "true"),
         ("checks", "CI tool tests with complete line and branch coverage", "run", "true"),
         ("timing-history", "Merge all qualified interpreter observations", "run", "true"),
+        ("ci-gate", "Require the complete Fleet CI workflow", "run", "true"),
     ],
 )
 def test_changed_or_conditional_mandatory_steps_are_refused(
@@ -107,6 +112,19 @@ def test_changed_or_conditional_mandatory_steps_are_refused(
     _step(workflow, job, name)[field] = value
     with pytest.raises(ValueError):
         validate_shard_workflow(workflow)
+
+
+@pytest.mark.parametrize("status", ["success", "failure", "cancelled", "skipped", ""])
+def test_required_ci_shell_reports_only_terminal_success(status: str) -> None:
+    """Run the actual branch protection check on every terminal dependency state."""
+    command = _step(_workflow(), "ci-gate", "Require the complete Fleet CI workflow")["run"]
+    assert isinstance(command, str)
+    result = subprocess.run(
+        ["bash", "-e", "-c", command],
+        env={**os.environ, "TIMING_HISTORY_RESULT": status},
+        check=False,
+    )
+    assert (result.returncode == 0) is (status == "success")
 
 
 @pytest.mark.parametrize(

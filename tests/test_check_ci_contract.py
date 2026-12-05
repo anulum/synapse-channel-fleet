@@ -142,6 +142,12 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "codeql.yml",
+            "upload-database: ${{ steps.visibility.outputs.private == 'false' }}",
+            "upload-database: true",
+            "missing required command",
+        ),
+        (
+            "codeql.yml",
             "jq -s '[.[].runs[].results[]?] | length'",
             "echo 0",
             "missing required command",

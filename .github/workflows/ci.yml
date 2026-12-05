@@ -36,6 +36,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ci-gate:
+    name: ci
+    runs-on: ubuntu-latest
+    needs: [timing-history]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Require the complete Fleet CI workflow
+        env:
+          TIMING_HISTORY_RESULT: ${{ needs.timing-history.result }}
+        run: test "$TIMING_HISTORY_RESULT" = success
+
   timings:
     runs-on: ubuntu-latest
     permissions:

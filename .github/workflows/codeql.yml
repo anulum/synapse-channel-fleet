@@ -64,6 +64,7 @@ jobs:
           # Code scanning is not enabled while this repository is private, so the
           # results stay in the job there and the next step gates on them.
           upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}
+          upload-database: ${{ steps.visibility.outputs.private == 'false' }}
           output: codeql-results
       - name: Fail on findings while private
         if: ${{ steps.visibility.outputs.private != 'false' }}

@@ -62,6 +62,8 @@ VERIFY_COMMAND = (
     '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97'
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
+CI_CHECK_STEP = "Require the complete Fleet CI workflow"
+CI_CHECK_COMMAND = 'test "$TIMING_HISTORY_RESULT" = success'
 LOOKUP_STEP = "Choose package timing cache key"
 CACHE_STEP = "Restore package timing history"
 SNAPSHOT_STEP = "Select package timing snapshot"
@@ -259,6 +261,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     """
     jobs = _mapping(workflow.get("jobs"))
     if set(jobs) != {
+        "ci-gate",
         "timings",
         "tests",
         "checks",
@@ -267,6 +270,21 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "native-windows-custody",
     }:
         raise ValueError("complete CI job ownership changed")
+    if _mapping(jobs["ci-gate"]) != {
+        "name": "ci",
+        "runs-on": "ubuntu-latest",
+        "needs": ["timing-history"],
+        "if": "always()",
+        "permissions": {},
+        "steps": [
+            {
+                "name": CI_CHECK_STEP,
+                "env": {"TIMING_HISTORY_RESULT": "${{ needs.timing-history.result }}"},
+                "run": CI_CHECK_COMMAND,
+            }
+        ],
+    }:
+        raise ValueError("the required ci check must always report the terminal workflow result")
     planner = _mapping(jobs["timings"])
     planning = _step(planner, "Plan every package lane before any tests run")
     _validate_timing_measurement(workflow, planner)

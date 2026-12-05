@@ -106,6 +106,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "github/codeql-action/init@",
         "github/codeql-action/analyze@",
         "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
+        "upload-database: ${{ steps.visibility.outputs.private == 'false' }}",
         "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
         "if: ${{ steps.visibility.outputs.private != 'false' }}",
         "jq -s '[.[].runs[].results[]?] | length'",
@@ -213,6 +214,8 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
     for job_name, value in jobs.items():
         job = _mapping(value, f"{name}.jobs.{job_name}")
         permissions = _mapping(job.get("permissions"), f"{name}.jobs.{job_name}.permissions")
+        if name == "ci.yml" and job_name == "ci-gate" and permissions == {}:
+            continue
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
