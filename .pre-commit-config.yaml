@@ -42,6 +42,9 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+        # The two owner-supplied brand files must stay byte-identical to the owner kit
+        # (owner notice of 2026-12-04), so they cannot be shrunk below the limit.
+        exclude: ^(docs/assets/anulum_logo\.png|docs/assets/brand/anulum_aaa_transparent\.png)$
   - repo: https://github.com/crate-ci/typos
     rev: v1.51.1
     hooks:

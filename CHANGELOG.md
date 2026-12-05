@@ -12,6 +12,16 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Changed
+
+- The README ends with the PROTOSCIENCE, ANULUM and Fortis Studio logos and
+  the credit line "Developed by ANULUM / Fortis Studio under PROTOSCIENCE",
+  before the text and data mining reservation. `docs/assets/brand/` carries
+  the owner's brand kit with its `SHA256SUMS`. Each logo and kit file is a
+  byte-identical copy and carries a `.license` file naming
+  `LicenseRef-Owner-Supplied-Emblem`, whose text now covers every supplied
+  mark.
+
 ### Security
 
 - The hash-locked supply-chain tools requirements move filelock from 4.2.6
