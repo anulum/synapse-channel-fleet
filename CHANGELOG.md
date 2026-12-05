@@ -12,6 +12,12 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Security
+
+- The hash-locked supply-chain tools requirements move filelock from 4.2.6
+  to 4.3.3, which fixes the filelock advisories published on 2026-12-05
+  (fixed from 4.3.0). No other pin changes.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added
