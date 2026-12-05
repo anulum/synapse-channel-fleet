@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (

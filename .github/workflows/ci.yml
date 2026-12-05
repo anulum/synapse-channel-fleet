@@ -11,11 +11,28 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      timing_history:
+        description: Timing history for the two-shard measurement
+        required: true
+        type: choice
+        options: [cold, warm]
+      measurement_sha:
+        description: Full SHA of the reviewed measurement commit on main
+        required: true
+        type: string
+      warm_run_attempt:
+        description: Successful main timing cache run ID and attempt, joined by a hyphen
+        type: string
+      warm_sha256:
+        description: SHA-256 of timings.json from that run's qualified timing artifact
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: fleet-${{ github.workflow }}-${{ github.ref }}
+  group: fleet-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-timing-measurement-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -42,21 +59,32 @@ jobs:
         id: python313
         with:
           python-version: "3.13"
-      - name: Restore successful main timing history
+      - name: Choose package timing cache key
+        id: timing_lookup
+        shell: bash
+        env:
+          TIMING_HISTORY: ${{ inputs.timing_history }}
+          MEASUREMENT_SHA: ${{ inputs.measurement_sha }}
+          WARM_RUN_ATTEMPT: ${{ inputs.warm_run_attempt }}
+          WARM_SHA256: ${{ inputs.warm_sha256 }}
+        run: bash tools/ci_timing_snapshot.sh request
+      - name: Restore package timing history
+        id: timing_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: timing-cache/timings.json
-          key: fleet-ci-junit-v1-lookup-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: fleet-ci-junit-v1-main-
+          key: ${{ steps.timing_lookup.outputs.key }}
+          restore-keys: ${{ steps.timing_lookup.outputs.restore_prefix }}
       - name: Select package timing snapshot
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p timing-cache
-          if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then
-            cp .github/ci-shard-baseline.json timing-cache/timings.json
-            echo 'Fleet CI is using the committed package baseline.'
-          fi
+        env:
+          TIMING_HISTORY: ${{ inputs.timing_history }}
+          WARM_SHA256: ${{ inputs.warm_sha256 }}
+          TIMING_CACHE_KEY: ${{ steps.timing_lookup.outputs.key }}
+          TIMING_CACHE_PRIMARY_KEY: ${{ steps.timing_cache.outputs.cache-primary-key }}
+          TIMING_CACHE_MATCHED_KEY: ${{ steps.timing_cache.outputs.cache-matched-key }}
+          TIMING_CACHE_HIT: ${{ steps.timing_cache.outputs.cache-hit }}
+        run: bash tools/ci_timing_snapshot.sh select
       - name: Plan every package lane before any tests run
         id: plan
         shell: bash
@@ -252,7 +280,7 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow}.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: Private-access ledger
@@ -341,6 +369,7 @@ jobs:
             tests/test_pytest_shard.py \
             tests/test_ci_shard_artifacts.py \
             tests/test_ci_shard_workflow.py \
+            tests/test_ci_timing_snapshot.py \
             --cov=tools --cov-branch --cov-fail-under=100
 
   quality:

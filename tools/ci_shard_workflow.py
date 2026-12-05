@@ -40,6 +40,7 @@ TOOL_TESTS = [
     "pytest_shard",
     "ci_shard_artifacts",
     "ci_shard_workflow",
+    "ci_timing_snapshot",
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
@@ -61,14 +62,27 @@ VERIFY_COMMAND = (
     '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97'
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
-BASELINE_STEP = "Select package timing snapshot"
-BOOTSTRAP_COMMAND = (
-    "set -euo pipefail\n"
-    "mkdir -p timing-cache\n"
-    "if [ ! -e timing-cache/timings.json ] && [ ! -L timing-cache/timings.json ]; then\n"
-    "  cp .github/ci-shard-baseline.json timing-cache/timings.json\n"
-    "  echo 'Fleet CI is using the committed package baseline.'\n"
-    "fi"
+LOOKUP_STEP = "Choose package timing cache key"
+CACHE_STEP = "Restore package timing history"
+SNAPSHOT_STEP = "Select package timing snapshot"
+LOOKUP_ENV = {
+    "TIMING_HISTORY": "${{ inputs.timing_history }}",
+    "MEASUREMENT_SHA": "${{ inputs.measurement_sha }}",
+    "WARM_RUN_ATTEMPT": "${{ inputs.warm_run_attempt }}",
+    "WARM_SHA256": "${{ inputs.warm_sha256 }}",
+}
+SNAPSHOT_ENV = {
+    "TIMING_HISTORY": LOOKUP_ENV["TIMING_HISTORY"],
+    "WARM_SHA256": LOOKUP_ENV["WARM_SHA256"],
+    "TIMING_CACHE_KEY": "${{ steps.timing_lookup.outputs.key }}",
+    "TIMING_CACHE_PRIMARY_KEY": "${{ steps.timing_cache.outputs.cache-primary-key }}",
+    "TIMING_CACHE_MATCHED_KEY": "${{ steps.timing_cache.outputs.cache-matched-key }}",
+    "TIMING_CACHE_HIT": "${{ steps.timing_cache.outputs.cache-hit }}",
+}
+TIMING_CONCURRENCY_GROUP = (
+    "fleet-${{ github.workflow }}-${{ github.ref }}"
+    "${{ github.event_name == 'workflow_dispatch' "
+    "&& format('-timing-measurement-{0}', github.run_id) || '' }}"
 )
 PLANNING_COMMAND = (
     '"$planner" -m pytest -p tools.pytest_shard --collect-only -qq '
@@ -179,17 +193,55 @@ def _cache(jobs: Mapping[str, object]) -> None:
     if sorted((job, action) for job, action, _ in entries) != expected:
         raise ValueError("timing cache must be restored by the planner and saved by history")
     writer, reader = (step for _, _, step in sorted(entries, key=lambda entry: entry[0]))
-    if "if" in reader or reader.get("with") != {
+    if reader.get("id") != "timing_cache" or reader.get("with") != {
         "path": CACHE_PATH,
-        "key": "fleet-ci-junit-v1-lookup-" + CACHE_SUFFIX,
-        "restore-keys": CACHE_PREFIX,
+        "key": SNAPSHOT_ENV["TIMING_CACHE_KEY"],
+        "restore-keys": "${{ steps.timing_lookup.outputs.restore_prefix }}",
     }:
-        raise ValueError("timing cache must restore the main-only prefix")
+        raise ValueError("timing cache must use the selected key and restore prefix")
     if writer.get("if") != CACHE_SCOPE or writer.get("with") != {
         "path": CACHE_PATH,
         "key": CACHE_PREFIX + CACHE_SUFFIX,
     }:
         raise ValueError("timing cache may only save unique successful main attempts")
+
+
+def _validate_timing_measurement(
+    workflow: Mapping[str, object], planner: Mapping[str, object]
+) -> None:
+    triggers = _mapping(workflow.get("on"))
+    dispatch = _mapping(triggers.get("workflow_dispatch"))
+    inputs = _mapping(dispatch.get("inputs"))
+    mode = _mapping(inputs.get("timing_history"))
+    source = _mapping(inputs.get("measurement_sha"))
+    if (
+        mode.get("type") != "choice"
+        or mode.get("required") is not True
+        or mode.get("options") != ["cold", "warm"]
+        or source.get("type") != "string"
+        or source.get("required") is not True
+        or any(
+            _mapping(inputs.get(name)).get("type") != "string"
+            for name in ("warm_run_attempt", "warm_sha256")
+        )
+    ):
+        raise ValueError("timing measurements require cold and pinned warm inputs")
+    if _mapping(workflow.get("concurrency")).get("group") != TIMING_CONCURRENCY_GROUP:
+        raise ValueError("timing measurements require a separate concurrency group")
+    lookup = _step(planner, LOOKUP_STEP)
+    snapshot = _step(planner, SNAPSHOT_STEP)
+    if lookup.get("id") != "timing_lookup":
+        raise ValueError("timing cache lookup must publish the selected input")
+    for step, command, env in (
+        (lookup, "request", LOOKUP_ENV),
+        (snapshot, "select", SNAPSHOT_ENV),
+    ):
+        if (
+            step.get("shell") != "bash"
+            or step.get("env") != env
+            or _normal(step.get("run")) != f"bash tools/ci_timing_snapshot.sh {command}"
+        ):
+            raise ValueError("timing snapshot commands and cache receipts must remain bound")
 
 
 def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
@@ -217,14 +269,15 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         raise ValueError("complete CI job ownership changed")
     planner = _mapping(jobs["timings"])
     planning = _step(planner, "Plan every package lane before any tests run")
-    _command(planner, BASELINE_STEP, BOOTSTRAP_COMMAND)
+    _validate_timing_measurement(workflow, planner)
     timing_steps = [
-        _step(planner, "Restore successful main timing history"),
-        _step(planner, BASELINE_STEP),
+        _step(planner, LOOKUP_STEP),
+        _step(planner, CACHE_STEP),
+        _step(planner, SNAPSHOT_STEP),
         planning,
     ]
     if [step for step in _steps(planner) if step in timing_steps] != timing_steps:
-        raise ValueError("package timing jobs must restore, select and plan in order")
+        raise ValueError("package timing jobs must choose, restore, select and plan in order")
     if (
         planner.get("outputs")
         != {

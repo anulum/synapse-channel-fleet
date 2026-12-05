@@ -76,7 +76,7 @@ repos:
           tests/test_check_private_access.py
           tests/test_repack_sdist.py tests/test_ci_shard_schedule.py tests/test_ci_shard_plan.py tests/test_ci_shard_native.py
           tests/test_pytest_shard.py tests/test_ci_shard_artifacts.py
-          tests/test_ci_shard_workflow.py
+          tests/test_ci_shard_workflow.py tests/test_ci_timing_snapshot.py
         language: system
         pass_filenames: false
         files: ^(?:tools|tests)/.*\.py$

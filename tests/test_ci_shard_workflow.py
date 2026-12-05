@@ -12,12 +12,10 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
-from shutil import copyfile
 from typing import cast
 
 import pytest
 import yaml
-from tools.ci_shard_schedule import load_snapshot
 from tools.ci_shard_workflow import validate_shard_workflow
 
 ROOT = Path(__file__).parents[1]
@@ -26,6 +24,7 @@ ROOT = Path(__file__).parents[1]
 def _workflow() -> dict[str, object]:
     parsed = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     assert isinstance(parsed, dict)
+    parsed["on"] = parsed.pop(True)
     return cast("dict[str, object]", parsed)
 
 
@@ -184,50 +183,6 @@ def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str
     assert (result.returncode == 0) == (tests == checks == "success")
 
 
-@pytest.mark.parametrize("cache_state", ["missing", "restored", "dangling"])
-def test_workflow_selects_baseline_only_with_no_restored_path(
-    tmp_path: Path, cache_state: str
-) -> None:
-    """Run the shipped snapshot selection with real files and a dangling symlink."""
-    command = _step(_workflow(), "timings", "Select package timing snapshot")["run"]
-    assert isinstance(command, str)
-    baseline = ROOT / ".github/ci-shard-baseline.json"
-    workspace_baseline = tmp_path / ".github" / baseline.name
-    workspace_baseline.parent.mkdir()
-    copyfile(baseline, workspace_baseline)
-    restored = tmp_path / "timing-cache/timings.json"
-    restored.parent.mkdir()
-    prior_history = b'{"format":1,"interpreters":{"3.12":{"tests/test_ci_shard_workflow.py":1}}}'
-    if cache_state == "restored":
-        restored.write_bytes(prior_history)
-    if cache_state == "dangling":
-        restored.symlink_to(tmp_path / "missing.json")
-
-    result = subprocess.run(
-        ["bash", "-c", command],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    )
-
-    if cache_state == "missing":
-        assert restored.read_bytes() == baseline.read_bytes()
-        _, profiles = load_snapshot(restored)
-        assert set(profiles) == {"3.11", "3.12", "3.13"}
-        assert all(profiles.values())
-        assert "using the committed package baseline" in result.stdout
-    elif cache_state == "restored":
-        assert restored.read_bytes() == prior_history
-        assert not result.stdout
-    else:
-        assert restored.is_symlink()
-        assert not result.stdout
-        with pytest.raises(ValueError, match="ordinary file"):
-            load_snapshot(restored)
-
-
 def test_workflow_selects_the_snapshot_after_cache_restore() -> None:
     """Reject a fallback step moved ahead of the cache restore."""
     workflow = _workflow()
@@ -236,16 +191,20 @@ def test_workflow_selects_the_snapshot_after_cache_restore() -> None:
     assert isinstance(steps, list)
     steps.remove(bootstrap)
     steps.insert(0, bootstrap)
-    with pytest.raises(ValueError, match="restore, select and plan in order"):
+    with pytest.raises(ValueError, match="choose, restore, select and plan in order"):
         validate_shard_workflow(workflow)
 
 
 @pytest.mark.parametrize(
     ("job", "name", "field", "value"),
     [
-        ("timings", "Restore successful main timing history", "uses", "actions/cache@wrong"),
-        ("timings", "Restore successful main timing history", "with", {}),
-        ("timings", "Restore successful main timing history", "if", "always()"),
+        ("timings", "Restore package timing history", "uses", "actions/cache@wrong"),
+        ("timings", "Restore package timing history", "with", {}),
+        ("timings", "Restore package timing history", "id", "wrong"),
+        ("timings", "Choose package timing cache key", "id", "wrong"),
+        ("timings", "Choose package timing cache key", "shell", "sh"),
+        ("timings", "Select package timing snapshot", "env", {}),
+        ("timings", "Restore package timing history", "if", "always()"),
         ("timing-history", "Save JUnit timing history from successful main workers", "if", None),
         (
             "timing-history",
@@ -267,4 +226,26 @@ def test_planner_matrix_and_cache_custody_are_mandatory(
     workflow = _workflow()
     _step(workflow, job, name)[field] = value
     with pytest.raises(ValueError):
+        validate_shard_workflow(workflow)
+
+
+@pytest.mark.parametrize(
+    ("path", "field", "value"),
+    [
+        ("on.workflow_dispatch.inputs.timing_history", "type", "string"),
+        ("on.workflow_dispatch.inputs.timing_history", "required", False),
+        ("on.workflow_dispatch.inputs.timing_history", "options", ["cold"]),
+        ("on.workflow_dispatch.inputs.measurement_sha", "required", False),
+        ("on.workflow_dispatch.inputs.measurement_sha", "type", "number"),
+        ("on.workflow_dispatch.inputs.warm_run_attempt", "type", "number"),
+        ("concurrency", "group", "fleet-main"),
+    ],
+)
+def test_timing_dispatch_retains_measurement_inputs_and_concurrency(
+    path: str, field: str, value: object
+) -> None:
+    """Refuse to weaken input typing or share timing dispatch concurrency with push CI."""
+    workflow = _workflow()
+    _at(workflow, path)[field] = value
+    with pytest.raises(ValueError, match="timing measurements require"):
         validate_shard_workflow(workflow)
