@@ -7,11 +7,13 @@
 # SYNAPSE Fleet — tests for binding each mirrored peer to its journal instance
 """The binding rule, the first durable bind, replaced peers, and every production fetcher."""
 
+import ast
 import asyncio
 import inspect
 import json
 import socket
 import time
+from pathlib import Path
 
 import pytest
 from synapse_channel.core.hub import SynapseHub
@@ -386,3 +388,84 @@ async def test_every_production_fetcher_reports_the_peer_journal_instance(tmp_pa
         with pytest.raises(asyncio.CancelledError):
             await server
         peer_store.close()
+
+
+def _append_events_violations(tree: ast.AST) -> list[tuple[int, str]]:
+    """Return each use of ``append_events`` that does not verify a reported instance."""
+    called: set[int] = set()
+    violations: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "append_events"
+        ):
+            continue
+        called.add(id(node.func))
+        keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+        if None in keywords:
+            violations.append((node.lineno, "keywords passed through **"))
+        instance = keywords.get("journal_instance")
+        if instance is None or (isinstance(instance, ast.Constant) and instance.value is None):
+            violations.append((node.lineno, "no reported journal_instance"))
+        verify = keywords.get("verify_journal_instance")
+        if not (isinstance(verify, ast.Constant) and verify.value is True):
+            violations.append((node.lineno, "verify_journal_instance is not literally True"))
+    for node in ast.walk(tree):
+        unused_reference = id(node) not in called
+        if isinstance(node, ast.Attribute) and node.attr == "append_events" and unused_reference:
+            violations.append((node.lineno, "append_events used other than by a direct call"))
+    return violations
+
+
+def test_every_shipped_append_verifies_the_reported_instance() -> None:
+    """Census every use of ``append_events`` in the shipped source: each must verify."""
+    source_root = Path(__file__).resolve().parents[1] / "src"
+    calls = 0
+    violations: list[str] = []
+    for path in sorted(source_root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        calls += sum(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "append_events"
+            for node in ast.walk(tree)
+        )
+        relative = path.relative_to(source_root.parent)
+        violations += [f"{relative}:{line}: {why}" for line, why in _append_events_violations(tree)]
+    assert calls, "the census found no shipped append_events call"
+    assert violations == []
+
+
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        ("journal.append_events(peer, events)", "no reported journal_instance"),
+        (
+            "journal.append_events(peer, events, journal_instance=seen)",
+            "verify_journal_instance is not literally True",
+        ),
+        (
+            "journal.append_events(peer, events, journal_instance=None)",
+            "no reported journal_instance",
+        ),
+        (
+            "journal.append_events(peer, events, journal_instance=seen,"
+            " verify_journal_instance=False)",
+            "verify_journal_instance is not literally True",
+        ),
+        ("journal.append_events(peer, events, **options)", "keywords passed through **"),
+        ("append = journal.append_events", "append_events used other than by a direct call"),
+    ],
+)
+def test_the_census_names_each_unverified_use(source: str, reason: str) -> None:
+    """Each way of skipping the binding is reported, so the census cannot pass vacuously."""
+    assert reason in [why for _line, why in _append_events_violations(ast.parse(source))]
+
+
+def test_the_census_accepts_a_verified_call() -> None:
+    """A direct call that verifies the reported instance has no violation."""
+    tree = ast.parse(
+        "journal.append_events(peer, events, journal_instance=seen, verify_journal_instance=True)"
+    )
+    assert _append_events_violations(tree) == []

@@ -557,7 +557,10 @@ class PeerJournal:
             Apply the binding rule first, even to an empty batch: an unbound
             peer is bound to ``journal_instance`` before anything is appended,
             and a bound peer that reports another instance or none is refused
-            with nothing appended and the cursor unchanged.
+            with nothing appended and the cursor unchanged. Every shipped
+            caller passes ``True`` with the instance the peer reported; the
+            default ``False`` only seeds a journal that carries no instance
+            binding.
 
         Returns
         -------
