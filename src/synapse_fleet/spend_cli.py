@@ -247,7 +247,8 @@ def spend_client_for(
         signer=configured_signer(config),
         token=token,
         retry=retry,
-        # Read and verify the store again at classification time, after any delay (R3).
+        # Read and verify the store again at classification time, so a revocation recorded
+        # while the reply was delayed still applies.
         revocations=store.load if store is not None else None,
         timeout=timeout,
         max_clock_skew_seconds=max_clock_skew,
