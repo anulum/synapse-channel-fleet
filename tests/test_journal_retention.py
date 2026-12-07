@@ -23,6 +23,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from journal_test_support import manifest_path, segment_dir, segment_paths
+from synapse_fleet.journal_atomic import durable_rename_at, durable_unlink_at
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, checkpoint_path
 from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
 from synapse_fleet.journal_manifest import SegmentManifest, SegmentRecord
@@ -41,6 +42,45 @@ from synapse_fleet.journal_segments import (
 )
 from synapse_fleet.journal_storage import replace_cursor
 from synapse_fleet.peer_journal import PeerJournal
+
+#: Durable rename-and-unlink pairs timed before a crashing multibatch prune child starts.
+_DURABLE_PROBE_PAIRS = 32
+#: Headroom of the multibatch child's timeout over its measured durable work.
+_DURABLE_WORK_HEADROOM = 3.0
+#: The multibatch child's timeout on a disk whose durable operations are fast.
+_MULTIBATCH_CHILD_FLOOR_SECONDS = 60.0
+
+
+def _multibatch_child_timeout(
+    directory: Path, clock: Callable[[], float] = time.monotonic
+) -> float:
+    """Return a timeout that follows this disk's measured cost of the child's durable work.
+
+    Batch 1 moves ``MAX_PRUNE_PLAN_FILENAMES`` segments into quarantine and unlinks them,
+    one directory-synced rename and one directory-synced unlink each, before the child is
+    killed. That work takes about a minute on a slow shared disk, so a fixed 60 s timeout
+    stopped healthy children there. The timeout only has to stop a hung child, so it is
+    the measured cost of those pairs with headroom, never less than the fixed floor.
+    """
+    probe = directory / "durable-probe"
+    held = probe / "held"
+    held.mkdir(mode=0o700, parents=True)
+    probe.chmod(0o700)
+    source = os.open(probe, os.O_RDONLY | os.O_DIRECTORY)
+    target = os.open(held, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        started = clock()
+        for index in range(_DURABLE_PROBE_PAIRS):
+            name = f"pair-{index}"
+            (probe / name).write_bytes(b"x")
+            durable_rename_at(source, name, target, name, label=f"probe {name!r}")
+            durable_unlink_at(target, name, label=f"probe {name!r}")
+        per_pair = (clock() - started) / _DURABLE_PROBE_PAIRS
+    finally:
+        os.close(source)
+        os.close(target)
+    measured = _DURABLE_WORK_HEADROOM * per_pair * MAX_PRUNE_PLAN_FILENAMES
+    return max(_MULTIBATCH_CHILD_FLOOR_SECONDS, measured)
 
 
 def _event(seq: int) -> StoredEvent:
@@ -1009,7 +1049,7 @@ else:
         [sys.executable, "-c", child, str(state), "leased" if leased else "unleased", crash_point],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=_multibatch_child_timeout(tmp_path),
         check=False,
     )
     assert proc.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), proc.stderr
@@ -1581,3 +1621,17 @@ else:
     assert len(segment_paths(state)) == (2 if phase == "source" else 0)
     with journal.writer_lock("after-refusal"):
         assert journal.verified_checkpoint() == checkpoint
+
+
+def test_the_multibatch_child_timeout_follows_the_measured_durable_work(tmp_path: Path) -> None:
+    """A slow disk lengthens the crashing child's timeout; a fast one keeps the floor."""
+    slow_ticks = iter([100.0, 100.0 + 0.020 * _DURABLE_PROBE_PAIRS])
+    slow = _multibatch_child_timeout(tmp_path / "slow", clock=lambda: next(slow_ticks))
+    assert slow == pytest.approx(_DURABLE_WORK_HEADROOM * 0.020 * MAX_PRUNE_PLAN_FILENAMES)
+    probe = tmp_path / "slow" / "durable-probe"
+    assert not list(probe.glob("pair-*"))
+    assert not list((probe / "held").iterdir())
+
+    fast_ticks = iter([100.0, 100.0 + 0.0001 * _DURABLE_PROBE_PAIRS])
+    fast = _multibatch_child_timeout(tmp_path / "fast", clock=lambda: next(fast_ticks))
+    assert fast == _MULTIBATCH_CHILD_FLOOR_SECONDS

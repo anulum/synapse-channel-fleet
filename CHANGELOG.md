@@ -12,6 +12,14 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Fixed
+
+- The test that kills a multibatch journal prune with SIGKILL no longer
+  stops a healthy child on a slow shared disk. Its child timeout now follows
+  the measured cost of the durable rename and unlink pairs that batch 1
+  performs, with headroom and a 60 s floor. The crash and recovery assertions
+  are unchanged.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
