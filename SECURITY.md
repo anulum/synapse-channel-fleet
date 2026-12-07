@@ -12,7 +12,7 @@ SYNAPSE Fleet — security policy and private-delivery dispositions
 
 ## Supported versions
 
-The current `0.12.0` enterprise line receives security fixes. Older lines are
+The current `0.14.0` enterprise line receives security fixes. Older lines are
 not maintained; upgrade to the current privately delivered release.
 
 Python 3.11 or newer is required. CI qualifies Python 3.11, 3.12, and 3.13

@@ -12,8 +12,14 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-07
+
 ### Added
 
+- `tests/test_version_consistency.py` keeps every place that names the
+  current Fleet version on the project version: `pyproject.toml`, the package
+  `__version__`, the compatibility manifest, the security policy, the
+  cross-hub runbook and the newest dated changelog heading.
 - `tests/test_owner_mark_licences.py` pins the licence of every owner brand
   mark as REUSE itself resolves it. Each kit file and README logo must resolve
   to exactly `LicenseRef-Owner-Supplied-Emblem`, and the header to its recorded
@@ -40,11 +46,11 @@ SYNAPSE Fleet — change history
   send through a separate identity, and runs its Git commands with standard
   input closed and a finite deadline. Hub wire version 7, federation-store
   version 1 and the consumed Core symbols are unchanged.
-- **Fleet admits Core 0.99.72.** The product pin and its OpenTelemetry extra
-  follow the verified PyPI release, including both hash locks and the
-  supply-chain provenance input. The pinned Core release provides model
-  routing, account-bound allowance readings, local guardrails and
-  signed MCP registry inspection. See the
+- **Fleet admitted Core 0.99.72** before the 0.99.74 admission above. The
+  product pin and its OpenTelemetry extra followed the verified PyPI release,
+  including both hash locks and the supply-chain provenance input. That Core
+  release provides model routing, account-bound allowance readings, local
+  guardrails and signed MCP registry inspection. See the
   [Core compatibility contract](docs/core-compatibility.md#core-09972-admission).
 
 - The README ends with the PROTOSCIENCE, ANULUM and Fortis Studio logos and
@@ -54,6 +60,11 @@ SYNAPSE Fleet — change history
   byte-identical copy and carries a `.license` file naming
   `LicenseRef-Owner-Supplied-Emblem`, whose text now covers every supplied
   mark.
+
+### Fixed
+
+- The security policy names `0.14.0` as the supported enterprise line. It still
+  named `0.12.0` after the 0.13.0 release.
 
 ### Security
 
