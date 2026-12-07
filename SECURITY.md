@@ -16,7 +16,7 @@ The current `0.12.0` enterprise line receives security fixes. Older lines are
 not maintained; upgrade to the current privately delivered release.
 
 Python 3.11 or newer is required. CI qualifies Python 3.11, 3.12, and 3.13
-against the exact pinned Core dependency (`synapse-channel==0.99.72`).
+against the exact pinned Core dependency (`synapse-channel==0.99.74`).
 
 ## Reporting a vulnerability
 

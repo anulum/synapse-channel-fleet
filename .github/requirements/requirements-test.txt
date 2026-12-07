@@ -979,9 +979,9 @@ stevedore==5.9.1 \
     --hash=sha256:5c8ff3a9f336cc1a06ac0f597bc79d11a2f950bfd32e290ca56b5a301fafafbf \
     --hash=sha256:e97a2667923efda926e8713fde6a73616df68210a3cbc6f02b48967b676fd8bf
     # via bandit
-synapse-channel==0.99.72 \
-    --hash=sha256:1221d132b130b5941a9548a51b70ffd2d8285e2d5838085088652fe8f751c628 \
-    --hash=sha256:b5bec86764437ac0a6abc9b38bc6a20cd3b2aca0cdde76ba483c48a7d65bd0f9
+synapse-channel==0.99.74 \
+    --hash=sha256:02ace8ee06a4991761f60fd710d78836e4e47250fccfdf8bac334d32812f0363 \
+    --hash=sha256:59ad792f39e3af72040841a4009b9d222dab4343ad840e3a74d9abf56e2fa5e7
     # via -r .github/requirements/requirements-test.in
 types-defusedxml==0.7.0.20260504 \
     --hash=sha256:2ab2828a3f97111ba1c16cee273ad4124a831fc9198c41bf8368ff6ea48ad300 \

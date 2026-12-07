@@ -26,6 +26,13 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet admits Core 0.99.74.** The product pin and its OpenTelemetry extra
+  follow the verified PyPI release (wheel SHA-256 `59ad792f…`), including both
+  hash locks and the supply-chain provenance input. Core 0.99.74 fixes the
+  seat-hold session ledger on Python 3.11 and mailbox dormancy for seats that
+  send through a separate identity, and runs its Git commands with standard
+  input closed and a finite deadline. Hub wire version 7, federation-store
+  version 1 and the consumed Core symbols are unchanged.
 - **Fleet admits Core 0.99.72.** The product pin and its OpenTelemetry extra
   follow the verified PyPI release, including both hash locks and the
   supply-chain provenance input. The pinned Core release provides model

@@ -46,7 +46,7 @@ def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
     """Use the product Core's Windows SID/DACL proof, failing closed if absent.
 
     Core 0.99.5 is a Linux-only diagnostic compatibility member and predates
-    this Windows capability. Fleet's product dependency is exactly 0.99.72;
+    this Windows capability. Fleet's product dependency is exactly 0.99.74;
     the packaged capability contract records the conditional public symbol.
     """
     try:
