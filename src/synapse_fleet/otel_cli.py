@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.evidence import (
     DEFAULT_EXPORT_TIMEOUT,
     DEFAULT_MAX_GRAPH_NODES,
     OtelProjection,

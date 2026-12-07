@@ -23,10 +23,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
     ObservedBoardConflict,
     ObservedBoardProvenance,
-    StoredEvent,
 )
 
 from synapse_fleet.journal_codec import JournalIntegrityError

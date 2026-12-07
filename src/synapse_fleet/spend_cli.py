@@ -46,7 +46,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.federation_api import Connector as SpendConnector
+from synapse_channel.federation_api.spend import (
+    Connector as SpendConnector,
+)
 
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError

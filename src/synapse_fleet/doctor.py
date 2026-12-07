@@ -28,11 +28,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from synapse_channel.federation_api import (
-    ClockSkew,
-    EventFetcher,
+from synapse_channel.federation_api.models import (
     FederationRecord,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    ClockSkew,
+    EventFetcher,
     load_store,
 )
 

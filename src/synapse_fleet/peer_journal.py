@@ -17,7 +17,10 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal, cast
 
-from synapse_channel.federation_api import JournalInstance, StoredEvent
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+    StoredEvent,
+)
 
 from synapse_fleet.journal_atomic import (
     ensure_owner_directory,

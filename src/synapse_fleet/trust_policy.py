@@ -15,11 +15,15 @@ from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.identity import (
+    certificate_sha256_pin_from_der,
+)
+from synapse_channel.federation_api.models import (
+    FederationPeer,
+)
+from synapse_channel.federation_api.peers import (
     STORE_VERSION,
     FederationBundle,
-    FederationPeer,
-    certificate_sha256_pin_from_der,
     peer_from_dict,
 )
 

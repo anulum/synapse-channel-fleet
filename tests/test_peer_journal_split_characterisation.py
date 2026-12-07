@@ -14,7 +14,9 @@ import os
 from pathlib import Path
 
 import pytest
-from synapse_channel.federation_api import StoredEvent
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
 
 from synapse_fleet import journal_inspection, journal_inventory
 from synapse_fleet.fleet_config import (

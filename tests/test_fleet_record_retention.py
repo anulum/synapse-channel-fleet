@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from synapse_channel.core.persistence import EventStore
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.records import (
     assess_retention,
     build_export,
     render_retention,

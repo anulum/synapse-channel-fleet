@@ -31,7 +31,10 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 
-from synapse_channel.federation_api import EventKind, HubEvent
+from synapse_channel.federation_api.models import (
+    EventKind,
+    HubEvent,
+)
 
 from synapse_fleet.fleet_config import FleetConfig
 from synapse_fleet.journal_codec import JournalIntegrityError

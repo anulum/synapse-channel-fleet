@@ -31,7 +31,10 @@ from synapse_channel.core.identity_keys import (
 from synapse_channel.core.multihub_serving_config import load_multihub_serving_config
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.spend_ledger import SpendLedger
-from synapse_channel.federation_api import SpendTransportTimeoutError, request_spend
+from synapse_channel.federation_api.spend import (
+    SpendTransportTimeoutError,
+    request_spend,
+)
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed

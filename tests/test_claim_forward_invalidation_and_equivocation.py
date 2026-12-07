@@ -13,13 +13,17 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.claims import (
     ClaimForwardRequest,
     ClaimForwardResult,
-    EventFetcher,
+)
+from synapse_channel.federation_api.models import (
     EventKind,
     HubEvent,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
 )
 
 from synapse_fleet.claim_forward_cache import (

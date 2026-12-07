@@ -33,12 +33,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.attachments import (
     MAX_CHUNK_BYTES,
+)
+from synapse_channel.federation_api.identity import (
     IdentityKeyError,
+    load_signing_key,
+)
+from synapse_channel.federation_api.protocol import (
     MessageType,
     SynapseAgent,
-    load_signing_key,
 )
 from websockets.exceptions import WebSocketException
 

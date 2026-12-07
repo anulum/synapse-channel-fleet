@@ -17,11 +17,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from synapse_channel.federation_api import (
-    EventFetcher,
+from synapse_channel.federation_api.models import (
     JournalInstance,
-    ObservedState,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
+    ObservedState,
 )
 
 from synapse_fleet.journal_codec import (

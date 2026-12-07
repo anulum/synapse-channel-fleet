@@ -13,7 +13,9 @@ import re
 from dataclasses import dataclass, replace
 from typing import cast
 
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_instance_binding import (

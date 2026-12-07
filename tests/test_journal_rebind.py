@@ -14,7 +14,9 @@ import stat
 
 import pytest
 from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from journal_test_support import cursor_path, journal_path, manifest_path, segment_dir
 from synapse_fleet import cli, journal_rebind

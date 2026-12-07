@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.claims import (
     ClaimForwardRequest,
     ClaimForwardResult,
     ClaimWireError,

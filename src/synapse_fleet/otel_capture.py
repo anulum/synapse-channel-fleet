@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.common.v1.common_pb2 import KeyValue
 from opentelemetry.proto.trace.v1.trace_pb2 import Span, Status
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.evidence import (
     CONTRACT_RESOURCE_ATTRIBUTE,
     SPAN_STATUS_ERROR,
     SPAN_STATUS_UNSET,

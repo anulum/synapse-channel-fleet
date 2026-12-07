@@ -15,11 +15,13 @@ import struct
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from synapse_channel.federation_api import (
-    EventFetcher,
+from synapse_channel.federation_api.models import (
     HubEvent,
-    ObservedState,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
+    ObservedState,
     fold_observed_state,
     merge_event_logs,
     tag_events,

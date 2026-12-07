@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 from synapse_channel.core.attempt_markers import AttemptMarker
-from synapse_channel.federation_api import HubEvent
+from synapse_channel.federation_api.models import (
+    HubEvent,
+)
 
 from synapse_fleet.operation_evidence import (
     READBACK_APPLIED,

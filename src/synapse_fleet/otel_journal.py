@@ -30,10 +30,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.evidence import (
     DEFAULT_MAX_GRAPH_NODES,
     GRAPH_KINDS,
+)
+from synapse_channel.federation_api.models import (
     StoredEvent,
+)
+from synapse_channel.federation_api.receipts import (
     build_root,
 )
 

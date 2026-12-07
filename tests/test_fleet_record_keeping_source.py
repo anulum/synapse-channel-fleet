@@ -18,7 +18,10 @@ from synapse_channel.core.at_rest_format import KEY_BYTES
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key, row_mac_key_path
 from synapse_channel.core.persistence import EventStore
 from synapse_channel.core.persistence_sqlcipher import SqlCipherUnavailableError
-from synapse_channel.federation_api import build_export, iter_record_source
+from synapse_channel.federation_api.records import (
+    build_export,
+    iter_record_source,
+)
 
 
 def _journal(path: Path) -> None:

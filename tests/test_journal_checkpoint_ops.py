@@ -14,7 +14,9 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from journal_test_support import cursor_path, journal_path, segment_dir, segment_paths
 from synapse_fleet import journal_checkpoint_ops

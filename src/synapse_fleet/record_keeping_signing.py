@@ -18,7 +18,7 @@ from typing import NoReturn, cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.receipts import (
     check_receipt_merkle_signature,
     load_receipt_signing_key,
     load_receipt_verification_key,

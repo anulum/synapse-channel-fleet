@@ -47,7 +47,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from synapse_channel.federation_api import AttachmentError, AttachmentStore
+from synapse_channel.federation_api.attachments import (
+    AttachmentError,
+    AttachmentStore,
+)
 
 from synapse_fleet.attachment_staging_lock import StagingBusyError, staging_custody
 from synapse_fleet.journal_atomic import (

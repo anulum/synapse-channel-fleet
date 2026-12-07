@@ -22,12 +22,14 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 import pytest
-from synapse_channel import federation_api
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.merkle import build_root
 from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.core.receipt_signing import generate_receipt_signing_key
-from synapse_channel.federation_api import HubEvent
+from synapse_channel.federation_api import peers
+from synapse_channel.federation_api.models import (
+    HubEvent,
+)
 
 from synapse_fleet import cli, journal_public_view
 from synapse_fleet.journal_audit_signing import (
@@ -388,7 +390,7 @@ def test_fleet_refuses_to_load_when_core_no_longer_releases_a_mirror_view(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Core that dropped a view Fleet commits stops Fleet at import, not at verification."""
-    monkeypatch.setattr(federation_api, "PUBLIC_VIEW_VERSIONS", ("public-v3",))
+    monkeypatch.setattr(peers, "PUBLIC_VIEW_VERSIONS", ("public-v3",))
     path = journal_public_view.__file__
     assert path is not None
     spec = importlib.util.spec_from_file_location("journal_public_view_without_v2", path)

@@ -14,7 +14,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
-from synapse_channel.federation_api import ProtocolNegotiation
+from synapse_channel.federation_api.protocol import (
+    ProtocolNegotiation,
+)
 
 MAX_WIRE_WARNING_CHARS = 200
 """Maximum retained operator warning length from a peer negotiation."""

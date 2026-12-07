@@ -38,7 +38,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,

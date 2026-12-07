@@ -35,11 +35,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.health import (
     EntitlementAdvertError,
+    validate_advert,
+)
+from synapse_channel.federation_api.models import (
     EventKind,
     HubEvent,
-    validate_advert,
 )
 
 from synapse_fleet.journal_public_view import viewed_hub_events

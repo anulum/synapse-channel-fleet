@@ -26,9 +26,11 @@ from synapse_channel.core.multihub_follower import MultiHubFollower
 from synapse_channel.core.multihub_public_view import is_withheld, public_event_view
 from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.core.state_models import TaskClaim
-from synapse_channel.federation_api import (
-    PUBLIC_VIEW_VERSIONS,
+from synapse_channel.federation_api.models import (
     HubEvent,
+)
+from synapse_channel.federation_api.peers import (
+    PUBLIC_VIEW_VERSIONS,
     ObservedState,
     fold_observed_state,
     merge_event_logs,

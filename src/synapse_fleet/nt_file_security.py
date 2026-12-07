@@ -21,7 +21,9 @@ from synapse_fleet.nt_file_types import AceHeader, AclHeader
 
 def current_sid() -> str:
     """Resolve the current process identity through the admitted public Core API."""
-    from synapse_channel.federation_api import current_user_key
+    from synapse_channel.federation_api.security import (
+        current_user_key,
+    )
 
     identity = current_user_key()
     if identity.kind != "windows_sid":
@@ -115,7 +117,7 @@ def assert_owner_only_descriptor(descriptor: int) -> None:
         header = ctypes.cast(dacl, ctypes.POINTER(AclHeader)).contents
         if header.AclSize < ctypes.sizeof(AclHeader):
             raise OSError(errno.EPERM, "native journal DACL is invalid")
-        from synapse_channel.federation_api import (
+        from synapse_channel.federation_api.security import (
             SecurePathError,
             WindowsAce,
             evaluate_windows_owner_only_policy,

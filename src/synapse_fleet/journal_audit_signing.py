@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.receipts import (
     MerkleRoot,
     load_receipt_signing_key,
     root_to_json,

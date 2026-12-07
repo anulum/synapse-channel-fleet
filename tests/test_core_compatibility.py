@@ -36,6 +36,24 @@ from synapse_fleet.core_compatibility_runtime import (
 )
 
 ROOT = Path(__file__).parents[1]
+TYPED_FEDERATION_MODULES = frozenset(
+    f"synapse_channel.federation_api.{name}"
+    for name in (
+        "attachments",
+        "claims",
+        "evidence",
+        "health",
+        "identity",
+        "models",
+        "peers",
+        "protocol",
+        "receipts",
+        "records",
+        "security",
+        "spend",
+    )
+)
+"""Core's twelve typed federation modules: the only static Core imports Fleet allows."""
 MANIFEST = ROOT / "src/synapse_fleet/core_compatibility.json"
 _CORE_MODULE_NAME = re.compile(r"synapse_channel(\.[A-Za-z_][A-Za-z0-9_]*)*")
 
@@ -180,7 +198,8 @@ def test_production_code_imports_core_only_through_the_federation_interface() ->
     scan can see.
     """
     imports = _core_imports(ROOT)
-    assert set(imports.static) == {"synapse_channel.federation_api"}
+    assert set(imports.static) <= TYPED_FEDERATION_MODULES
+    assert "synapse_channel.federation_api" not in imports.static
     assert imports.dynamic == {
         "src/synapse_fleet/core_compatibility_runtime.py": ("synapse_channel",),
     }
@@ -278,7 +297,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert windows_trust.released_core_version == "0.99.74"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
-            "synapse_channel.federation_api",
+            "synapse_channel.federation_api.security",
             (
                 "SecurePathError",
                 "WindowsAce",

@@ -48,11 +48,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from synapse_channel.federation_api import (
-    PUBLIC_VIEW_VERSIONS,
+from synapse_channel.federation_api.models import (
     EventKind,
     HubEvent,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    PUBLIC_VIEW_VERSIONS,
     public_event_view,
 )
 

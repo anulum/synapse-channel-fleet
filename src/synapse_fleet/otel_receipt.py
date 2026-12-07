@@ -26,7 +26,11 @@ from dataclasses import dataclass
 from typing import cast
 from urllib.parse import urlsplit
 
-from synapse_channel.federation_api import CORRELATION_CONTRACT, OtelProjection, projection_to_json
+from synapse_channel.federation_api.evidence import (
+    CORRELATION_CONTRACT,
+    OtelProjection,
+    projection_to_json,
+)
 
 from synapse_fleet.federated_otel import FederatedOtelBatch
 from synapse_fleet.otel_journal import FederatedJournalSnapshot

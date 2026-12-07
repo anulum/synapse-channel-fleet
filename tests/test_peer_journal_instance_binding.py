@@ -21,7 +21,9 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from journal_test_support import manifest_path
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material

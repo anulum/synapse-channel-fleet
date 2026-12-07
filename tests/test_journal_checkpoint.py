@@ -18,7 +18,9 @@ from synapse_channel.core.multihub_equivocation import event_fingerprint
 from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.task_causality import TASK_CAUSAL_PARENT_FIELD
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from synapse_fleet import journal_checkpoint
 from synapse_fleet.journal_atomic import open_owner_directory_nofollow

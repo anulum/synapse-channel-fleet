@@ -15,7 +15,13 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from synapse_channel.federation_api import ClaimForwardResult, EventKind, HubEvent
+from synapse_channel.federation_api.claims import (
+    ClaimForwardResult,
+)
+from synapse_channel.federation_api.models import (
+    EventKind,
+    HubEvent,
+)
 
 from synapse_fleet.claim_forward_protocol import (
     ClaimForwardProtocolError,

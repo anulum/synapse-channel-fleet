@@ -21,10 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.federation_api import (
-    FederationBundle,
+from synapse_channel.federation_api.identity import (
     MTLSPeerTrustBundle,
     MTLSTrustedPeer,
+)
+from synapse_channel.federation_api.peers import (
+    FederationBundle,
     MultiHubAuthorisation,
     MultiHubAuthoriser,
     authorise_multihub_peer,

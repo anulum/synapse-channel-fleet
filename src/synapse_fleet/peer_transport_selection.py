@@ -18,9 +18,11 @@ import time
 from collections.abc import Callable, Mapping
 from urllib.parse import urlparse
 
-from synapse_channel.federation_api import (
-    EventFetcher,
+from synapse_channel.federation_api.identity import (
     PeerRegistrationSigner,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
     network_fetcher,
 )
 

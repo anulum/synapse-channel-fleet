@@ -17,7 +17,9 @@ import pytest
 from synapse_channel.core.attempt_markers import AttemptMarker
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key, row_mac_key_path
 from synapse_channel.core.persistence import EventStore
-from synapse_channel.federation_api import HubEvent
+from synapse_channel.federation_api.models import (
+    HubEvent,
+)
 
 from journal_test_support import event
 from synapse_fleet.cli import main

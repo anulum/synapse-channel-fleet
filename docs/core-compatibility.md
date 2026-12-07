@@ -164,9 +164,13 @@ Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
 
 The consumed-symbol inventory is derived from production imports and checked
 against the packaged manifest. Since Core 0.99.50 every static production Core
-import goes through `synapse_channel.federation_api`, Core's one promised import
-surface for federation consumers, and a test refuses any other static Core
-import. With Core 0.99.70, Fleet's Windows owner-only SID/DACL checks import
+import goes through Core's promised federation surface. Since Core 0.99.74 Fleet
+imports each name from the one typed module of `synapse_channel.federation_api`
+that owns it (`attachments`, `claims`, `evidence`, `health`, `identity`,
+`models`, `peers`, `protocol`, `receipts`, `records`, `security`, `spend`), and
+the manifest lists the consumed symbols per typed module. A test refuses any
+other static Core import, including the flat `synapse_channel.federation_api`
+facade. With Core 0.99.70, Fleet's Windows owner-only SID/DACL checks import
 five public symbols from this interface at the Windows call sites. Fleet's
 inventory covers 119 symbols. The only literal dynamic Core import loads
 `synapse_channel` to bind package provenance. The compatibility validator also

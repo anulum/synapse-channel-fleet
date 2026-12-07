@@ -14,7 +14,10 @@ import math
 from collections.abc import Sequence
 from typing import NoReturn, cast
 
-from synapse_channel.federation_api import EventKind, StoredEvent
+from synapse_channel.federation_api.models import (
+    EventKind,
+    StoredEvent,
+)
 
 _EVENT_FIELDS = frozenset({"seq", "ts", "kind", "payload"})
 KNOWN_EVENT_KINDS = frozenset(

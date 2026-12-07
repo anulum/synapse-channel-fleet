@@ -32,7 +32,13 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from synapse_channel.federation_api import ClockSkew, EventFetcher, StoredEvent
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    ClockSkew,
+    EventFetcher,
+)
 
 from synapse_fleet.claim_forwarding import ResilientClaimForwarder
 from synapse_fleet.journal_lock import JournalLockError

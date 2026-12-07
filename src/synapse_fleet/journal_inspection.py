@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import os
 
-from synapse_channel.federation_api import StoredEvent
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
 
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError

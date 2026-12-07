@@ -15,7 +15,7 @@ import pytest
 from synapse_channel.core.event_row_mac import load_or_create_row_mac_key, row_mac_key_path
 from synapse_channel.core.merkle import EMPTY_ROOT, build_root
 from synapse_channel.core.persistence import EventStore
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.records import (
     build_export,
     export_to_json,
     iter_record_source,

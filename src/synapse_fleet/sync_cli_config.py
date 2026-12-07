@@ -14,7 +14,9 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from synapse_channel.federation_api import PeerRegistrationSigner
+from synapse_channel.federation_api.identity import (
+    PeerRegistrationSigner,
+)
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import (

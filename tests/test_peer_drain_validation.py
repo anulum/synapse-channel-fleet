@@ -14,7 +14,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from synapse_channel.federation_api import EventFetcher, ObservedState, StoredEvent
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
+    ObservedState,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_policy import JournalPolicy

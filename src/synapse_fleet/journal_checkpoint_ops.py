@@ -14,7 +14,10 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol
 
-from synapse_channel.federation_api import HubEvent, StoredEvent
+from synapse_channel.federation_api.models import (
+    HubEvent,
+    StoredEvent,
+)
 
 from synapse_fleet.journal_checkpoint import (
     CheckpointPeer,

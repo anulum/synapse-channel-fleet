@@ -15,7 +15,12 @@ import socket
 from pathlib import Path
 
 import pytest
-from synapse_channel.federation_api import EventFetcher, StoredEvent
+from synapse_channel.federation_api.models import (
+    StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
+    EventFetcher,
+)
 
 from synapse_fleet import systemd_notify
 from synapse_fleet.peer_journal import PeerJournal

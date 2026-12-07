@@ -49,11 +49,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.identity import (
+    PeerRegistrationSigner,
+)
+from synapse_channel.federation_api.spend import (
     DEFAULT_SPEND_TIMEOUT,
     Connector,
     OwnerRevocation,
-    PeerRegistrationSigner,
     SpendTransportError,
     SpendTransportTimeoutError,
     request_spend,

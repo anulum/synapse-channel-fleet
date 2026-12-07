@@ -16,7 +16,10 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse_channel.federation_api import JournalInstance, StoredEvent
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+    StoredEvent,
+)
 
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,

@@ -37,7 +37,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from synapse_channel.federation_api import request_attachment
+from synapse_channel.federation_api.attachments import (
+    request_attachment,
+)
 
 from synapse_fleet.attachment_fetch import (
     AttachmentFetchError,

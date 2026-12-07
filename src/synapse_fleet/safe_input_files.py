@@ -50,7 +50,9 @@ def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
     the packaged capability contract records the conditional public symbol.
     """
     try:
-        from synapse_channel.federation_api import assert_owner_only_file_path
+        from synapse_channel.federation_api.security import (
+            assert_owner_only_file_path,
+        )
     except (AttributeError, ImportError):
         raise UnsafeInputFileError(
             f"{label} owner validation is unavailable in the installed Core"

@@ -30,8 +30,12 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-from synapse_channel.federation_api import OwnerRevocation
-from synapse_channel.federation_api import usable_grant as _core_usable_grant
+from synapse_channel.federation_api.spend import (
+    OwnerRevocation,
+)
+from synapse_channel.federation_api.spend import (
+    usable_grant as _core_usable_grant,
+)
 
 _PLAIN_TOKEN = re.compile(r"[A-Za-z0-9._:/@-]{1,128}")
 """Core's plain-token rule, which pool ids and reservation ids follow."""

@@ -12,11 +12,15 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterable, Mapping
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.evidence import (
     TASK_CAUSAL_PARENT_FIELD,
-    HubEvent,
-    fold_observed_state,
     parse_task_causal_parent,
+)
+from synapse_channel.federation_api.models import (
+    HubEvent,
+)
+from synapse_channel.federation_api.peers import (
+    fold_observed_state,
 )
 
 EventIdentity = tuple[str, int]

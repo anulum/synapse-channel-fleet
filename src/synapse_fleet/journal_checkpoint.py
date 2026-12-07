@@ -18,11 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.models import (
     EventKind,
     HubEvent,
     JournalInstance,
     StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
     fold_observed_state,
     merge_event_logs,
 )

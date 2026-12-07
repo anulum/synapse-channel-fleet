@@ -13,14 +13,20 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.identity import (
+    PeerRegistrationSigner,
+)
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+    StoredEvent,
+)
+from synapse_channel.federation_api.peers import (
     ClockSkew,
     EventFetcher,
-    JournalInstance,
-    PeerRegistrationSigner,
-    ProtocolNegotiation,
-    StoredEvent,
     network_fetcher,
+)
+from synapse_channel.federation_api.protocol import (
+    ProtocolNegotiation,
 )
 
 from synapse_fleet.federation_trust import FederationTrust, TrustSnapshot

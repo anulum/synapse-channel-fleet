@@ -16,7 +16,9 @@ import time
 from collections.abc import Callable
 from functools import partial
 
-from synapse_channel.federation_api import FederationRecord
+from synapse_channel.federation_api.models import (
+    FederationRecord,
+)
 
 from synapse_fleet.cert_lifecycle import (
     CertLifecycleError,

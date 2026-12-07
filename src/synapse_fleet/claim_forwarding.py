@@ -22,10 +22,12 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.claims import (
     ClaimForwardError,
     ClaimForwardRequest,
     ClaimForwardResult,
+)
+from synapse_channel.federation_api.models import (
     HubEvent,
 )
 

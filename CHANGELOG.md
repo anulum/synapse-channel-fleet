@@ -26,6 +26,13 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet imports Core through the typed federation modules.** Every static
+  Core import names the typed module of `synapse_channel.federation_api` that
+  owns the symbol (`attachments`, `claims`, `evidence`, `health`, `identity`,
+  `models`, `peers`, `protocol`, `receipts`, `records`, `security`, `spend`)
+  instead of the flat facade: 78 statements in 75 files. The compatibility
+  manifest lists its 119 consumed symbols per typed module, and the import test
+  refuses the flat facade.
 - **Fleet admits Core 0.99.74.** The product pin and its OpenTelemetry extra
   follow the verified PyPI release (wheel SHA-256 `59ad792f…`), including both
   hash locks and the supply-chain provenance input. Core 0.99.74 fixes the

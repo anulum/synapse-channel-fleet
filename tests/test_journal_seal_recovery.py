@@ -122,7 +122,7 @@ def test_sigkill_during_segment_seal_recovers_cleanly(
 import os
 import signal
 import sys
-from synapse_channel.federation_api import EventKind, StoredEvent
+from synapse_channel.federation_api.models import EventKind, StoredEvent
 from synapse_fleet import journal_segments
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.peer_journal import PeerJournal

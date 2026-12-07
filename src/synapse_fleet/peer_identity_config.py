@@ -17,7 +17,7 @@ the key id the hubs enrolled it under, for the configured ``local_id``.
 
 from __future__ import annotations
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.identity import (
     IdentityKeyError,
     PeerRegistrationSigner,
     load_peer_registration_signer,

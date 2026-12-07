@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import re
 
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 

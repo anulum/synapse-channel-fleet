@@ -20,14 +20,18 @@ import json
 import sys
 from pathlib import Path
 
-from synapse_channel.federation_api import (
-    EventLogReader,
-    MerkleRoot,
+from synapse_channel.federation_api.models import (
     StoredEvent,
+)
+from synapse_channel.federation_api.receipts import (
+    MerkleRoot,
     build_root,
     render_root_markdown,
     root_to_json,
     verify_root,
+)
+from synapse_channel.federation_api.records import (
+    EventLogReader,
 )
 
 from synapse_fleet.journal_audit_files import COMMITMENT_VIEW_FIELD, describe_view

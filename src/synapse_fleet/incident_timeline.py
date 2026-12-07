@@ -23,13 +23,17 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.models import (
     EventKind,
+)
+from synapse_channel.federation_api.receipts import (
     RowMacKey,
     RowMacRing,
-    iter_record_source,
     load_or_create_row_mac_key,
     row_mac_key_path,
+)
+from synapse_channel.federation_api.records import (
+    iter_record_source,
     utc_event_time,
 )
 

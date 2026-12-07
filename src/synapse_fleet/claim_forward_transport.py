@@ -13,7 +13,7 @@ import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.claims import (
     DEFAULT_FORWARD_TIMEOUT,
     ClaimForwardError,
     ClaimForwardRequest,

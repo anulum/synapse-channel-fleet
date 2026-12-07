@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from enum import Enum
 
-from synapse_channel.federation_api import OtelProjection
+from synapse_channel.federation_api.evidence import (
+    OtelProjection,
+)
 
 
 class OtelAttributeProfile(str, Enum):

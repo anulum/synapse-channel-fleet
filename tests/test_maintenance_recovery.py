@@ -16,7 +16,10 @@ import time
 from pathlib import Path
 
 import pytest
-from synapse_channel.federation_api import EventKind, StoredEvent
+from synapse_channel.federation_api.models import (
+    EventKind,
+    StoredEvent,
+)
 
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import write_multihub_test_material

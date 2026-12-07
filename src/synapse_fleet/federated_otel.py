@@ -31,7 +31,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.evidence import (
     CORRELATION_CONTRACT,
     CORRELATION_KINDS,
     CORRELATION_SCHEMA_URL,
@@ -49,12 +49,14 @@ from synapse_channel.federation_api import (
     OtelProjection,
     OtelSpanRecord,
     SpanLinkRecord,
-    StoredEvent,
     TaskStatus,
     build_federated_graph,
     correlation_points,
     span_id_for_root,
     trace_id_for_task,
+)
+from synapse_channel.federation_api.models import (
+    StoredEvent,
 )
 
 from synapse_fleet.otel_privacy import (

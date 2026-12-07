@@ -10,7 +10,9 @@
 from typing import Any
 
 import pytest
-from synapse_channel.federation_api import JournalInstance
+from synapse_channel.federation_api.models import (
+    JournalInstance,
+)
 
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_instance_binding import (

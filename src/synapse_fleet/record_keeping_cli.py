@@ -19,7 +19,7 @@ import sys
 import time
 from typing import cast
 
-from synapse_channel.federation_api import (
+from synapse_channel.federation_api.records import (
     DEFAULT_MAX_EVENTS,
     DEFAULT_MAX_PAYLOAD_BYTES,
     assess_retention,
