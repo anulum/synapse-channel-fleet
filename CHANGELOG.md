@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `.devcontainer/devcontainer.json` gives a development container that matches
+  CI: the Python 3.12 devcontainers image pinned by digest, the `strace` and
+  `libseccomp2` packages of the CI test job, the hash-locked test profile and
+  the package without dependencies. `tests/test_devcontainer.py` holds the
+  digest pins, the Python against every single-version CI job, the packages
+  against the test job, the locked install and the PATH.
 - Every job that reaches the network starts under Harden-Runner in egress
   audit mode, at Core's pin. The `quality` aggregate runs it right after its
   environment-only gate; `ci-gate`, with no permissions and no action,

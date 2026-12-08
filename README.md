@@ -153,6 +153,13 @@ mount, host account change or privileged container. Run it as a non-root user;
 missing prerequisites fail rather than skip. Bind-mount checks remain separate
 owner-run proofs.
 
+The development container (`.devcontainer/devcontainer.json`) starts from the
+Python 3.12 devcontainers image, pinned by digest, which is the Python every
+single-version CI job uses. It installs `strace` and `libseccomp2` as the CI
+test job does, then the hash-locked CI test profile with `--require-hashes`
+and the package without dependencies. It has no Docker daemon, so the
+foreign-owner regression fails inside it; run that test on the host.
+
 ## CI and private build evidence
 
 Six least-privilege workflows independently own Python quality, the exact
