@@ -31,7 +31,7 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
-HARDEN_RUNNER = "step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c"
+HARDEN_RUNNER = "step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
 UNMONITORED = {("ci.yml", "ci-gate")}
 """Jobs with no monitor: one environment-only step and no permissions."""
 SECOND_STEP = {("ci.yml", "quality")}

@@ -36,6 +36,12 @@ SYNAPSE Fleet — change history
   Markdown, four-space indents and two for YAML. It is the same file as in
   SYNAPSE CHANNEL; the REUSE annotation for `**` covers it.
 
+### Changed
+
+- Harden-Runner moves to 2.24.0, pinned to the full commit of its release
+  tag, the same pin as SYNAPSE CHANNEL. All twelve job steps move, and so
+  does the pin in `tests/test_workflow_runner_hardening.py`.
+
 ### Fixed
 
 - The test that kills a multibatch journal prune with SIGKILL no longer
