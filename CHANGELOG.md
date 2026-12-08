@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `link-check.yml` checks the links of every tracked Markdown file with
+  lychee on documentation changes, weekly and on dispatch, behind the pinned
+  egress monitor. The workflow contract now holds seven workflows, and
+  `tests/test_link_check_workflow.py` holds the remaps, the single exclusion
+  and the fail settings.
 - `.editorconfig` states the conventions the tracked files already keep:
   UTF-8, LF line ends, a final newline, no trailing whitespace outside
   Markdown, four-space indents and two for YAML. It is the same file as in

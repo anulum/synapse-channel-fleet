@@ -292,7 +292,7 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot}.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: Private-access ledger

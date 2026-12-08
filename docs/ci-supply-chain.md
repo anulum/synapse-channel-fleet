@@ -171,7 +171,7 @@ requires the Windows command and its helper's strict typing and docstrings.
 
 Source distributions include `SECURITY.md`, `REUSE.toml`, `NOTICE.md`, the
 public regression tests under `tests/`, the public tools directly under
-`tools/`, and the six maintained workflow files so the workflow-contract and
+`tools/`, and the seven maintained workflow files so the workflow-contract and
 regression tests can run from an unpacked source archive. `MANIFEST.in` prunes
 `docs/internal` and excludes Python bytecode and local environment files, and
 `tools/repack_sdist.py` fails closed if any forbidden internal, build-output,
@@ -274,6 +274,19 @@ KEY.pub`; verification fails closed on symlinked or oversized files, duplicate
 JSON keys, non-finite JSON constants, algorithm or `key_id` mismatches,
 duplicate signature `keyid` entries, invalid Ed25519 signatures, and non-SLSA
 v1 payloads.
+
+## Documentation link check
+
+`link-check.yml` checks the links of every tracked Markdown file with lychee on
+pushes and pull requests that touch Markdown or `docs/`, weekly, and on manual
+dispatch. One pass runs, lychee retries a failing link five times, and a link
+that still fails fails the job; server errors are never accepted. Fleet's own
+`blob/main` links are read from the checkout. Other repositories' `blob` links
+are read from `raw.githubusercontent.com`, which answers 404 for a missing file.
+Links to Fleet's own workflow runs are excluded, because an anonymous request
+cannot reach a private repository's runs; no other link is excluded. The
+workflow contract holds its pins, permissions and fail settings like the other
+six workflows, and the report is kept as an artifact for 30 days.
 
 ## Focused maintenance checks
 

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — link integrity of the tracked Markdown documentation
+name: link-check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.md"
+      - "**/*.md"
+      - "docs/**"
+      - ".github/workflows/link-check.yml"
+  pull_request:
+    paths:
+      - "*.md"
+      - "**/*.md"
+      - "docs/**"
+      - ".github/workflows/link-check.yml"
+  schedule:
+    # External pages drift independently of repository changes.
+    - cron: "45 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fleet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # One pass; lychee retries each failing link itself, and a link that still fails fails
+      # the job. Fleet is private: its own blob links are read from the checkout, and links to
+      # its own workflow runs are not reachable by an anonymous request, so only that prefix is
+      # excluded. Other repositories' blob links are read from raw.githubusercontent.com, which
+      # answers 404 for a missing file. Server errors are never accepted.
+      - name: Check tracked Markdown links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --root-dir "${{ github.workspace }}"
+            --verbose
+            --no-progress
+            --exclude-all-private
+            --exclude '^https://github\.com/anulum/synapse-channel-fleet/actions/runs/'
+            --min-tls TLSv1_2
+            --max-concurrency 8
+            --host-concurrency 2
+            --host-request-interval 250ms
+            --remap 'https://github\.com/anulum/synapse-channel-fleet/blob/main/ file://${{ github.workspace }}/'
+            --remap '^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$ https://raw.githubusercontent.com/$1/$2/$3'
+            --max-redirects 10
+            --max-retries 5
+            --retry-wait-time 10
+            --timeout 20
+            --accept 200,204,206,301,302,303,307,308,403,429
+            './**/*.md'
+          fail: true
+          failIfEmpty: true
+          format: markdown
+          jobSummary: true
+          output: ${{ runner.temp }}/fleet-link-check/report.md
+      - name: Upload the link report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: link-check-report
+          path: ${{ runner.temp }}/fleet-link-check/report.md
+          if-no-files-found: error
+          retention-days: 30
