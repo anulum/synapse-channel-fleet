@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `dependency-review.yml` reviews the dependency changes of every pull
+  request to main with `actions/dependency-review-action` v5.0.1, pinned by
+  commit, and fails on a known vulnerability of moderate severity or above.
+  It posts no comment, is never warn-only and applies no licence list. A first
+  step reads the repository's visibility and fails while it is private, since
+  a private repository without GitHub Advanced Security has no dependency
+  graph to review. The workflow contract holds it to `pull_request` alone,
+  refusing a push or a schedule, and requires its pin, severity and gate.
 - `docs/llms.txt`, an llmstxt.org index of the documentation site: the site
   name, its summary, and one line per navigation page with its title (the H1
   where the navigation gives none), its URL and the first sentence of its

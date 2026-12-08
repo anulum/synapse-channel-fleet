@@ -25,6 +25,7 @@ access it needs.
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
+| `dependency-review.yml` | Review the dependency changes of every pull request to main; fail while the repository is private. |
 
 ## Self-hosted runner for scheduled CodeQL
 
@@ -374,6 +375,31 @@ with `publish_results: false`, so no score is sent to `api.scorecard.dev` and no
 find the repository private. The workflow contract allows that exemption for
 Scorecard alone, refuses a schedule there, and requires the visibility gate and
 `publish_results: false`.
+
+## Dependency review
+
+`dependency-review.yml` runs `actions/dependency-review-action` v5.0.1,
+pinned by commit, on every pull request to main, with
+`fail-on-severity: moderate`. A pull request that adds or upgrades a dependency
+with a known vulnerability of moderate severity or above fails. The review
+posts no comment and is never warn-only. No licence list is applied: Fleet is
+proprietary, and a licence policy is not this check's to set. The token has no
+scope at the top level, and the job holds `contents: read` only.
+
+The review reads the dependency graph, which a private repository has only with
+GitHub Advanced Security. Like Scorecard, the job first reads the repository's
+visibility from the API and runs the review only when the answer is the boolean
+`false`, through `jq`'s `tojson`. A private repository, a missing or malformed
+answer, or a failed request fails the job. While Fleet is private, every pull
+request therefore shows a red "not reviewed" check, never a green one that
+reviewed nothing. The review runs for real in a public window.
+
+The workflow contract holds it to `pull_request` alone. A push or a schedule
+has no pull request to review, so the contract refuses both. It is the only
+workflow with that exemption, and the contract requires the pin, the severity,
+no comment, the `tojson` gate and a checkout without credentials.
+`tests/test_dependency_review_workflow.py` runs the gate's own script with a
+stub `curl` and the real `jq`.
 
 ## Focused maintenance checks
 

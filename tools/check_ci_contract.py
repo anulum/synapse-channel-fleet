@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -140,12 +140,28 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "if: ${{ steps.visibility.outputs.private == 'false' }}",
         "if-no-files-found: error",
     ),
+    "dependency-review.yml": (
+        "actions/dependency-review-action@",
+        "fail-on-severity: moderate",
+        "comment-summary-in-pr: false",
+        '"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}" | jq -r \'.private | tojson\')"',
+        "this check fails rather than pass unreviewed",
+        "persist-credentials: false",
+    ),
 }
 PUSH_ONLY_WORKFLOWS: Final = frozenset({"scorecard.yml"})
 """Workflows that run on push but never on pull_request or a schedule.
 
 Scorecard rates the default branch, and it can run only while the repository
-is public; every other workflow runs on both events.
+is public.
+"""
+PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
+"""Workflows that run on pull_request but never on push or a schedule.
+
+Dependency review compares a pull request's base and head, so it has nothing to
+review on a push. It can run only while the repository is public, and fails
+while it is private rather than pass unreviewed. Every other workflow runs on
+both push and pull_request.
 """
 FORBIDDEN_TEXT: Final = (
     "pull_request_target",
@@ -341,6 +357,12 @@ def validate_ci_contract(root: Path) -> None:
                 raise CIContractError(f"{filename} must run on push and never on pull_request")
             if "schedule" in triggers:
                 # A scheduled run would find the repository private and could only fail.
+                raise CIContractError(f"{filename} must not run on a schedule")
+        elif filename in PULL_REQUEST_ONLY_WORKFLOWS:
+            if "pull_request" not in triggers or "push" in triggers:
+                raise CIContractError(f"{filename} must run on pull_request and never on push")
+            if "schedule" in triggers:
+                # A scheduled run has no pull request to review.
                 raise CIContractError(f"{filename} must not run on a schedule")
         elif "pull_request" not in triggers or "push" not in triggers:
             raise CIContractError(f"{filename} must run on push and pull_request")

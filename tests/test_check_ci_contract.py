@@ -279,7 +279,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -564,11 +564,69 @@ def test_contract_holds_scorecard_to_public_windows_and_no_publication(
 
 
 @pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  pull_request:\n", "  push:\n    branches: [main]\n  pull_request:\n", "never on push"),
+        ("  pull_request:\n", "  merge_group:\n", "never on push"),
+        (
+            "  pull_request:\n    branches: [main]\n",
+            '  pull_request:\n    branches: [main]\n  schedule:\n    - cron: "0 6 * * 1"\n',
+            "must not run on a schedule",
+        ),
+        ("fail-on-severity: moderate", "fail-on-severity: high", "missing required command"),
+        ("comment-summary-in-pr: false", "comment-summary-in-pr: true", "missing required command"),
+        ("jq -r '.private | tojson'", "jq -r '.private'", "missing required command"),
+        ("          persist-credentials: false\n", "", "missing required command"),
+        (
+            "          comment-summary-in-pr: false\n",
+            "          comment-summary-in-pr: false\n        continue-on-error: true\n",
+            "forbidden text",
+        ),
+        (
+            "      contents: read\n",
+            "      contents: read\n      pull-requests: write\n",
+            "unexpected permissions",
+        ),
+        ("permissions: {}\n", "permissions:\n  contents: read\n", "deny all permissions"),
+    ],
+    ids=[
+        "push",
+        "no-pull-request",
+        "schedule",
+        "severity",
+        "comment",
+        "string-false-passes",
+        "credentials",
+        "warn-only",
+        "pr-write",
+        "workflow-scope",
+    ],
+)
+def test_contract_holds_dependency_review_to_pull_requests_and_a_fail_closed_gate(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """Dependency review runs on pull requests only, fails while private and never warns only."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "dependency-review.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_the_two_trigger_exemptions_are_disjoint_and_named() -> None:
+    assert TOOL.PUSH_ONLY_WORKFLOWS == {"scorecard.yml"}
+    assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
+    assert not TOOL.PUSH_ONLY_WORKFLOWS & TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+
+
+@pytest.mark.parametrize(
     "filename",
-    sorted(set(TOOL.REQUIRED_WORKFLOWS) - TOOL.PUSH_ONLY_WORKFLOWS),
+    sorted(
+        set(TOOL.REQUIRED_WORKFLOWS) - TOOL.PUSH_ONLY_WORKFLOWS - TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+    ),
 )
 def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename: str) -> None:
-    """The push-only exemption is Scorecard's alone."""
+    """Only Scorecard is push-only and only dependency review is pull-request-only."""
     root = _workflow_copy(tmp_path)
     _replace(root, filename, "\n  pull_request:", "\n  merge_group:")
 
