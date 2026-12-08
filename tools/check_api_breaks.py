@@ -29,7 +29,10 @@ from __future__ import annotations
 import argparse
 import io
 import re
-import subprocess
+import shutil
+
+# Only Git runs, from its resolved absolute path, in list form and without a shell.
+import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
@@ -133,10 +136,24 @@ def is_declared(path: str, text: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _git_executable() -> str:
+    """Return the absolute path of the ``git`` found on ``PATH``, or refuse.
+
+    Raises
+    ------
+    ApiBreakRefusal
+        When no ``git`` executable is on ``PATH``.
+    """
+    executable = shutil.which("git")
+    if executable is None:
+        raise ApiBreakRefusal("git is not on PATH")
+    return executable
+
+
 def _git(root: Path, *arguments: str) -> tuple[int, str]:
     """Run one read-only Git command in ``root``; return its status and trimmed output."""
-    done = subprocess.run(
-        ["git", "-C", str(root), *arguments],
+    done = subprocess.run(  # nosec B603
+        [_git_executable(), "-C", str(root), *arguments],
         capture_output=True,
         check=False,
     )
@@ -194,8 +211,8 @@ def export_base(root: Path, base_commit: str, search: str, destination: Path) ->
         When Git cannot archive ``search`` at the base commit, or the archive
         cannot be read or extracted (including a member the filter refuses).
     """
-    done = subprocess.run(
-        ["git", "-C", str(root), "archive", "--format=tar", base_commit, "--", search],
+    done = subprocess.run(  # nosec B603
+        [_git_executable(), "-C", str(root), "archive", "--format=tar", base_commit, "--", search],
         capture_output=True,
         check=False,
     )

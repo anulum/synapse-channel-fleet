@@ -287,3 +287,24 @@ def test_griffe_is_hash_locked_in_the_test_and_tools_environments() -> None:
         assert re.search(
             r"^griffelib==\d+\.\d+\.\d+ \\\n    --hash=sha256:[0-9a-f]{64}", lock, re.M
         )
+
+
+def test_a_missing_git_refuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no ``git`` on PATH the gate refuses with status 2 instead of guessing a path."""
+    root, base = _repository(tmp_path, "# Changelog\n")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert _run(root, base) == gate.EXIT_REFUSED
+    assert "api-breaks: refused: git is not on PATH" in capsys.readouterr().err
+
+
+def test_bandit_finds_nothing_in_the_gate() -> None:
+    """The gate runs Git by its resolved path, so Bandit reports no issue in it."""
+    done = subprocess.run(
+        [sys.executable, "-m", "bandit", "-q", str(ROOT / "tools" / "check_api_breaks.py")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
