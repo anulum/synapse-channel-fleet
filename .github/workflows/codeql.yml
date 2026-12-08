@@ -35,6 +35,11 @@ jobs:
       # This repository is private: the analysis step reads its own workflow run.
       actions: read
     steps:
+      - name: Harden the runner (egress audit)
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Read the visibility from the API: a scheduled run's event payload need not
       # carry the repository object, so the event cannot decide it.

@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Every job that reaches the network starts under Harden-Runner in egress
+  audit mode, at Core's pin. The `quality` aggregate runs it right after its
+  environment-only gate; `ci-gate`, with no permissions and no action,
+  carries none; the Windows job and the self-hosted CodeQL analysis guard it.
+  `tests/test_workflow_runner_hardening.py` holds the pin, the order, the two
+  exceptions and both guards.
 - `link-check.yml` checks the links of every tracked Markdown file with
   lychee on documentation changes, weekly and on dispatch, behind the pinned
   egress monitor. The workflow contract now holds seven workflows, and

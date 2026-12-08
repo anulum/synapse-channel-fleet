@@ -275,6 +275,19 @@ JSON keys, non-finite JSON constants, algorithm or `key_id` mismatches,
 duplicate signature `keyid` entries, invalid Ed25519 signatures, and non-SLSA
 v1 payloads.
 
+## Egress audit
+
+Every job that reaches the network starts under Harden-Runner in egress audit
+mode, pinned to the same commit as in SYNAPSE CHANNEL, so each run records
+the hosts it contacted. Two jobs differ by name, and
+`tests/test_workflow_runner_hardening.py` holds both differences to their
+reasons. The `quality` aggregate first requires every mandatory result, an
+environment-only step, and runs the monitor right after it, before the
+checkout. `ci-gate` has no permissions and one environment-only step, so it
+carries no monitor. The native Windows job runs the step only on Linux, and
+the CodeQL analysis skips it on its self-hosted runner, where the monitor's
+agent is not installed.
+
 ## Documentation link check
 
 `link-check.yml` checks the links of every tracked Markdown file with lychee on
