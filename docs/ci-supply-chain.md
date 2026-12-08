@@ -319,6 +319,19 @@ workflow's inputs. `security.yml` audits `requirements-docs.txt` with
 `actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
 workflow.
 
+After the build, the same job audits every page of the built site for WCAG
+2.2 AA. It downloads the axe-core 4.14.1 tarball from the npm registry, checks
+its pinned SHA-256 with `sha256sum --check --strict`, and takes out
+`package/axe.min.js` alone, which has its own pinned digest. axe-core is not
+stored in the repository. `tools/check_docs_accessibility.py` serves the site on
+`127.0.0.1` and opens each page in the runner's own Google Chrome through
+Playwright; no browser is downloaded, and the contract forbids
+`playwright install`. axe-core runs with the `wcag2a`, `wcag2aa`, `wcag21a`,
+`wcag21aa` and `wcag22aa` tags and no rule disabled. A page fails on any
+violation, a status outside 200–399, an uncaught page error, or a request to
+another origin, so the run also proves that the site loads nothing from a
+third party.
+
 ## OpenSSF Scorecard
 
 `scorecard.yml` runs the OpenSSF Scorecard action on pushes to main and on

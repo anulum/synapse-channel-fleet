@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `docs.yml` audits every page of the built documentation site for WCAG 2.2
+  AA. `tools/check_docs_accessibility.py` serves the site on `127.0.0.1`. It runs
+  axe-core 4.14.1 in the runner's Google Chrome through Playwright 1.65.2
+  (hash-locked in `requirements-docs.txt`), with no rule disabled. The
+  axe-core tarball and its `axe.min.js` are checked against pinned SHA-256
+  digests and never stored in the repository. A page fails on a violation, a
+  failed load, a page error or a request to another origin. The contract
+  requires the digest check and the audit and forbids `playwright install`.
 - `scorecard.yml` runs the OpenSSF Scorecard action in public windows: on pushes
   to main and on dispatch, on a hosted runner. It first requires the repository
   to be public: the action supports a private repository only with GitHub

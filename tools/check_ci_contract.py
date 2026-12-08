@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -123,6 +123,9 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "docs.yml": (
         "--require-hashes -r .github/requirements/requirements-docs.txt",
         'mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"',
+        'echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict',
+        '--tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"',
+        "python tools/check_docs_accessibility.py audit",
     ),
     "scorecard.yml": (
         "ossf/scorecard-action@",
@@ -151,6 +154,8 @@ FORBIDDEN_TEXT: Final = (
     # Nothing is deployed: the documentation site is private and built only to be checked.
     "actions/deploy-pages@",
     "actions/upload-pages-artifact@",
+    # The accessibility audit drives the runner's own Chrome; no browser is downloaded.
+    "playwright install",
 )
 
 

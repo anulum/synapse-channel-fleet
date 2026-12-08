@@ -165,8 +165,8 @@ foreign-owner regression fails inside it; run that test on the host.
 Nine least-privilege workflows independently own Python quality, the exact
 Core current/N−1 wheel matrix, security, proprietary licence enforcement,
 private build evidence, CodeQL, the documentation link check, the strict
-documentation site build, and the OpenSSF Scorecard analysis of public
-windows. External Python dependencies are fully
+documentation site build with its WCAG 2.2 AA audit, and the OpenSSF
+Scorecard analysis of public windows. External Python dependencies are fully
 hash locked; third-party action pins are required to resolve as exact commit
 objects through GitHub's Git Database API. Gitleaks is installed only after
 its pinned release archive digest is verified. The build workflow produces a

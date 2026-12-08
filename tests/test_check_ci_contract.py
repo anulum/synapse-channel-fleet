@@ -279,7 +279,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -608,6 +608,43 @@ def test_contract_requires_the_documentation_lock_audit(tmp_path: Path) -> None:
         "        run: pip-audit --require-hashes -r .github/requirements/requirements-docs.txt\n",
         "        run: true\n",
     )
+
+    with pytest.raises(CIContractError, match="missing required command"):
+        validate_ci_contract(root)
+
+
+def test_contract_refuses_a_browser_download(tmp_path: Path) -> None:
+    """The audit uses the runner's Chrome; a Playwright browser download is refused."""
+    root = _workflow_copy(tmp_path)
+    _replace(
+        root,
+        "docs.yml",
+        "      - name: Audit every page for WCAG 2.2 AA\n",
+        "      - run: python -m playwright install chromium\n"
+        "      - name: Audit every page for WCAG 2.2 AA\n",
+    )
+
+    with pytest.raises(CIContractError, match="forbidden text"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            '          echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict\n',
+            "",
+        ),
+        ("python tools/check_docs_accessibility.py audit", "true"),
+    ],
+    ids=["no-digest", "no-audit"],
+)
+def test_contract_requires_the_digest_checked_accessibility_audit(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    """axe-core is used only after its tarball digest holds, and the audit always runs."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "docs.yml", old, new)
 
     with pytest.raises(CIContractError, match="missing required command"):
         validate_ci_contract(root)

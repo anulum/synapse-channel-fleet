@@ -15,12 +15,14 @@ on:
       - "mkdocs.yml"
       - ".github/workflows/docs.yml"
       - ".github/requirements/requirements-docs.txt"
+      - "tools/check_docs_accessibility.py"
   pull_request:
     paths:
       - "docs/**"
       - "mkdocs.yml"
       - ".github/workflows/docs.yml"
       - ".github/requirements/requirements-docs.txt"
+      - "tools/check_docs_accessibility.py"
   workflow_dispatch:
 
 permissions: {}
@@ -66,3 +68,24 @@ jobs:
       # the repository is private and nothing is deployed.
       - name: Build the site strictly
         run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"
+      # axe-core (MPL-2.0) is fetched by digest at run time and never enters the
+      # repository. Only package/axe.min.js is read, and it has its own pinned digest.
+      - name: Fetch axe-core by digest
+        env:
+          AXE_VERSION: "4.14.1"
+          AXE_TARBALL_SHA256: e6b0ce02b84d892e2e33e403485e7f3d6c29e2be6df65daf44d89ba564139745
+          AXE_SCRIPT_SHA256: 29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          curl --fail --location --proto '=https' --tlsv1.2 --retry 2 --retry-all-errors \
+            --output axe-core.tgz \
+            "https://registry.npmjs.org/axe-core/-/axe-core-${AXE_VERSION}.tgz"
+          echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict
+          python "${GITHUB_WORKSPACE}/tools/check_docs_accessibility.py" extract \
+            --tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"
+      # The runner's own Google Chrome is used; no browser is downloaded.
+      - name: Audit every page for WCAG 2.2 AA
+        run: >-
+          python tools/check_docs_accessibility.py audit
+          --site "${RUNNER_TEMP}/fleet-site" --axe "${RUNNER_TEMP}/axe.min.js"

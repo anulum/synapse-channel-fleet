@@ -41,6 +41,7 @@ TOOL_TESTS = [
     "ci_shard_artifacts",
     "ci_shard_workflow",
     "ci_timing_snapshot",
+    "check_docs_accessibility",
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
