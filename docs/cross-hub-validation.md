@@ -10,6 +10,9 @@ SYNAPSE Fleet — physical cross-hub validation
 
 # Cross-hub validation
 
+This page records the physical Linux qualification of cross-hub federation: what
+it exercised, its network and recovery prerequisites, and its scope.
+
 ## Physical Linux qualification
 
 On 2 October 2026, the complete finite physical matrix passed. Both original

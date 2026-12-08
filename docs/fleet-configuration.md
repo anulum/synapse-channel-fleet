@@ -10,6 +10,9 @@ SYNAPSE Fleet — hub and peer configuration
 
 # Versioned Fleet configuration and peer credentials
 
+This page describes the versioned JSON configuration of a Fleet daemon, and how
+its peer credentials are supplied without a secret in that document.
+
 Use one versioned JSON document for a long-running daemon:
 
 ```bash

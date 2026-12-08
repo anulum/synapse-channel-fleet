@@ -35,8 +35,8 @@ describes. The hooks then run, among others:
 
 - `ruff` and `ruff format`, `typos` and `gitleaks`;
 - strict `mypy` over the package, the repository tooling and their tests;
-- the CI workflow contract, the private-access ledger and the licence
-  boundary;
+- the CI workflow contract, the private-access ledger, the licence boundary
+  and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
 
 A change that breaks the public Python API (a removed export, a removed or
@@ -46,6 +46,10 @@ path under `## [Unreleased]` in `### Changed` or `### Removed` of
 `tools/check_api_breaks.py` against the push's previous tip and fails
 otherwise; run it locally with
 `python tools/check_api_breaks.py --base origin/main`.
+
+A change to `mkdocs.yml` or to a page under `docs/` regenerates the site index
+with `python tools/generate_llms_txt.py --update`, in the same commit. The
+first prose paragraph under each page's H1 becomes its description there.
 
 An example in a docstring (`>>>`) must run: list its module in
 `tools/doctest_modules.txt`. `tests/test_doctest_modules.py` and the `checks`

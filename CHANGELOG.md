@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `docs/llms.txt`, an llmstxt.org index of the documentation site: the site
+  name, its summary, and one line per navigation page with its title (the H1
+  where the navigation gives none), its URL and the first sentence of its
+  first prose paragraph, under one section per navigation group. The site has
+  no `site_url`, so the URLs are relative to the site root, where MkDocs
+  serves the file. `tools/generate_llms_txt.py --update` writes it and
+  `--check`, run by a pre-commit hook and the `checks` job, fails while it is
+  stale. The fleet-configuration and cross-hub-validation pages gained a
+  one-sentence introduction under their H1.
 - Property tests (`tests/test_properties.py`, Hypothesis 6.170.15,
   hash-locked in the test and tools profiles):
   - every valid event batch, lone surrogates included, round-trips through

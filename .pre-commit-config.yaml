@@ -79,7 +79,7 @@ repos:
           tests/test_ci_shard_workflow.py tests/test_ci_timing_snapshot.py
           tests/test_link_check_workflow.py tests/test_workflow_runner_hardening.py
           tests/test_devcontainer.py tests/test_docs_site.py tests/test_check_docs_accessibility.py
-          tests/test_install_osv_scanner.py tests/test_check_api_breaks.py
+          tests/test_install_osv_scanner.py tests/test_check_api_breaks.py tests/test_generate_llms_txt.py
         language: system
         pass_filenames: false
         files: ^(?:tools|tests)/.*\.py$
@@ -112,6 +112,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:(?:src|tools)/.*\.py|tools/private_access_budget\.toml)$
+      - id: llms-txt
+        name: docs/llms.txt is current
+        entry: python tools/hook_python.py tools/generate_llms_txt.py --check
+        language: system
+        pass_filenames: false
+        files: ^(?:mkdocs\.yml|docs/.*\.(?:md|txt)|tools/generate_llms_txt\.py)$
       - id: licence-boundary
         name: licence boundary is intact
         entry: python tools/check_licence_boundary.py .
