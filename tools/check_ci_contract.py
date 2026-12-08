@@ -66,6 +66,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/check_ci_contract.py",
         "python tools/check_private_access.py --check",
         'python tools/check_api_breaks.py --base "$base" --default-branch origin/main',
+        'python -m pytest --doctest-modules -p no:cacheprovider -o addopts= "${modules[@]}"',
         "tests/test_check_private_access.py",
     ),
     "compatibility.yml": (

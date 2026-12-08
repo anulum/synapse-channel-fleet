@@ -130,6 +130,17 @@ class RetryPolicy:
         ------
         ValueError
             If ``retry_index`` < 1.
+
+        Examples
+        --------
+        Four attempts allow three retries, at 0.5, 1 and 2 seconds; a fourth delay
+        would meet the bound:
+
+        >>> policy = RetryPolicy(attempts=4, initial_backoff=0.5, factor=2.0, max_backoff=3.0)
+        >>> [policy.backoff(index) for index in range(1, policy.attempts)]
+        [0.5, 1.0, 2.0]
+        >>> policy.backoff(4)
+        3.0
         """
         if isinstance(retry_index, bool) or not isinstance(retry_index, int) or retry_index < 1:
             raise ValueError("retry_index must be >= 1")

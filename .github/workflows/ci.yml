@@ -316,6 +316,11 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "push" ]; then base="$PUSH_BEFORE"; else base="HEAD^"; fi
           python tools/check_api_breaks.py --base "$base" --default-branch origin/main
+      - name: Doctests of the documented examples
+        run: |
+          mapfile -t modules < <(grep -v '^#' tools/doctest_modules.txt)
+          [ "${#modules[@]}" -gt 0 ] || { echo "::error::tools/doctest_modules.txt lists no module"; exit 1; }
+          python -m pytest --doctest-modules -p no:cacheprovider -o addopts= "${modules[@]}"
       - name: Private-access ledger
         run: python tools/check_private_access.py --check
       - name: CLI lifecycle regression contracts

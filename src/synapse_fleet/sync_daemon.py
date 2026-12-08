@@ -132,6 +132,21 @@ class BackoffPolicy:
         ValueError
             If ``consecutive_failures`` is a boolean, is not an integer, or
             is less than one.
+
+        Examples
+        --------
+        The delay doubles per failure until it reaches the bound, which also
+        holds for a count too large to compute:
+
+        >>> policy = BackoffPolicy(initial=1.0, factor=2.0, maximum=10.0)
+        >>> [policy.delay(n) for n in (1, 2, 3, 4, 5)]
+        [1.0, 2.0, 4.0, 8.0, 10.0]
+        >>> policy.delay(10_000)
+        10.0
+        >>> policy.delay(0)
+        Traceback (most recent call last):
+        ...
+        ValueError: consecutive_failures must be >= 1
         """
         if (
             isinstance(consecutive_failures, bool)

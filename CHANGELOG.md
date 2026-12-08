@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Documented examples that run as doctests: `BackoffPolicy.delay` (the
+  doubling delay up to its bound, a count too large to compute, a refused zero)
+  and `RetryPolicy.backoff` (three retries below the bound, and a fourth
+  delay at it).
+  `tools/doctest_modules.txt` lists every source module with an example, and
+  `tests/test_doctest_modules.py` fails when a listed module has none, when an
+  example fails, or when a module gains an example without being listed. The
+  `checks` job runs the list through `pytest --doctest-modules`; the workflow
+  contract requires the command. The listing and test come from SYNAPSE CHANNEL.
 - The `checks` job refuses a public API break that `CHANGELOG.md` does not
   declare. `tools/check_api_breaks.py` reads `synapse_fleet` with griffe at the
   push's previous tip (or a pull request's base) and in the tree, without
