@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |

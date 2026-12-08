@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The `checks` job refuses a public API break that `CHANGELOG.md` does not
+  declare. `tools/check_api_breaks.py` reads `synapse_fleet` with griffe at the
+  push's previous tip (or a pull request's base) and in the tree, without
+  importing either. A removed object, a removed or newly required parameter, or
+  a changed default passes only when its exact dotted path appears under
+  `## [Unreleased]` in `### Changed` or `### Removed`. A base that cannot be
+  resolved or loaded fails closed. griffelib 2.4.1 is hash-locked in the test
+  and tools profiles, and the job's checkout fetches the full history. The tool
+  comes from SYNAPSE CHANNEL; its tests join the full-coverage tool set.
 - `codemeta.json`, a CodeMeta 2.0 record of the package. Its version,
   description and Python requirement come from `pyproject.toml`; its author,
   repository, URL and keywords from `CITATION.cff`. Like the citation file, it

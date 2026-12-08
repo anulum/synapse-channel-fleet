@@ -39,6 +39,14 @@ describes. The hooks then run, among others:
   boundary;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
 
+A change that breaks the public Python API (a removed export, a removed or
+newly required parameter, a changed default) must name the object's dotted
+path under `## [Unreleased]` in `### Changed` or `### Removed` of
+`CHANGELOG.md`, with what a caller must change. The `checks` job runs
+`tools/check_api_breaks.py` against the push's previous tip and fails
+otherwise; run it locally with
+`python tools/check_api_breaks.py --base origin/main`.
+
 CI runs the package suite on Python 3.11, 3.12 and 3.13 against the pinned
 SYNAPSE CHANNEL core. Its coverage floors are in
 [the CI contract](docs/ci-supply-chain.md). A failing check is fixed, never

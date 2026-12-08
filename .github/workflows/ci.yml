@@ -268,6 +268,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -304,9 +306,16 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner}.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks}.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
+      - name: Public API breaks are declared in the changelog
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then base="$PUSH_BEFORE"; else base="HEAD^"; fi
+          python tools/check_api_breaks.py --base "$base" --default-branch origin/main
       - name: Private-access ledger
         run: python tools/check_private_access.py --check
       - name: CLI lifecycle regression contracts
@@ -396,6 +405,7 @@ jobs:
             tests/test_ci_timing_snapshot.py \
             tests/test_check_docs_accessibility.py \
             tests/test_install_osv_scanner.py \
+            tests/test_check_api_breaks.py \
             --cov=tools --cov-branch --cov-fail-under=100
 
   quality:

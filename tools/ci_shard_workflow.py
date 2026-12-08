@@ -43,6 +43,7 @@ TOOL_TESTS = [
     "ci_timing_snapshot",
     "check_docs_accessibility",
     "install_osv_scanner",
+    "check_api_breaks",
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
