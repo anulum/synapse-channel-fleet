@@ -116,6 +116,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Commit subjects are Conventional Commits headers,
+  `<type>[(<scope>)][!]: <description>`, with the same 13 types as SYNAPSE
+  CHANNEL, one lower-case scope without a comma and no closing full stop. A
+  dependency change is now `build(deps): …`. The `commit-msg` hook checks
+  every new subject; it never re-checks published history, so earlier
+  subjects stay valid. `CONTRIBUTING.md` lists the types.
 - `security.yml` also audits the documentation lock: `pip-audit --require-hashes
   -r .github/requirements/requirements-docs.txt` runs beside the tools-lock
   audit, and the workflow contract requires both. The contract now forbids the

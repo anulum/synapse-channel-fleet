@@ -20,6 +20,12 @@ exception permits it where technically necessary.
 Subject lines additionally may not carry self-applied quality labels, which the
 anti-slop policy forbids in public tracked content.
 
+The subject is a Conventional Commits header, ``<type>[(<scope>)][!]: <description>``.
+The type is one of :data:`CONVENTIONAL_TYPES`, the same 13 types as Core's, so a
+dependency change is ``build(deps): …``. The scope is one lower-case token with
+no comma. The description neither starts with a space nor ends with a full stop.
+A revert is ``revert: …``; Git's default ``Revert "…"`` subject is refused.
+
 Internal coordination identifiers stay in the private coordination records: no
 line of the message outside its ``Seat:`` and authorship trailers may name an
 agent seat identifier, a coordination record, the internal reviewer or a hub
@@ -28,6 +34,11 @@ more segments followed by ``_`` and a dashed date or a compact UTC stamp, so a
 new record prefix needs no list update. The rule is Core's commit body policy,
 version 2. It applies to commits made from the commit that introduces it on;
 nothing audits older history against it.
+
+The same holds for every rule here. This gate runs only as the ``commit-msg``
+hook, from the working tree's copy of this file, so each commit is held to the
+rules in force where it was made and published history is never re-checked.
+Commits made before a rule was added stay valid without a history rewrite.
 """
 
 from __future__ import annotations
@@ -55,6 +66,25 @@ FORBIDDEN_SUBJECT_WORDS = (
 FORBIDDEN_SUBJECT_RE = re.compile(
     r"\b(" + "|".join(re.escape(word) for word in FORBIDDEN_SUBJECT_WORDS) + r")\b",
     re.IGNORECASE,
+)
+# Core's Conventional Commits grammar, unchanged, so the product line has one.
+CONVENTIONAL_TYPES = (
+    "bench",
+    "build",
+    "chore",
+    "ci",
+    "docs",
+    "feat",
+    "fix",
+    "perf",
+    "refactor",
+    "release",
+    "revert",
+    "style",
+    "test",
+)
+CONVENTIONAL_SUBJECT_RE = re.compile(
+    r"^(?P<type>[a-z]+)(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?!?: (?P<description>\S.*)$"
 )
 # Only the trailer forms a vendor tool injects are forbidden. Prose may name a
 # third-party product where that is technically necessary — a benchmark, a
@@ -150,6 +180,36 @@ def _identifier_violations(lines: list[str]) -> list[str]:
     return violations
 
 
+def subject_violations(message: str) -> list[str]:
+    """Return why the subject is not a Conventional Commits header of an allowed type.
+
+    Parameters
+    ----------
+    message : str
+        Raw commit message as Git presents it to the hook.
+
+    Returns
+    -------
+    list of str
+        One violation for a subject that is not a header at all; otherwise one
+        for an unknown type and one for a closing full stop. Empty when the
+        subject is a compliant header.
+    """
+    subject = _subject(_significant_lines(message))
+    match = CONVENTIONAL_SUBJECT_RE.fullmatch(subject)
+    if match is None:
+        return [
+            "subject is not a Conventional Commits header "
+            f"`<type>[(<scope>)][!]: <description>`: '{subject}'"
+        ]
+    violations: list[str] = []
+    if match.group("type") not in CONVENTIONAL_TYPES:
+        violations.append(f"unknown Conventional Commits type '{match.group('type')}'")
+    if subject.endswith("."):
+        violations.append("the subject description ends with a full stop")
+    return violations
+
+
 def message_violations(message: str) -> list[str]:
     """Return every policy violation in one commit message.
 
@@ -204,7 +264,7 @@ def message_violations(message: str) -> list[str]:
     )
     if labels:
         violations.append(f"forbidden subject word(s): {', '.join(labels)}")
-    return violations
+    return violations + subject_violations(message)
 
 
 def main(argv: list[str] | None = None) -> int:

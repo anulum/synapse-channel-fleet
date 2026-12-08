@@ -60,6 +60,13 @@ suppressed.
 
 - The subject says what the commit changes, without self-applied quality
   labels.
+- The subject is a Conventional Commits header,
+  `<type>[(<scope>)][!]: <description>`. The type is one of `bench`, `build`,
+  `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `release`,
+  `revert`, `style` and `test`, so a dependency change is `build(deps): …`.
+  The scope is one lower-case token without a comma, and the description
+  does not end with a full stop. Write a revert as `revert: …`, not Git's
+  default `Revert "…"`.
 - The message ends with exactly one `Seat:` trailer, immediately followed by
   the single authorship line. Attribution trailers that tools add by default
   are refused.

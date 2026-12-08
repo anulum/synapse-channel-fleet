@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[1]
 
@@ -210,10 +211,13 @@ def test_a_quality_label_below_the_subject_is_not_a_subject_violation() -> None:
     assert TOOL.message_violations(message) == []
 
 
-def test_an_empty_message_reports_the_missing_trailers() -> None:
+def test_an_empty_message_reports_the_missing_trailers_and_subject() -> None:
     violations = TOOL.message_violations("")
 
-    assert len(violations) == 2
+    assert len(violations) == 3
+    assert "Authored by" in violations[0]
+    assert "Seat: <seat-suffix>` trailer" in violations[1]
+    assert violations[2].startswith("subject is not a Conventional Commits header")
 
 
 def test_main_accepts_a_compliant_file(tmp_path: Path) -> None:
@@ -242,3 +246,107 @@ def test_main_defaults_to_the_process_arguments(
     monkeypatch.setattr(sys, "argv", ["check_commit_trailers.py", str(path)])
 
     assert TOOL.main() == 0
+
+
+def _with_subject(subject: str) -> str:
+    return _message().replace("chore(scope): a truthful subject", subject)
+
+
+def _write(tmp_path: Path, message: str) -> Path:
+    path = tmp_path / "COMMIT_EDITMSG"
+    path.write_text(message, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        *(f"{kind}: change the gate" for kind in TOOL.CONVENTIONAL_TYPES),
+        "feat(cli): add a command",
+        "build(deps): pin the test lock",
+        "fix(sync/journal): keep the slash scope",
+        "build(v0.6.x): keep the dotted scope",
+        "feat!: break the wire format",
+        "refactor(api)!: rename a public function",
+    ],
+)
+def test_conventional_commits_subjects_are_accepted(tmp_path: Path, subject: str) -> None:
+    message = _with_subject(subject)
+
+    assert TOOL.subject_violations(message) == []
+    assert TOOL.main([str(_write(tmp_path, message))]) == 0
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [
+        ("fix the gate", "not a Conventional Commits header"),
+        ("fix:", "not a Conventional Commits header"),
+        ("fix:  two spaces", "not a Conventional Commits header"),
+        ("fix(): empty scope", "not a Conventional Commits header"),
+        ("fix(API): upper-case scope", "not a Conventional Commits header"),
+        ("fix(replay,forwarding): a comma in the scope", "not a Conventional Commits header"),
+        ("Fix: upper-case type", "not a Conventional Commits header"),
+        ("Merge branch 'feature' into main", "not a Conventional Commits header"),
+        ('Revert "fix: the gate"', "not a Conventional Commits header"),
+        ("deps: bump a pin", "unknown Conventional Commits type 'deps'"),
+        ("transport: retry a peer", "unknown Conventional Commits type 'transport'"),
+        ("fix: ends with a full stop.", "the subject description ends with a full stop"),
+    ],
+    ids=[
+        "no-colon",
+        "empty",
+        "leading-space",
+        "empty-scope",
+        "upper-scope",
+        "comma-scope",
+        "upper-type",
+        "merge",
+        "git-revert",
+        "deps-type",
+        "transport-type",
+        "full-stop",
+    ],
+)
+def test_other_subjects_are_refused_by_the_hook(
+    tmp_path: Path, subject: str, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = _with_subject(subject)
+    violations = TOOL.subject_violations(message)
+
+    assert len(violations) == 1 and expected in violations[0]
+    assert TOOL.message_violations(message) == violations
+    assert TOOL.main([str(_write(tmp_path, message))]) == 1
+    assert expected in capsys.readouterr().err
+
+
+def test_an_unknown_type_and_a_full_stop_are_both_reported() -> None:
+    assert TOOL.subject_violations(_with_subject("deps: bump a pin.")) == [
+        "unknown Conventional Commits type 'deps'",
+        "the subject description ends with a full stop",
+    ]
+
+
+def test_the_subject_is_read_after_git_comment_lines() -> None:
+    message = "# Please enter the commit message.\n" + _with_subject("fix(cli): keep the hint")
+
+    assert TOOL.message_violations(message) == []
+
+
+def test_only_the_commit_msg_hook_runs_the_gate_so_published_history_stays_valid() -> None:
+    """Each commit is held to the rules of the copy it was made with; nothing re-checks history."""
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    runs = [hook for hook in hooks if "tools/check_commit_trailers.py" in str(hook.get("entry"))]
+    assert [(hook["id"], hook["stages"]) for hook in runs] == [("commit-trailers", ["commit-msg"])]
+
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    assert workflows
+    for workflow in workflows:
+        assert "tools/check_commit_trailers.py" not in workflow.read_text(encoding="utf-8"), (
+            workflow.name
+        )
+
+    with pytest.raises(SystemExit) as raised:
+        TOOL.main([])
+    assert raised.value.code == 2
