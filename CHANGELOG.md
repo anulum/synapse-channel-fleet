@@ -14,6 +14,16 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Property tests (`tests/test_properties.py`, Hypothesis 6.170.15,
+  hash-locked in the test and tools profiles):
+  - every valid event batch, lone surrogates included, round-trips through
+    the journal codec unchanged;
+  - batches chained on the returned tail decode to their concatenation;
+  - a batch that does not rise past the tail is refused before any bytes
+    exist;
+  - every `BackoffPolicy` and `RetryPolicy` delay stays between the initial
+    delay and the bound, and never falls as the count rises.
+  The tests write no example database.
 - Documented examples that run as doctests: `BackoffPolicy.delay` (the
   doubling delay up to its bound, a count too large to compute, a refused zero)
   and `RetryPolicy.backoff` (three retries below the bound, and a fourth
