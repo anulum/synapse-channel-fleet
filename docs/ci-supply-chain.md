@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
 | `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
@@ -199,6 +199,9 @@ package metadata cannot initiate an unreviewed resolution.
   environment.
 - `requirements-tools.txt` extends the current product environment with the
   SBOM, audit, and REUSE tools.
+- `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
+  environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
+  the one requirement and the Python 3.12 command that regenerates it.
 
 Regenerate a lock from the repository root with a Python 3.11
 universal resolution:
@@ -245,7 +248,8 @@ does not exempt the file or generic Python assignments.
 ## Lock-file vulnerability scan
 
 The `security` job also scans every committed `.github/requirements/*.txt`
-lock with OSV-Scanner 2.7.1, beside `pip-audit`. `tools/install_osv_scanner.py`
+lock with OSV-Scanner 2.7.1, beside `pip-audit`, except Semgrep's own lock (see
+[Semgrep policy](#semgrep-policy)). `tools/install_osv_scanner.py`
 downloads the release's checksum document and Linux x86-64 binary only from
 GitHub's release hosts. It checks every redirect hop before following it and
 bounds each download. Both files must match their SHA-256 pins, and the
@@ -400,6 +404,43 @@ workflow with that exemption, and the contract requires the pin, the severity,
 no comment, the `tojson` gate and a checkout without credentials.
 `tests/test_dependency_review_workflow.py` runs the gate's own script with a
 stub `curl` and the real `jq`.
+
+## Semgrep policy
+
+`tools/semgrep/fleet.yml` holds 14 rules for invariants the code keeps:
+- no shell;
+- no `os.system`, `popen`, `spawn*` or `exec*`;
+- no `eval` or `exec`;
+- no pickle, marshal, shelve or dill loading;
+- no unsafe YAML loader;
+- no `tempfile.mktemp`;
+- no standard-library XML parsing;
+- no switched-off TLS verification;
+- no `urlopen` without a timeout;
+- no tar extraction without a filter;
+- no MD5 or SHA-1 for security;
+- no silent broad `except`;
+- no binding to every interface;
+- no use of the `random` module's shared generator.
+
+They are SYNAPSE CHANNEL's rules, with the same ids, so the product line keeps one policy.
+
+`tools/run_semgrep.sh` first runs `semgrep --test` over the cases in `tests/semgrep/fleet.py`. Each rule must report
+its `ruleid:` lines and none of its `ok:` lines. The script then scans `src`, `tools` and `demos`, and fails on any
+finding.
+
+The `checks` job runs it once, on Python 3.12, in its own virtual environment. That environment is installed from
+`.github/requirements/requirements-semgrep.txt` (Semgrep 1.188.0, hash-locked), with the bounded retry the contract
+requires. The cases file is type-checked with the tools, so every case is valid code.
+
+Semgrep 1.188.0, the newest release, pins `mcp==1.29.0` and `wcmatch~=8.3`, which carry six known advisories. No
+lock of Semgrep avoids them. Semgrep runs only in its own CI environment and scans this repository's code; neither
+its MCP server nor untrusted glob input is used. The owner granted a 30-day exception on 2026-12-08, recorded in
+`.github/requirements/semgrep-exceptions.toml` with each GHSA id, its CVE alias, the package and the pinned version.
+`security.yml` audits the Semgrep lock with pip-audit against OSV, ignoring exactly those ids, so any new advisory
+still fails the job. OSV-Scanner leaves this one lock to that audit. `tests/test_semgrep_exceptions.py` fails once
+the exception passes its expiry, if an entry names a version the lock no longer pins, or if the audit ignores
+any other id.
 
 ## Focused maintenance checks
 

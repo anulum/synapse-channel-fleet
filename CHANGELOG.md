@@ -14,6 +14,18 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- A Semgrep policy, `tools/semgrep/fleet.yml`: SYNAPSE CHANNEL's 14 rules for
+  invariants the code keeps. Examples are no shell, no eval, no unsafe
+  deserialisation or YAML loading, no switched-off TLS verification, no
+  silent broad except and no shared random generator. `tools/run_semgrep.sh`
+  checks each rule against its cases in `tests/semgrep/fleet.py`, then scans
+  `src`, `tools` and `demos`, which give no finding. The `checks` job runs it
+  from a hash-locked Semgrep 1.188.0 environment, and `security.yml` audits
+  that lock against OSV. Semgrep 1.188.0 pins mcp 1.29.0 and wcmatch 8.5.2,
+  which carry six advisories. The owner granted an exception for them until
+  2027-01-07, recorded in `.github/requirements/semgrep-exceptions.toml`, and a
+  test fails at the expiry. `tests/test_semgrep_policy.py` pins the scanned
+  paths and a matching and an ok case for every rule.
 - `dependency-review.yml` reviews the dependency changes of every pull
   request to main with `actions/dependency-review-action` v5.0.1, pinned by
   commit, and fails on a known vulnerability of moderate severity or above.

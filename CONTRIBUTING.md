@@ -39,6 +39,12 @@ describes. The hooks then run, among others:
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
 
+The `checks` job also runs the Semgrep policy in `tools/semgrep/fleet.yml`.
+Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
+`.github/requirements/requirements-semgrep.txt` into its own virtual
+environment. A new rule gets `ruleid:` and `ok:` cases in
+`tests/semgrep/fleet.py`.
+
 A change that breaks the public Python API (a removed export, a removed or
 newly required parameter, a changed default) must name the object's dotted
 path under `## [Unreleased]` in `### Changed` or `### Removed` of

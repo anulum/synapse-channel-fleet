@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -68,6 +68,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'python tools/check_api_breaks.py --base "$base" --default-branch origin/main',
         'python -m pytest --doctest-modules -p no:cacheprovider -o addopts= "${modules[@]}"',
         "python tools/generate_llms_txt.py --check",
+        'tools/run_semgrep.sh "$RUNNER_TEMP/semgrep/bin/semgrep"',
+        "-r .github/requirements/requirements-semgrep.txt",
         "tests/test_check_private_access.py",
     ),
     "compatibility.yml": (
@@ -81,6 +83,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "bandit -q -r src tools",
         "pip-audit --require-hashes -r .github/requirements/requirements-tools.txt",
         "pip-audit --require-hashes -r .github/requirements/requirements-docs.txt",
+        "pip-audit --require-hashes --vulnerability-service osv",
+        "-r .github/requirements/requirements-semgrep.txt",
         'python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"',
         'tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"',
         "tools/check_action_pins.py",

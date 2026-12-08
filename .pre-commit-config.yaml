@@ -80,7 +80,8 @@ repos:
           tests/test_link_check_workflow.py tests/test_workflow_runner_hardening.py
           tests/test_devcontainer.py tests/test_docs_site.py tests/test_check_docs_accessibility.py
           tests/test_install_osv_scanner.py tests/test_check_api_breaks.py tests/test_generate_llms_txt.py
-          tests/test_dependency_review_workflow.py
+          tests/test_dependency_review_workflow.py tests/semgrep/fleet.py tests/test_semgrep_policy.py
+          tests/test_semgrep_exceptions.py
         language: system
         pass_filenames: false
         files: ^(?:tools|tests)/.*\.py$
