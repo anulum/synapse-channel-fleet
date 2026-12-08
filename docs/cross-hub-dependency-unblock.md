@@ -12,7 +12,7 @@ Contact: www.anulum.li | protoscience@anulum.li
 This ceremony records a producer on hub B, then a dependent consumer on hub A,
 and verifies their relationship from copies of both durable event stores. The
 shipped script is
-[`demos/cross-hub/dependency_unblock.sh`](../demos/cross-hub/dependency_unblock.sh).
+`demos/cross-hub/dependency_unblock.sh`.
 An installed Fleet environment provides it at
 `/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/dependency_unblock.sh`.
 

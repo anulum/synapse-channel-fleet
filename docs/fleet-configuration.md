@@ -18,7 +18,7 @@ synapse-fleet sync run --config /etc/synapse-fleet/hubA.json
 ```
 
 The complete deployable example is
-[`deploy/fleet.example.json`](../deploy/fleet.example.json). JSON is
+`deploy/fleet.example.json`. JSON is
 non-secret: a bearer value is never valid in this document.
 
 ## Hub host prerequisites

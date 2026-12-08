@@ -14,7 +14,7 @@ database and a complete Fleet mirror commit to the same RFC 6962 log state, and
 two distinct deployment keys attest those commitments. A third machine can verify the two
 signatures and equality offline, with only the receipts and public keys.
 
-The shipped script is [`demos/cross-hub/audit_equality.sh`](../demos/cross-hub/audit_equality.sh).
+The shipped script is `demos/cross-hub/audit_equality.sh`.
 It has three explicit phases so neither a database nor a private signing key
 crosses a machine boundary. An installed Fleet environment provides it at
 `/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/audit_equality.sh`.

@@ -171,7 +171,7 @@ requires the Windows command and its helper's strict typing and docstrings.
 
 Source distributions include `SECURITY.md`, `REUSE.toml`, `NOTICE.md`, the
 public regression tests under `tests/`, the public tools directly under
-`tools/`, and the seven maintained workflow files so the workflow-contract and
+`tools/`, and the eight maintained workflow files so the workflow-contract and
 regression tests can run from an unpacked source archive. `MANIFEST.in` prunes
 `docs/internal` and excludes Python bytecode and local environment files, and
 `tools/repack_sdist.py` fails closed if any forbidden internal, build-output,
@@ -299,7 +299,22 @@ are read from `raw.githubusercontent.com`, which answers 404 for a missing file.
 Links to Fleet's own workflow runs are excluded, because an anonymous request
 cannot reach a private repository's runs; no other link is excluded. The
 workflow contract holds its pins, permissions and fail settings like the other
-six workflows, and the report is kept as an artifact for 30 days.
+workflows, and the report is kept as an artifact for 30 days.
+
+## Documentation site
+
+`mkdocs.yml` builds the pages under `docs/` into a site with the Material
+theme. `docs.yml` builds it with `mkdocs build --strict` on pushes and pull
+requests that change a page, the configuration, the workflow or the
+documentation lock, and on manual dispatch. It installs only
+`requirements-docs.txt`, hash locked with the same MkDocs and Material pins as
+SYNAPSE CHANNEL, and writes the site to the runner's temporary directory.
+Nothing is deployed: the repository is private. The configuration names no
+`site_url`, `repo_url`, `repo_name` or `edit_uri` and loads no web fonts, so
+the pages make no request to a third party. A strict build fails on a page
+left out of the navigation, a broken link or a link that leaves `docs/`;
+`tests/test_docs_site.py` holds the navigation, those settings and the
+workflow's inputs.
 
 ## Focused maintenance checks
 

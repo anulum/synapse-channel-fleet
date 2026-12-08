@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- A documentation site: `mkdocs.yml` lists every page under `docs/` with a new
+  `docs/index.md`, and `docs.yml` builds it with `mkdocs build --strict` from
+  the hash-locked `requirements-docs.txt` (MkDocs 1.6.1, Material 9.8.1, as in
+  SYNAPSE CHANNEL). The site is never deployed. It names no public or
+  repository URL and loads no web fonts. Six links from pages to repository
+  files outside `docs/` became code paths, because the site cannot serve
+  them. `tests/test_docs_site.py` holds the navigation, the settings and the
+  workflow's inputs, and the workflow contract now holds eight workflows.
 - `.devcontainer/devcontainer.json` gives a development container that matches
   CI: the Python 3.12 devcontainers image pinned by digest, the `strace` and
   `libseccomp2` packages of the CI test job, the hash-locked test profile and

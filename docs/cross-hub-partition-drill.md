@@ -13,7 +13,7 @@ This ceremony proves that an edge hub retains an already observed namespace
 contest while its link to the peer is down, Fleet freezes the semantic observed
 view at its last verified cursor, and both surfaces converge deterministically
 after the same link heals. The shipped entry point is
-[`demos/cross-hub/partition_drill.sh`](../demos/cross-hub/partition_drill.sh).
+`demos/cross-hub/partition_drill.sh`.
 An installed Fleet environment provides it at
 `/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/partition_drill.sh`.
 

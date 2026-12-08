@@ -12,7 +12,7 @@ Contact: www.anulum.li | protoscience@anulum.li
 This ceremony drains at least two dedicated hubs into one Fleet state
 directory, projects their verified journals as one federated causal trace, and
 pushes the result through Core's OTLP/HTTP exporter. The shipped entry point is
-[`demos/cross-hub/otel_federated_trace.sh`](../demos/cross-hub/otel_federated_trace.sh).
+`demos/cross-hub/otel_federated_trace.sh`.
 An installed Fleet environment provides it at
 `/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/otel_federated_trace.sh`.
 

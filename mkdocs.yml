@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — documentation site, built strictly in CI and never deployed
+#
+# The repository is private. The site names no public or repository URL
+# (no site_url, repo_url, repo_name or edit_uri) and loads no web fonts, so
+# the built pages make no request to a third party.
+
+site_name: SYNAPSE CHANNEL Fleet
+site_description: Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL
+copyright: "&copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only"
+strict: true
+
+exclude_docs: |
+  internal/
+  *.license
+
+theme:
+  name: material
+  font: false
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    absolute_links: warn
+    unrecognized_links: warn
+    anchors: warn
+
+nav:
+  - Home: index.md
+  - Operating a fleet:
+      - fleet-configuration.md
+      - sync-scheduling.md
+      - maintenance.md
+      - nat-proxy-deployment.md
+      - incident-timeline.md
+  - Work across hubs:
+      - claim-forwarding.md
+      - attachment-transfer.md
+      - cross-hub-validation.md
+      - cross-hub-demo-evidence.md
+      - cross-hub-dependency-unblock.md
+      - cross-hub-otel-federated-trace.md
+      - cross-hub-partition-drill.md
+  - Journals:
+      - journal-recovery.md
+      - journal-retention.md
+  - Compatibility and API:
+      - public-api.md
+      - core-compatibility.md
+      - wire-compatibility.md
+  - Licence, access and supply chain:
+      - licence-verification.md
+      - private-access-ledger.md
+      - ci-supply-chain.md

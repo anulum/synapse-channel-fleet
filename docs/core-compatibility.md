@@ -293,7 +293,7 @@ changes of 0.99.53 to 0.99.59 are:
   sends the prefix of a `PROJECT/name` identity as the create-only default
   project when `--project` is omitted, keeps the existing scope on a
   re-declaration without `--project`, and leaves a bare identity unscoped.
-  [`demos/cross-hub/dependency_unblock.sh`](../demos/cross-hub/dependency_unblock.sh)
+  `demos/cross-hub/dependency_unblock.sh`
   uses `PROJECT/name` identities, and Fleet's OTel fixture passes `--project`
   explicitly.
 - **Record-keeping categories and cockpit mirror (no code change).** Core's
