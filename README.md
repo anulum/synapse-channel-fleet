@@ -162,11 +162,11 @@ foreign-owner regression fails inside it; run that test on the host.
 
 ## CI and private build evidence
 
-Nine least-privilege workflows independently own Python quality, the exact
+Ten least-privilege workflows independently own Python quality, the exact
 Core current/N−1 wheel matrix, security, proprietary licence enforcement,
 private build evidence, CodeQL, the documentation link check, the strict
-documentation site build with its WCAG 2.2 AA audit, and the OpenSSF
-Scorecard analysis of public windows. External Python dependencies are fully
+documentation site build with its WCAG 2.2 AA audit, the OpenSSF Scorecard
+analysis of public windows, and the dependency review of pull requests. External Python dependencies are fully
 hash locked, and every committed lock is checked against OSV: by a pinned
 OSV-Scanner, or, for Semgrep's own lock, by pip-audit under an expiring owner
 exception. Third-party action pins are required to resolve as exact commit

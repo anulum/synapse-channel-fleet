@@ -348,7 +348,7 @@ def validate_ci_contract(root: Path) -> None:
     Parameters
     ----------
     root : Path
-        Fleet repository containing the nine maintained workflow files.
+        Fleet repository containing the ten maintained workflow files.
 
     Raises
     ------

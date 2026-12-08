@@ -172,7 +172,7 @@ requires the Windows command and its helper's strict typing and docstrings.
 
 Source distributions include `SECURITY.md`, `REUSE.toml`, `NOTICE.md`, the
 public regression tests under `tests/`, the public tools directly under
-`tools/`, and the nine maintained workflow files so the workflow-contract and
+`tools/`, and the ten maintained workflow files so the workflow-contract and
 regression tests can run from an unpacked source archive. `MANIFEST.in` prunes
 `docs/internal` and excludes Python bytecode and local environment files, and
 `tools/repack_sdist.py` fails closed if any forbidden internal, build-output,
