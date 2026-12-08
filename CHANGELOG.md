@@ -88,7 +88,8 @@ SYNAPSE Fleet — change history
 - `LICENSE`, `REUSE.toml` and `NOTICE` cite the rights holder's licence
   decision by its SHA-256 digest. The licence itself is unchanged.
 - The `security` job scans every committed `.github/requirements/*.txt` lock
-  with OSV-Scanner 2.7.1. `tools/install_osv_scanner.py` installs that release
+  with OSV-Scanner 2.7.1 (Semgrep's own lock is audited against OSV by
+  pip-audit instead; see the Semgrep policy entry). `tools/install_osv_scanner.py` installs that release
   only when the checksum document and the binary match their SHA-256 pins and
   the document binds that binary. It downloads only from GitHub's release
   hosts, checking each redirect hop. `tools/run_osv_scanner.sh` hands each lock
