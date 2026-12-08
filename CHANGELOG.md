@@ -20,7 +20,8 @@ SYNAPSE Fleet — change history
   (hash-locked in `requirements-docs.txt`), with no rule disabled. The
   axe-core tarball and its `axe.min.js` are checked against pinned SHA-256
   digests and never stored in the repository. A page fails on a violation, a
-  failed load, a page error or a request to another origin. The contract
+  failed load, a page error or a request to another origin, which the browser
+  aborts before it is sent. The contract
   requires the digest check and the audit and forbids `playwright install`.
 - `scorecard.yml` runs the OpenSSF Scorecard action in public windows: on pushes
   to main and on dispatch, on a hosted runner. It first requires the repository

@@ -181,16 +181,23 @@ def serve(site: Path) -> Iterator[str]:
         thread.join()
 
 
+def is_foreign(url: str, origin: str) -> bool:
+    """Return whether ``url`` leaves ``origin``; ``data:`` and ``blob:`` URLs stay in the page."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}" != origin and parts.scheme not in ("data", "blob")
+
+
 def page_problems(page: str, origin: str, result: PageResult) -> list[str]:
     """Return one line per problem that ``result`` shows for ``page``."""
     problems: list[str] = []
     if not 200 <= result.status < 400:
         problems.append(f"{page}: HTTP status {result.status}")
     problems += [f"{page}: page error: {error}" for error in result.page_errors]
-    for url in result.requests:
-        parts = urlsplit(url)
-        if f"{parts.scheme}://{parts.netloc}" != origin and parts.scheme not in ("data", "blob"):
-            problems.append(f"{page}: request outside the local site: {url}")
+    problems += [
+        f"{page}: request outside the local site: {url}"
+        for url in result.requests
+        if is_foreign(url, origin)
+    ]
     for violation in result.violations:
         targets = ", ".join(violation.targets)
         problems.append(f"{page}: {violation.rule} ({violation.impact}): {targets}")
@@ -233,7 +240,9 @@ def chrome_auditor(
     """Yield an auditor that uses the runner's Chrome, and the Chrome version.
 
     Playwright drives the installed Google Chrome (``channel="chrome"``); no browser
-    is downloaded. ``loader`` imports ``playwright.sync_api`` and is replaced in tests.
+    is downloaded. A request to another origin is aborted before it is sent and
+    still recorded, so it fails the page without leaving the runner. ``loader``
+    imports ``playwright.sync_api`` and is replaced in tests.
     """
     playwright_api = loader("playwright.sync_api")
     with playwright_api.sync_playwright() as playwright:
@@ -243,6 +252,16 @@ def chrome_auditor(
             def audit(url: str) -> PageResult:
                 page = browser.new_page()
                 result = PageResult(status=0)
+                parts = urlsplit(url)
+                origin = f"{parts.scheme}://{parts.netloc}"
+                page.route(
+                    "**/*",
+                    lambda route: (
+                        route.abort()
+                        if is_foreign(route.request.url, origin)
+                        else route.continue_()
+                    ),
+                )
                 page.on("request", lambda request: result.requests.append(request.url))
                 page.on("pageerror", lambda error: result.page_errors.append(str(error)))
                 try:

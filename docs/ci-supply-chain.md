@@ -330,7 +330,7 @@ Playwright; no browser is downloaded, and the contract forbids
 `wcag21aa` and `wcag22aa` tags and no rule disabled. A page fails on any
 violation, a status outside 200–399, an uncaught page error, or a request to
 another origin, so the run also proves that the site loads nothing from a
-third party.
+third party. Such a request is aborted in the browser before it is sent.
 
 ## OpenSSF Scorecard
 

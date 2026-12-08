@@ -175,6 +175,7 @@ class _FakePage:
 
     def __init__(self, response: object, evaluated: object) -> None:
         self.handlers: dict[str, Callable[[Any], None]] = {}
+        self.routes: dict[str, Callable[[Any], None]] = {}
         self.response = response
         self.evaluated = evaluated
         self.script = ""
@@ -183,6 +184,9 @@ class _FakePage:
 
     def on(self, event: str, handler: Callable[[Any], None]) -> None:
         self.handlers[event] = handler
+
+    def route(self, pattern: str, handler: Callable[[Any], None]) -> None:
+        self.routes[pattern] = handler
 
     def goto(self, url: str, wait_until: str) -> object:
         assert wait_until == "load"
@@ -252,6 +256,23 @@ def test_the_chrome_auditor_uses_the_installed_chrome_and_reads_axe_results() ->
         TOOL.Violation("region", "unknown", ()),
     ]
     assert missing.status == 0 and second.closed
+
+    decisions: list[tuple[str, str]] = []
+
+    def route(url: str) -> object:
+        return SimpleNamespace(
+            request=SimpleNamespace(url=url),
+            abort=lambda: decisions.append((url, "abort")),
+            continue_=lambda: decisions.append((url, "continue")),
+        )
+
+    for url in ("http://127.0.0.1:1/assets/a.css", "data:,x", "https://cdn.example.invalid/f.js"):
+        first.routes["**/*"](route(url))
+    assert decisions == [
+        ("http://127.0.0.1:1/assets/a.css", "continue"),
+        ("data:,x", "continue"),
+        ("https://cdn.example.invalid/f.js", "abort"),
+    ]
 
 
 @pytest.mark.parametrize(
