@@ -1,0 +1,22 @@
+SYNAPSE CHANNEL FLEET
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+
+This product is proprietary software of ANULUM Institute, licensed only to
+named licensees under LicenseRef-SYNAPSE-Enterprise (see LICENSE and
+LICENSES/). It is not open source.
+
+It contains code that Miroslav Šotek, the sole rights holder, also wrote for
+SYNAPSE CHANNEL, which is published under AGPL-3.0-or-later. That code is
+licensed here under LicenseRef-SYNAPSE-Enterprise by the rights holder's
+recorded decision.
+Decision record: sha256:b25e37ecbbeca3f74cec3a3cc32715ba851e39f1db176205df7b06358efec2e0
+
+The owner-supplied emblems under docs/assets/ are licensed under
+LicenseRef-Owner-Supplied-Emblem, as their .license files state.
+
+No third-party source code is included in this repository. The packages it
+depends on, including SYNAPSE CHANNEL itself, are installed from the
+hash-locked requirement files and remain under their own licences.

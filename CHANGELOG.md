@@ -14,6 +14,17 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Governance files for a private, proprietary repository: `NOTICE`,
+  `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `SUPPORT.md`,
+  `.github/CODEOWNERS` (`@anulum`), a pull-request checklist and an issue
+  chooser that sends vulnerabilities to a private advisory. Contributions come
+  only from authorised maintainers and seats; support follows the licensee's
+  Order Form.
+- `CITATION.cff` and a closed-access `.zenodo.json`. Neither claims a DOI, a
+  deposit or an open licence; the version test keeps both on the package
+  version.
+- `LICENSE`, `REUSE.toml` and `NOTICE` cite the rights holder's licence
+  decision by its SHA-256 digest. The licence itself is unchanged.
 - The `security` job scans every committed `.github/requirements/*.txt` lock
   with OSV-Scanner 2.7.1. `tools/install_osv_scanner.py` installs that release
   only when the checksum document and the binary match their SHA-256 pins and

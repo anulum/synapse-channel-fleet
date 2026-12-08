@@ -7,3 +7,8 @@ no rights granted to anyone else. Contact: protoscience@anulum.li.
 Text and data mining and machine-learning use (collecting, training,
 fine-tuning or evaluating models) is not licensed; see the permanent Use
 Limitation in LICENSES/LicenseRef-SYNAPSE-Enterprise.txt.
+
+This licence, rather than the AGPL-3.0-or-later of the open SYNAPSE CHANNEL
+core, is the recorded decision of the sole rights holder. It also covers code
+the rights holder wrote for SYNAPSE CHANNEL and carries into this product.
+Decision record: sha256:b25e37ecbbeca3f74cec3a3cc32715ba851e39f1db176205df7b06358efec2e0

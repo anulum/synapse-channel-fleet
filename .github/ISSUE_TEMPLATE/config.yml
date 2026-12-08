@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — the issue chooser: blank issues off, vulnerabilities reported privately
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/anulum/synapse-channel-fleet/security/advisories/new
+    about: Never open an issue for a vulnerability. Use a private advisory or write to protoscience@anulum.li, as SECURITY.md describes.

@@ -11,6 +11,13 @@ SPDX-PackageName = "synapse-channel-fleet"
 SPDX-PackageSupplier = "Miroslav Šotek <protoscience@anulum.li>"
 SPDX-PackageDownloadLocation = "NONE"
 
+# The repository's licence is LicenseRef-SYNAPSE-Enterprise, not the
+# AGPL-3.0-or-later baseline of the open SYNAPSE CHANNEL core: the sole rights
+# holder keeps this repository proprietary, and code the rights holder wrote
+# for the core is carried in under the same licence. Owner-supplied emblems
+# carry their own .license files. Third-party dependencies are not part of the
+# repository and keep their own licences.
+# Decision record: sha256:b25e37ecbbeca3f74cec3a3cc32715ba851e39f1db176205df7b06358efec2e0
 # Closest precedence keeps every explicit per-file SPDX header authoritative
 # while ensuring root-level REUSE 3.3 coverage across the repository.
 [[annotations]]

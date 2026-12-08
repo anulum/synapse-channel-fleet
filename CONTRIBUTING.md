@@ -1,0 +1,70 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — who may contribute and how a change lands
+-->
+
+# Contributing
+
+SYNAPSE CHANNEL FLEET is proprietary and its repository is private.
+Contributions come only from ANULUM's authorised maintainers and seats working
+under the SYNAPSE Enterprise Licence Agreement. A licensee may contribute only
+where its signed agreement says so. Pull requests from anyone else are not
+accepted. To report a vulnerability, follow [SECURITY.md](SECURITY.md); for
+help with a licensed installation, see [SUPPORT.md](SUPPORT.md).
+
+## How a change lands
+
+- **One change per commit.** Keep a commit to one purpose, with its tests and
+  documentation in the same commit.
+- **Independent review first.** A reviewer other than the author checks every
+  change before it lands on `main`, from the exact tree that will land.
+- **Through this repository's hooks.** Install them once with
+  `pre-commit install`. The configuration installs the `pre-commit`,
+  `commit-msg` and `pre-push` hook types, and a change is committed through
+  them, never around them.
+
+## Checks
+
+Set up the development environment as [README.md](README.md#getting-started)
+describes. The hooks then run, among others:
+
+- `ruff` and `ruff format`, `typos` and `gitleaks`;
+- strict `mypy` over the package, the repository tooling and their tests;
+- the CI workflow contract, the private-access ledger and the licence
+  boundary;
+- before a push, `bandit`, the REUSE lint and the action-pin check.
+
+CI runs the package suite on Python 3.11, 3.12 and 3.13 against the pinned
+SYNAPSE CHANNEL core. Its coverage floors are in
+[the CI contract](docs/ci-supply-chain.md). A failing check is fixed, never
+suppressed.
+
+## Commit messages
+
+- The subject says what the commit changes, without self-applied quality
+  labels.
+- The message ends with exactly one `Seat:` trailer, immediately followed by
+  the single authorship line. Attribution trailers that tools add by default
+  are refused.
+- No line outside those two trailers names an internal seat, a coordination
+  record or a review event.
+
+The `commit-msg` hook enforces these rules.
+
+## Licensing
+
+Every new file carries the SPDX header of the existing files, with
+`LicenseRef-SYNAPSE-Enterprise`; [NOTICE](NOTICE) and [LICENSE](LICENSE)
+explain the licence. Never add a file under another licence, and never copy
+third-party source code into the repository. Dependencies are added to the
+hash-locked requirement files instead.
+
+## Conduct
+
+Everyone who works on this repository follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).

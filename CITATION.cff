@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — citation metadata for a private, proprietary product
+#
+# There is no DOI and no public deposit. The licence is stated in the abstract:
+# CFF 1.2.0 accepts only SPDX list identifiers in "license", and
+# LicenseRef-SYNAPSE-Enterprise is not one of them.
+cff-version: 1.2.0
+title: "SYNAPSE CHANNEL FLEET: multi-machine fleet fabric for SYNAPSE CHANNEL"
+message: "SYNAPSE CHANNEL FLEET is proprietary software. If you cite it, use the metadata below."
+type: software
+authors:
+  - family-names: "Šotek"
+    given-names: "Miroslav"
+    orcid: "https://orcid.org/0009-0009-3560-0851"
+    affiliation: "ANULUM Institute"
+version: 0.14.0
+repository-code: "https://github.com/anulum/synapse-channel-fleet"
+url: "https://www.anulum.li"
+abstract: >-
+  Multi-machine fleet fabric for SYNAPSE CHANNEL: a durable hub-to-hub sync
+  daemon and fleet operations tooling. Proprietary software of ANULUM Institute,
+  licensed only to named licensees under LicenseRef-SYNAPSE-Enterprise; not open
+  source and not published on a public package index.
+keywords:
+  - multi-agent coordination
+  - hub federation
+  - fleet operations
+  - SYNAPSE CHANNEL

@@ -40,7 +40,7 @@ def _one_match(pattern: str, path: Path) -> str:
 
 
 def test_package_manifest_and_docs_name_the_project_version() -> None:
-    """The package, its manifest, the security policy and the runbook agree."""
+    """The package, its manifest, the security policy, the runbook and the citation files agree."""
     version = _project_version()
     manifest = json.loads((ROOT / "src/synapse_fleet/core_compatibility.json").read_text())
 
@@ -51,6 +51,8 @@ def test_package_manifest_and_docs_name_the_project_version() -> None:
         _one_match(r"Fleet `([0-9.]+)` is", ROOT / "docs/cross-hub-dependency-unblock.md")
         == version
     )
+    assert _one_match(r"(?m)^version: ([0-9.]+)$", ROOT / "CITATION.cff") == version
+    assert json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8"))["version"] == version
 
 
 def test_the_changelog_dates_the_project_version_first() -> None:
