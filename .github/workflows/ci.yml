@@ -49,6 +49,7 @@ jobs:
         run: test "$TIMING_HISTORY_RESULT" = success
 
   timings:
+    name: timings
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,6 +64,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: python311
         with:
@@ -182,6 +185,7 @@ jobs:
           if-no-files-found: error
 
   tests:
+    name: tests
     runs-on: ubuntu-latest
     needs: [timings]
     permissions:
@@ -198,6 +202,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -235,17 +241,21 @@ jobs:
       - name: Run package shard
         env:
           SHARD_COUNT: ${{ needs.timings.outputs.count }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          PYTHON_PROFILE: ${{ matrix.python-version }}
         run: >-
           python -m pytest -p tools.pytest_shard
-          --ci-shard-index=${{ matrix.shard }} --ci-shard-count="$SHARD_COUNT"
-          --ci-shard-output=ci-report.json --ci-shard-plan=shard-plan/${{ matrix.python-version }}.json
+          --ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT"
+          --ci-shard-output=ci-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json"
           --junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total
           --cov --cov-fail-under=0
           -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
       - name: Seal the completed package artifact
+        env:
+          PYTHON_PROFILE: ${{ matrix.python-version }}
         run: >-
           python tools/ci_shard_artifacts.py pack --manifest ci-report.json
-          --data .coverage --plan shard-plan/${{ matrix.python-version }}.json
+          --data .coverage --plan "shard-plan/$PYTHON_PROFILE.json"
           --junit junit.xml --output ci-artifact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -254,6 +264,7 @@ jobs:
           if-no-files-found: error
 
   checks:
+    name: checks
     runs-on: ubuntu-latest
     needs: [timings]
     permissions:
@@ -270,6 +281,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -436,6 +448,7 @@ jobs:
             --cov=tools --cov-branch --cov-fail-under=100
 
   quality:
+    name: quality
     runs-on: ubuntu-latest
     needs: [timings, tests, checks]
     if: always()
@@ -459,6 +472,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -508,6 +523,7 @@ jobs:
           if-no-files-found: error
 
   timing-history:
+    name: timing-history
     runs-on: ubuntu-latest
     needs: [quality, native-windows-custody]
     permissions:
@@ -518,6 +534,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -544,6 +562,7 @@ jobs:
           key: fleet-ci-junit-v1-main-${{ github.run_id }}-${{ github.run_attempt }}
 
   native-windows-custody:
+    name: native-windows-custody
     runs-on: windows-latest
     needs: [timings]
     permissions:
@@ -555,6 +574,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

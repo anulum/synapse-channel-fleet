@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `security.yml` lints every workflow with Actionlint 1.7.12 and audits it
+  with Zizmor 1.33.1 under the pedantic persona, online audits included.
+  `tools/install_workflow_scanners.sh` checks each release archive against its
+  pinned SHA-256 before extraction. A second ShellCheck step covers the
+  scripts under `tools`. Any finding fails the job, and none is ignored.
 - A Semgrep policy, `tools/semgrep/fleet.yml`: SYNAPSE CHANNEL's 14 rules for
   invariants the code keeps. Examples are no shell, no eval, no unsafe
   deserialisation or YAML loading, no switched-off TLS verification, no
@@ -146,6 +151,15 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The workflows now pass those audits:
+  - every checkout sets `persist-credentials: false`, and the workflow contract
+    refuses one that does not;
+  - the shard, seal and compatibility steps read their matrix values from the
+    environment instead of expanding them into the script, and the shard
+    contract pins those bindings;
+  - every job is named after its id, so no check name changes;
+  - each write permission carries its reason;
+  - the ShellCheck action's pin comment names its real tag, `2.0.0`.
 - Commit subjects are Conventional Commits headers,
   `<type>[(<scope>)][!]: <description>`, with the same 13 types as SYNAPSE
   CHANNEL, one lower-case scope without a comma and no closing full stop. A

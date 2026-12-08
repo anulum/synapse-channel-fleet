@@ -95,6 +95,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "gitleaks git --config=.gitleaks.toml --redact --no-banner",
         "crate-ci/typos@",
         "ludeeus/action-shellcheck@",
+        "scandir: ./tools",
+        'bash tools/install_workflow_scanners.sh "$RUNNER_TEMP/workflow-scanners"',
+        '"$RUNNER_TEMP/workflow-scanners/actionlint" .github/workflows/*.yml',
+        '"$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection',
     ),
     "licence.yml": (
         "reuse lint",
@@ -266,6 +270,18 @@ def _validate_action_pins(workflow: Mapping[str, object], name: str) -> None:
             raise CIContractError(f"{name} action must use an immutable 40-hex pin: {uses!r}")
 
 
+def _validate_checkout_credentials(workflow: Mapping[str, object], name: str) -> None:
+    # A checkout that keeps the job token in .git/config can leak it through any later
+    # artifact of the workspace; no Fleet job pushes, so none needs it.
+    for step in _steps(workflow, name):
+        uses = step.get("uses")
+        if not isinstance(uses, str) or not uses.startswith("actions/checkout@"):
+            continue
+        options = step.get("with")
+        if not isinstance(options, Mapping) or options.get("persist-credentials") is not False:
+            raise CIContractError(f"{name} checkout must set persist-credentials: false")
+
+
 def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
     if workflow.get("permissions") != {}:
         raise CIContractError(f"{name} must deny all permissions at workflow scope")
@@ -374,6 +390,7 @@ def validate_ci_contract(root: Path) -> None:
         if concurrency.get("cancel-in-progress") not in (True, "true"):
             raise CIContractError(f"{filename} must cancel superseded runs")
         _validate_action_pins(workflow, filename)
+        _validate_checkout_credentials(workflow, filename)
         _validate_permissions(workflow, filename)
         _validate_runners(workflow, filename)
         _validate_dependency_installs(workflow, filename)

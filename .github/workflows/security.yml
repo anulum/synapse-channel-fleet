@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   scans:
+    name: scans
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -76,6 +78,19 @@ jobs:
           tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"
       - name: Verify action pins are commits at source
         run: python tools/check_action_pins.py .
+      # Each release archive is checked against its pinned SHA-256 before extraction.
+      - name: Install the pinned workflow scanners
+        run: bash tools/install_workflow_scanners.sh "$RUNNER_TEMP/workflow-scanners"
+      - name: Workflow lint
+        run: '"$RUNNER_TEMP/workflow-scanners/actionlint" .github/workflows/*.yml'
+      # The pedantic persona, online audits included; any finding fails the job and
+      # no audit is switched off or ignored.
+      - name: Workflow security
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          "$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection
+          .github/workflows
       - name: Install content-addressed Gitleaks
         shell: bash
         env:
@@ -114,7 +129,12 @@ jobs:
         with:
           files: ./src ./tests ./tools ./docs ./README.md ./CHANGELOG.md
       - name: Shell security
-        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # v2.0.0
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           scandir: ./demos
+          severity: warning
+      - name: Shell security (tools)
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
+        with:
+          scandir: ./tools
           severity: warning

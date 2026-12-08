@@ -267,3 +267,55 @@ def test_timing_dispatch_retains_measurement_inputs_and_concurrency(
     _at(workflow, path)[field] = value
     with pytest.raises(ValueError, match="timing measurements require"):
         validate_shard_workflow(workflow)
+
+
+_SHARD_ENV = {
+    "SHARD_COUNT": "${{ needs.timings.outputs.count }}",
+    "SHARD_INDEX": "${{ matrix.shard }}",
+    "PYTHON_PROFILE": "${{ matrix.python-version }}",
+}
+
+
+@pytest.mark.parametrize(
+    ("job", "name", "env", "message"),
+    [
+        ("tests", "Run package shard", {**_SHARD_ENV, "SHARD_INDEX": "0"}, "environment changed"),
+        (
+            "tests",
+            "Run package shard",
+            {**_SHARD_ENV, "PYTHON_PROFILE": "3.12"},
+            "environment changed",
+        ),
+        (
+            "tests",
+            "Run package shard",
+            {**_SHARD_ENV, "EXTRA": "${{ github.event.pull_request.title }}"},
+            "environment changed",
+        ),
+        ("tests", "Seal the completed package artifact", {}, "environment changed"),
+        (
+            "quality",
+            "Certify complete package coverage",
+            {"SHARD_COUNT": "999"},
+            "planned count",
+        ),
+    ],
+    ids=["fixed-index", "fixed-profile", "extra-binding", "seal-unbound", "verify-count"],
+)
+def test_matrix_values_reach_the_shell_only_through_pinned_bindings(
+    job: str, name: str, env: dict[str, str], message: str
+) -> None:
+    """Each shard step binds exactly its matrix values; nothing is expanded into the script."""
+    workflow = _workflow()
+    _step(workflow, job, name)["env"] = env
+    with pytest.raises(ValueError, match=message):
+        validate_shard_workflow(workflow)
+
+
+def test_live_shard_commands_expand_no_template_into_the_script() -> None:
+    """The live shard and seal commands read matrix values from the environment only."""
+    workflow = _workflow()
+    for name in ("Run package shard", "Seal the completed package artifact"):
+        run = _step(workflow, "tests", name)["run"]
+        assert isinstance(run, str)
+        assert "${{" not in run

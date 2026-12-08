@@ -21,7 +21,7 @@ access it needs.
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
-| `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, ShellCheck, and typos. |
+| `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
@@ -261,6 +261,38 @@ synced, and moved into place; a failed install leaves nothing behind.
 result. The scanner runs only in CI. The tests use stand-in payloads whose
 digests replace the pins, and a stub scanner that records its arguments. The
 workflow contract requires both commands.
+
+## Workflow scanners
+
+The `security` job lints every workflow with Actionlint 1.7.12, which also
+runs ShellCheck over each `run:` script, and audits them with Zizmor 1.33.1
+under its pedantic persona with the online audits enabled.
+`tools/install_workflow_scanners.sh` downloads each Linux x86-64 release
+archive over HTTPS and checks it against the SHA-256 pinned in the script
+before anything is extracted, so a replaced archive stops the job before a
+downloaded binary runs. Any finding fails the job; no audit is switched off
+and no finding is ignored. The one result the pedantic persona leaves out is
+the auditor-only note that `codeql.yml` uses the owner's self-hosted runner,
+which is the placement described above.
+
+The workflows meet those audits as follows:
+
+- **Checkouts drop the job token.** Every `actions/checkout` step sets
+  `persist-credentials: false`, so no token stays in `.git/config` for a later
+  artifact of the workspace to carry. No Fleet job pushes. The workflow
+  contract refuses a checkout without a boolean `false`, so the pre-commit
+  hook catches it before CI does.
+- **Matrix values reach a script only through the environment.** The package
+  shard and seal steps bind `SHARD_INDEX` and `PYTHON_PROFILE`, and the
+  compatibility install binds `LOCK`. `tools/ci_shard_workflow.py` pins the
+  exact bindings of each shard step, so neither a fixed value nor an extra
+  binding passes.
+- **Every job has a name.** Each name equals the job's id, so no check-run name
+  changes and the required `ci` check is unaffected.
+- **Write permissions carry their reasons.** Each one has an inline comment.
+
+A second ShellCheck step covers the scripts under `tools`, beside the one for
+`demos`.
 
 ## Artifact evidence
 

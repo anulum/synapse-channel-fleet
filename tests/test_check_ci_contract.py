@@ -20,6 +20,12 @@ from tools import check_ci_contract as TOOL
 ROOT = Path(__file__).parents[1]
 CIContractError = TOOL.CIContractError
 validate_ci_contract = TOOL.validate_ci_contract
+CODEQL_EVENTS = "      security-events: write  # upload the results to code scanning while public\n"
+CODEQL_ACTIONS = (
+    "      actions: read  # while private, the analysis step reads its own workflow run\n"
+)
+SCORECARD_EVENTS = "      security-events: write  # upload the Scorecard SARIF to code scanning\n"
+SCANNERS = '"$RUNNER_TEMP/workflow-scanners'
 
 
 def _workflow_copy(tmp_path: Path) -> Path:
@@ -337,19 +343,19 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "codeql.yml",
-            "      security-events: write\n",
+            CODEQL_EVENTS,
             "",
             "security-events",
         ),
         (
             "codeql.yml",
-            "      actions: read\n",
-            "      actions: read\n      packages: read\n",
+            CODEQL_ACTIONS,
+            CODEQL_ACTIONS + "      packages: read\n",
             "unexpected permissions",
         ),
         (
             "codeql.yml",
-            "      actions: read\n",
+            CODEQL_ACTIONS,
             "",
             "actions: read",
         ),
@@ -523,10 +529,14 @@ def test_live_codeql_job_uses_the_approved_runner_rule() -> None:
             "",
             "missing required command",
         ),
-        ("      security-events: write\n", "", "security-events: write"),
         (
-            "      security-events: write\n",
-            "      security-events: write\n      actions: read\n",
+            SCORECARD_EVENTS,
+            "",
+            "security-events: write",
+        ),
+        (
+            SCORECARD_EVENTS,
+            SCORECARD_EVENTS + "      actions: read\n",
             "unexpected permissions",
         ),
         (
@@ -703,6 +713,69 @@ def test_contract_requires_the_digest_checked_accessibility_audit(
     """axe-core is used only after its tarball digest holds, and the audit always runs."""
     root = _workflow_copy(tmp_path)
     _replace(root, "docs.yml", old, new)
+
+    with pytest.raises(CIContractError, match="missing required command"):
+        validate_ci_contract(root)
+
+
+_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (_CHECKOUT + "        with:\n          persist-credentials: false\n", _CHECKOUT),
+        (
+            _CHECKOUT + "        with:\n          persist-credentials: false\n",
+            _CHECKOUT + "        with:\n          persist-credentials: true\n",
+        ),
+        (
+            _CHECKOUT + "        with:\n          persist-credentials: false\n",
+            _CHECKOUT + "        with:\n          persist-credentials: 'false'\n",
+        ),
+        (
+            _CHECKOUT + "        with:\n          persist-credentials: false\n",
+            _CHECKOUT + "        with: plain\n",
+        ),
+    ],
+    ids=["no-options", "kept", "text-false", "options-not-a-mapping"],
+)
+def test_contract_refuses_a_checkout_that_keeps_the_token(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    """Every checkout drops the job token from .git/config; only a boolean false will do."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "ci.yml", old, new)
+
+    with pytest.raises(CIContractError, match="persist-credentials: false"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            f'        run: bash tools/install_workflow_scanners.sh {SCANNERS}"\n',
+            "        run: true\n",
+        ),
+        (
+            f"        run: '{SCANNERS}/actionlint\" .github/workflows/*.yml'\n",
+            "        run: true\n",
+        ),
+        (
+            f'          {SCANNERS}/zizmor" --persona pedantic --strict-collection\n',
+            f'          {SCANNERS}/zizmor" --persona regular\n',
+        ),
+        ("          scandir: ./tools\n", "          scandir: ./demos\n"),
+    ],
+    ids=["no-install", "no-actionlint", "zizmor-regular", "no-tools-shellcheck"],
+)
+def test_contract_requires_the_workflow_and_shell_scanners(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    """Actionlint, pedantic Zizmor and ShellCheck over tools always run in security.yml."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "security.yml", old, new)
 
     with pytest.raises(CIContractError, match="missing required command"):
         validate_ci_contract(root)

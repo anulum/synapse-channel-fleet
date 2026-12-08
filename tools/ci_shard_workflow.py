@@ -48,15 +48,15 @@ TOOL_TESTS = [
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
-    '--ci-shard-index=${{ matrix.shard }} --ci-shard-count="$SHARD_COUNT" '
-    "--ci-shard-output=ci-report.json --ci-shard-plan=shard-plan/${{ matrix.python-version }}.json "
+    '--ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT" '
+    '--ci-shard-output=ci-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json" '
     "--junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
     "--cov --cov-fail-under=0 "
     "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
 )
 PACK_COMMAND = (
     "python tools/ci_shard_artifacts.py pack --manifest ci-report.json "
-    "--data .coverage --plan shard-plan/${{ matrix.python-version }}.json "
+    '--data .coverage --plan "shard-plan/$PYTHON_PROFILE.json" '
     "--junit junit.xml --output ci-artifact"
 )
 VERIFY_COMMAND = (
@@ -112,6 +112,17 @@ NATIVE_RUN_COMMAND = (
 )
 PLAN_NAME = "fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}"
 PLAN_COUNT = "${{ needs.timings.outputs.count }}"
+PYTHON_PROFILE = "${{ matrix.python-version }}"
+# Matrix values reach the shell through the environment, never by template expansion
+# into the script, and each step binds exactly these names.
+STEP_ENV = {
+    "Run package shard": {
+        "SHARD_COUNT": PLAN_COUNT,
+        "SHARD_INDEX": "${{ matrix.shard }}",
+        "PYTHON_PROFILE": PYTHON_PROFILE,
+    },
+    "Seal the completed package artifact": {"PYTHON_PROFILE": PYTHON_PROFILE},
+}
 CACHE_PATH = "timing-cache/timings.json"
 CACHE_PREFIX = "fleet-ci-junit-v1-main-"
 CACHE_SUFFIX = "${{ github.run_id }}-${{ github.run_attempt }}"
@@ -339,6 +350,9 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "CHECK_RESULT": "${{ needs.checks.result }}",
     }:
         raise ValueError("aggregate result bindings changed")
+    for name, env in STEP_ENV.items():
+        if _step(tests, name).get("env") != env:
+            raise ValueError(f"shard step environment changed: {name}")
     _command(tests, "Run package shard", SHARD_COMMAND)
     _command(tests, "Seal the completed package artifact", PACK_COMMAND)
     _command(quality, "Certify complete package coverage", VERIFY_COMMAND)

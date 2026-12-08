@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   core:
+    name: core
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,6 +38,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -44,11 +47,13 @@ jobs:
           cache-dependency-path: .github/requirements/${{ matrix.lock }}
       - name: Install hash-locked dependencies
         shell: bash
+        env:
+          LOCK: ${{ matrix.lock }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --disable-pip-version-check \
-              --require-hashes -r ".github/requirements/${{ matrix.lock }}"; then
+              --require-hashes -r ".github/requirements/${LOCK}"; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then

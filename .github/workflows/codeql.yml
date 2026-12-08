@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   analyze:
+    name: analyze
     # A scheduled or manual run uses the owner's self-hosted runner on the ML350,
     # because this private repository has no hosted minutes for it. Push and
     # pull-request runs, which happen only while the repository is briefly
@@ -31,9 +32,8 @@ jobs:
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["self-hosted","linux","x64","fleet-codeql"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
-      security-events: write
-      # This repository is private: the analysis step reads its own workflow run.
-      actions: read
+      security-events: write  # upload the results to code scanning while public
+      actions: read  # while private, the analysis step reads its own workflow run
     steps:
       - name: Harden the runner (egress audit)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
@@ -41,6 +41,8 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Read the visibility from the API: a scheduled run's event payload need not
       # carry the repository object, so the event cannot decide it.
       - name: Read repository visibility
