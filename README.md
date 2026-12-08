@@ -167,7 +167,7 @@ Core current/N−1 wheel matrix, security, proprietary licence enforcement,
 private build evidence, CodeQL, the documentation link check, the strict
 documentation site build with its WCAG 2.2 AA audit, and the OpenSSF
 Scorecard analysis of public windows. External Python dependencies are fully
-hash locked; third-party action pins are required to resolve as exact commit
+hash locked, and every committed lock is scanned with a pinned OSV-Scanner; third-party action pins are required to resolve as exact commit
 objects through GitHub's Git Database API. Gitleaks is installed only after
 its pinned release archive digest is verified. The build workflow produces a
 wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned

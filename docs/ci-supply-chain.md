@@ -241,6 +241,22 @@ allows only two exact `Ed25519PrivateKey` type-annotation shapes in one named
 test-support path; the rule requires both the line and path to match, so it
 does not exempt the file or generic Python assignments.
 
+## Lock-file vulnerability scan
+
+The `security` job also scans every committed `.github/requirements/*.txt`
+lock with OSV-Scanner 2.7.1, beside `pip-audit`. `tools/install_osv_scanner.py`
+downloads the release's checksum document and Linux x86-64 binary only from
+GitHub's release hosts. It checks every redirect hop before following it and
+bounds each download. Both files must match their SHA-256 pins, and the
+document must name the binary exactly once with the same digest. The binary is
+written to a new owner-only file under the runner's temporary directory,
+synced, and moved into place; a failed install leaves nothing behind.
+`tools/run_osv_scanner.sh` passes each lock to the scanner as a
+`requirements.txt` lock file, and the scanner's exit status is the job's
+result. The scanner runs only in CI. The tests use stand-in payloads whose
+digests replace the pins, and a stub scanner that records its arguments. The
+workflow contract requires both commands.
+
 ## Artifact evidence
 
 The supply-chain job uploads one private CI artifact containing:

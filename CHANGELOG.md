@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The `security` job scans every committed `.github/requirements/*.txt` lock
+  with OSV-Scanner 2.7.1. `tools/install_osv_scanner.py` installs that release
+  only when the checksum document and the binary match their SHA-256 pins and
+  the document binds that binary. It downloads only from GitHub's release
+  hosts, checking each redirect hop. `tools/run_osv_scanner.sh` hands each lock
+  to the scanner. The tools come from SYNAPSE CHANNEL. The workflow contract
+  requires both commands, and the tool's tests join the full-coverage tool
+  set.
 - `docs.yml` audits every page of the built documentation site for WCAG 2.2
   AA. `tools/check_docs_accessibility.py` serves the site on `127.0.0.1`. It runs
   axe-core 4.14.1 in the runner's Google Chrome through Playwright 1.65.2

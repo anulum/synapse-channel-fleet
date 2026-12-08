@@ -56,6 +56,12 @@ jobs:
         run: pip-audit --require-hashes -r .github/requirements/requirements-tools.txt
       - name: Locked documentation dependency audit
         run: pip-audit --require-hashes -r .github/requirements/requirements-docs.txt
+      # The pinned release is checked against two SHA-256 pins before it runs; every
+      # committed hash-locked profile is scanned.
+      - name: Scan the committed lock files with OSV-Scanner
+        run: |
+          python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"
+          tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"
       - name: Verify action pins are commits at source
         run: python tools/check_action_pins.py .
       - name: Install content-addressed Gitleaks

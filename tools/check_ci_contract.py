@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -78,6 +78,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "bandit -q -r src tools",
         "pip-audit --require-hashes -r .github/requirements/requirements-tools.txt",
         "pip-audit --require-hashes -r .github/requirements/requirements-docs.txt",
+        'python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"',
+        'tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"',
         "tools/check_action_pins.py",
         "GITLEAKS_CHECKSUMS_SHA256: "
         "061476c21adaf5441516f96f185c1a4706a83cd6329b9b38762271b3d4a52fae",
