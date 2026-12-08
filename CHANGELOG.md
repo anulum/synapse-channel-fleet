@@ -12,6 +12,13 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- `.editorconfig` states the conventions the tracked files already keep:
+  UTF-8, LF line ends, a final newline, no trailing whitespace outside
+  Markdown, four-space indents and two for YAML. It is the same file as in
+  SYNAPSE CHANNEL; the REUSE annotation for `**` covers it.
+
 ### Fixed
 
 - The test that kills a multibatch journal prune with SIGKILL no longer
