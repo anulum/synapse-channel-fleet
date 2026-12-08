@@ -535,8 +535,22 @@ def test_live_codeql_job_uses_the_approved_runner_rule() -> None:
             "never on pull_request",
         ),
         ("  push:\n    branches: [main]\n", "", "never on pull_request"),
+        (
+            "  workflow_dispatch:\n",
+            '  workflow_dispatch:\n  schedule:\n    - cron: "0 6 * * 1"\n',
+            "must not run on a schedule",
+        ),
     ],
-    ids=["published", "no-gate", "upload-ungated", "no-events", "actions", "pr", "no-push"],
+    ids=[
+        "published",
+        "no-gate",
+        "upload-ungated",
+        "no-events",
+        "actions",
+        "pr",
+        "no-push",
+        "schedule",
+    ],
 )
 def test_contract_holds_scorecard_to_public_windows_and_no_publication(
     tmp_path: Path, old: str, new: str, message: str
@@ -559,4 +573,41 @@ def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename:
     _replace(root, filename, "\n  pull_request:", "\n  merge_group:")
 
     with pytest.raises(CIContractError, match="push and pull_request"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "actions/deploy-pages@" + "0" * 40,
+        "actions/upload-pages-artifact@" + "0" * 40,
+    ],
+    ids=["deploy-pages", "upload-pages-artifact"],
+)
+def test_contract_refuses_a_pages_deployment(tmp_path: Path, action: str) -> None:
+    """The private documentation site is built to be checked and never deployed."""
+    root = _workflow_copy(tmp_path)
+    _replace(
+        root,
+        "docs.yml",
+        '        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"\n',
+        '        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"\n'
+        f"      - uses: {action}\n",
+    )
+
+    with pytest.raises(CIContractError, match="forbidden text"):
+        validate_ci_contract(root)
+
+
+def test_contract_requires_the_documentation_lock_audit(tmp_path: Path) -> None:
+    """Every hash-locked profile, the documentation one included, is audited."""
+    root = _workflow_copy(tmp_path)
+    _replace(
+        root,
+        "security.yml",
+        "        run: pip-audit --require-hashes -r .github/requirements/requirements-docs.txt\n",
+        "        run: true\n",
+    )
+
+    with pytest.raises(CIContractError, match="missing required command"):
         validate_ci_contract(root)

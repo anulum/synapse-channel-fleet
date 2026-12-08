@@ -314,7 +314,10 @@ Nothing is deployed: the repository is private. The configuration names no
 the pages make no request to a third party. A strict build fails on a page
 left out of the navigation, a broken link or a link that leaves `docs/`;
 `tests/test_docs_site.py` holds the navigation, those settings and the
-workflow's inputs.
+workflow's inputs. `security.yml` audits `requirements-docs.txt` with
+`pip-audit` beside the tools lock, and the workflow contract forbids the
+`actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
+workflow.
 
 ## OpenSSF Scorecard
 
@@ -328,8 +331,10 @@ with `publish_results: false`, so no score is sent to `api.scorecard.dev` and no
 `id-token` permission is granted. The SARIF results are kept as an artifact for
 30 days and uploaded to code scanning. The job holds `contents: read` and
 `security-events: write` only. It is the one workflow without a
-`pull_request` trigger. The workflow contract allows that exemption for
-Scorecard alone and requires the visibility gate and `publish_results: false`.
+`pull_request` trigger, and it has no schedule, because a scheduled run would
+find the repository private. The workflow contract allows that exemption for
+Scorecard alone, refuses a schedule there, and requires the visibility gate and
+`publish_results: false`.
 
 ## Focused maintenance checks
 

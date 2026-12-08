@@ -55,6 +55,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- `security.yml` also audits the documentation lock: `pip-audit --require-hashes
+  -r .github/requirements/requirements-docs.txt` runs beside the tools-lock
+  audit, and the workflow contract requires both. The contract now forbids the
+  `actions/deploy-pages` and `actions/upload-pages-artifact` actions, so the
+  private site cannot be deployed by a later edit, and refuses a schedule on
+  the push-only Scorecard workflow.
 - Harden-Runner moves to 2.24.0, pinned to the full commit of its release
   tag, the same pin as SYNAPSE CHANNEL. All twelve job steps move, and so
   does the pin in `tests/test_workflow_runner_hardening.py`.

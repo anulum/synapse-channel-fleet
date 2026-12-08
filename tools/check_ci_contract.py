@@ -76,7 +76,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "security.yml": (
         "bandit -q -r src tools",
-        "pip-audit",
+        "pip-audit --require-hashes -r .github/requirements/requirements-tools.txt",
+        "pip-audit --require-hashes -r .github/requirements/requirements-docs.txt",
         "tools/check_action_pins.py",
         "GITLEAKS_CHECKSUMS_SHA256: "
         "061476c21adaf5441516f96f185c1a4706a83cd6329b9b38762271b3d4a52fae",
@@ -133,7 +134,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
 }
 PUSH_ONLY_WORKFLOWS: Final = frozenset({"scorecard.yml"})
-"""Workflows that run on push but never on pull_request.
+"""Workflows that run on push but never on pull_request or a schedule.
 
 Scorecard rates the default branch, and it can run only while the repository
 is public; every other workflow runs on both events.
@@ -147,6 +148,9 @@ FORBIDDEN_TEXT: Final = (
     "packages: write",
     "contents: write",
     "gitleaks/gitleaks-action@",
+    # Nothing is deployed: the documentation site is private and built only to be checked.
+    "actions/deploy-pages@",
+    "actions/upload-pages-artifact@",
 )
 
 
@@ -325,6 +329,9 @@ def validate_ci_contract(root: Path) -> None:
         if filename in PUSH_ONLY_WORKFLOWS:
             if "push" not in triggers or "pull_request" in triggers:
                 raise CIContractError(f"{filename} must run on push and never on pull_request")
+            if "schedule" in triggers:
+                # A scheduled run would find the repository private and could only fail.
+                raise CIContractError(f"{filename} must not run on a schedule")
         elif "pull_request" not in triggers or "push" not in triggers:
             raise CIContractError(f"{filename} must run on push and pull_request")
         concurrency = _mapping(workflow.get("concurrency"), f"{filename}.concurrency")
