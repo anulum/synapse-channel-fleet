@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `codemeta.json`, a CodeMeta 2.0 record of the package. Its version,
+  description and Python requirement come from `pyproject.toml`; its author,
+  repository, URL and keywords from `CITATION.cff`. Like the citation file, it
+  names no licence and no identifier. `tests/test_codemeta.py` fails when a
+  field drifts from its source.
 - Governance files for a private, proprietary repository: `NOTICE`,
   `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `SUPPORT.md`,
   `.github/CODEOWNERS` (`@anulum`), a pull-request checklist and an issue
