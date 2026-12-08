@@ -123,7 +123,21 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "--require-hashes -r .github/requirements/requirements-docs.txt",
         'mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"',
     ),
+    "scorecard.yml": (
+        "ossf/scorecard-action@",
+        "publish_results: false",
+        "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
+        "::error::Scorecard runs only while the repository is public (no GitHub Advanced Security)",
+        "if: ${{ steps.visibility.outputs.private == 'false' }}",
+        "if-no-files-found: error",
+    ),
 }
+PUSH_ONLY_WORKFLOWS: Final = frozenset({"scorecard.yml"})
+"""Workflows that run on push but never on pull_request.
+
+Scorecard rates the default branch, and it can run only while the repository
+is public; every other workflow runs on both events.
+"""
 FORBIDDEN_TEXT: Final = (
     "pull_request_target",
     "continue-on-error:",
@@ -230,6 +244,11 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
+        if name == "scorecard.yml":
+            # The public-window results go to code scanning; nothing is published, so no id-token.
+            allowed |= {"security-events"}
+            if permissions.get("security-events") != "write":
+                raise CIContractError("scorecard.yml must grant security-events: write")
         if name == "codeql.yml":
             # In a private repository the analysis upload reads its own workflow run.
             allowed |= {"security-events", "actions"}
@@ -279,7 +298,7 @@ def validate_ci_contract(root: Path) -> None:
     Parameters
     ----------
     root : Path
-        Fleet repository containing the eight maintained workflow files.
+        Fleet repository containing the nine maintained workflow files.
 
     Raises
     ------
@@ -303,7 +322,10 @@ def validate_ci_contract(root: Path) -> None:
 
         workflow = _load_workflow(path)
         triggers = _mapping(workflow.get("on"), f"{filename}.on")
-        if "pull_request" not in triggers or "push" not in triggers:
+        if filename in PUSH_ONLY_WORKFLOWS:
+            if "push" not in triggers or "pull_request" in triggers:
+                raise CIContractError(f"{filename} must run on push and never on pull_request")
+        elif "pull_request" not in triggers or "push" not in triggers:
             raise CIContractError(f"{filename} must run on push and pull_request")
         concurrency = _mapping(workflow.get("concurrency"), f"{filename}.concurrency")
         if concurrency.get("cancel-in-progress") not in (True, "true"):

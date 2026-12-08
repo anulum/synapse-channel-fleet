@@ -506,3 +506,57 @@ def test_live_codeql_job_uses_the_approved_runner_rule() -> None:
     jobs = TOOL._mapping(workflow.get("jobs"), "jobs")
     analyze = TOOL._mapping(jobs["analyze"], "analyze")
     assert analyze["runs-on"] == TOOL.SELF_HOSTED_RUNS_ON
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("publish_results: false", "publish_results: true", "missing required command"),
+        (
+            '              echo "::error::Scorecard runs only while the repository is public'
+            ' (no GitHub Advanced Security)"\n              exit 1\n',
+            "",
+            "missing required command",
+        ),
+        (
+            "        if: ${{ steps.visibility.outputs.private == 'false' }}\n",
+            "",
+            "missing required command",
+        ),
+        ("      security-events: write\n", "", "security-events: write"),
+        (
+            "      security-events: write\n",
+            "      security-events: write\n      actions: read\n",
+            "unexpected permissions",
+        ),
+        (
+            "  workflow_dispatch:\n",
+            "  pull_request:\n  workflow_dispatch:\n",
+            "never on pull_request",
+        ),
+        ("  push:\n    branches: [main]\n", "", "never on pull_request"),
+    ],
+    ids=["published", "no-gate", "upload-ungated", "no-events", "actions", "pr", "no-push"],
+)
+def test_contract_holds_scorecard_to_public_windows_and_no_publication(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """Scorecard runs on push only, stops while private, and never publishes a score."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "scorecard.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    sorted(set(TOOL.REQUIRED_WORKFLOWS) - TOOL.PUSH_ONLY_WORKFLOWS),
+)
+def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename: str) -> None:
+    """The push-only exemption is Scorecard's alone."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, filename, "\n  pull_request:", "\n  merge_group:")
+
+    with pytest.raises(CIContractError, match="push and pull_request"):
+        validate_ci_contract(root)

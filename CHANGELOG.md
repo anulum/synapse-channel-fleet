@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- `scorecard.yml` runs the OpenSSF Scorecard action in public windows: on pushes
+  to main and on dispatch, on a hosted runner. It first requires the repository
+  to be public: the action supports a private repository only with GitHub
+  Advanced Security, so a run while private fails with that reason. Results are
+  never published (`publish_results: false`, no `id-token`). The SARIF is kept
+  as an artifact and uploaded to code scanning. The job holds `contents: read`
+  and `security-events: write` only. The workflow contract holds nine
+  workflows, allows the push-only trigger for Scorecard alone, and requires the
+  visibility gate and the unpublished results.
 - A documentation site: `mkdocs.yml` lists every page under `docs/` with a new
   `docs/index.md`, and `docs.yml` builds it with `mkdocs build --strict` from
   the hash-locked `requirements-docs.txt` (MkDocs 1.6.1, Material 9.8.1, as in

@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — OpenSSF Scorecard in public windows; nothing is published
+name: scorecard
+
+# Hosted CI runs only while the repository is briefly public, so a push to main
+# is analysed in a public window. There is no pull_request trigger: Scorecard
+# rates the default branch. There is no schedule: a scheduled run would find the
+# repository private.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fleet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Scorecard action supports a private repository only with GitHub Advanced
+      # Security, which this repository does not have. A run while private ends here,
+      # red, rather than reporting success without an analysis.
+      - name: Require a public repository
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          private="$(curl -fsSL --proto '=https' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}" | jq -r '.private')"
+          case "${private}" in
+            false) echo "private=false" >> "${GITHUB_OUTPUT}" ;;
+            true)
+              echo "::error::Scorecard runs only while the repository is public (no GitHub Advanced Security)"
+              exit 1
+              ;;
+            *) echo "::error::unexpected repository visibility: ${private}"; exit 1 ;;
+          esac
+      # publish_results stays false: no score of this repository is sent to
+      # api.scorecard.dev, so no id-token permission is needed.
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: false
+      - name: Keep the SARIF results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scorecard-results
+          path: results.sarif
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload the results to code scanning
+        if: ${{ steps.visibility.outputs.private == 'false' }}
+        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          sarif_file: results.sarif

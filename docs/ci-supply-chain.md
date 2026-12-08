@@ -171,7 +171,7 @@ requires the Windows command and its helper's strict typing and docstrings.
 
 Source distributions include `SECURITY.md`, `REUSE.toml`, `NOTICE.md`, the
 public regression tests under `tests/`, the public tools directly under
-`tools/`, and the eight maintained workflow files so the workflow-contract and
+`tools/`, and the nine maintained workflow files so the workflow-contract and
 regression tests can run from an unpacked source archive. `MANIFEST.in` prunes
 `docs/internal` and excludes Python bytecode and local environment files, and
 `tools/repack_sdist.py` fails closed if any forbidden internal, build-output,
@@ -315,6 +315,21 @@ the pages make no request to a third party. A strict build fails on a page
 left out of the navigation, a broken link or a link that leaves `docs/`;
 `tests/test_docs_site.py` holds the navigation, those settings and the
 workflow's inputs.
+
+## OpenSSF Scorecard
+
+`scorecard.yml` runs the OpenSSF Scorecard action on pushes to main and on
+manual dispatch, on a GitHub-hosted runner. The action supports a private
+repository only with GitHub Advanced Security, which Fleet does not have, so the
+job first reads the repository's visibility from the API. While the repository
+is private it fails with that reason and runs nothing further; a green run
+always carries an analysis. In a public window it analyses the default branch
+with `publish_results: false`, so no score is sent to `api.scorecard.dev` and no
+`id-token` permission is granted. The SARIF results are kept as an artifact for
+30 days and uploaded to code scanning. The job holds `contents: read` and
+`security-events: write` only. It is the one workflow without a
+`pull_request` trigger. The workflow contract allows that exemption for
+Scorecard alone and requires the visibility gate and `publish_results: false`.
 
 ## Focused maintenance checks
 
