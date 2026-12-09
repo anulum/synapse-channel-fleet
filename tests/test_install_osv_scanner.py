@@ -298,3 +298,20 @@ def test_the_ci_security_job_installs_the_pinned_release_and_scans() -> None:
     install = 'python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"'
     scan = 'tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"'
     assert job.group(1).index(install) < job.group(1).index(scan)
+
+
+def test_the_scan_script_passes_scan_options_before_the_locks(tmp_path: Path) -> None:
+    record = tmp_path / "arguments"
+    stub = tmp_path / "osv-scanner"
+    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{record}"\n', encoding="utf-8")
+    stub.chmod(0o700)
+    done = subprocess.run(  # test-only stub scanner, fixed argument vector
+        [str(ROOT / "tools" / "run_osv_scanner.sh"), str(stub), "--format", "json"],
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0
+    arguments = record.read_text(encoding="utf-8").split()
+    assert arguments[:4] == ["scan", "source", "--format", "json"]
+    assert all(argument.startswith("--lockfile=") for argument in arguments[4:])
+    assert len(arguments) > 4

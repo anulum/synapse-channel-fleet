@@ -52,17 +52,52 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
+      # Every scanner below runs even after an earlier one fails, keeps its native
+      # report and exit status under scan-evidence/, and the last step but one tells
+      # each scan's result apart: clean, findings or did-not-run.
+      - name: Prepare the scan evidence directory
+        if: ${{ !cancelled() }}
+        run: mkdir scan-evidence
       - name: Python source security
-        run: bandit -q -r src tools
+        if: ${{ !cancelled() }}
+        run: tools/record_scan.sh bandit bandit -q -r src tools -f json -o scan-evidence/bandit.json
+      # Each lock is audited pin by pin as written (--disable-pip --no-deps), not
+      # through a resolver, so no pin that applies on the runner is left out.
       - name: Locked dependency audit
-        run: pip-audit --require-hashes -r .github/requirements/requirements-tools.txt
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-tools
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-tools.txt
+          --format json --output scan-evidence/pip-audit-requirements-tools.json
       - name: Locked documentation dependency audit
-        run: pip-audit --require-hashes -r .github/requirements/requirements-docs.txt
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-docs
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-docs.txt
+          --format json --output scan-evidence/pip-audit-requirements-docs.json
+      - name: Locked test dependency audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-test
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-test.txt
+          --format json --output scan-evidence/pip-audit-requirements-test.json
+      - name: Locked Core N-1 dependency audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-core-nminus1
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-core-nminus1.txt
+          --format json --output scan-evidence/pip-audit-requirements-core-nminus1.json
       - name: Locked Semgrep dependency audit (OSV, owner exception)
+        if: ${{ !cancelled() }}
         # The ignored ids are exactly those of .github/requirements/semgrep-exceptions.toml;
         # tests/test_semgrep_exceptions.py holds them equal and fails after the expiry.
         run: >-
-          pip-audit --require-hashes --vulnerability-service osv
+          tools/record_scan.sh pip-audit-requirements-semgrep
+          pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv
           -r .github/requirements/requirements-semgrep.txt
           --ignore-vuln GHSA-qx49-fqc8-xw99
           --ignore-vuln GHSA-5h93-6whr-6q8j
@@ -70,28 +105,45 @@ jobs:
           --ignore-vuln GHSA-rwrf-2pqf-9j8j
           --ignore-vuln GHSA-w4fh-qvv9-3v23
           --ignore-vuln GHSA-53pm-wgxf-c6qf
+          --format json --output scan-evidence/pip-audit-requirements-semgrep.json
       # The pinned release is checked against two SHA-256 pins before it runs; every
-      # committed hash-locked profile is scanned.
+      # committed hash-locked profile is scanned, and its log shows each lock read.
       - name: Scan the committed lock files with OSV-Scanner
+        if: ${{ !cancelled() }}
         run: |
           python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"
-          tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"
+          status=0
+          tools/record_scan.sh osv-scanner \
+            tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner" \
+            --format json --output-file scan-evidence/osv-scanner.json \
+            2> scan-evidence/osv-scanner.log || status=$?
+          cat scan-evidence/osv-scanner.log >&2
+          exit "$status"
       - name: Verify action pins are commits at source
+        if: ${{ !cancelled() }}
         run: python tools/check_action_pins.py .
       # Each release archive is checked against its pinned SHA-256 before extraction.
       - name: Install the pinned workflow scanners
+        if: ${{ !cancelled() }}
         run: bash tools/install_workflow_scanners.sh "$RUNNER_TEMP/workflow-scanners"
       - name: Workflow lint
-        run: '"$RUNNER_TEMP/workflow-scanners/actionlint" .github/workflows/*.yml'
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh actionlint
+          "$RUNNER_TEMP/workflow-scanners/actionlint" -format '{{json .}}' .github/workflows/*.yml
+          > scan-evidence/actionlint.json
       # The pedantic persona, online audits included; any finding fails the job and
       # no audit is switched off or ignored.
       - name: Workflow security
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
+          tools/record_scan.sh zizmor
           "$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection
-          .github/workflows
+          --format json .github/workflows > scan-evidence/zizmor.json
       - name: Install content-addressed Gitleaks
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           GITLEAKS_VERSION: "8.30.1"
@@ -121,20 +173,37 @@ jobs:
             "${RUNNER_TEMP}/gitleaks-extract/gitleaks" "${RUNNER_TEMP}/gitleaks-bin/gitleaks"
           echo "${RUNNER_TEMP}/gitleaks-bin" >> "${GITHUB_PATH}"
       - name: Secret history scan
+        if: ${{ !cancelled() }}
         run: >-
+          tools/record_scan.sh gitleaks
           gitleaks git --config=.gitleaks.toml --redact --no-banner
-          --exit-code 1 --log-opts="--all" .
+          --exit-code 1 --log-opts="--all"
+          --report-format json --report-path scan-evidence/gitleaks.json .
       - name: Spelling
+        if: ${{ !cancelled() }}
         uses: crate-ci/typos@7f9d0819ca1c008ade73f4b41fa9d258d48f605b # v1.51.1
         with:
           files: ./src ./tests ./tools ./docs ./README.md ./CHANGELOG.md
       - name: Shell security
+        if: ${{ !cancelled() }}
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           scandir: ./demos
           severity: warning
       - name: Shell security (tools)
+        if: ${{ !cancelled() }}
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           scandir: ./tools
           severity: warning
+      - name: Classify every scan as clean, findings or did-not-run
+        if: ${{ always() }}
+        run: python tools/check_scan_evidence.py --directory scan-evidence
+      - name: Keep the scan evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fleet-scan-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: scan-evidence/
+          if-no-files-found: error
+          retention-days: 14

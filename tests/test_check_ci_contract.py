@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from tools import check_ci_contract as TOOL
 
 ROOT = Path(__file__).parents[1]
@@ -285,7 +286,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions}.py"
+                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -673,8 +674,8 @@ def test_contract_requires_the_documentation_lock_audit(tmp_path: Path) -> None:
     _replace(
         root,
         "security.yml",
-        "        run: pip-audit --require-hashes -r .github/requirements/requirements-docs.txt\n",
-        "        run: true\n",
+        "          -r .github/requirements/requirements-docs.txt\n",
+        "          -r .github/requirements/requirements-tools.txt\n",
     )
 
     with pytest.raises(CIContractError, match="missing required command"):
@@ -759,8 +760,8 @@ def test_contract_refuses_a_checkout_that_keeps_the_token(
             "        run: true\n",
         ),
         (
-            f"        run: '{SCANNERS}/actionlint\" .github/workflows/*.yml'\n",
-            "        run: true\n",
+            f"          {SCANNERS}/actionlint\" -format '{{{{json .}}}}' .github/workflows/*.yml\n",
+            f'          {SCANNERS}/actionlint" .github/workflows/*.yml\n',
         ),
         (
             f'          {SCANNERS}/zizmor" --persona pedantic --strict-collection\n',
@@ -778,4 +779,61 @@ def test_contract_requires_the_workflow_and_shell_scanners(
     _replace(root, "security.yml", old, new)
 
     with pytest.raises(CIContractError, match="missing required command"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "      - name: Locked test dependency audit\n        if: ${{ !cancelled() }}\n",
+            "      - name: Locked test dependency audit\n",
+            "run after an earlier failure",
+        ),
+        (
+            "      - name: Workflow security\n        if: ${{ !cancelled() }}\n",
+            "      - name: Workflow security\n        if: success()\n",
+            "run after an earlier failure",
+        ),
+        (
+            "      - name: Keep the scan evidence\n        if: ${{ always() }}\n",
+            "      - name: Keep the scan evidence\n        if: ${{ !cancelled() }}\n",
+            "evidence always",
+        ),
+        (
+            "          -r .github/requirements/requirements-test.txt\n",
+            "          -r .github/requirements/requirements-docs.txt\n",
+            "missing required command",
+        ),
+        (
+            "        run: python tools/check_scan_evidence.py --directory scan-evidence\n",
+            "        run: true\n",
+            "missing required command",
+        ),
+    ],
+    ids=["unconditional", "success-only", "upload-late", "test-lock-unaudited", "no-classifier"],
+)
+def test_contract_keeps_every_scanner_running_and_classified(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """One failed scanner never hides the later ones, and every scan is classified."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "security.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_contract_refuses_a_security_job_without_its_scanner_steps(tmp_path: Path) -> None:
+    """A scans job cut down to its setup cannot pass as every scanner running."""
+    root = _workflow_copy(tmp_path)
+    path = root / ".github" / "workflows" / "security.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    workflow["jobs"]["scans"]["steps"] = workflow["jobs"]["scans"]["steps"][:5]
+    text = path.read_text(encoding="utf-8")
+    markers = "\n".join(f"# {marker}" for marker in TOOL.REQUIRED_WORKFLOWS["security.yml"])
+    path.write_text(yaml.safe_dump(workflow, sort_keys=False) + markers + "\n", encoding="utf-8")
+    assert text != path.read_text(encoding="utf-8")
+
+    with pytest.raises(CIContractError, match="keep its scanner steps"):
         validate_ci_contract(root)

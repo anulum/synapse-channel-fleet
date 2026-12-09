@@ -34,3 +34,5 @@ docs/internal/
 /snapshots.log
 
 docs/internal/**
+# Security scan reports and exit statuses that tools/record_scan.sh keeps.
+scan-evidence/

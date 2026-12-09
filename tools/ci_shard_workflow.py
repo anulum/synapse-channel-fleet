@@ -45,6 +45,7 @@ TOOL_TESTS = [
     "install_osv_scanner",
     "check_api_breaks",
     "generate_llms_txt",
+    "check_scan_evidence",
 ]
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "

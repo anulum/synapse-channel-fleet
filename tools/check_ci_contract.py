@@ -52,7 +52,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions}.py"
+            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -80,11 +80,18 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "validate_diagnostic_core_compatibility",
     ),
     "security.yml": (
-        "bandit -q -r src tools",
-        "pip-audit --require-hashes -r .github/requirements/requirements-tools.txt",
-        "pip-audit --require-hashes -r .github/requirements/requirements-docs.txt",
-        "pip-audit --require-hashes --vulnerability-service osv",
+        "bandit -q -r src tools -f json -o scan-evidence/bandit.json",
+        "pip-audit --require-hashes --disable-pip --no-deps",
+        "-r .github/requirements/requirements-tools.txt",
+        "-r .github/requirements/requirements-docs.txt",
+        "-r .github/requirements/requirements-test.txt",
+        "-r .github/requirements/requirements-core-nminus1.txt",
+        "pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv",
         "-r .github/requirements/requirements-semgrep.txt",
+        "--format json --output-file scan-evidence/osv-scanner.json",
+        "--report-format json --report-path scan-evidence/gitleaks.json",
+        "python tools/check_scan_evidence.py --directory scan-evidence",
+        "if-no-files-found: error",
         'python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"',
         'tools/run_osv_scanner.sh "$RUNNER_TEMP/osv/osv-scanner"',
         "tools/check_action_pins.py",
@@ -97,7 +104,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ludeeus/action-shellcheck@",
         "scandir: ./tools",
         'bash tools/install_workflow_scanners.sh "$RUNNER_TEMP/workflow-scanners"',
-        '"$RUNNER_TEMP/workflow-scanners/actionlint" .github/workflows/*.yml',
+        "\"$RUNNER_TEMP/workflow-scanners/actionlint\" -format '{{json .}}' "
+        ".github/workflows/*.yml",
         '"$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection',
     ),
     "licence.yml": (
@@ -282,6 +290,27 @@ def _validate_checkout_credentials(workflow: Mapping[str, object], name: str) ->
             raise CIContractError(f"{name} checkout must set persist-credentials: false")
 
 
+SCAN_SETUP_STEPS: Final = 4
+"""The security job's runner hardening, checkout, Python and dependency installation."""
+SCAN_RUNS_ON: Final = frozenset({"${{ !cancelled() }}", "${{ always() }}"})
+
+
+def _validate_scans_always_run(workflow: Mapping[str, object]) -> None:
+    # A failed scanner must not stop the later ones, or one finding hides the rest;
+    # the classification and the evidence upload must run after any failure.
+    jobs = _mapping(workflow.get("jobs"), "security.yml.jobs")
+    steps = _mapping(jobs.get("scans"), "security.yml.jobs.scans").get("steps")
+    if not isinstance(steps, list) or len(steps) <= SCAN_SETUP_STEPS + 2:
+        raise CIContractError("security.yml scans job must keep its scanner steps")
+    for step in steps[SCAN_SETUP_STEPS:]:
+        if not isinstance(step, Mapping) or step.get("if") not in SCAN_RUNS_ON:
+            raise CIContractError(
+                "every security.yml scanner step must run after an earlier failure"
+            )
+    if any(_mapping(step, "step").get("if") != "${{ always() }}" for step in steps[-2:]):
+        raise CIContractError("security.yml must classify and keep the evidence always")
+
+
 def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
     if workflow.get("permissions") != {}:
         raise CIContractError(f"{name} must deny all permissions at workflow scope")
@@ -391,6 +420,8 @@ def validate_ci_contract(root: Path) -> None:
             raise CIContractError(f"{filename} must cancel superseded runs")
         _validate_action_pins(workflow, filename)
         _validate_checkout_credentials(workflow, filename)
+        if filename == "security.yml":
+            _validate_scans_always_run(workflow)
         _validate_permissions(workflow, filename)
         _validate_runners(workflow, filename)
         _validate_dependency_installs(workflow, filename)

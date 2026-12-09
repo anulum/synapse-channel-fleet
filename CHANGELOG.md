@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Every scanner of `security.yml` now runs even after another has failed, and
+  `tools/check_scan_evidence.py` classifies each result as clean, findings or
+  did-not-run. It reads the scanner's exit status, which
+  `tools/record_scan.sh` keeps, together with its JSON report. A status that
+  the report contradicts, a missing report or an uncovered lock is never
+  clean. The evidence is kept as a 14-day artifact.
 - `security.yml` lints every workflow with Actionlint 1.7.12 and audits it
   with Zizmor 1.33.1 under the pedantic persona, online audits included.
   `tools/install_workflow_scanners.sh` checks each release archive against its
@@ -151,6 +157,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- pip-audit now checks every committed lock pin by pin (`--disable-pip
+  --no-deps`), with no resolver in between, and its report must name each pin
+  that applies on the runner. The resolver had dropped `packaging` from the
+  documentation lock's audit. The test and Core N-1 locks, until now checked
+  only by OSV-Scanner, are audited too, and OSV-Scanner's log must show every
+  lock read with all of its pins.
 - The workflows now pass those audits:
   - every checkout sets `persist-credentials: false`, and the workflow contract
     refuses one that does not;

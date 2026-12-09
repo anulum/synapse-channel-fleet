@@ -21,7 +21,7 @@ access it needs.
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
-| `security.yml` | Bandit, hash-locked dependency audit, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos. |
+| `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
@@ -45,7 +45,7 @@ with memory and CPU limits, and it has no container runtime. The analysis
 step reads the repository visibility with `curl` and `jq`, because the
 runner host has no GitHub CLI.
 
-The checks job applies strict MyPy to the package, all eleven CI tools, and
+The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct
 script entry points and namespace imports resolve to the same module. The supply-chain job creates a fresh virtual
 environment from the hash-locked tools graph before it builds. The build uses
@@ -257,10 +257,44 @@ document must name the binary exactly once with the same digest. The binary is
 written to a new owner-only file under the runner's temporary directory,
 synced, and moved into place; a failed install leaves nothing behind.
 `tools/run_osv_scanner.sh` passes each lock to the scanner as a
-`requirements.txt` lock file, and the scanner's exit status is the job's
-result. The scanner runs only in CI. The tests use stand-in payloads whose
+`requirements.txt` lock file, together with any scan options it is given; the
+security job asks for a JSON report and keeps the scanner's log, which names
+every lock it read and how many packages it found there. The scanner runs only
+in CI. The tests use stand-in payloads whose
 digests replace the pins, and a stub scanner that records its arguments. The
 workflow contract requires both commands.
+
+## Scan results: clean, findings or did-not-run
+
+Every scanner step of the `security` job runs even after an earlier one has
+failed, so one finding never hides the next. The workflow contract requires
+`if: ${{ !cancelled() }}` on each of them and `if: ${{ always() }}` on the last
+two steps, which classify the results and keep the evidence.
+`tools/record_scan.sh NAME COMMAND...` runs one scanner and writes its exit
+status to `scan-evidence/NAME.exit`, beside the scanner's own JSON report.
+
+`tools/check_scan_evidence.py` reads each status together with its report. A
+scan is **clean** when the scanner exited 0 with a complete report and no
+finding, and **findings** when it exited with its finding status (1, or 11–14
+for Zizmor) and the report holds at least one. Anything else is
+**did-not-run**: a missing or malformed report, a status the report contradicts,
+an error the scanner recorded, Bandit metrics that name no scanned file, or a
+lock that was not covered. The job passes only when every scan is clean. The
+states go to the log and to `scan-evidence/scan-states.json`, and the whole
+directory is kept as the run's `fleet-scan-evidence` artifact for 14 days.
+
+Coverage of the locks is checked, not assumed:
+
+- **pip-audit, pin by pin.** Each committed lock under `.github/requirements`
+  is audited by pip-audit with `--disable-pip --no-deps`, so every pin is
+  submitted as written and none is dropped by a resolver. Its report must name
+  exactly the lock's pins whose environment markers hold on the runner, by
+  normalised name and version. A lock without its own audit report is
+  incomplete, so a new lock cannot pass unaudited.
+- **OSV-Scanner, every pin.** Pins for other platforms, such as Windows-only
+  `colorama`, are covered by OSV-Scanner, which reads every pin regardless of
+  markers. Its log must show each lock it scans read with all of that lock's
+  pins.
 
 ## Workflow scanners
 
@@ -378,7 +412,7 @@ refused. A pre-commit hook and the `checks` job run
 that command.
 
 `security.yml` audits `requirements-docs.txt` with
-`pip-audit` beside the tools lock, and the workflow contract forbids the
+`pip-audit` beside the other locks, and the workflow contract forbids the
 `actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
 workflow.
 
