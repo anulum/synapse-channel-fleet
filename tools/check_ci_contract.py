@@ -126,6 +126,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "codeql.yml": (
         "github/codeql-action/init@",
+        "            paths-ignore:\n",
+        "              - tests/semgrep\n",
         "github/codeql-action/analyze@",
         "upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}",
         "upload-database: ${{ steps.visibility.outputs.private == 'false' }}",

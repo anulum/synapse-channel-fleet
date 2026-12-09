@@ -837,3 +837,12 @@ def test_contract_refuses_a_security_job_without_its_scanner_steps(tmp_path: Pat
 
     with pytest.raises(CIContractError, match="keep its scanner steps"):
         validate_ci_contract(root)
+
+
+def test_contract_keeps_codeql_to_paths_outside_the_semgrep_cases(tmp_path: Path) -> None:
+    """CodeQL leaves out only the deliberately unsafe Semgrep cases, and the exclusion is pinned."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "codeql.yml", "              - tests/semgrep\n", "              - tests\n")
+
+    with pytest.raises(CIContractError, match="missing required command"):
+        validate_ci_contract(root)

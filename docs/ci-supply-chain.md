@@ -40,6 +40,11 @@ before the repository is made public and started again after it is private.
 CodeQL `analyze` job, behind the scheduled-or-manual condition, and refuses it
 in every other job.
 
+CodeQL leaves out `tests/semgrep` and nothing else. That file holds the
+deliberately unsafe cases each Semgrep rule must match, so analysing it would
+report findings by design, and a scheduled run while the repository is private
+fails on any finding. The workflow contract requires that exclusion as written.
+
 The runner is registered to this repository alone. It runs as a user service
 with memory and CPU limits, and it has no container runtime. The analysis
 step reads the repository visibility with `curl` and `jq`, because the

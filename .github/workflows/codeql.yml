@@ -64,6 +64,12 @@ jobs:
         uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           languages: python
+          # tests/semgrep holds the deliberately unsafe cases each Semgrep rule must
+          # match; analysing them would report findings by design and, while the
+          # repository is private, fail the scheduled run.
+          config: |
+            paths-ignore:
+              - tests/semgrep
       - name: Analyze
         uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:

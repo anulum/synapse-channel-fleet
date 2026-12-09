@@ -190,6 +190,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- CodeQL no longer analyses `tests/semgrep`, the deliberately unsafe cases the Semgrep
+  rules must match. It had reported three of them (an all-interfaces bind and an
+  insecure temporary file), and a scheduled run while the repository is private
+  would have failed on them. The workflow contract pins the exclusion.
 - The documentation site passes its WCAG 2.2 AA audit. `docs/stylesheets/accessibility.css` gives the footer's
   copyright line the footer's full text colour, because the theme's dimmed colour fell short of 4.5:1 contrast.
   It also underlines every link in running text, so no link is marked by colour alone. The audit had failed
