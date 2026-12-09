@@ -190,6 +190,11 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- After a spend reservation times out, the client waits its first retry delay before it
+  asks the owner for the stored answer. The query registers this hub's name on a fresh
+  connection. An owner that has not yet noticed the timed-out connection's close
+  refuses that name, so the stored answer was skipped and the reservation was sent
+  again, and under load the retry budget could run out.
 - CodeQL no longer analyses `tests/semgrep`, the deliberately unsafe cases the Semgrep
   rules must match. It had reported three of them (an all-interfaces bind and an
   insecure temporary file), and a scheduled run while the repository is private

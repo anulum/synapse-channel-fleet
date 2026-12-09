@@ -18,6 +18,7 @@ import pytest
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.spend_epoch import sign_owner_revocation
 from synapse_channel.core.spend_ledger import SpendLedger
+from synapse_channel.federation_api.spend import SpendTransportError, SpendTransportTimeoutError
 from websockets.asyncio.server import ServerConnection, serve
 
 from spend_owner_support import (
@@ -33,6 +34,7 @@ from spend_owner_support import (
     served,
     write_json,
 )
+from synapse_fleet import spend_client
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.spend_client import (
     ResilientSpendClient,
@@ -128,6 +130,51 @@ async def test_a_failed_query_falls_back_to_an_idempotent_reserve(
     assert outcome.admitted and not outcome.recovered
     assert outcome.attempts == 3  # lost reserve, lost query, replayed reserve
     assert len(_grants(spend)) == 1
+
+
+async def test_recovery_waits_until_the_owner_releases_the_timed_out_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The query after a timeout waits the first backoff, so it does not meet the old name.
+
+    The owner keeps the timed-out connection's name bound for 0.3 s after the client
+    gives up, and refuses a registration of that name meanwhile, as a live owner does
+    until it has noticed the close. Asked at once, the query would be refused, the
+    stored answer never read, and the reservation sent a second time.
+    """
+    now = 0.0
+    held_until = 0.0
+    calls: list[str] = []
+    stored = {"admitted": False, "reason": "pool exhausted"}
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    async def owner(action: str, document: Any, **options: Any) -> dict[str, Any]:
+        nonlocal held_until
+        calls.append(action)
+        if now < held_until:
+            raise SpendTransportError("the owner refused the request: 'name conflict'")
+        if len(calls) == 1:
+            held_until = now + 0.3
+            raise SpendTransportTimeoutError("no answer in time; query by key")
+        return {"found": True, "response": stored} if action == "query" else stored
+
+    monkeypatch.setattr(spend_client, "request_spend", owner)
+    client = ResilientSpendClient(
+        uri="ws://owner.invalid",
+        local_id="fleet-a",
+        retry=RetryPolicy(attempts=3, initial_backoff=0.5, max_backoff=1.0),
+        revocations=tuple,
+        owner_hub_id=OWNER,
+        sleep=sleep,
+    )
+    outcome = await client.reserve(reservation())
+    assert calls == ["reserve", "query"]
+    assert outcome.recovered and outcome.attempts == 2
+    assert outcome.response == stored
+    assert now == 0.5
 
 
 async def test_an_unreachable_owner_fails_closed() -> None:

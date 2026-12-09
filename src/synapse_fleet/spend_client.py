@@ -14,6 +14,9 @@ client adds what a follower needs on an unreliable network:
   (settlement), so the owner replays its stored answer instead of deciding twice.
 - **Recovery of a lost answer.** A timeout is ambiguous: the owner may have committed a
   grant. The client first asks ``query`` for the stored answer, and only then retries.
+  It waits the first backoff before that query: the query registers this hub's name on
+  a fresh connection, and the owner may still bind the name to the connection that
+  timed out until it has noticed the close.
 - **No cache.** Every answer comes from the owner. A grant is never served locally.
 - **One request at a time.** Each request registers this hub's id on a fresh
   connection, and the owner binds one live socket per name. Concurrent requests from
@@ -223,6 +226,9 @@ class ResilientSpendClient:
                 return self._outcome(document, answer, False, attempts, revocations)
             except SpendTransportTimeoutError:
                 attempts += 1
+                # Give the owner time to let go of the timed-out connection's name, or the
+                # query is refused as a name conflict and the stored answer is never read.
+                await self._sleep(self._retry.backoff(1))
                 recovered = await self._recover(document)
                 if recovered is not None:
                     return self._outcome(document, recovered, True, attempts, revocations)

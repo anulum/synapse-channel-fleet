@@ -71,8 +71,9 @@ pinned TLS, client identity, and live federation-store policy enforcement
 has `trust`, its `token_file`, and the config's `identity` key.
 - **Retries.** A retry reuses the same key or usage reference, so the owner
   replays its stored answer.
-- **Lost replies.** After a timeout the client asks `query` for the stored
-  answer before it retries.
+- **Lost replies.** After a timeout the client waits its first retry delay,
+  so the owner can release the name the timed-out connection held, then asks
+  `query` for the stored answer before it retries.
 - **No local grant.** A grant is never served from a local cache.
 - **Usable grant.** A grant is usable only while its owner-stamped expiry is
   more than `--max-clock-skew` seconds away (default 30), and while no recorded
