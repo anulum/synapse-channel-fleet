@@ -190,6 +190,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The OSV-Scanner installer closes a refused redirect or an error response
+  before it fails, instead of leaving it to the garbage collector, which
+  CPython 3.14 and later report as an unclosed response.
 - After a spend reservation times out, the client waits its first retry delay before it
   asks the owner for the stored answer. The query registers this hub's name on a fresh
   connection. An owner that has not yet noticed the timed-out connection's close
