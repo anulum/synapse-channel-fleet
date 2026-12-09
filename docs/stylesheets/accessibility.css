@@ -1,0 +1,21 @@
+/*
+ * SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+ * Proprietary — not open source; licensed per signed agreement only
+ * © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+ * © Code 2020–2026 Miroslav Šotek. All rights reserved.
+ * ORCID: 0009-0009-3560-0851
+ * Contact: www.anulum.li | protoscience@anulum.li
+ * SYNAPSE Fleet — the two theme defaults that fail WCAG 2.2 AA, corrected
+ */
+
+/* The theme draws the copyright line in its dimmed footer colour (white at 45 %
+   on the dark footer), below the 4.5:1 contrast text needs. Use the footer's own
+   text colour. */
+.md-copyright {
+  color: var(--md-footer-fg-color);
+}
+
+/* A link inside running text must not differ from the text by colour alone. */
+.md-typeset a:not(.headerlink):not(.md-button) {
+  text-decoration: underline;
+}

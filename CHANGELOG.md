@@ -190,6 +190,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The documentation site passes its WCAG 2.2 AA audit. `docs/stylesheets/accessibility.css` gives the footer's
+  copyright line the footer's full text colour, because the theme's dimmed colour fell short of 4.5:1 contrast.
+  It also underlines every link in running text, so no link is marked by colour alone. The audit had failed
+  33 times on all 22 pages.
 - The test that kills a multibatch journal prune with SIGKILL no longer
   stops a healthy child on a slow shared disk. Its child timeout now follows
   the measured cost of the durable rename and unlink pairs that batch 1

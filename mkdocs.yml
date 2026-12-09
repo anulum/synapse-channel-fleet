@@ -23,6 +23,10 @@ theme:
   name: material
   font: false
 
+# Two theme defaults fail the WCAG 2.2 AA audit in docs.yml; see the stylesheet.
+extra_css:
+  - stylesheets/accessibility.css
+
 validation:
   nav:
     omitted_files: warn
