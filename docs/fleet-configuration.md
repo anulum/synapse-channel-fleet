@@ -132,6 +132,7 @@ The optional root `identity` object has exactly two fields:
 
 With it, Fleet signs the first frame of every peer pull as `local_id`, like a
 seat's registration:
+
 - A hub that requires identity binding admits the follower without a client
   certificate, for example behind a TLS-terminating proxy.
 - To be served, and not only admitted, the hub's

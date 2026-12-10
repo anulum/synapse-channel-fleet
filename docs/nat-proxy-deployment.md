@@ -13,7 +13,7 @@ A hub that must be reachable across a NAT boundary or from the WAN does not
 terminate TLS itself. It stays bound to loopback plaintext WebSocket, and a
 reverse proxy on the edge host owns the public `wss://` endpoint:
 
-```
+```text
 follower ──wss:// (pinned cert)──▶ reverse proxy ──ws:// 127.0.0.1:8876──▶ hub
            WAN / NAT boundary       TLS terminates      loopback only
 ```

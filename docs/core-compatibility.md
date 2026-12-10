@@ -24,7 +24,7 @@ failure; the loader performs no network or package-manager work.
 
 Core 0.99.74 is published as an immutable PyPI wheel with SHA-256
 `59ad792f39e3af72040841a4009b9d222dab4343ad840e3a74d9abf56e2fa5e7`
-(Verified: https://pypi.org/pypi/synapse-channel/0.99.74/json; the wheel
+(Verified: <https://pypi.org/pypi/synapse-channel/0.99.74/json>; the wheel
 attestation names tag v0.99.74, its publish workflow and source commit
 `4199383f06c9ec434a26fb8e4d7a088e4720cb1e`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
@@ -70,6 +70,7 @@ Fleet-owned). The probe is an HTTP request, not a Core import, so it adds no
 consumed symbol. A peer on an older Core is reported as `not-reported`.
 
 Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:
+
 - **Provisioned identity.** A hub bound off loopback (for example on a tailnet
   address), or one declared multi-seat, now refuses to start without
   `--identity-trust` and `--require-identity-binding`. Enrol each seat with
@@ -83,6 +84,7 @@ Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:
   base dependencies.
 
 Core 0.99.32 changes no surface Fleet consumes:
+
 - **Encrypted payloads.** Chat payload envelopes move to version 2, whose
   authenticated data binds a message id and creation time, and a listener opens
   each envelope once. Fleet does not create or open payload envelopes.
@@ -97,6 +99,7 @@ Core 0.99.32 changes no surface Fleet consumes:
 
 Core 0.99.33 adds keyword arguments and event kinds without changing a consumed
 signature's existing parameters:
+
 - **Peer registration signature.** `network_fetcher`, `forward_claim`,
   `relay_operator_action` and `forward_dead_letter` accept an optional
   `signer=` (`synapse_channel.core.peer_identity.PeerRegistrationSigner`), which
@@ -115,6 +118,7 @@ signature's existing parameters:
   federation-store version (1) and Core's base dependencies.
 
 Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:
+
 - **Serving grants proven by an identity key.** 0.99.33 admitted a signed peer
   behind a TLS-terminating proxy but served it nothing, because every serving
   grant required the client certificate the proxy removes. A grant may now
@@ -133,6 +137,7 @@ Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:
   federation-store version (1) and Core's base dependencies.
 
 Core 0.99.35 adds the pool-owner layer of the spend ledger, and changes no consumed symbol:
+
 - **Spend ledger and peer protocol.** A hub started with `--spend-ledger` owns
   shared pools. It decides reservations in an owner-only ledger and answers
   peer `spend_request` frames behind its multi-hub serving policy. Owner
@@ -145,6 +150,7 @@ Core 0.99.35 adds the pool-owner layer of the spend ledger, and changes no consu
   federation-store version (1), the 35 event kinds and Core's base dependencies.
 
 Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:
+
 - `usable_grant` requires `now` and accepts `min_remaining_seconds`. Fleet
   supplies its current clock and configured skew margin on every owner answer,
   including recovered or replayed grants, and reloads verified revocations.

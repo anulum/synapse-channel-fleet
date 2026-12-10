@@ -13,9 +13,9 @@ names = ["argparse._SubParsersAction"]
 
 [allowed_private_access.modules]
 "src/synapse_fleet/federation_trust.py" = [
-    "trust._client_identity",
-    "trust._federation_store",
-    "trust._trust_config",
+  "trust._client_identity",
+  "trust._federation_store",
+  "trust._trust_config",
 ]
 
 [[exceptions]]

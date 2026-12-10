@@ -99,6 +99,18 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "for hook in yamllint markdownlint taplo;",
+            "for hook in yamllint;",
+            "missing required command",
+        ),
+        (
+            "security.yml",
+            "tools/record_scan.sh pip-audit-requirements-config-lint",
+            "tools/record_scan.sh pip-audit-other",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "--output ci-complete --fail-under 93.97",
             "--output ci-complete --fail-under 92",
             "missing required command",

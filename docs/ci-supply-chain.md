@@ -204,6 +204,13 @@ package metadata cannot initiate an unreviewed resolution.
   environment.
 - `requirements-tools.txt` extends the current product environment with the
   SBOM, audit, and REUSE tools.
+- `requirements-config-lint.txt` pins yamllint and the pre-commit runner for
+  local and CI format checks. Its header records the regeneration command.
+  Markdownlint uses `.github/markdownlint/package-lock.json`; Taplo's
+  release archive is checked against a pinned SHA-256 before it runs. The
+  Python 3.12 leg of `checks` runs the three pre-commit hooks across tracked
+  files. OSV-Scanner reads both dependency locks, and pip-audit checks the
+  Python lock separately.
 - `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
   environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
   the one requirement and the Python 3.12 command that regenerates it.
@@ -231,8 +238,8 @@ when refreshing the complete graphs. Review the full diff, retain the
 proprietary SPDX header, and run the focused contract tests and complete lock
 audits before proposing the update.
 
-Dependency installation has exactly three bounded attempts. Tests, scans,
-builds, validators, and publication-boundary checks are never retried.
+Python lock installation has up to three bounded attempts.
+Tests, scans, builds, validators, and publication-boundary checks run once.
 
 ## Content-addressed security scanner
 
@@ -346,7 +353,7 @@ The supply-chain job uploads one private CI artifact containing:
 The provenance input binds the source repository, ref, commit, workflow, runner
 and Python version, every built subject digest, and the exact released Core
 0.99.74 wheel digest verified at PyPI
-(https://pypi.org/pypi/synapse-channel/0.99.74/json). The builder creates the file
+(<https://pypi.org/pypi/synapse-channel/0.99.74/json>). The builder creates the file
 owner-only and refuses symlinks, duplicate artifact names, oversized files,
 malformed hashes, and replacement of an existing output.
 
@@ -479,6 +486,7 @@ stub `curl` and the real `jq`.
 ## Semgrep policy
 
 `tools/semgrep/fleet.yml` holds 14 rules for invariants the code keeps:
+
 - no shell;
 - no `os.system`, `popen`, `spawn*` or `exec*`;
 - no `eval` or `exec`;
@@ -582,7 +590,6 @@ pytest -q \
 
 Hosted repository CI owns the exhaustive package suite and multi-version
 execution.
-
 
 ### Registered advisory workflows on each operating system
 

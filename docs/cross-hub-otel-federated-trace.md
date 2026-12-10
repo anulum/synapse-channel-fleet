@@ -106,7 +106,7 @@ prints the same verified span, trace and link counts with the receipt path.
   (`allow_pruned_window=True`) to export the verified retained suffix after
   retention pruning; schema-3 export receipts cryptographically record each
   pruned hub's `pruned_through_seq` alongside `first_seq = pruned_through_seq
-  + 1` and `last_seq = cursor` so offline verification distinguishes retained
+  - 1` and `last_seq = cursor` so offline verification distinguishes retained
   windows from complete sequence-1 histories.
 - On pinned Core `0.99.74`, OTLP push emits federated trace spans only; live
   daemon and per-peer operational metrics are exposed via

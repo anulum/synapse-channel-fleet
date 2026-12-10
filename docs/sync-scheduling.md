@@ -148,7 +148,6 @@ released its state directory. Forced process termination follows a separate
 recovery path: the replacement must reacquire the lease and verify/replay the
 durable journal before synchronising again.
 
-
 ## Diagnostic failure output
 
 `doctor --json` reports an unavailable peer with `error: "Peer probe failed."`

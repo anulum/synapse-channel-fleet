@@ -157,6 +157,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- Local pre-commit and the CI checks job now enforce YAML, Markdown and
+  TOML formatting using locked tools. The security workflow audits both new
+  dependency locks.
 - pip-audit now checks every committed lock pin by pin (`--disable-pip
   --no-deps`), with no resolver in between, and its report must name each pin
   that applies on the runner. The resolver had dropped `packaging` from the
@@ -1427,7 +1430,7 @@ SYNAPSE Fleet — change history
 - Add optional atomic Studio mirror exports through `observed --export-file`
   and post-cycle `sync run --observed-export-file`, with explicit source labels.
 
-### Fixed
+### Fleet status and daemon fixes
 
 - `synapse-fleet doctor --config` now probes each peer through that peer's
   own configured `trust` pair and client identity. It used only the global
@@ -1466,7 +1469,7 @@ SYNAPSE Fleet — change history
     appears in a command line.
   - No licensee delivery has happened, so no deployed command line breaks.
 
-### Changed
+### Core pins and Fleet workflow changes
 
 - Advance the exact product Core pin to the published 0.99.35 wheel (SHA-256
   `2cacb09dc8a076901b04ae152e6cebf0dd27823b93261c42e3558a318e348709`, sdist
@@ -1610,12 +1613,12 @@ SYNAPSE Fleet — change history
   receipts remain explicitly bound to Core 0.99.2 and their original commits
   and wheel digests. PyPI wheel SHA-256
   `0c0f7471f92412d257eefc645f554677fbe81dbc4958af8fa62b6c7c22fd494c`
-  verified at https://pypi.org/pypi/synapse-channel/0.99.13/json.
+  verified at <https://pypi.org/pypi/synapse-channel/0.99.13/json>.
 - Record released-artifact verification against the exact Core 0.99.13 PyPI
   wheel while keeping multi-platform supply-chain evidence explicitly owned by
   the separate supply-chain release gate.
 
-### Fixed
+### Compatibility and durability fixes
 
 - Load TOML through the standard-library `tomllib` on Python 3.11+ and the
   pinned `tomli` compatibility backend on Python 3.10. Real cross-version tests
@@ -1763,7 +1766,7 @@ SYNAPSE Fleet — change history
   closed with an upgrade instruction if the bounded opaque-anchor limit is
   exceeded.
 
-### Added
+### Health, trust and sync additions
 
 - `synapse-fleet health` projects retained peer journals into a counts-only
   offline fleet health report. It reuses Core's local health fold, adds durable
@@ -1937,7 +1940,7 @@ SYNAPSE Fleet — change history
   proxy's certificate), the operator pin ceremony, doctor validation, and
   zero-downtime rotation.
 
-### Changed
+### Core pin and compatibility changes
 
 - Raise the pinned Core to `synapse-channel==0.99.2` and the Fleet candidate
   version to `0.8.1`. The pin gives the new soak the released
@@ -1992,7 +1995,7 @@ SYNAPSE Fleet — change history
   includes multi-seat `--team-secure`, ACL `mailbox`/`role-claim` verbs, Studio
   command-centre front door, and prior 0.98.15–0.98.21 core fixes.
 
-### Added
+### Pinned transport and observed state
 
 - `pinned_transport` — client-side TLS anchored to exactly the pinned peer
   certificate: a verifying `SSLContext` whose sole trust anchor is the pin, a
@@ -2009,7 +2012,7 @@ SYNAPSE Fleet — change history
   of silently disappearing. This was observed on a peer that exposed a
   worktree claim before declaring the corresponding task.
 
-### Changed
+### Core pins and provider updates
 
 - Raise the pinned core to `synapse-channel==0.98.14` (from `0.98.13`):
   `agent-tmux wait` now strips provider-only `SYN_TMUX_PROVIDER` from its

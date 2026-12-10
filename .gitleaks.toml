@@ -12,13 +12,13 @@ useDefault = true
 [[rules]]
 id = "generic-api-key"
 
-  [[rules.allowlists]]
-  description = "Ed25519 private-key type annotations are not credential values"
-  condition = "AND"
-  regexTarget = "line"
-  regexes = [
-    '''^\s*private_key:\s*Ed25519PrivateKey(?:\s*\|\s*None\s*=\s*None,?)?\s*$''',
-  ]
-  paths = [
-    '''^tests/licence_test_support\.py$''',
-  ]
+[[rules.allowlists]]
+description = "Ed25519 private-key type annotations are not credential values"
+condition = "AND"
+regexTarget = "line"
+regexes = [
+  '''^\s*private_key:\s*Ed25519PrivateKey(?:\s*\|\s*None\s*=\s*None,?)?\s*$''',
+]
+paths = [
+  '''^tests/licence_test_support\.py$''',
+]

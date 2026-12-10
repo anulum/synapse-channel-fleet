@@ -8,7 +8,7 @@ Contact: www.anulum.li | protoscience@anulum.li
 SYNAPSE Fleet — notice
 -->
 
-## Text and data mining reservation
+# Text and data mining reservation
 
 The rightsholder, Miroslav Šotek (ANULUM), expressly reserves the use of the
 works in this repository for text and data mining, including the collection of

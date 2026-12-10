@@ -91,6 +91,13 @@ jobs:
           pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-core-nminus1.txt
           --format json --output scan-evidence/pip-audit-requirements-core-nminus1.json
+      - name: Locked configuration lint dependency audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-config-lint
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-config-lint.txt
+          --format json --output scan-evidence/pip-audit-requirements-config-lint.json
       - name: Locked Semgrep dependency audit (OSV, owner exception)
         if: ${{ !cancelled() }}
         # The ignored ids are exactly those of .github/requirements/semgrep-exceptions.toml;

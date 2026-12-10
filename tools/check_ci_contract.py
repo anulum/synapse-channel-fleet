@@ -32,6 +32,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "ci.yml": (
         "ruff check src tests tools",
         "ruff format --check src tests tools",
+        "--require-hashes -r .github/requirements/requirements-config-lint.txt",
+        "npm ci --prefix .github/markdownlint --ignore-scripts",
+        "for hook in yamllint markdownlint taplo",
+        'python -m pre_commit run "$hook" --all-files --show-diff-on-failure',
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
         "mypy --strict tests/test_journal_retention_plan_platforms.py",
@@ -86,6 +90,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "-r .github/requirements/requirements-docs.txt",
         "-r .github/requirements/requirements-test.txt",
         "-r .github/requirements/requirements-core-nminus1.txt",
+        "tools/record_scan.sh pip-audit-requirements-config-lint",
         "pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv",
         "-r .github/requirements/requirements-semgrep.txt",
         "--format json --output-file scan-evidence/osv-scanner.json",

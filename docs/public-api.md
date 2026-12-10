@@ -69,6 +69,7 @@ it sends anything. The request goes through that peer's config entry:
 pinned TLS, client identity, and live federation-store policy enforcement
 (revocation, expiry, and namespace grants checked before each attempt) when it
 has `trust`, its `token_file`, and the config's `identity` key.
+
 - **Retries.** A retry reuses the same key or usage reference, so the owner
   replays its stored answer.
 - **Lost replies.** After a timeout the client waits its first retry delay,
@@ -129,6 +130,7 @@ never carries ids, labels, credentials or amounts. Fleet mirrors that row like
 any other event.
 
 The command:
+
 - validates each row with Core's `validate_advert` and lists a malformed row
   under `rejected`;
 - keeps the latest advertisement per (peer hub, alias), because each is a full
