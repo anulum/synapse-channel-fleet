@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The private supply-chain workflow validates the release metadata and
+  wheel contents before uploading its build evidence. A separate runner
+  rebuilds the same Git revision and compares wheel and source archive
+  digests. The comparison retains the digests and uses diffoscope to
+  explain mismatches, which fail the workflow. The two JSON files in the
+  wheel carry licence notices scoped to their respective files.
 - The Fleet wheel is exercised with its declared runtime dependency floors on
   Python 3.11–3.13, both with and without the OpenTelemetry extra. A weekly
   canary can exercise the newest compatible stable releases when hosted

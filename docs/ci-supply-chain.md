@@ -24,7 +24,7 @@ access it needs.
 | `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. |
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
-| `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
+| `supply-chain.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
 | `dependency-review.yml` | Review the dependency changes of every pull request to main; fail while the repository is private. |
 
@@ -53,10 +53,10 @@ runner host has no GitHub CLI.
 
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct
-script entry points and namespace imports resolve to the same module. The supply-chain job creates a fresh virtual
-environment from the hash-locked tools graph before it builds. The build uses
-`--no-isolation` inside that environment so PEP 517 cannot resolve a second,
-unreviewed dependency graph.
+script entry points and namespace imports resolve to the same module. The
+supply-chain jobs create fresh virtual environments from hash-locked inputs
+before building. The build uses `--no-isolation` inside each environment to
+keep the build backend on the reviewed pins.
 
 The package coverage floor is 93.97% in both `pyproject.toml` and the hosted
 package job: the complete union reached 93.975% on every Python profile in the
@@ -217,6 +217,9 @@ package metadata cannot initiate an unreviewed resolution.
   the one requirement and the Python 3.12 command that regenerates it.
 - `requirements-dependency-compatibility.txt` pins the resolver, wheel
   builder and test runner independently of the runtime versions under test.
+- `requirements-release-validation.txt` pins the common build backend and
+  the distribution validators. `requirements-diffoscope.txt` pins the package
+  comparison diagnostics, which CI installs when the digests differ.
 
 Regenerate a lock from the repository root with a Python 3.11
 universal resolution:
@@ -261,6 +264,27 @@ source blobs and ledger of the revision under test and the previous
 ceiling from its parent. The Python 3.12 checks leg also uploads the Vulture
 report. Findings go to manual review and scanner failures fail the job.
 pip-audit and OSV-Scanner cover the Vulture lock.
+
+## Release package validation and reproducibility
+
+The supply-chain workflow builds the wheel and source archive for the same
+Git revision in two separate checkouts. The primary runner uses Python 3.12
+and the rebuild uses Python 3.13. Both use the same locked build backend,
+archive a fresh source tree from Git and derive `SOURCE_DATE_EPOCH` from the
+commit timestamp. The shared recipe is `tools/build_release_packages.sh`.
+
+The primary job validates `pyproject.toml` and runs `twine check --strict` on
+both packages. It verifies the wheel's `RECORD` hashes as it unpacks the
+wheel and checks its contents before uploading it. It also smoke-installs
+the wheel alongside the admitted Core release.
+Offline signing can use `tools/build_provenance_input.py --signing-key FILE
+--dsse-output FILE` and verify the envelope with `--verify-dsse FILE
+--verification-key KEY.pub`.
+
+The comparison job requires exactly one wheel and one source archive from
+each runner. It compares their SHA-256 digests and keeps the digests, source
+revision and comparison output for 30 days. A mismatch fails CI, and
+`diffoscope` adds a report to help identify the changed archive entries.
 
 ## Runtime dependency compatibility
 

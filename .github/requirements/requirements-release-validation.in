@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — release build and validation inputs
+
+build==1.6.1
+check-wheel-contents==0.6.3
+setuptools==84.2.1
+twine==7.0.0
+validate-pyproject==0.27
+wheel==0.48.0

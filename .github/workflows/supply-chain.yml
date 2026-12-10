@@ -31,13 +31,16 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: .github/requirements/requirements-tools.txt
+          cache-dependency-path: |
+            .github/requirements/requirements-tools.txt
+            .github/requirements/requirements-release-validation.txt
       - name: Create hash-locked build environment
         shell: bash
         run: |
@@ -45,7 +48,9 @@ jobs:
           python -m venv build/release
           for attempt in 1 2 3; do
             if build/release/bin/python -m pip install --disable-pip-version-check \
-              --require-hashes -r .github/requirements/requirements-tools.txt; then
+              --require-hashes --only-binary=:all: \
+              -r .github/requirements/requirements-tools.txt \
+              -r .github/requirements/requirements-release-validation.txt; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -55,22 +60,17 @@ jobs:
           done
       - name: Build isolated release inputs
         shell: bash
+        run: PATH="$PWD/build/release/bin:$PATH" tools/build_release_packages.sh dist
+      - name: Validate the distribution metadata and wheel contents
+        shell: bash
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH
-          SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          mkdir -p build/raw-dist
-          build/release/bin/python -m build --sdist --no-isolation --outdir build/raw-dist
-          build/release/bin/python -m build --wheel --no-isolation --outdir dist
-          raw_sdists=(build/raw-dist/*.tar.gz)
-          if [ "${#raw_sdists[@]}" -ne 1 ]; then
-            echo "expected exactly one raw sdist" >&2
-            exit 1
-          fi
-          build/release/bin/python tools/repack_sdist.py \
-            --input "${raw_sdists[0]}" \
-            --output "dist/$(basename "${raw_sdists[0]}")" \
-            --source-date-epoch "${SOURCE_DATE_EPOCH}"
+          build/release/bin/validate-pyproject pyproject.toml
+          build/release/bin/python -m twine check --strict dist/*.whl dist/*.tar.gz
+          unpacked=$(mktemp -d)
+          trap 'rm -rf -- "$unpacked"' EXIT
+          build/release/bin/python -m wheel unpack --dest "$unpacked" dist/*.whl
+          build/release/bin/check-wheel-contents dist/*.whl
       - name: Install wheel in a fresh environment
         shell: bash
         run: |
@@ -127,5 +127,132 @@ jobs:
         with:
           name: synapse-fleet-supply-chain-${{ github.sha }}
           path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  reproduce:
+    name: reproduce
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the hash-locked rebuild toolchain
+        run: |
+          set -euo pipefail
+          python -m venv build/release
+          for attempt in 1 2 3; do
+            if build/release/bin/python -m pip install --disable-pip-version-check \
+              --require-hashes --only-binary=:all: \
+              -r .github/requirements/requirements-release-validation.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Build from the independent checkout
+        run: PATH="$PWD/build/release/bin:$PATH" tools/build_release_packages.sh reproduced
+      - name: Preserve the independently built packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synapse-fleet-reproduced-${{ github.sha }}
+          path: |
+            reproduced/*.whl
+            reproduced/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    name: compare
+    needs: [artifacts, reproduce]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synapse-fleet-supply-chain-${{ github.sha }}
+          path: release-artifact/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synapse-fleet-reproduced-${{ github.sha }}
+          path: reproduced-dist/
+      - name: Compare the independently built artifacts
+        id: comparison
+        run: tools/compare_release_payloads.sh release-artifact reproduced-dist "$RUNNER_TEMP/reproducibility"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ failure() && steps.comparison.outcome == 'failure' }}
+        id: diagnostic-python
+        with:
+          python-version: "3.12"
+      - name: Install the hash-locked comparison diagnostics
+        if: ${{ failure() && steps.diagnostic-python.outcome == 'success' }}
+        id: diagnostics
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/diffoscope"
+          python_bin="$RUNNER_TEMP/diffoscope/bin/python"
+          for attempt in 1 2 3; do
+            if "$python_bin" -m pip install --disable-pip-version-check \
+              --require-hashes --only-binary=:all: \
+              -r .github/requirements/requirements-release-validation.txt &&
+              "$python_bin" -m pip install --disable-pip-version-check \
+                --require-hashes --no-build-isolation \
+                -r .github/requirements/requirements-diffoscope.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Diagnose package differences with diffoscope
+        if: ${{ failure() && steps.diagnostics.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          canonical="$RUNNER_TEMP/canonical-packages"
+          mkdir -- "$canonical"
+          packages=(release-artifact/*.whl release-artifact/*.tar.gz)
+          if [ "${#packages[@]}" -gt 0 ]; then
+            cp -- "${packages[@]}" "$canonical/"
+          fi
+          status=0
+          timeout 120s "$RUNNER_TEMP/diffoscope/bin/diffoscope" \
+            --text "$RUNNER_TEMP/reproducibility/diffoscope.txt" \
+            "$canonical" reproduced-dist || status=$?
+          printf '%s\n' "$status" > "$RUNNER_TEMP/reproducibility/diffoscope-exit-code.txt"
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+      - name: Record the compared source revision
+        if: ${{ !cancelled() && steps.comparison.outcome != 'skipped' }}
+        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/reproducibility/revision.txt"
+      - name: Preserve the reproducibility report
+        if: ${{ !cancelled() && steps.comparison.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synapse-fleet-reproducibility-${{ github.sha }}
+          path: ${{ runner.temp }}/reproducibility/
           if-no-files-found: error
           retention-days: 30
