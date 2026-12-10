@@ -114,7 +114,7 @@ An example in a docstring (`>>>`) must run: list its module in
 `tools/doctest_modules.txt`. `tests/test_doctest_modules.py` and the `checks`
 job run every listed module through `doctest`.
 
-CI runs the package suite on Python 3.11, 3.12 and 3.13 against the pinned
+CI runs the package suite on stable CPython 3.11 through 3.15 against the pinned
 SYNAPSE CHANNEL core. Its coverage floors are in
 [the CI contract](docs/ci-supply-chain.md). A failing check is fixed, never
 suppressed.

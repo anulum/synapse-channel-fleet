@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- CI qualifies the full Linux package suite on CPython 3.14 and 3.15
+  alongside 3.11–3.13. The dependency workflow adds a manual CPython
+  3.16 preview and retains resolution failures. The Fleet threat model
+  and SPEC 0-based dependency support policy are documented.
+- Forward claim inputs, journal files and daemon status snapshots enforce
+  explicit JSON nesting bounds, so invalid input is rejected consistently on
+  supported Python versions.
 - The private supply-chain workflow validates the release metadata and
   wheel contents before uploading its build evidence. A separate runner
   rebuilds the same Git revision and compares wheel and source archive
@@ -21,7 +28,7 @@ SYNAPSE Fleet — change history
   explain mismatches, which fail the workflow. The two JSON files in the
   wheel carry licence notices scoped to their respective files.
 - The Fleet wheel is exercised with its declared runtime dependency floors on
-  Python 3.11–3.13, both with and without the OpenTelemetry extra. A weekly
+  Python 3.11–3.15, both with and without the OpenTelemetry extra. A weekly
   canary can exercise the newest compatible stable releases when hosted
   runner minutes are available. Both checks keep the resolved versions and
   runtime test results and use the exact Core release admitted by Fleet.

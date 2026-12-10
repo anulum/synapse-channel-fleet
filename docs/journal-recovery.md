@@ -568,6 +568,10 @@ manifest is already gone, the peer is no longer bound and the rerun needs no
 
 ## Refused states
 
+Journal records, checkpoints, segment manifests and prune plans limit JSON
+to 512 nested containers for encoding and decoding. This keeps the
+corruption verdict consistent across Python versions.
+
 Journal and checkpoint refusals use authored messages. Verification retains the
 peer and journal line where useful, while filesystem paths, parser diagnostics
 and underlying exception text stay out of command errors and JSON reports.

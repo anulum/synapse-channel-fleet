@@ -78,6 +78,14 @@ jobs:
         id: python313
         with:
           python-version: "3.13"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python314
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python315
+        with:
+          python-version: "3.15"
       - name: Choose package timing cache key
         id: timing_lookup
         shell: bash
@@ -111,6 +119,8 @@ jobs:
           PYTHON311: ${{ steps.python311.outputs.python-path }}
           PYTHON312: ${{ steps.python312.outputs.python-path }}
           PYTHON313: ${{ steps.python313.outputs.python-path }}
+          PYTHON314: ${{ steps.python314.outputs.python-path }}
+          PYTHON315: ${{ steps.python315.outputs.python-path }}
           NATIVE_CUSTODY: |
             tests/test_sync_status_platforms.py
             tests/test_licence_portable_inputs.py
@@ -141,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           "$PYTHON312" -c 'from pathlib import Path; from tools.ci_shard_schedule import load_snapshot; load_snapshot(Path("timing-cache/timings.json"))'
-          for version in 311 312 313; do
+          for version in 311 312 313 314 315; do
             interpreter="PYTHON$version"
             "${!interpreter}" -m venv "$RUNNER_TEMP/fleet-plan-$version"
             planner="$RUNNER_TEMP/fleet-plan-$version/bin/python"
@@ -170,7 +180,7 @@ jobs:
           from tools.ci_shard_plan import load_plan
 
           count = int(os.environ["PACKAGE_SHARDS"])
-          for version in ("3.11", "3.12", "3.13"):
+          for version in ("3.11", "3.12", "3.13", "3.14", "3.15"):
               plan = load_plan(Path("shard-plan") / f"{version}.json")
               if len(plan.shards) != count or plan.identity["python"] != version:
                   raise ValueError(f"plan and package matrix disagree for Python {version}")
@@ -194,7 +204,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         shard: ${{ fromJSON(needs.timings.outputs.indices) }}
     steps:
       - name: Harden the runner (egress audit)
@@ -272,7 +282,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - name: Harden the runner (egress audit)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -585,7 +595,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - name: Require every package and tool job
         env:
@@ -676,7 +686,7 @@ jobs:
         run: |
           mkdir -p timing-cache
           python -m tools.ci_shard_schedule merge --root timing-profiles \
-            --python 3.11 3.12 3.13 windows-3.12 --output timing-cache/timings.json
+            --python 3.11 3.12 3.13 3.14 3.15 windows-3.12 --output timing-cache/timings.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fleet-shard-timings

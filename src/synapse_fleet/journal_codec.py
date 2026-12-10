@@ -19,6 +19,8 @@ from synapse_channel.federation_api.models import (
     StoredEvent,
 )
 
+from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
+
 _EVENT_FIELDS = frozenset({"seq", "ts", "kind", "payload"})
 KNOWN_EVENT_KINDS = frozenset(
     value for name, value in vars(EventKind).items() if name.isupper() and isinstance(value, str)
@@ -186,14 +188,16 @@ def canonical_event_json(event: StoredEvent, *, peer_id: str, location: str) -> 
     JournalIntegrityError
         If JSON serialisation fails under strict finite-number rules.
     """
+    value = {
+        "seq": event.seq,
+        "ts": event.ts,
+        "kind": event.kind,
+        "payload": event.payload,
+    }
     try:
+        check_json_value_depth(value)
         return json.dumps(
-            {
-                "seq": event.seq,
-                "ts": event.ts,
-                "kind": event.kind,
-                "payload": event.payload,
-            },
+            value,
             allow_nan=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -320,7 +324,9 @@ def decode_journal(peer_id: str, raw: bytes) -> list[StoredEvent]:
         if not line.strip():
             continue
         try:
-            decoded: object = json.loads(line, parse_constant=_reject_json_constant)
+            decoded: object = json.loads(
+                bounded_json_text(line), parse_constant=_reject_json_constant
+            )
         except _NonFiniteJsonConstant:
             raise JournalIntegrityError(
                 f"journal for {peer_id!r} corrupt at line {line_number}: non-finite JSON constant"

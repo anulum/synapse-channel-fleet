@@ -25,6 +25,7 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
+from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
 from synapse_fleet.peer_identity import PEER_ID_PATTERN
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
@@ -80,6 +81,7 @@ def _reject_constant(value: str) -> NoReturn:
 def _canonical_bytes(value: object) -> bytes:
     """Return deterministic strict JSON bytes for prune metadata."""
     try:
+        check_json_value_depth(value)
         rendered = json.dumps(
             value,
             allow_nan=False,
@@ -174,7 +176,7 @@ def decode_prune_plan(raw: bytes) -> PrunePlan:
     """Decode and self-verify one strict version-one prune plan."""
     try:
         decoded: object = json.loads(
-            raw,
+            bounded_json_text(raw),
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_constant,
         )

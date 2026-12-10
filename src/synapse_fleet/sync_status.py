@@ -30,6 +30,7 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_filesystem import stat_at
+from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
 from synapse_fleet.safe_input_files import (
     InputReplacedError,
     UnsafeInputFileError,
@@ -293,9 +294,9 @@ class SyncStatus:
 def _encode_status(status: SyncStatus) -> bytes:
     """Encode one bounded strict status document before publication."""
     try:
-        payload = (
-            json.dumps(status.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
-        ).encode()
+        document = status.to_dict()
+        check_json_value_depth(document)
+        payload = (json.dumps(document, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
     except (RecursionError, TypeError, ValueError):
         raise JournalIntegrityError("cannot encode sync status snapshot") from None
     if len(payload) > MAX_STATUS_BYTES:
@@ -389,7 +390,7 @@ def _read_status_once(state_descriptor: int) -> dict[str, object] | None:
         raise JournalIntegrityError(f"sync status snapshot is invalid: {exc}") from None
     try:
         document = json.loads(
-            raw.decode("utf-8"),
+            bounded_json_text(raw.decode("utf-8")),
             object_pairs_hook=_unique_object,
             parse_constant=_reject_constant,
         )

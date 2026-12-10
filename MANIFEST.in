@@ -21,6 +21,7 @@ include docs/journal-recovery.md
 include docs/journal-retention.md
 include docs/maintenance.md
 include docs/sync-scheduling.md
+include docs/threat-model.md
 
 # Defence-in-depth exclusion of internal planning, local caches, and runtime artefacts.
 prune docs/internal

@@ -52,6 +52,8 @@ immediately before every transport attempt, so an atomic replacement or
 revocation takes effect before the next retry without contacting the peer.
 Bearers never belong in the claim file, versioned config, environment, or
 command line.
+Fleet checks the claim file's JSON nesting before decoding it. The bound
+follows the forward request's JSON depth limit across Python versions.
 
 Exit status is `0` for a verified grant, `1` for an authoritative denial or
 exhausted transport attempts, and `2` for invalid input, invalid/mismatched

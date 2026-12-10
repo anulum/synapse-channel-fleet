@@ -53,6 +53,7 @@ from synapse_fleet.journal_instance_binding import (
 )
 from synapse_fleet.journal_public_view import journalled_hub_events
 from synapse_fleet.journal_schema_versions import SchemaTable, readable_body
+from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_at,
@@ -159,6 +160,7 @@ def _reject_constant(value: str) -> NoReturn:
 def _canonical_bytes(value: object) -> bytes:
     """Return strict deterministic JSON bytes."""
     try:
+        check_json_value_depth(value)
         rendered = json.dumps(
             value,
             allow_nan=False,
@@ -573,7 +575,7 @@ def decode_checkpoint(raw: bytes, *, legacy: bool = False) -> JournalCheckpoint:
     """
     try:
         decoded: object = json.loads(
-            raw,
+            bounded_json_text(raw),
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_constant,
         )

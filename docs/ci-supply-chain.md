@@ -19,9 +19,9 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.15 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
-| `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. |
+| `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. A manual dispatch can exercise the next CPython prerelease. |
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
@@ -67,8 +67,8 @@ requires 100% coverage.
 
 ## Complete package shards
 
-The `timings` job collects the installed package suite under Python 3.11,
-3.12 and 3.13 before the test jobs start. It publishes one immutable
+The `timings` job collects the installed package suite under Python 3.11
+through 3.15 before the test jobs start. It publishes one immutable
 whole-module plan per interpreter and generates the worker indices from the
 same count. The default is two package workers per interpreter, with at most
 eight running at once. Growth can be accommodated by changing
@@ -286,10 +286,28 @@ each runner. It compares their SHA-256 digests and keeps the digests, source
 revision and comparison output for 30 days. A mismatch fails CI, and
 `diffoscope` adds a report to help identify the changed archive entries.
 
+## Minimum supported dependencies
+
+Fleet reviews support floors using the windows in Scientific Python
+[SPEC 0](https://scientific-python.org/specs/spec-0000/). Review a Python
+minor three years after its initial release, and a directly required
+dependency release two years after its initial release. At each Fleet
+release, verify the age of the declared floors, upstream security support,
+available distributions and the needs of existing deployments.
+A floor change updates the package metadata, lock files, compatibility
+matrix and changelog together, after the new floor passes the installed
+wheel checks.
+
+Fleet currently keeps CPython 3.11 and 3.12 and WebSockets 13.0 for existing
+deployments beyond those review windows. Each remains covered by the
+stable or lowest-dependency lanes. Revisit these exceptions at the next
+release review and name any retirement in the release notes. The exact
+Core release follows the separate [Core admission contract](core-compatibility.md).
+
 ## Runtime dependency compatibility
 
 `dependency-compatibility.yml` builds the Fleet wheel with the locked
-toolchain and tests it in fresh environments on Python 3.11, 3.12 and 3.13.
+toolchain and tests it in fresh environments on Python 3.11 through 3.15.
 It exercises the base installation and the `otel` extra separately. The
 `lowest-direct` lane runs on pull requests and pushes to main. It constrains
 each declared direct lower bound, including the OpenTelemetry protobuf
@@ -298,13 +316,21 @@ package, which could otherwise move higher with Core's transitive exporter.
 The latest-dependency canary resolves the highest compatible stable versions
 each Monday at 04:37 UTC. It runs on GitHub-hosted runners when the repository
 Actions variable `FLEET_SCHEDULED_DEPENDENCY_CANARY` is `true`. Enable the
-variable once private hosted runner minutes are available. A manual dispatch
-runs both resolutions and also requires available hosted minutes. Both lanes
+variable once private hosted runner minutes are available. A default manual
+dispatch runs both resolutions and also requires available hosted minutes. Both lanes
 honor Fleet's published Core pin and install external dependencies as wheels
 from the freshly generated hash lock. They retain the resolution, installed
 versions and JUnit results for seven days. The tests cover the admitted Core
 contract, a live pinned TLS session, a live pool exchange, and an
 OpenTelemetry export to a local collector.
+
+To preview CPython 3.16, select `preview_next_python` in a manual dispatch.
+The preview uses the newest 3.16 prerelease available to the setup action
+and the same installed-wheel tests at the highest compatible dependency
+versions. It retains the resolution log even if a required wheel is
+unavailable. For example, the December 2026 check on 3.16.0a2 could not
+resolve the required `cffi` wheel. Treat a resolver failure as a failed
+preview and repeat the probe when upstream packages add support.
 
 ## Content-addressed security scanner
 

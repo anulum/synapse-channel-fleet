@@ -178,7 +178,7 @@ SLSA provenance input. It cannot publish packages or create a release. See
 Access to another object's private members is held to a reviewed ledger; see
 [Private-access ledger](docs/private-access-ledger.md).
 
-The Python 3.11–3.13 package suite uses two complete module shards per
+The Python 3.11–3.15 package suite uses two complete module shards per
 interpreter, with at most eight package workers. Every worker discovers the
 current suite. The planner balances modules using successful main timing
 history or the committed package baseline when the cache is cold. The existing

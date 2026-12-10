@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-PYTHONS = ["3.11", "3.12", "3.13"]
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 NATIVE_LANE = "windows-3.12"
 REQUIRED_NATIVE_GROUPS = {
     "tests/test_cli_without_posix_locks.py",

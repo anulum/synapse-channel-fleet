@@ -8,8 +8,9 @@
 """Keep ``.devcontainer/devcontainer.json`` reproducible and in step with CI.
 
 The image is pinned by digest, and so is any feature. Its Python minor is the one
-every single-Python job of the workflows sets up. The system packages are the
-ones the CI test job installs. Python dependencies come from the hash-locked CI
+the single-Python jobs use, with a separate minor for independent package builds.
+The system packages are the ones the CI test job installs. Python dependencies
+come from the hash-locked CI
 test profile, never from an open resolve.
 """
 
@@ -34,24 +35,26 @@ def _container() -> dict[str, Any]:
     return config
 
 
-def _jobs() -> list[dict[str, Any]]:
-    jobs: list[dict[str, Any]] = []
+def _jobs() -> list[tuple[str, str, dict[str, Any]]]:
+    jobs: list[tuple[str, str, dict[str, Any]]] = []
     for workflow in sorted(WORKFLOWS.glob("*.yml")):
         document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
-        jobs.extend(document["jobs"].values())
+        jobs.extend((workflow.name, name, job) for name, job in document["jobs"].items())
     return jobs
 
 
 def _single_python_minors() -> set[str]:
-    """Return the version of every job that sets up exactly one literal Python."""
+    """Return the ordinary single-Python versions and verify the rebuild exception."""
     minors: set[str] = set()
-    for job in _jobs():
+    for workflow, name, job in _jobs():
         versions = [
             str(step.get("with", {}).get("python-version"))
             for step in job.get("steps", [])
             if str(step.get("uses", "")).startswith("actions/setup-python@")
         ]
-        if len(versions) == 1 and re.fullmatch(r"\d+\.\d+", versions[0]):
+        if (workflow, name) == ("supply-chain.yml", "reproduce"):
+            assert versions == ["3.13"]
+        elif len(versions) == 1 and re.fullmatch(r"\d+\.\d+", versions[0]):
             minors.add(versions[0])
     return minors
 

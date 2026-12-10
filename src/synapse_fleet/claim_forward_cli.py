@@ -27,6 +27,7 @@ from synapse_channel.federation_api.claims import (
 
 from synapse_fleet.claim_forward_protocol import (
     MAX_FORWARD_JSON_BYTES,
+    MAX_FORWARD_JSON_DEPTH,
     ClaimForwardProtocolError,
     _require_json_tree,
     fingerprint_request,
@@ -45,6 +46,7 @@ from synapse_fleet.claim_forwarding import (
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
+from synapse_fleet.json_bounds import JsonDepthError, bounded_json_text
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
@@ -52,6 +54,10 @@ from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
 MAX_CLAIM_FILE_BYTES = MAX_FORWARD_JSON_BYTES
 """Maximum claim JSON bytes, matching Core's default inbound frame bound."""
+
+_CLAIM_DEPTH_ERROR = (
+    f"claim file exceeds supported JSON nesting ({MAX_FORWARD_JSON_DEPTH}-level JSON depth bound)"
+)
 
 
 class ForwardCommandError(RuntimeError):
@@ -116,13 +122,15 @@ def _load_claim_body(path: str | Path, task_id: str) -> dict[str, Any]:
     except UnsafeInputFileError as exc:
         raise ForwardCommandError(str(exc)) from None
     try:
-        document: object = json.loads(raw, object_pairs_hook=_unique_object)
+        # The protocol counts from zero and permits an empty final container.
+        text = bounded_json_text(raw, max_depth=MAX_FORWARD_JSON_DEPTH + 1)
+        document: object = json.loads(text, object_pairs_hook=_unique_object)
     except _DuplicateClaimField as exc:
         raise ForwardCommandError(f"claim file repeats JSON field {str(exc)!r}") from None
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ForwardCommandError("claim file is not valid JSON") from None
-    except RecursionError:
-        raise ForwardCommandError("claim file exceeds supported JSON nesting") from None
+    except (JsonDepthError, RecursionError):
+        raise ForwardCommandError(_CLAIM_DEPTH_ERROR) from None
     if not isinstance(document, dict):
         raise ForwardCommandError("claim file must contain a JSON object")
     claim = cast("dict[str, Any]", document)

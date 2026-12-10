@@ -14,6 +14,7 @@ import json
 from typing import NoReturn, cast
 
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
 
 _ENVELOPE_FIELDS = frozenset({"manifest", "sha256"})
 
@@ -56,6 +57,7 @@ def canonical_json_bytes(value: object) -> bytes:
         If the value is recursive, non-finite, or not JSON-compatible.
     """
     try:
+        check_json_value_depth(value)
         rendered = json.dumps(
             value,
             allow_nan=False,
@@ -127,7 +129,7 @@ def decode_manifest_envelope(raw: bytes) -> dict[str, object]:
     """
     try:
         decoded: object = json.loads(
-            raw,
+            bounded_json_text(raw),
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_constant,
         )
