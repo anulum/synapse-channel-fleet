@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosedOK
 
 from synapse_fleet.pinned_transport import pinned_connector, pinned_connector_from_pem
 
@@ -55,6 +56,7 @@ def certificate(tmp_path: Path) -> tuple[Path, Path]:
 async def test_pinned_session_closes_owned_transport(
     certificate: tuple[Path, Path], snapshot: bool, exit_kind: str
 ) -> None:
+    """Verify the TLS transport and WebSocket close handshake on every exit."""
     cert, key = certificate
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
@@ -103,4 +105,7 @@ async def test_pinned_session_closes_owned_transport(
             await task
         assert len(connections) == 1
         assert connections[0].transport.is_closing()
-        assert connections[0].close_code == 1000
+        with pytest.raises(ConnectionClosedOK) as closed:
+            await asyncio.wait_for(connections[0].recv(), timeout=5)
+        assert closed.value.rcvd is not None
+        assert closed.value.rcvd.code == 1000

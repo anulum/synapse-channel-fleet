@@ -21,6 +21,7 @@ access it needs.
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.13 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
+| `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. |
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build the sdist and wheel, smoke-install the wheel, generate the SBOM, digests, and provenance input; offline operator signing via `tools/build_provenance_input.py --signing-key FILE --dsse-output FILE` emits a verifiable DSSE v1 Ed25519 envelope (`--verify-dsse FILE --verification-key KEY.pub`) without enabling hosted OIDC (`id-token: write`). |
@@ -214,6 +215,8 @@ package metadata cannot initiate an unreviewed resolution.
 - `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
   environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
   the one requirement and the Python 3.12 command that regenerates it.
+- `requirements-dependency-compatibility.txt` pins the resolver, wheel
+  builder and test runner independently of the runtime versions under test.
 
 Regenerate a lock from the repository root with a Python 3.11
 universal resolution:
@@ -258,6 +261,26 @@ source blobs and ledger of the revision under test and the previous
 ceiling from its parent. The Python 3.12 checks leg also uploads the Vulture
 report. Findings go to manual review and scanner failures fail the job.
 pip-audit and OSV-Scanner cover the Vulture lock.
+
+## Runtime dependency compatibility
+
+`dependency-compatibility.yml` builds the Fleet wheel with the locked
+toolchain and tests it in fresh environments on Python 3.11, 3.12 and 3.13.
+It exercises the base installation and the `otel` extra separately. The
+`lowest-direct` lane runs on pull requests and pushes to main. It constrains
+each declared direct lower bound, including the OpenTelemetry protobuf
+package, which could otherwise move higher with Core's transitive exporter.
+
+The latest-dependency canary resolves the highest compatible stable versions
+each Monday at 04:37 UTC. It runs on GitHub-hosted runners when the repository
+Actions variable `FLEET_SCHEDULED_DEPENDENCY_CANARY` is `true`. Enable the
+variable once private hosted runner minutes are available. A manual dispatch
+runs both resolutions and also requires available hosted minutes. Both lanes
+honor Fleet's published Core pin and install external dependencies as wheels
+from the freshly generated hash lock. They retain the resolution, installed
+versions and JUnit results for seven days. The tests cover the admitted Core
+contract, a live pinned TLS session, a live pool exchange, and an
+OpenTelemetry export to a local collector.
 
 ## Content-addressed security scanner
 

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — lowest and latest runtime dependencies for the installed wheel
+name: dependency-compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 4 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: fleet-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  wheel:
+    name: ${{ matrix.resolution }} (Python ${{ matrix.python-version }})
+    # Private hosted minutes require operator provisioning.
+    if: github.event_name != 'schedule' || vars.FLEET_SCHEDULED_DEPENDENCY_CANARY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        resolution: >-
+          ${{ fromJSON(github.event_name == 'schedule' && '["highest"]' ||
+          github.event_name == 'workflow_dispatch' && '["lowest-direct","highest"]' ||
+          '["lowest-direct"]') }}
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the hash-locked compatibility tooling
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/dependency-tools"
+          for attempt in 1 2 3; do
+            if "$RUNNER_TEMP/dependency-tools/bin/python" -m pip install \
+              --disable-pip-version-check --require-hashes --only-binary=:all: \
+              -r .github/requirements/requirements-dependency-compatibility.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Build the Fleet wheel from the locked toolchain
+        run: >-
+          "$RUNNER_TEMP/dependency-tools/bin/python" -m build --wheel --no-isolation
+          --outdir "$RUNNER_TEMP/dependency-wheel"
+      - name: Exercise the installed wheel at the resolved dependency versions
+        env:
+          RESOLUTION: ${{ matrix.resolution }}
+        run: |
+          set -euo pipefail
+          PATH="$RUNNER_TEMP/dependency-tools/bin:$PATH" tools/run_dependency_compatibility.sh \
+            "$RESOLUTION" "$RUNNER_TEMP"/dependency-wheel/*.whl \
+            "$RUNNER_TEMP/dependency-compatibility"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: dependency-compatibility-${{ matrix.resolution }}-py${{ matrix.python-version }}
+          path: |
+            ${{ runner.temp }}/dependency-compatibility/*/*.txt
+            ${{ runner.temp }}/dependency-compatibility/*/installed.json
+            ${{ runner.temp }}/dependency-compatibility/*/runtime-tests.xml
+          if-no-files-found: warn
+          retention-days: 7

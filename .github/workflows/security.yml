@@ -119,6 +119,13 @@ jobs:
           pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-vulture.txt
           --format json --output scan-evidence/pip-audit-requirements-vulture.json
+      - name: Locked dependency compatibility tooling audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-dependency-compatibility
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-dependency-compatibility.txt
+          --format json --output scan-evidence/pip-audit-requirements-dependency-compatibility.json
       - name: Locked Semgrep dependency audit (OSV, owner exception)
         if: ${{ !cancelled() }}
         # The ignored ids are exactly those of .github/requirements/semgrep-exceptions.toml;

@@ -14,6 +14,11 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The Fleet wheel is exercised with its declared runtime dependency floors on
+  Python 3.11–3.13, both with and without the OpenTelemetry extra. A weekly
+  canary can exercise the newest compatible stable releases when hosted
+  runner minutes are available. Both checks keep the resolved versions and
+  runtime test results and use the exact Core release admitted by Fleet.
 - Every scanner of `security.yml` now runs even after another has failed, and
   `tools/check_scan_evidence.py` classifies each result as clean, findings or
   did-not-run. It reads the scanner's exit status, which
