@@ -208,7 +208,7 @@ package metadata cannot initiate an unreviewed resolution.
   local and CI format checks. Its header records the regeneration command.
   Markdownlint uses `.github/markdownlint/package-lock.json`; Taplo's
   release archive is checked against a pinned SHA-256 before it runs. The
-  Python 3.12 leg of `checks` runs the three pre-commit hooks across tracked
+  Python 3.12 leg of `checks` runs the format hooks across tracked
   files. OSV-Scanner reads both dependency locks, and pip-audit checks the
   Python lock separately.
 - `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
@@ -240,6 +240,10 @@ audits before proposing the update.
 
 Python lock installation has up to three bounded attempts.
 Tests, scans, builds, validators, and publication-boundary checks run once.
+
+The Python 3.12 leg also checks tracked Markdown prose with the `vale` hook
+and the house rules in `.vale/styles/House/`. CI verifies the SHA-256 of
+the Vale 3.30.0 release archive before extracting the executable.
 
 ## Content-addressed security scanner
 

@@ -157,6 +157,8 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The local hooks and CI check Markdown prose with Vale and the Core
+  house style.
 - Local pre-commit and the CI checks job now enforce YAML, Markdown and
   TOML formatting using locked tools. The security workflow audits both new
   dependency locks.

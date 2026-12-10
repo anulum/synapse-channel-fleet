@@ -99,8 +99,14 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "for hook in yamllint markdownlint taplo vale;",
+            "for hook in yamllint vale;",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "for hook in yamllint markdownlint taplo vale;",
             "for hook in yamllint markdownlint taplo;",
-            "for hook in yamllint;",
             "missing required command",
         ),
         (

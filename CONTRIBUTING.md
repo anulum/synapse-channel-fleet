@@ -39,10 +39,12 @@ describes. The hooks then run, among others:
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
 
-YAML, Markdown and TOML use the same pre-commit hooks locally and in CI.
+The same pre-commit hooks check file formatting and documentation prose
+locally and in CI.
 Install the Python tools into the project's development environment and run
 the Node install from the repository root. CI uses Node.js 26.14.0 and
-Taplo 0.10.0. Put `node` and `taplo` on the Git hook's `PATH`.
+Taplo 0.10.0. Install Vale 3.30.0 and put `node`, `taplo` and `vale` on
+the Git hook's `PATH`.
 
 ```bash
 python -m pip install --require-hashes -r .github/requirements/requirements-config-lint.txt
@@ -51,6 +53,8 @@ npm ci --prefix .github/markdownlint --ignore-scripts
 
 Run `pre-commit run yamllint --all-files` to check every tracked YAML file.
 Use the `markdownlint` or `taplo` hook name to check the other formats.
+Run `pre-commit run vale --all-files` to check tracked Markdown prose
+against the shared house style.
 
 The `checks` job also runs the Semgrep policy in `tools/semgrep/fleet.yml`.
 Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing

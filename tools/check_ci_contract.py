@@ -34,7 +34,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ruff format --check src tests tools",
         "-r .github/requirements/requirements-config-lint.txt",
         "npm ci --prefix .github/markdownlint --ignore-scripts",
-        "for hook in yamllint markdownlint taplo",
+        "for hook in yamllint markdownlint taplo vale; do",
         'python -m pre_commit run "$hook" --all-files --show-diff-on-failure',
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",

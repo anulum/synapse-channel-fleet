@@ -347,11 +347,25 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/taplo"
           "$RUNNER_TEMP/taplo" --version
           printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Check YAML, Markdown and TOML
+      - name: Install Vale 3.30.0
+        if: matrix.python-version == '3.12'
+        shell: bash
+        env:
+          VALE_ARCHIVE_SHA256: 7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819
+        run: |
+          url="https://github.com/vale-cli/vale/releases/download/v3.30.0/vale_3.30.0_Linux_64-bit.tar.gz"
+          archive="$RUNNER_TEMP/vale.tar.gz"
+          curl --fail --location --proto '=https' --proto-redir '=https' \
+            --tlsv1.2 --retry 3 --connect-timeout 15 --max-time 120 --output "$archive" "$url"
+          printf '%s  %s\n' "$VALE_ARCHIVE_SHA256" "$archive" | sha256sum --check --strict
+          tar -xOf "$archive" vale > "$RUNNER_TEMP/vale"
+          chmod 0755 "$RUNNER_TEMP/vale"
+          "$RUNNER_TEMP/vale" --version
+      - name: Check file formatting and documentation prose
         if: matrix.python-version == '3.12'
         shell: bash
         run: |
-          for hook in yamllint markdownlint taplo; do
+          for hook in yamllint markdownlint taplo vale; do
             python -m pre_commit run "$hook" --all-files --show-diff-on-failure
           done
       - name: Strict types
