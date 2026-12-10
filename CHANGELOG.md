@@ -157,6 +157,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- CI checks the direction of Python imports and verifies dependency
+  declarations. Fleet declares its direct WebSocket dependency and the OTLP
+  protobuf types used by the optional capture decoder. Live pool reads use
+  the same configured spend client as the CLI through a shared module.
 - The local hooks and CI check Markdown prose with Vale and the Core
   house style.
 - Local pre-commit and the CI checks job now enforce YAML, Markdown and

@@ -33,7 +33,7 @@ from synapse_fleet import (
     forward_backlog_probes,
     maintenance_material,
     peer_transport_selection,
-    spend_cli,
+    spend_client_config,
 )
 from synapse_fleet.claim_forward_transport import PeerClaimTransport
 from synapse_fleet.claim_forwarding import ResilientClaimForwarder, RetryPolicy
@@ -308,7 +308,7 @@ def test_spend_cli_refuses_inactive_federation_store_peer(
     )
     config = load_fleet_config(config_path)
     with pytest.raises(FleetTrustError, match=expected_reason):
-        spend_cli._connector(config.peers[0], clock=lambda: time.time())
+        spend_client_config._connector(config.peers[0], clock=lambda: time.time())
 
     code = cli.main(
         [
@@ -345,8 +345,8 @@ async def test_spend_connector_rechecks_live_policy_and_rotation_per_attempt(
 
         return connect
 
-    monkeypatch.setattr(spend_cli, "pinned_connector_from_pem", fake_pinned_connector)
-    connector = spend_cli._connector(peer, clock=lambda: NOW)
+    monkeypatch.setattr(spend_client_config, "pinned_connector_from_pem", fake_pinned_connector)
+    connector = spend_client_config._connector(peer, clock=lambda: NOW)
     assert connector is not None
 
     async with connector(peer.uri) as first_pem:

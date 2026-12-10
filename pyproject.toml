@@ -33,12 +33,14 @@ classifiers = [
 dependencies = [
   "cryptography>=50.0.0",
   "synapse-channel==0.99.74",
+  "websockets>=13.0",
 ]
 
 [project.optional-dependencies]
 mtls = []
 otel = [
   "synapse-channel[otel]==0.99.74",
+  "opentelemetry-proto>=1.45.1",
 ]
 dev = [
   "ruff>=0.15.9",
@@ -50,6 +52,7 @@ dev = [
   "bandit>=1.7",
   "pre-commit>=4.6",
   "cryptography>=50.0.0",
+  "opentelemetry-proto>=1.45.1",
   "opentelemetry-sdk>=1.45.1",
   "opentelemetry-exporter-otlp-proto-http>=1.45.1",
 ]
@@ -113,3 +116,9 @@ patch = ["subprocess"]
 fail_under = 93.97
 precision = 2
 show_missing = true
+
+[tool.deptry]
+optional_dependencies_dev_groups = ["dev"]
+
+[tool.deptry.package_module_name_map]
+opentelemetry-proto = "opentelemetry"

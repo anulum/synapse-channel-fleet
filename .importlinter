@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — Python import boundaries
+
+[importlinter]
+root_package = synapse_fleet
+
+[importlinter:contract:runtime-below-cli]
+name = Fleet runtime services stay below command adapters
+type = forbidden
+source_modules =
+    synapse_fleet.attachment_import
+    synapse_fleet.claim_forwarding
+    synapse_fleet.doctor
+    synapse_fleet.federated_otel
+    synapse_fleet.fleet_health
+    synapse_fleet.incident_timeline
+    synapse_fleet.maintenance_preflight
+    synapse_fleet.maintenance_recovery
+    synapse_fleet.observed_view
+    synapse_fleet.ops_mirror
+    synapse_fleet.peer_journal
+    synapse_fleet.pool_live
+    synapse_fleet.spend_client_config
+    synapse_fleet.sync_daemon
+forbidden_modules =
+    synapse_fleet.attachment_cli
+    synapse_fleet.claim_forward_cli
+    synapse_fleet.cli
+    synapse_fleet.doctor_cli
+    synapse_fleet.federation_cli
+    synapse_fleet.fleet_cli_parser
+    synapse_fleet.health_cli
+    synapse_fleet.incident_cli
+    synapse_fleet.journal_cli
+    synapse_fleet.maintenance_cli
+    synapse_fleet.observed_cli
+    synapse_fleet.ops_cli
+    synapse_fleet.otel_cli
+    synapse_fleet.pools_cli
+    synapse_fleet.record_keeping_cli
+    synapse_fleet.spend_cli
+    synapse_fleet.sync_cli_config
+    synapse_fleet.sync_cli_scheduling
+    synapse_fleet.sync_run_cli
+    synapse_fleet.sync_status_cli
+
+[importlinter:contract:configuration-below-transport]
+name = Configuration and trust policy stay below live transport
+type = forbidden
+source_modules =
+    synapse_fleet.fleet_config
+    synapse_fleet.token_source
+    synapse_fleet.trust_config
+    synapse_fleet.trust_policy
+forbidden_modules =
+    synapse_fleet.federation_trust
+    synapse_fleet.peer_transport_selection
+    synapse_fleet.pinned_transport
+    synapse_fleet.sync_daemon
+
+[importlinter:contract:journal-format-below-storage]
+name = Journal formats stay below storage and recovery
+type = forbidden
+source_modules =
+    synapse_fleet.journal_checkpoint_causality
+    synapse_fleet.journal_codec
+    synapse_fleet.journal_manifest_codec
+    synapse_fleet.journal_schema_versions
+forbidden_modules =
+    synapse_fleet.journal_checkpoint
+    synapse_fleet.journal_manifest
+    synapse_fleet.journal_recovery
+    synapse_fleet.journal_storage
+    synapse_fleet.peer_journal

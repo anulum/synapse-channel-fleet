@@ -40,30 +40,19 @@ import asyncio
 import json
 import math
 import sys
-import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
 
-from synapse_channel.federation_api.spend import (
-    Connector as SpendConnector,
-)
-
 from synapse_fleet.claim_forwarding import RetryPolicy
-from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
 from synapse_fleet.licence_gate import LicenceError, verify_licence
-from synapse_fleet.peer_identity_config import configured_signer
-from synapse_fleet.pinned_transport import PinnedTransportError, pinned_connector_from_pem
+from synapse_fleet.pinned_transport import PinnedTransportError
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
-from synapse_fleet.spend_client import (
-    ResilientSpendClient,
-    SpendOwnerUnavailable,
-    spend_connector,
-)
+from synapse_fleet.spend_client import ResilientSpendClient, SpendOwnerUnavailable
+from synapse_fleet.spend_client_config import spend_client_for as spend_client_for
 from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
-from synapse_fleet.token_source import TokenFileSource, TokenSourceError
+from synapse_fleet.token_source import TokenSourceError
 
 _MAX_DOCUMENT_BYTES = 65_536
 
@@ -147,46 +136,6 @@ def _peer(args: argparse.Namespace) -> tuple[FleetConfig, PeerConfig]:
     return config, peer
 
 
-def _connector(
-    peer: PeerConfig,
-    *,
-    clock: Callable[[], float] = time.time,
-) -> SpendConnector | None:
-    if peer.trust_config is None or peer.federation_store is None:
-        return None
-    trust = FederationTrust.load(
-        federation_store=peer.federation_store,
-        trust_config=peer.trust_config,
-        client_certificate_file=peer.client_certificate_file,
-        client_key_file=peer.client_key_file,
-    )
-    snapshot = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
-    current_generation = snapshot.generation
-    inner = pinned_connector_from_pem(
-        snapshot.certificate_pem,
-        source=", ".join(snapshot.peer.certfiles),
-        client_certificate_pem=snapshot.client_certificate_pem,
-        client_key_pem=snapshot.client_key_pem,
-    )
-
-    @asynccontextmanager
-    async def _authorised_connect(uri: str) -> AsyncIterator[object]:
-        nonlocal current_generation, inner
-        live = trust.authorised_snapshot_for(peer.peer_id, clock=clock)
-        if live.generation != current_generation:
-            inner = pinned_connector_from_pem(
-                live.certificate_pem,
-                source=", ".join(live.peer.certfiles),
-                client_certificate_pem=live.client_certificate_pem,
-                client_key_pem=live.client_key_pem,
-            )
-            current_generation = live.generation
-        async with inner(uri) as socket:
-            yield socket
-
-    return spend_connector(_authorised_connect)
-
-
 def revocation_store(config: FleetConfig) -> RevocationStore:
     """Return the config's revocation store, checked against its pinned keys.
 
@@ -200,61 +149,6 @@ def revocation_store(config: FleetConfig) -> RevocationStore:
     if config.spend is None:
         raise SpendCommandError(_SPEND_NOT_CONFIGURED)
     return RevocationStore(config.spend.revocation_store, keys=config.spend.revocation_keys)
-
-
-def spend_client_for(
-    config: FleetConfig,
-    peer: PeerConfig,
-    *,
-    retry: RetryPolicy,
-    timeout: float,
-    max_clock_skew: float = 30.0,
-) -> ResilientSpendClient:
-    """Return the spend client that reaches ``peer`` with its configured credentials.
-
-    Parameters
-    ----------
-    config : FleetConfig
-        Validated Fleet configuration (``local_id`` and identity key).
-    peer : PeerConfig
-        The pool owner. Its peer id is the owner's hub id: a grant is usable only when
-        the latest verified revocation of its pool, if any, names that hub.
-    retry : RetryPolicy
-        Bounded transport retries.
-    timeout : float
-        Seconds per attempt.
-    max_clock_skew : float, optional
-        Seconds before expiry within which a grant is not usable.
-
-    Returns
-    -------
-    ResilientSpendClient
-        A client using the peer's token, the identity signer and the pinned connector.
-        It reads the config's revocation store again at classification time; without
-        the config's ``spend`` section it refuses to reserve.
-    """
-    store = revocation_store(config) if config.spend is not None else None
-    token = (
-        TokenFileSource(peer.token_file, peer.peer_id).read().value
-        if peer.token_file is not None
-        else None
-    )
-    if store is not None:
-        store.load()  # a corrupt store refuses before any request is sent
-    return ResilientSpendClient(
-        uri=peer.uri,
-        local_id=config.local_id,
-        owner_hub_id=peer.peer_id,  # a peer's id is its hub id
-        connector=_connector(peer),
-        signer=configured_signer(config),
-        token=token,
-        retry=retry,
-        # Read and verify the store again at classification time, so a revocation recorded
-        # while the reply was delayed still applies.
-        revocations=store.load if store is not None else None,
-        timeout=timeout,
-        max_clock_skew_seconds=max_clock_skew,
-    )
 
 
 def _client(args: argparse.Namespace) -> ResilientSpendClient:

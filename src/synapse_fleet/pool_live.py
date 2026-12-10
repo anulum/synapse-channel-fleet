@@ -39,8 +39,8 @@ from synapse_fleet.fleet_config import FleetConfig, PoolLinkConfig
 from synapse_fleet.ops_view import FAILED, NOT_APPLICABLE, OK, UNKNOWN, Check
 from synapse_fleet.pinned_transport import PinnedTransportError
 from synapse_fleet.pool_adverts import PoolAdvice, PoolOption, render_pool_advice
-from synapse_fleet.spend_cli import spend_client_for
 from synapse_fleet.spend_client import SpendOwnerUnavailable
+from synapse_fleet.spend_client_config import spend_client_for
 from synapse_fleet.token_source import TokenSourceError
 
 FOUND = "found"

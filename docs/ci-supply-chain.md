@@ -245,6 +245,13 @@ The Python 3.12 leg also checks tracked Markdown prose with the `vale` hook
 and the house rules in `.vale/styles/House/`. CI verifies the SHA-256 of
 the Vale 3.30.0 release archive before extracting the executable.
 
+That leg checks the Python import graph and dependency declarations using
+`requirements-import-linter.txt` and `requirements-deptry.txt`. The import
+contracts keep runtime services below the CLI, configuration below live
+transport, and journal formats below storage and recovery. The dependency
+check scans `src` and treats `dev` as a development extra. The security
+workflow audits both tool locks through pip-audit and OSV-Scanner.
+
 ## Content-addressed security scanner
 
 The Gitleaks action wrapper is not used. That wrapper downloads a separate

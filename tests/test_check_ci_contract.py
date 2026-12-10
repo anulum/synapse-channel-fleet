@@ -99,6 +99,18 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "deptry src",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "for hook in yamllint markdownlint taplo vale;",
             "for hook in yamllint vale;",
             "missing required command",

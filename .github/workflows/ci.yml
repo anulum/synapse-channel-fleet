@@ -289,6 +289,8 @@ jobs:
           cache-dependency-path: |
             .github/requirements/requirements-test.txt
             .github/requirements/requirements-config-lint.txt
+            .github/requirements/requirements-import-linter.txt
+            .github/requirements/requirements-deptry.txt
       - name: Install hash-locked dependencies
         shell: bash
         run: |
@@ -368,6 +370,28 @@ jobs:
           for hook in yamllint markdownlint taplo vale; do
             python -m pre_commit run "$hook" --all-files --show-diff-on-failure
           done
+      - name: Install hash-locked Python architecture tools
+        if: matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: \
+              -r .github/requirements/requirements-import-linter.txt \
+              -r .github/requirements/requirements-deptry.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Check Python import contracts and dependency declarations
+        if: matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter
+          deptry src
       - name: Strict types
         run: |
           mypy

@@ -56,6 +56,20 @@ Use the `markdownlint` or `taplo` hook name to check the other formats.
 Run `pre-commit run vale --all-files` to check tracked Markdown prose
 against the shared house style.
 
+Run the Python architecture checks from the repository root in the
+development environment. Install both tool locks before running the checks.
+
+```bash
+python -m pip install --require-hashes --only-binary=:all: \
+  -r .github/requirements/requirements-import-linter.txt \
+  -r .github/requirements/requirements-deptry.txt
+PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter
+deptry src
+```
+
+Review a dependency finding against the relevant import and installation
+extra before changing the declaration.
+
 The `checks` job also runs the Semgrep policy in `tools/semgrep/fleet.yml`.
 Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
 `.github/requirements/requirements-semgrep.txt` into its own virtual
