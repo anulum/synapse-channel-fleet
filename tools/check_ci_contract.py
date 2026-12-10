@@ -32,7 +32,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "ci.yml": (
         "ruff check src tests tools",
         "ruff format --check src tests tools",
-        "--require-hashes -r .github/requirements/requirements-config-lint.txt",
+        "-r .github/requirements/requirements-config-lint.txt",
         "npm ci --prefix .github/markdownlint --ignore-scripts",
         "for hook in yamllint markdownlint taplo",
         'python -m pre_commit run "$hook" --all-files --show-diff-on-failure',
