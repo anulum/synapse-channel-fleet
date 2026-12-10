@@ -23,6 +23,7 @@ recorded, and [LICENSE](LICENSE) cites it by digest.
 ANULUM's maintainers and the seats they authorise do the day-to-day work:
 design, implementation, review and private delivery.
 [`.github/CODEOWNERS`](.github/CODEOWNERS) names the owner of every path.
+The [maintainer record](MAINTAINERS.md) covers contacts and approval continuity.
 
 ## Decisions
 

@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — machine-readable security information
+header:
+  schema-version: 2.2.0
+  last-updated: '2026-12-10'
+  last-reviewed: '2026-12-10'
+  url: https://raw.githubusercontent.com/anulum/synapse-channel-fleet/main/security-insights.yml
+  comment: Repository and policy URLs require authorised access.
+
+project:
+  name: SYNAPSE CHANNEL FLEET
+  administrators:
+    - name: Miroslav Šotek
+      affiliation: ANULUM Institute
+      email: protoscience@anulum.li
+      primary: true
+  repositories:
+    - name: SYNAPSE CHANNEL FLEET
+      url: https://github.com/anulum/synapse-channel-fleet
+      comment: Private repository with change requests restricted to authorised contributors.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/anulum/synapse-channel-fleet/blob/main/SECURITY.md
+    contact:
+      name: ANULUM security
+      email: protoscience@anulum.li
+      primary: true
+    comment: Email with [SECURITY] in the subject. Authorised repository holders may also open a private GitHub Security Advisory.
+
+repository:
+  url: https://github.com/anulum/synapse-channel-fleet
+  status: active
+  accepts-change-request: true
+  accepts-automated-change-request: true
+  core-team:
+    - name: Miroslav Šotek
+      affiliation: ANULUM Institute
+      email: protoscience@anulum.li
+      primary: true
+  license:
+    url: https://github.com/anulum/synapse-channel-fleet/blob/main/LICENSE
+    expression: LicenseRef-SYNAPSE-Enterprise
+  documentation:
+    contributing-guide: https://github.com/anulum/synapse-channel-fleet/blob/main/CONTRIBUTING.md
+    governance: https://github.com/anulum/synapse-channel-fleet/blob/main/GOVERNANCE.md
+    security-policy: https://github.com/anulum/synapse-channel-fleet/blob/main/SECURITY.md
+  security:
+    assessments:
+      self:
+        comment: The security policy describes supported versions, private reporting and offline verification of private deliveries.
+        evidence: https://github.com/anulum/synapse-channel-fleet/blob/main/SECURITY.md
+    tools:
+      - name: Bandit
+        type: SAST
+        rulesets: [default]
+        integration: {adhoc: true, ci: true, release: false}
+        results: {}
+      - name: Semgrep
+        type: SAST
+        rulesets: [tools/semgrep/fleet.yml]
+        integration: {adhoc: true, ci: true, release: false}
+        results: {}
