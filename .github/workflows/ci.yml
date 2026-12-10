@@ -291,6 +291,7 @@ jobs:
             .github/requirements/requirements-config-lint.txt
             .github/requirements/requirements-import-linter.txt
             .github/requirements/requirements-deptry.txt
+            .github/requirements/requirements-vulture.txt
       - name: Install hash-locked dependencies
         shell: bash
         run: |
@@ -392,6 +393,46 @@ jobs:
         run: |
           PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter
           deptry src
+      - name: Python complexity budget
+        if: matrix.python-version == '3.12'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_TIP: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            python -m tools.check_complexity_budget --walk-from "$PUSH_BEFORE" --to "$PUSH_TIP" --default-branch origin/main
+          else
+            python -m tools.check_complexity_budget --baseline HEAD^
+          fi
+      - name: Install the hash-locked Vulture report tool
+        if: matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps \
+              -r .github/requirements/requirements-vulture.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Scan package source for review
+        id: vulture
+        if: matrix.python-version == '3.12'
+        run: bash tools/run_vulture_report.sh "$RUNNER_TEMP/vulture-report"
+      - name: Upload Vulture findings and scanner status
+        if: ${{ !cancelled() && matrix.python-version == '3.12' && steps.vulture.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vulture-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vulture-report
+          if-no-files-found: error
+          retention-days: 30
       - name: Strict types
         run: |
           mypy
@@ -403,7 +444,7 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py tests/semgrep/fleet.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py tests/semgrep/fleet.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: Public API breaks are declared in the changelog
@@ -514,6 +555,7 @@ jobs:
             tests/test_build_provenance_input.py \
             tests/test_check_action_pins.py \
             tests/test_check_ci_contract.py \
+            tests/test_complexity_budget.py \
             tests/test_check_commit_trailers.py \
             tests/test_check_licence_boundary.py \
             tests/test_check_private_access.py \

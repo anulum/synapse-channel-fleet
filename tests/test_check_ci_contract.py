@@ -99,6 +99,18 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
     [
         (
             "ci.yml",
+            "python -m tools.check_complexity_budget --baseline HEAD^",
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            'bash tools/run_vulture_report.sh "$RUNNER_TEMP/vulture-report"',
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             "PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter",
             "true",
             "missing required command",
@@ -316,7 +328,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
+                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",

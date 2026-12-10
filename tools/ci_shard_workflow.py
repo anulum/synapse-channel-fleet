@@ -29,6 +29,7 @@ TOOL_TESTS = [
     "build_provenance_input",
     "check_action_pins",
     "check_ci_contract",
+    "complexity_budget",
     "check_commit_trailers",
     "check_licence_boundary",
     "check_private_access",

@@ -252,6 +252,13 @@ transport, and journal formats below storage and recovery. The dependency
 check scans `src` and treats `dev` as a development extra. The security
 workflow audits both tool locks through pip-audit and OSV-Scanner.
 
+The complexity gate checks Ruff C901 on the working tree at commit time
+and on each pushed first-parent revision in CI. The comparison uses the
+source blobs and ledger of the revision under test and the previous
+ceiling from its parent. The Python 3.12 checks leg also uploads the Vulture
+report. Findings go to manual review and scanner failures fail the job.
+pip-audit and OSV-Scanner cover the Vulture lock.
+
 ## Content-addressed security scanner
 
 The Gitleaks action wrapper is not used. That wrapper downloads a separate

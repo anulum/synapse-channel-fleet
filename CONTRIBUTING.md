@@ -70,6 +70,23 @@ deptry src
 Review a dependency finding against the relevant import and installation
 extra before changing the declaration.
 
+The complexity hook runs `python -m tools.check_complexity_budget --baseline HEAD`.
+It checks Ruff C901 against `tools/complexity_budget.toml`. When a function's
+score drops, use `python -m tools.check_complexity_budget --report` to measure
+the new ceiling. Remove its entry once the score reaches 10 or lower.
+
+Install the Vulture lock to generate the same report as CI.
+
+```bash
+python -m pip install --require-hashes --only-binary=:all: --no-deps \
+  -r .github/requirements/requirements-vulture.txt
+bash tools/run_vulture_report.sh ./vulture-report
+```
+
+Use a fresh report directory. The report records the revision, source
+status, scanner version, findings, diagnostics and exit status. Review
+findings against the CLI, tests and public callers before changing code.
+
 The `checks` job also runs the Semgrep policy in `tools/semgrep/fleet.yml`.
 Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
 `.github/requirements/requirements-semgrep.txt` into its own virtual

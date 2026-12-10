@@ -40,6 +40,12 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "-r .github/requirements/requirements-deptry.txt",
         "PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter",
         "deptry src",
+        'python -m tools.check_complexity_budget --walk-from "$PUSH_BEFORE" --to "$PUSH_TIP"',
+        "python -m tools.check_complexity_budget --baseline HEAD^",
+        "-r .github/requirements/requirements-vulture.txt",
+        'bash tools/run_vulture_report.sh "$RUNNER_TEMP/vulture-report"',
+        "path: ${{ runner.temp }}/vulture-report",
+        "tests/test_complexity_budget.py",
         "mypy",
         "mypy --strict tests/test_journal_lock.py tests/test_journal_retention.py",
         "mypy --strict tests/test_journal_retention_plan_platforms.py",
@@ -60,7 +66,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
+            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -97,6 +103,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/record_scan.sh pip-audit-requirements-config-lint",
         "tools/record_scan.sh pip-audit-requirements-import-linter",
         "tools/record_scan.sh pip-audit-requirements-deptry",
+        "tools/record_scan.sh pip-audit-requirements-vulture",
         "pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv",
         "-r .github/requirements/requirements-semgrep.txt",
         "--format json --output-file scan-evidence/osv-scanner.json",

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — recorded Ruff C901 ceilings
+
+max_complexity = 10
+
+[ceilings]
+"src/synapse_fleet/claim_forward_protocol.py::_require_json_tree" = 14
+"src/synapse_fleet/claim_forward_status.py::_open_lock" = 11
+"src/synapse_fleet/claim_forward_status.py::_read_from_directory" = 22
+"src/synapse_fleet/claim_forward_status.py::record_forward_metrics" = 12
+"src/synapse_fleet/cli.py::main" = 16
+"src/synapse_fleet/core_compatibility.py::_parse_capability_support" = 20
+"src/synapse_fleet/doctor.py::diagnose" = 34
+"src/synapse_fleet/doctor_cli.py::run_doctor_command" = 14
+"src/synapse_fleet/federated_otel.py::build_federated_otel_projection" = 11
+"src/synapse_fleet/fleet_health.py::_status_readiness" = 12
+"src/synapse_fleet/incident_timeline.py::_decide" = 12
+"src/synapse_fleet/journal_atomic.py::ensure_owner_directory" = 15
+"src/synapse_fleet/journal_atomic.py::open_owner_directory_nofollow" = 12
+"src/synapse_fleet/journal_checkpoint.py::JournalCheckpoint.__post_init__" = 12
+"src/synapse_fleet/journal_checkpoint.py::decode_checkpoint" = 13
+"src/synapse_fleet/journal_checkpoint_causality.py::_shortest_compressed_cycle" = 12
+"src/synapse_fleet/journal_checkpoint_causality.py::select_board_anchors" = 16
+"src/synapse_fleet/journal_cli.py::run_journal_command" = 15
+"src/synapse_fleet/journal_inventory.py::retained_peers_at" = 11
+"src/synapse_fleet/journal_lock.py::StateDirectoryLock.__enter__" = 25
+"src/synapse_fleet/journal_merkle.py::run_merkle_command" = 14
+"src/synapse_fleet/journal_replay.py::_encode_value" = 17
+"src/synapse_fleet/journal_retention.py::_prune_peer_at" = 12
+"src/synapse_fleet/journal_retention.py::_recover_prune_directory_at" = 21
+"src/synapse_fleet/journal_retention.py::recover_prune" = 15
+"src/synapse_fleet/journal_storage.py::append_journal_at" = 12
+"src/synapse_fleet/journal_windows.py::open_directory" = 11
+"src/synapse_fleet/licence_gate.py::_read_document" = 13
+"src/synapse_fleet/maintenance_cli.py::run_maintenance_command" = 13
+"src/synapse_fleet/maintenance_preflight.py::_peer_findings" = 14
+"src/synapse_fleet/maintenance_preflight.py::build_maintenance_preview" = 17
+"src/synapse_fleet/maintenance_recovery.py::load_maintenance_baseline" = 12
+"src/synapse_fleet/maintenance_recovery.py::verify_maintenance_recovery" = 13
+"src/synapse_fleet/nt_file_ops.py::directory_names_at" = 11
+"src/synapse_fleet/operation_evidence.py::_effect" = 12
+"src/synapse_fleet/operation_evidence.py::_retry" = 17
+"src/synapse_fleet/operation_evidence.py::_stop_readback" = 15
+"src/synapse_fleet/operation_evidence.py::_verified" = 15
+"src/synapse_fleet/operation_evidence.py::collect" = 11
+"src/synapse_fleet/ops_mirror.py::_outcomes" = 13
+"src/synapse_fleet/otel_capture.py::decode_captured_projection" = 18
+"src/synapse_fleet/otel_journal.py::_load_live_snapshot" = 13
+"src/synapse_fleet/otel_receipt.py::validate_export_receipt" = 20
+"src/synapse_fleet/peer_drain.py::drain_peer" = 16
+"src/synapse_fleet/pool_adverts.py::advise_pools" = 15
+"src/synapse_fleet/record_keeping_signing.py::verify_record_keeping_export" = 11
+"src/synapse_fleet/safe_input_files.py::_read_regular_file" = 29
+"src/synapse_fleet/sync_daemon.py::SyncDaemon.run" = 19
+"src/synapse_fleet/sync_status.py::_validate_status_document" = 22
+"src/synapse_fleet/trust_config.py::parse_trust_config" = 11
+"src/synapse_fleet/trust_policy.py::_validate_store_record" = 12
