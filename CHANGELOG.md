@@ -14,6 +14,8 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Linux package shards use a logged, repeatable random test order to expose
+  dependencies between tests. A run and its retries use the same seed.
 - CI qualifies the full Linux package suite on CPython 3.14 and 3.15
   alongside 3.11–3.13. The dependency workflow adds a manual CPython
   3.16 preview and retains resolution failures. The Fleet threat model

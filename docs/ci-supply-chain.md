@@ -97,6 +97,16 @@ separate digests and record the SHA-256 of every measured source file.
 The aggregate verifies the identity and bytes of measured sources before
 mapping installed paths across interpreter patch releases.
 
+Linux package workers run in a seeded order using the hash-locked
+`pytest-randomly` plugin. The install step logs `GITHUB_RUN_NUMBER`, which
+supplies the same seed to every shard and retry of that run. The seed
+changes execution order within the existing selection. The planner assigns
+the same test IDs regardless of seed, and fixtures retain control of their
+random state. To reproduce an order locally, install the test lock followed
+by `requirements-random-order.txt` and pass
+`--randomly-seed=<logged-seed> --randomly-dont-reset-seed` to pytest with
+the failing worker's test selection.
+
 The existing `quality (3.xx)` checks always report and first require every
 package and tooling job to succeed. Each verifies the planned selection of
 every worker, exactly-once ownership of the current inventory and agreement
@@ -114,7 +124,7 @@ variant contributes to the Windows timing profile. The JUnit parser refuses
 document types and external references.
 
 The history job requires all package quality checks and native custody to
-succeed before merging their four timing profiles. A successful push to main
+succeed before merging their six timing profiles. A successful push to main
 saves that history under a key containing the run ID and attempt. Pull requests
 restore history and produce ordinary run artifacts. The Actions timing cache is
 written only by main. Hosted elapsed-time comparisons are needed to quantify a

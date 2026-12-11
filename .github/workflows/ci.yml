@@ -248,6 +248,22 @@ jobs:
         run: |
           docker info
           docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+      - name: Install the hash-locked pytest-randomly plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Pytest order seed %s\n' "$GITHUB_RUN_NUMBER"
+          for attempt in 1 2 3; do
+            if python -m pip install --disable-pip-version-check \
+              --require-hashes --only-binary=:all: --no-deps \
+              -r .github/requirements/requirements-random-order.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: Run package shard
         env:
           SHARD_COUNT: ${{ needs.timings.outputs.count }}
@@ -257,6 +273,7 @@ jobs:
           python -m pytest -p tools.pytest_shard
           --ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT"
           --ci-shard-output=ci-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json"
+          --randomly-seed="$GITHUB_RUN_NUMBER" --randomly-dont-reset-seed
           --junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total
           --cov --cov-fail-under=0
           -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning

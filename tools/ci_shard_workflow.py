@@ -48,10 +48,27 @@ TOOL_TESTS = [
     "generate_llms_txt",
     "check_scan_evidence",
 ]
+ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"
+ORDER_PLUGIN_COMMAND = (
+    "set -euo pipefail\n"
+    "printf 'Pytest order seed %s\\n' \"$GITHUB_RUN_NUMBER\"\n"
+    "for attempt in 1 2 3; do\n"
+    "  if python -m pip install --disable-pip-version-check "
+    "--require-hashes --only-binary=:all: --no-deps "
+    "-r .github/requirements/requirements-random-order.txt; then\n"
+    "    exit 0\n"
+    "  fi\n"
+    '  if [ "$attempt" -eq 3 ]; then\n'
+    "    exit 1\n"
+    "  fi\n"
+    '  sleep "$((attempt * 5))"\n'
+    "done"
+)
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
     '--ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT" '
     '--ci-shard-output=ci-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json" '
+    '--randomly-seed="$GITHUB_RUN_NUMBER" --randomly-dont-reset-seed '
     "--junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
     "--cov --cov-fail-under=0 "
     "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
@@ -355,6 +372,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     for name, env in STEP_ENV.items():
         if _step(tests, name).get("env") != env:
             raise ValueError(f"shard step environment changed: {name}")
+    _command(tests, ORDER_PLUGIN_STEP, ORDER_PLUGIN_COMMAND)
     _command(tests, "Run package shard", SHARD_COMMAND)
     _command(tests, "Seal the completed package artifact", PACK_COMMAND)
     _command(quality, "Certify complete package coverage", VERIFY_COMMAND)

@@ -115,6 +115,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "-r .github/requirements/requirements-test.txt",
         "-r .github/requirements/requirements-core-nminus1.txt",
         "tools/record_scan.sh pip-audit-requirements-config-lint",
+        "tools/record_scan.sh pip-audit-requirements-random-order",
+        "-r .github/requirements/requirements-random-order.txt",
         "tools/record_scan.sh pip-audit-requirements-import-linter",
         "tools/record_scan.sh pip-audit-requirements-deptry",
         "tools/record_scan.sh pip-audit-requirements-vulture",

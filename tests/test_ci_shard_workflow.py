@@ -94,6 +94,8 @@ def test_incomplete_job_graphs_are_refused(path: str, field: str, value: object)
         ("tests", "Run package shard", "if", "always()"),
         ("tests", "Run package shard", "name", "omitted"),
         ("tests", "Run package shard", "run", "pytest --cov-fail-under=0"),
+        ("tests", "Install the hash-locked pytest-randomly plugin", "run", "true"),
+        ("tests", "Install the hash-locked pytest-randomly plugin", "if", "false"),
         ("tests", "Seal the completed package artifact", "run", "true"),
         ("quality", "Certify complete package coverage", "run", "true"),
         ("checks", "CI tool tests with complete line and branch coverage", "run", "true"),

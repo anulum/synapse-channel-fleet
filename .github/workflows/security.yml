@@ -91,6 +91,13 @@ jobs:
           pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-core-nminus1.txt
           --format json --output scan-evidence/pip-audit-requirements-core-nminus1.json
+      - name: Locked pytest ordering dependency audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-random-order
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-random-order.txt
+          --format json --output scan-evidence/pip-audit-requirements-random-order.json
       - name: Locked configuration lint dependency audit
         if: ${{ !cancelled() }}
         run: >-
