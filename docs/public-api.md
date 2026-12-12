@@ -292,6 +292,13 @@ default; invalid bind strings fail before acquiring the writer lock.
 
 No peer URIs, tokens, certificates, or coordination payload text are exposed.
 
+When using `MetricsHttpServer` directly, repeated or concurrent calls to
+`start()` return the same address and preserve the original start time.
+Calling `close()` stops the listener and disconnects outstanding clients,
+including those still sending headers. An interrupted scrape may receive
+no response. Await `close()` before restarting. A new listener with port
+`0` can receive a different port.
+
 ## Record-keeping export and Ed25519 binding
 
 `synapse-fleet journal export DB [--framework eu-ai-act] [--signing-key FILE]

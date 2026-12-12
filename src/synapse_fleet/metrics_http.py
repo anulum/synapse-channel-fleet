@@ -319,6 +319,8 @@ class MetricsHttpServer:
         self._clock = clock
         self._request_timeout = float(request_timeout)
         self._started_at: float = 0.0
+        self._lifecycle = asyncio.Lock()
+        self._clients: dict[asyncio.StreamWriter, asyncio.Task[None]] = {}
         self._server: asyncio.Server | None = None
         self._bound_address: tuple[str, int] | None = None
 
@@ -328,27 +330,49 @@ class MetricsHttpServer:
         return self._bound_address
 
     async def start(self) -> tuple[str, int]:
-        """Bind the listening socket and begin serving HTTP requests."""
-        self._started_at = self._clock()
-        server = await asyncio.start_server(
-            self._handle_client,
-            host=self._host,
-            port=self._port,
-            backlog=32,
-        )
-        sockets = server.sockets
-        sockname = sockets[0].getsockname()
-        self._server = server
-        self._bound_address = (str(sockname[0]), int(sockname[1]))
-        return self._bound_address
+        """Start one listener, returning its current address on repeated calls."""
+        async with self._lifecycle:
+            if self._bound_address is not None:
+                return self._bound_address
+            clients = self._clients
+
+            async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                """Keep late accepts from a stopped listener out of its replacement."""
+                task = asyncio.current_task()
+                try:
+                    if clients is self._clients and task is not None:
+                        clients[writer] = task
+                        await self._handle_client(reader, writer)
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except OSError:
+                        pass
+                    finally:
+                        clients.pop(writer, None)
+
+            self._started_at = self._clock()
+            server = await asyncio.start_server(serve, host=self._host, port=self._port, backlog=32)
+            sockname = server.sockets[0].getsockname()
+            self._server = server
+            self._bound_address = (str(sockname[0]), int(sockname[1]))
+            return self._bound_address
 
     async def close(self) -> None:
-        """Stop accepting connections and close the listening socket."""
-        server = self._server
-        self._server = None
-        self._bound_address = None
-        if server is not None:
+        """Stop accepting requests and retire all clients before permitting a restart."""
+        async with self._lifecycle:
+            server = self._server
+            if server is None:
+                return
+            self._server = None
+            self._bound_address = None
+            clients, self._clients = self._clients, {}
             server.close()
+            for writer, task in clients.items():
+                writer.transport.abort()
+                task.cancel()
+            await asyncio.gather(*clients.values(), return_exceptions=True)
             await server.wait_closed()
 
     async def __aenter__(self) -> MetricsHttpServer:
@@ -453,7 +477,7 @@ class MetricsHttpServer:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
-        """Serve one bounded HTTP request and close the client socket."""
+        """Serve one bounded request on a connection owned by the listener."""
         try:
             try:
                 head = await asyncio.wait_for(
@@ -490,9 +514,3 @@ class MetricsHttpServer:
             await writer.drain()
         except OSError:
             return
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass

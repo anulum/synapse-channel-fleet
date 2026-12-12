@@ -232,6 +232,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The metrics server now shares one listener across repeated starts and
+  closes outstanding client connections before a restart. A partial
+  request can no longer return a health response after shutdown.
+
 - The OSV-Scanner installer closes a refused redirect or an error response
   before it fails, instead of leaving it to the garbage collector, which
   CPython 3.14 and later report as an unclosed response.

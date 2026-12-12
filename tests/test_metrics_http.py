@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
+import struct
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -344,3 +347,110 @@ async def test_sync_daemon_serves_live_metrics_and_rejects_bad_bind(tmp_path: Pa
         assert health_payload["ready"] is True
     finally:
         store.close()
+
+
+async def test_concurrent_starts_share_one_listener_and_restart_after_close() -> None:
+    """Repeated starts share the live socket and concurrent closes retire it."""
+    server = MetricsHttpServer("127.0.0.1:0", lambda: SyncStatus(local_id="fleet", written_at=1.0))
+    first, second = await asyncio.gather(server.start(), server.start())
+    try:
+        assert first == second == server.bound_address
+        assert await server.start() == first
+        assert (await _raw_http(*first, b"GET /healthz HTTP/1.1\r\n\r\n")).startswith(
+            b"HTTP/1.1 200"
+        )
+    finally:
+        await asyncio.gather(server.close(), server.close())
+    assert server.bound_address is None
+    with pytest.raises(OSError):
+        await asyncio.open_connection(*first)
+    async with server:
+        assert server.bound_address is not None
+        response = await _raw_http(*server.bound_address, b"GET /healthz HTTP/1.1\r\n\r\n")
+        assert _parse_response(response)[0] == 200
+
+
+async def test_close_retires_partial_requests_before_restart() -> None:
+    """A partial request cannot access a later generation of the status provider."""
+    polls = 0
+
+    def status() -> SyncStatus:
+        """Count the requests that reached a live provider."""
+        nonlocal polls
+        polls += 1
+        return SyncStatus(local_id="fleet", written_at=1.0)
+
+    server = MetricsHttpServer("127.0.0.1:0", status, request_timeout=60)
+    address = await server.start()
+    reader, writer = await asyncio.open_connection(*address)
+    try:
+        writer.write(b"GET /healthz HTTP/1.1\r\n")
+        await writer.drain()
+        # A full request on a second connection lets the first reach the server.
+        response = await _raw_http(*address, b"GET /health HTTP/1.1\r\n\r\n")
+        assert _parse_response(response)[0] == 200
+        await asyncio.wait_for(server.close(), timeout=2.0)
+        async with server:
+            assert await asyncio.wait_for(reader.read(), timeout=2.0) == b""
+            assert polls == 1
+            assert server.bound_address is not None
+            response = await _raw_http(*server.bound_address, b"GET /healthz HTTP/1.1\r\n\r\n")
+            assert _parse_response(response)[0] == 200
+            assert polls == 2
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.close()
+
+
+async def test_client_reset_during_header_read_leaves_metrics_available() -> None:
+    """Disconnect a real client mid-request and check the next scrape and loop errors."""
+    loop = asyncio.get_running_loop()
+    errors: list[str] = []
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _, context: errors.append(str(context)))
+    try:
+        async with MetricsHttpServer(
+            "127.0.0.1:0", lambda: SyncStatus(local_id="fleet", written_at=1.0)
+        ) as server:
+            assert server.bound_address is not None
+            address = server.bound_address
+            with socket.socket() as client:
+                client.setblocking(False)
+                await loop.sock_connect(client, address)
+                await loop.sock_sendall(client, b"GET /health HTTP/1.1\r\n")
+                assert (
+                    _parse_response(await _raw_http(*address, b"GET /health HTTP/1.1\r\n\r\n"))[0]
+                    == 200
+                )
+                client.setsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_LINGER,
+                    struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0),
+                )
+            reply = await _raw_http(*address, b"GET /metrics HTTP/1.1\r\n\r\n")
+            assert b"synapse_fleet_up 1" in reply
+        assert not errors, errors
+    finally:
+        loop.set_exception_handler(previous)
+
+
+async def test_close_during_accept_does_not_wait_for_a_request() -> None:
+    """A connection queued when the listener stops must not hold up daemon shutdown."""
+    loop = asyncio.get_running_loop()
+    server = MetricsHttpServer(
+        "127.0.0.1:0", lambda: SyncStatus(local_id="fleet", written_at=1.0), request_timeout=60
+    )
+    with socket.socket() as client:
+        client.setblocking(False)
+        address = await server.start()
+        try:
+            await loop.sock_connect(client, address)
+            await asyncio.wait_for(server.close(), timeout=2.0)
+            try:
+                assert await asyncio.wait_for(loop.sock_recv(client, 1), timeout=2.0) == b""
+            except ConnectionResetError:
+                # Closing a listener with a connection still in its queue resets that connection.
+                pass
+        finally:
+            await server.close()
