@@ -189,6 +189,11 @@ Segment sealing is a per-peer write-ahead filesystem transaction:
 4. atomically install and fsync the updated `manifest.json`; and
 5. durably delete `seal-plan-v1.json`.
 
+Fleet checks the peer directory against the manifest before reading sealed
+segments. It stops at the first unlisted entry and escapes control characters
+in its name. If expected segments are absent, the error names one missing
+segment. Preserve the entire directory for inspection in either case.
+
 Every leased or normal journal operation reconciles pending seal recovery and
 sweeps verified owner-only (`0600`, single-link regular) stale atomic
 temporary files (`.manifest.json.<32-hex>.tmp`,

@@ -286,6 +286,12 @@ Manifest, directory enumeration, sealed files, active suffix, and cursor
 agreement therefore share one state-root generation even if the configured path
 is replaced and later restored during the transaction.
 
+The standalone `read_segment_state` function keeps one peer directory open
+for the manifest, directory listing and all sealed files. Replacing its path
+during a read cannot redirect those file reads. The caller supplies the
+active journal path separately. Use `PeerJournal` for a complete read under
+one state root.
+
 Peer appends retain that same whole-root custody after preflight. The active
 suffix append, cursor temporary and replacement, and any threshold-triggered
 segment rename, mode seal, and manifest replacement all resolve beneath the

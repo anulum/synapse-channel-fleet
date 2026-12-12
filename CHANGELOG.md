@@ -234,6 +234,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Standalone segment reads now use the same open directory for the
+  manifest and its sealed files, even if the directory moves during a
+  read. A directory mismatch reports one unexpected or missing filename.
 - Standalone journal recovery on POSIX now stops after finding more than
   4,096 quarantine entries. It keeps the peer directory open throughout
   recovery, just as it does under a writer lease.

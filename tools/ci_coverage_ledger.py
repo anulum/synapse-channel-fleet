@@ -24,7 +24,6 @@ _LEGACY_GAPS = frozenset(
         "synapse_fleet/journal_filesystem.py",
         "synapse_fleet/journal_lock.py",
         "synapse_fleet/journal_lock_windows.py",
-        "synapse_fleet/journal_segments.py",
         "synapse_fleet/journal_storage.py",
         "synapse_fleet/journal_windows.py",
         "synapse_fleet/maintenance_dependencies.py",

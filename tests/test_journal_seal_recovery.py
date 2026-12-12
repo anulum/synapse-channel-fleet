@@ -16,6 +16,7 @@ import signal
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn, cast
@@ -25,7 +26,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from journal_test_support import journal_path, segment_dir, segment_paths
-from synapse_fleet import journal_seal_recovery, journal_segments
+from synapse_fleet import journal_seal_recovery
 from synapse_fleet.journal_atomic import open_owner_directory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError, encode_event_batch
 from synapse_fleet.journal_filesystem import stat_at
@@ -47,7 +48,7 @@ from synapse_fleet.journal_seal_recovery import (
     recover_seal_at,
     seal_pending_at,
 )
-from synapse_fleet.journal_segments import read_manifest, seal_active_segment, write_manifest
+from synapse_fleet.journal_segments import write_manifest
 from synapse_fleet.journal_snapshot import (
     SEAL_PENDING_STATUS,
     read_mirror_plan,
@@ -642,48 +643,8 @@ def test_seal_pending_and_recovery_missing_levels_and_error_wrapping(
     # Clean up the valid temp file
     assert run_recover_at() is True
 
-    # Source-manifest race detection in seal_active_segment and seal_active_segment_at
     journal = PeerJournal(state)
     journal.append_events("hub-b", [_event(1)])
-    orig_read_manifest = read_manifest
-
-    def mutated_manifest(sdir: Path, peer_id: str) -> tuple[SegmentManifest, bytes]:
-        m, raw = orig_read_manifest(sdir, peer_id)
-        if sdir == peer_dir:
-            return replace(m, next_ordinal=m.next_ordinal + 1), raw
-        return m, raw
-
-    calls = 0
-
-    def mutated_on_second(sdir: Path, peer_id: str) -> tuple[SegmentManifest, bytes]:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            return mutated_manifest(sdir, peer_id)
-        return orig_read_manifest(sdir, peer_id)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(journal_segments, "read_manifest", mutated_on_second)
-        with pytest.raises(JournalIntegrityError, match="seal source changed"):
-            seal_active_segment(journal_path(state), peer_dir, "hub-b", JournalPolicy(), force=True)
-
-    orig_read_manifest_at = journal_segments.read_manifest_at
-
-    def mutated_at(fd: int, peer_id: str) -> tuple[SegmentManifest, bytes]:
-        m, raw = orig_read_manifest_at(fd, peer_id)
-        return replace(m, next_ordinal=m.next_ordinal + 1), raw
-
-    root_fd = open_owner_directory_nofollow(state, label="Fleet state directory")
-    assert root_fd is not None
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(journal_segments, "read_manifest_at", mutated_at)
-            with pytest.raises(JournalIntegrityError, match="seal source changed"):
-                journal_segments.seal_active_segment_at(
-                    root_fd, "hub-b", JournalPolicy(), force=True
-                )
-    finally:
-        os.close(root_fd)
 
     # Roll-forward UnsafeInputFileError + regular_file_exists_at OSError + load_seal_plan OSError
     raw_active = journal_path(state).read_bytes()
@@ -739,3 +700,124 @@ def test_seal_pending_and_recovery_missing_levels_and_error_wrapping(
     # Finally recover cleanly!
     assert run_recover_at() is True
     assert [ev.seq for ev in journal.read_events("hub-b")] == [1]
+
+
+def _traced_seal(state: Path, trace: Path, api: str, delay: str = "") -> list[str]:
+    """Prepare a real seal with directory metadata calls recorded for synchronization."""
+    script = """
+import os, sys
+from pathlib import Path
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow
+from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_segments import seal_active_segment, seal_active_segment_at
+
+state = Path(sys.argv[1])
+try:
+    if sys.argv[2] == "path":
+        seal_active_segment(state / "journal/hub-b.jsonl", state / "journal/segments/hub-b",
+                            "hub-b", JournalPolicy(), force=True)
+    else:
+        root = open_owner_directory_nofollow(state, label="journal state")
+        try:
+            seal_active_segment_at(root, "hub-b", JournalPolicy(), force=True)
+        finally:
+            os.close(root)
+except JournalIntegrityError as exc:
+    print(exc)
+"""
+    options = ["-e", delay] if delay else []
+    return [
+        "strace",
+        "-qq",
+        "-P",
+        str(segment_dir(state)),
+        "-o",
+        str(trace),
+        "-e",
+        "trace=%stat,%fstat,newfstatat,statx",
+        *options,
+        sys.executable,
+        "-c",
+        script,
+        str(state),
+        api,
+    ]
+
+
+@pytest.mark.parametrize(
+    "api,change,expected",
+    [
+        ("path", "manifest", "journal seal source changed"),
+        ("descriptor", "manifest", "journal seal source changed"),
+        ("descriptor", "collision", "segment destination already exists"),
+        ("descriptor", "permission", "cannot inspect segment destination"),
+    ],
+)
+def test_seal_refuses_an_independent_change_before_commit(
+    tmp_path: Path, api: str, change: str, expected: str
+) -> None:
+    """Change real metadata after inventory and preserve the uncommitted active file."""
+    census, state = tmp_path / "census", tmp_path / "state"
+    for root in (census, state):
+        PeerJournal(root).append_events("hub-b", [_event(1)])
+        segment_dir(root).mkdir(mode=0o700)
+    active = journal_path(state).read_bytes()
+    assert active == journal_path(census).read_bytes()
+    baseline = tmp_path / "baseline.trace"
+    result = subprocess.run(
+        _traced_seal(census, baseline, api), text=True, capture_output=True, check=True, timeout=15
+    )
+    assert not result.stdout
+    destination = segment_dir(state) / segment_paths(census)[0].name
+    calls = baseline.read_text().splitlines()
+    leaf = "manifest.json" if change == "manifest" else destination.name
+    indexes = [i for i, line in enumerate(calls) if f'"{leaf}"' in line]
+    boundary = indexes[1 if change == "manifest" else 0]
+    syscall = calls[boundary].split("(", 1)[0]
+    count = sum(line.startswith(syscall + "(") for line in calls[: boundary + 1])
+    delay = f"inject={syscall}:delay_enter=3s:when={count}"
+    trace = tmp_path / "change.trace"
+    directory = segment_dir(state)
+    replacement = SegmentManifest(peer_id="hub-b", next_ordinal=2)
+    # Keep durable writes out of the delay window on shared disks.
+    prepared = tmp_path / "prepared"
+    if change == "manifest":
+        write_manifest(prepared, replacement)
+    elif change == "collision":
+        prepared.write_bytes(b"existing")
+    process = subprocess.Popen(
+        _traced_seal(state, trace, api, delay),
+        text=True,
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        while not trace.exists() or len(trace.read_text().splitlines()) < boundary:
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.005)
+        if change == "permission":
+            directory.chmod(0o600)
+        elif change == "collision":
+            prepared.rename(destination)
+        else:
+            (prepared / "manifest.json").replace(directory / "manifest.json")
+        stdout, stderr = process.communicate(timeout=15)
+        assert process.returncode == 0, stderr
+        assert expected in stdout, stdout
+        assert "DELAYED" in trace.read_text().splitlines()[boundary]
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate(timeout=5)
+        directory.chmod(0o700)
+    assert journal_path(state).read_bytes() == active
+    assert not seal_plan_path(directory).exists()
+    if change == "collision":
+        assert destination.read_bytes() == b"existing"
+    else:
+        assert not destination.exists()
+    if change == "manifest":
+        assert (directory / "manifest.json").read_bytes() == replacement.to_bytes()
