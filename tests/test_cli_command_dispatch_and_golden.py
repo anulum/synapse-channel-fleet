@@ -19,10 +19,12 @@ import pytest
 from synapse_fleet import cli, doctor_cli, federation_cli, peer_transport_selection
 from synapse_fleet.cert_lifecycle import RotationState
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis
+from synapse_fleet.federation_trust import FederationTrust
 from synapse_fleet.forward_backlog import ForwardBacklog
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.wire_compatibility import WireCompatibility
+from trust_test_support import make_certificate, make_federation_store, write_trust_file
 
 GOLDEN_DOCTOR_NEVER = (
     "local_id: fleet-a  status: never  healthy: False\n"
@@ -325,27 +327,14 @@ def test_main_dispatches_every_cli_command(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 async def test_peer_transport_selection_per_peer_trust_and_default_port_443(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class _FakePeer:
-        certfiles: tuple[str, ...] = ("peer.pem",)
-
-    class _FakeSnapshot:
-        generation: int = 1
-        certificate_pem: bytes = b"PEM"
-        client_certificate_pem: bytes | None = None
-        client_key_pem: bytes | None = None
-        peer = _FakePeer()
-
-    class _FakeTrust:
-        def snapshot_for(self, _peer_id: str) -> _FakeSnapshot:
-            return _FakeSnapshot()
-
-        def authorised_snapshot_for(self, _peer_id: str, *, clock: object = None) -> _FakeSnapshot:
-            del clock
-            return self.snapshot_for(_peer_id)
-
-    per_peer_trust: Any = _FakeTrust()
+    certificate = make_certificate(tmp_path)
+    per_peer_trust = FederationTrust.load(
+        federation_store=make_federation_store(tmp_path, certificate),
+        trust_config=write_trust_file(tmp_path, certificate),
+    )
     factory = peer_transport_selection.default_fetcher_factory(
         "fleet-a", trust=None, trust_by_peer={"hub-b": per_peer_trust}
     )

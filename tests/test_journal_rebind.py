@@ -11,6 +11,8 @@ import hashlib
 import json
 import os
 import stat
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from synapse_channel.core.persistence import StoredEvent
@@ -20,11 +22,17 @@ from synapse_channel.federation_api.models import (
 
 from journal_test_support import cursor_path, journal_path, manifest_path, segment_dir
 from synapse_fleet import cli, journal_rebind
+from synapse_fleet.journal_atomic import atomic_replace_bytes, durable_unlink_at
 from synapse_fleet.journal_checkpoint import load_checkpoint
 from synapse_fleet.journal_checkpoint_ops import checkpoint_without_peer, verify_checkpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_policy import JournalPolicy
-from synapse_fleet.journal_rebind import REBIND_RECORD_NAME, archive_target, rebind_peer
+from synapse_fleet.journal_rebind import (
+    REBIND_RECORD_NAME,
+    RebindReport,
+    archive_target,
+    rebind_peer,
+)
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.safe_input_files import UnsafeInputFileError
@@ -34,15 +42,20 @@ NEW_B = JournalInstance(instance="d" * 32, floor=0)
 HUB_C = JournalInstance(instance="c" * 32, floor=0)
 
 
-def _event(seq, kind="task_update", **payload):
+def _event(seq: int, kind: str = "task_update", **payload: object) -> StoredEvent:
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind=kind, payload=payload or {"n": seq})
 
 
-def _journal(state):
+def _journal(state: Path) -> PeerJournal:
     return PeerJournal(state, policy=JournalPolicy(segment_max_bytes=1, segment_max_events=1))
 
 
-def _mirror(state, *, peers=(("hub-b", OLD_B), ("hub-c", HUB_C)), events=3):
+def _mirror(
+    state: Path,
+    *,
+    peers: tuple[tuple[str, JournalInstance | None], ...] = (("hub-b", OLD_B), ("hub-c", HUB_C)),
+    events: int = 3,
+) -> PeerJournal:
     journal = _journal(state)
     for peer_id, instance in peers:
         journal.append_events(
@@ -54,7 +67,13 @@ def _mirror(state, *, peers=(("hub-b", OLD_B), ("hub-c", HUB_C)), events=3):
     return journal
 
 
-def _rebind(journal, archive, peer="hub-b", expected=OLD_B.instance, reason="restored"):
+def _rebind(
+    journal: PeerJournal,
+    archive: Path,
+    peer: str = "hub-b",
+    expected: str | None = OLD_B.instance,
+    reason: str = "restored",
+) -> RebindReport:
     with journal.writer_lock("journal-rebind-peer"):
         return rebind_peer(
             journal,
@@ -66,7 +85,7 @@ def _rebind(journal, archive, peer="hub-b", expected=OLD_B.instance, reason="res
         )
 
 
-def _tree(path):
+def _tree(path: Path) -> dict[str, bytes]:
     return {
         str(item.relative_to(path)): item.read_bytes()
         for item in sorted(path.rglob("*"))
@@ -74,7 +93,7 @@ def _tree(path):
     }
 
 
-def test_case_a_archives_every_file_and_clears_only_that_peer(tmp_path):
+def test_case_a_archives_every_file_and_clears_only_that_peer(tmp_path: Path) -> None:
     """Without a checkpoint the peer is archived and removed; its sibling is untouched."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -119,7 +138,7 @@ def test_case_a_archives_every_file_and_clears_only_that_peer(tmp_path):
     assert len(before_b) == 3
 
 
-def test_a_rebound_peer_binds_its_new_journal_from_the_first_event(tmp_path):
+def test_a_rebound_peer_binds_its_new_journal_from_the_first_event(tmp_path: Path) -> None:
     """After the rebind the replaced peer is read from sequence one and bound afresh."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -133,7 +152,7 @@ def test_a_rebound_peer_binds_its_new_journal_from_the_first_event(tmp_path):
     assert [event.seq for event in journal.read_events("hub-b")] == [1, 2]
 
 
-def test_case_b_removes_a_checkpoint_the_peer_alone_covered(tmp_path):
+def test_case_b_removes_a_checkpoint_the_peer_alone_covered(tmp_path: Path) -> None:
     """The only checkpointed peer takes the checkpoint with it."""
     state = tmp_path / "state"
     journal = _mirror(state, peers=(("hub-b", OLD_B),))
@@ -148,7 +167,7 @@ def test_case_b_removes_a_checkpoint_the_peer_alone_covered(tmp_path):
     assert journal.peers() == []
 
 
-def test_case_b_rebuilds_the_checkpoint_over_unpruned_siblings(tmp_path):
+def test_case_b_rebuilds_the_checkpoint_over_unpruned_siblings(tmp_path: Path) -> None:
     """Remaining peers keep a fresh checkpoint with their bindings and full history."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -168,7 +187,7 @@ def test_case_b_rebuilds_the_checkpoint_over_unpruned_siblings(tmp_path):
     assert all(anchor.hub_id == "hub-c" for anchor in rebuilt.anchors)
 
 
-def test_a_pruned_target_with_unpruned_siblings_is_rebuilt(tmp_path):
+def test_a_pruned_target_with_unpruned_siblings_is_rebuilt(tmp_path: Path) -> None:
     """Pruning the replaced peer itself does not block its rebind."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -179,10 +198,11 @@ def test_a_pruned_target_with_unpruned_siblings_is_rebuilt(tmp_path):
     report = _rebind(journal, tmp_path / "archive")
 
     assert report.checkpoint_action == "rebuilt"
-    assert set(verify_checkpoint(journal).peers) == {"hub-c"}
+    checkpoint = verify_checkpoint(journal)
+    assert checkpoint is not None and set(checkpoint.peers) == {"hub-c"}
 
 
-def test_case_c_a_pruned_sibling_refuses_before_any_change(tmp_path):
+def test_case_c_a_pruned_sibling_refuses_before_any_change(tmp_path: Path) -> None:
     """A sibling pruned against the combined checkpoint stops the rebind with the remedy."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -208,7 +228,9 @@ def test_case_c_a_pruned_sibling_refuses_before_any_change(tmp_path):
         ("e" * 32, f"bound to journal instance {OLD_B.instance}, not {'e' * 32}"),
     ],
 )
-def test_a_bound_peer_needs_its_exact_instance_confirmed(tmp_path, expected, match):
+def test_a_bound_peer_needs_its_exact_instance_confirmed(
+    tmp_path: Path, expected: str | None, match: str
+) -> None:
     """The operator must name the instance the refusal named; nothing changes otherwise."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -219,7 +241,7 @@ def test_a_bound_peer_needs_its_exact_instance_confirmed(tmp_path, expected, mat
     assert "hub-b" in journal.peers()
 
 
-def test_an_unbound_peer_refuses_a_confirmation(tmp_path):
+def test_an_unbound_peer_refuses_a_confirmation(tmp_path: Path) -> None:
     """Naming an instance for an unbound peer is refused, and an unconfirmed rebind works."""
     state = tmp_path / "state"
     journal = _mirror(state, peers=(("hub-b", None),))
@@ -230,14 +252,16 @@ def test_an_unbound_peer_refuses_a_confirmation(tmp_path):
     assert journal.peers() == []
 
 
-def test_an_unknown_peer_is_refused(tmp_path):
+def test_an_unknown_peer_is_refused(tmp_path: Path) -> None:
     """Only a retained peer can be rebound."""
     journal = _mirror(tmp_path / "state")
     with pytest.raises(ValueError, match="no retained peer: 'hub-z'"):
         _rebind(journal, tmp_path / "archive", peer="hub-z")
 
 
-def test_a_pending_prune_or_seal_is_recovered_first(tmp_path, monkeypatch):
+def test_a_pending_prune_or_seal_is_recovered_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An interrupted prune or seal is refused with the recovery command named."""
     journal = _mirror(tmp_path / "state")
     for name in ("prune_pending_at", "seal_pending_at"):
@@ -248,7 +272,9 @@ def test_a_pending_prune_or_seal_is_recovered_first(tmp_path, monkeypatch):
     assert "hub-b" in journal.peers()
 
 
-def test_a_pending_sibling_blocks_a_checkpoint_rebuild(tmp_path, monkeypatch):
+def test_a_pending_sibling_blocks_a_checkpoint_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When the checkpoint must be rebuilt, every sibling it covers must be settled."""
     journal = _mirror(tmp_path / "state")
     with journal.writer_lock("checkpoint"):
@@ -258,7 +284,7 @@ def test_a_pending_sibling_blocks_a_checkpoint_rebuild(tmp_path, monkeypatch):
         _rebind(journal, tmp_path / "archive")
 
 
-def test_archive_target_refuses_existing_inner_and_linked_paths(tmp_path):
+def test_archive_target_refuses_existing_inner_and_linked_paths(tmp_path: Path) -> None:
     """The archive is new, outside the state directory, and never reached through a link."""
     state = tmp_path / "state"
     state.mkdir()
@@ -278,14 +304,16 @@ def test_archive_target_refuses_existing_inner_and_linked_paths(tmp_path):
     assert archive_target(tmp_path / "fresh", state) == tmp_path / "fresh"
 
 
-def test_a_crash_after_the_checkpoint_step_completes_on_rerun(tmp_path, monkeypatch):
+def test_a_crash_after_the_checkpoint_step_completes_on_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Checkpoint already rebuilt, files still present: the rerun finishes the rebind."""
     state = tmp_path / "state"
     journal = _mirror(state)
     with journal.writer_lock("checkpoint"):
         journal.create_checkpoint()
 
-    def crash(*_args, **_kwargs):
+    def crash(*_args: object, **_kwargs: object) -> NoReturn:
         raise JournalIntegrityError("injected crash before the files are removed")
 
     with monkeypatch.context() as patch:
@@ -293,27 +321,32 @@ def test_a_crash_after_the_checkpoint_step_completes_on_rerun(tmp_path, monkeypa
         with pytest.raises(JournalIntegrityError, match="injected crash"):
             _rebind(journal, tmp_path / "first")
     assert "hub-b" in journal.peers()
-    assert set(load_checkpoint(state).peers) == {"hub-c"}
+    checkpoint = load_checkpoint(state)
+    assert checkpoint is not None and set(checkpoint.peers) == {"hub-c"}
 
     report = _rebind(journal, tmp_path / "second")
 
     assert report.checkpoint_action == "none"
     assert journal.peers() == ["hub-c"]
-    assert set(verify_checkpoint(journal).peers) == {"hub-c"}
+    checkpoint = verify_checkpoint(journal)
+    assert checkpoint is not None and set(checkpoint.peers) == {"hub-c"}
 
 
-def test_a_crash_while_removing_files_completes_on_rerun(tmp_path, monkeypatch):
+def test_a_crash_while_removing_files_completes_on_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Cursor and journal gone, segments partly removed: the rerun finishes the rebind."""
     state = tmp_path / "state"
     journal = _mirror(state)
-    real_unlink = journal_rebind.durable_unlink_at
-    calls = []
+    calls: list[str] = []
 
-    def unlink_then_crash(*args, **kwargs):
-        calls.append(args[1])
+    def unlink_then_crash(
+        directory_descriptor: int, filename: str, *, label: str, missing_ok: bool = False
+    ) -> None:
+        calls.append(filename)
         if len(calls) == 4:
             raise JournalIntegrityError("injected crash inside the segment directory")
-        return real_unlink(*args, **kwargs)
+        durable_unlink_at(directory_descriptor, filename, label=label, missing_ok=missing_ok)
 
     with monkeypatch.context() as patch:
         patch.setattr(journal_rebind, "durable_unlink_at", unlink_then_crash)
@@ -330,12 +363,14 @@ def test_a_crash_while_removing_files_completes_on_rerun(tmp_path, monkeypatch):
     assert not segment_dir(state, "hub-b").exists()
 
 
-def test_a_crash_after_the_manifest_went_needs_no_confirmation_on_rerun(tmp_path, monkeypatch):
+def test_a_crash_after_the_manifest_went_needs_no_confirmation_on_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With the binding already removed, the rerun names why a confirmation is refused."""
     state = tmp_path / "state"
     journal = _mirror(state)
 
-    def crash(*_args, **_kwargs):
+    def crash(*_args: object, **_kwargs: object) -> NoReturn:
         raise JournalIntegrityError("injected crash before the segment directory is removed")
 
     with monkeypatch.context() as patch:
@@ -352,7 +387,9 @@ def test_a_crash_after_the_manifest_went_needs_no_confirmation_on_rerun(tmp_path
     assert journal.peers() == ["hub-c"]
 
 
-def test_cli_rebind_renders_json_and_refuses_with_exit_one(tmp_path, capsys):
+def test_cli_rebind_renders_json_and_refuses_with_exit_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The journal command group exposes the rebind with a JSON summary and exit codes."""
     state = tmp_path / "state"
     _mirror(state)
@@ -415,7 +452,7 @@ def test_cli_rebind_renders_json_and_refuses_with_exit_one(tmp_path, capsys):
     assert os.listdir(state / "cursor") == []
 
 
-def test_an_unsealed_unbound_peer_archives_its_active_journal(tmp_path):
+def test_an_unsealed_unbound_peer_archives_its_active_journal(tmp_path: Path) -> None:
     """A peer with only an active journal and a cursor has no segment directory to remove."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
@@ -440,13 +477,15 @@ def test_an_unsealed_unbound_peer_archives_its_active_journal(tmp_path):
         (PermissionError(), "peer cursor is unreadable$"),
     ],
 )
-def test_an_unreadable_file_stops_the_rebind_before_any_change(tmp_path, monkeypatch, error, match):
+def test_an_unreadable_file_stops_the_rebind_before_any_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, match: str
+) -> None:
     """Every read failure is a named refusal; the state is untouched and no record is written."""
     state = tmp_path / "state"
     journal = _mirror(state)
     before = _tree(state)
 
-    def refuse(*_args, **_kwargs):
+    def refuse(*_args: object, **_kwargs: object) -> NoReturn:
         raise error
 
     monkeypatch.setattr(journal_rebind, "read_owner_only_file_at", refuse)
@@ -459,7 +498,9 @@ def test_an_unreadable_file_stops_the_rebind_before_any_change(tmp_path, monkeyp
     }
 
 
-def test_a_peer_left_behind_fails_the_postcondition(tmp_path, monkeypatch):
+def test_a_peer_left_behind_fails_the_postcondition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The rebind proves the peer is gone; a removal that left it fails loudly."""
     journal = _mirror(tmp_path / "state")
     monkeypatch.setattr(journal_rebind, "_remove_peer_files", lambda *_args: None)
@@ -467,36 +508,28 @@ def test_a_peer_left_behind_fails_the_postcondition(tmp_path, monkeypatch):
         _rebind(journal, tmp_path / "archive")
 
 
-class _DriftedCursor:
-    """A journal view whose cursor for one peer disagrees with its segmented tail."""
-
-    def __init__(self, journal, peer_id):
-        self._journal = journal
-        self._peer_id = peer_id
-
-    def segment_state_at(self, root, peer_id):
-        return self._journal.segment_state_at(root, peer_id)
-
-    def cursor_at(self, root, peer_id):
-        cursor = self._journal.cursor_at(root, peer_id)
-        return cursor + 1 if peer_id == self._peer_id else cursor
-
-
-def test_checkpoint_rebuild_refuses_a_pruned_or_drifted_sibling(tmp_path):
+def test_checkpoint_rebuild_refuses_a_pruned_or_drifted_sibling(tmp_path: Path) -> None:
     """The rebuild itself refuses what it cannot rebuild from sequence one."""
-    journal = _mirror(tmp_path / "state")
+    state = tmp_path / "state"
+    journal = _mirror(state)
     with journal.writer_lock("checkpoint"):
         checkpoint = journal.create_checkpoint()
+        sibling_cursor = cursor_path(state, "hub-c")
+        original = sibling_cursor.read_bytes()
+        sibling_cursor.write_text("4")
         with journal.writer_root() as root:
             with pytest.raises(JournalIntegrityError, match="cursor 4 differs from tail 3"):
-                checkpoint_without_peer(_DriftedCursor(journal, "hub-c"), root, checkpoint, "hub-b")
+                checkpoint_without_peer(journal, root, checkpoint, "hub-b")
+        sibling_cursor.write_bytes(original)
         prune_before_checkpoint(journal, ["hub-c"])
         with journal.writer_root() as root:
             with pytest.raises(JournalIntegrityError, match="'hub-c' was pruned against"):
                 checkpoint_without_peer(journal, root, checkpoint, "hub-b")
 
 
-def test_a_failed_archive_write_changes_no_state(tmp_path, monkeypatch):
+def test_a_failed_archive_write_changes_no_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The archive is complete and durable before the checkpoint or any peer file changes."""
     state = tmp_path / "state"
     journal = _mirror(state)
@@ -504,7 +537,7 @@ def test_a_failed_archive_write_changes_no_state(tmp_path, monkeypatch):
         journal.create_checkpoint()
     before = load_checkpoint(state)
 
-    def refuse(*_args, **_kwargs):
+    def refuse(*_args: object, **_kwargs: object) -> NoReturn:
         raise JournalIntegrityError("cannot persist rebind archive file")
 
     monkeypatch.setattr(journal_rebind, "atomic_replace_bytes", refuse)
@@ -515,7 +548,9 @@ def test_a_failed_archive_write_changes_no_state(tmp_path, monkeypatch):
     assert cursor_path(state, "hub-b").exists()
 
 
-def test_a_checkpoint_that_still_names_the_peer_fails_verification(tmp_path, monkeypatch):
+def test_a_checkpoint_that_still_names_the_peer_fails_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The final verification catches a rebuilt checkpoint that kept the removed peer."""
     journal = _mirror(tmp_path / "state")
     with journal.writer_lock("checkpoint"):
@@ -529,22 +564,23 @@ def test_a_checkpoint_that_still_names_the_peer_fails_verification(tmp_path, mon
         _rebind(journal, tmp_path / "archive")
 
 
-def test_the_archive_holds_one_file_in_memory_at_a_time(tmp_path, monkeypatch):
+def test_the_archive_holds_one_file_in_memory_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Each leaf is written before the next is read, and the record comes last."""
     journal = _mirror(tmp_path / "state")
     with journal.writer_lock("checkpoint"):
         journal.create_checkpoint()
-    events = []
+    events: list[tuple[str, str]] = []
     real_read = journal_rebind._read
-    real_write = journal_rebind.atomic_replace_bytes
 
-    def read(directory, name, **kwargs):
+    def read(directory: int, name: str, *, label: str, max_bytes: int, sealed: bool) -> bytes:
         events.append(("read", name))
-        return real_read(directory, name, **kwargs)
+        return real_read(directory, name, label=label, max_bytes=max_bytes, sealed=sealed)
 
-    def write(path, data, **kwargs):
+    def write(path: Path, data: bytes, *, label: str, allow_open_readers: bool = False) -> None:
         events.append(("write", path.name))
-        return real_write(path, data, **kwargs)
+        atomic_replace_bytes(path, data, label=label, allow_open_readers=allow_open_readers)
 
     monkeypatch.setattr(journal_rebind, "_read", read)
     monkeypatch.setattr(journal_rebind, "atomic_replace_bytes", write)

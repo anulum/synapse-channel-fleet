@@ -13,11 +13,13 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Literal, cast
 
 import pytest
 
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import write_multihub_test_material
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.doctor import DoctorReport, PeerDiagnosis
 from synapse_fleet.maintenance_material import _certificate_dates
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
@@ -244,13 +246,13 @@ def test_preview_keeps_peer_observations_distinct(tmp_path: Path) -> None:
             tunnel_pid=os.getpid(),
             tunnel_unit="tunnel.service",
         )
-    with pytest.raises(ValueError, match="unit scope"):
+    with raises_for_invalid_argument(ValueError, match="unit scope", untyped=True):
         build_maintenance_preview(
             config,
             config,
             tmp_path / "rollback",
             report=None,
-            unit_scope="other",  # type: ignore[arg-type]
+            unit_scope=cast(Literal["user", "system"], "other"),
         )
     with pytest.raises(ValueError, match="clock"):
         build_maintenance_preview(

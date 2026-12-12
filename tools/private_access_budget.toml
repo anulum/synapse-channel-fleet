@@ -22,7 +22,7 @@ names = ["argparse._SubParsersAction"]
 unit = "argparse._SubParsersAction"
 measure = "configuration"
 allowed = 0
-reason = "argparse has no public name for the subparsers action type; every *_cli module uses it only to annotate its subparser registration, as the open-source core allows it globally"
+reason = "argparse has no public name for the subparsers action type; argparse_types shares its static and runtime forms across CLI modules"
 owner = "f636"
 review_by = "2027-11-24"
 

@@ -21,6 +21,7 @@ import pytest
 from synapse_channel.core.multihub_follower import EventFetcher
 
 from otel_test_support import FLEET_BIN, LiveHub, running_hub, write_live_fleet_config
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.doctor import diagnose
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import SyncStatus, write_status
@@ -167,7 +168,11 @@ def test_cli_refuses_invalid_status_age_before_state(
 async def test_api_refuses_invalid_status_age_before_state(tmp_path: Path, value: object) -> None:
     """Runtime callers receive the same validation as the operator command."""
     state = tmp_path / "state"
-    with pytest.raises(ValueError, match="maximum status age must be finite and nonnegative"):
+    with raises_for_invalid_argument(
+        ValueError,
+        match="maximum status age must be finite and nonnegative",
+        untyped=not isinstance(value, (int, float)),
+    ):
         await diagnose(
             local_id="fleet-a",
             links=[],

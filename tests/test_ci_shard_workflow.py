@@ -91,6 +91,10 @@ def test_incomplete_job_graphs_are_refused(path: str, field: str, value: object)
         ("quality", "Require every package and tool job", "run", None),
         ("quality", "Require every package and tool job", "run", "true"),
         ("quality", "Require every package and tool job", "env", {}),
+        ("tests", "Install hash-locked dependencies", "run", "true"),
+        ("tests", "Install hash-locked dependencies", "env", {"PYTHON_PROFILE": "3.13"}),
+        ("tests", "Check package types at runtime", "run", "true"),
+        ("tests", "Check package types at runtime", "if", "false"),
         ("tests", "Run package shard", "if", "always()"),
         ("tests", "Run package shard", "name", "omitted"),
         ("tests", "Run package shard", "run", "pytest --cov-fail-under=0"),
@@ -113,6 +117,18 @@ def test_changed_or_conditional_mandatory_steps_are_refused(
     workflow = _workflow()
     _step(workflow, job, name)[field] = value
     with pytest.raises(ValueError):
+        validate_shard_workflow(workflow)
+
+
+def test_runtime_types_and_coverage_use_distinct_ordered_steps() -> None:
+    """The required typed run must complete before uninstrumented measurements."""
+    workflow = _workflow()
+    steps = _at(workflow, "jobs.tests")["steps"]
+    assert isinstance(steps, list)
+    runtime = _step(workflow, "tests", "Check package types at runtime")
+    steps.remove(runtime)
+    steps.append(runtime)
+    with pytest.raises(ValueError, match="runtime type checks must precede coverage"):
         validate_shard_workflow(workflow)
 
 
@@ -317,7 +333,11 @@ def test_matrix_values_reach_the_shell_only_through_pinned_bindings(
 def test_live_shard_commands_expand_no_template_into_the_script() -> None:
     """The live shard and seal commands read matrix values from the environment only."""
     workflow = _workflow()
-    for name in ("Run package shard", "Seal the completed package artifact"):
+    for name in (
+        "Check package types at runtime",
+        "Run package shard",
+        "Seal the completed package artifact",
+    ):
         run = _step(workflow, "tests", name)["run"]
         assert isinstance(run, str)
         assert "${{" not in run

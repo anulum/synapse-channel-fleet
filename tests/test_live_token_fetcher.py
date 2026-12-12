@@ -7,24 +7,30 @@
 # SYNAPSE Fleet — live token fetcher tests
 """Prove just-in-time credential refresh and reflected-secret redaction."""
 
+from __future__ import annotations
+
+from pathlib import Path
+
 import pytest
 from synapse_channel.core.clock_skew import ClockSkew
 from synapse_channel.core.identity_keys import generate_signing_key
 from synapse_channel.core.peer_identity import PeerRegistrationSigner
 from synapse_channel.core.persistence import StoredEvent
 from synapse_channel.core.protocol import ProtocolNegotiation
+from synapse_channel.federation_api.peers import EventFetcher
 
 from synapse_fleet.live_token_fetcher import LiveTokenFetcher
 from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 from synapse_fleet.token_source import RedactedPeerError, TokenFileSource, TokenSourceError
+from trust_test_support import make_certificate, make_live_trust
 
 
 class FakeFetch:
     """Return no events while exposing production-shaped observations."""
 
-    def __init__(self, token, calls):
+    def __init__(self, token: str | None, calls: list[tuple[str | None, int]]) -> None:
         self.token = token
         self.calls = calls
         self.last_clock_skew = ClockSkew(peer_timestamp=9.0, observed_at=10.0, seconds=1.0)
@@ -36,26 +42,35 @@ class FakeFetch:
         )
         self.last_log_end_seq = 7
 
-    async def __call__(self, after_seq):
+    async def __call__(self, after_seq: int) -> list[StoredEvent]:
         self.calls.append((self.token, after_seq))
         return []
 
 
-def _source(tmp_path, value="token-one"):
+def _source(tmp_path: Path, value: str = "token-one") -> tuple[Path, TokenFileSource]:
     path = tmp_path / "peer.token"
     path.write_text(value, encoding="utf-8")
     path.chmod(0o600)
     return path, TokenFileSource(path, "hub-b")
 
 
-async def test_fetcher_builds_eagerly_and_only_rebuilds_after_token_rotation(tmp_path):
+async def test_fetcher_builds_eagerly_and_only_rebuilds_after_token_rotation(
+    tmp_path: Path,
+) -> None:
     path, source = _source(tmp_path)
     built = []
-    calls = []
+    calls: list[tuple[str | None, int]] = []
 
     signer = PeerRegistrationSigner(generate_signing_key(), "fleet-a-key")
 
-    def builder(uri, *, local_id, token, limit, signer):
+    def builder(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None,
+        limit: int,
+        signer: PeerRegistrationSigner | None,
+    ) -> EventFetcher:
         if token == "token-three":
             raise RuntimeError(f"builder reflected {token}")
         built.append((uri, local_id, token, limit, signer))
@@ -94,18 +109,18 @@ async def test_fetcher_builds_eagerly_and_only_rebuilds_after_token_rotation(tmp
     assert failure.value.__context__ is None
 
 
-async def test_open_peer_builds_with_none_token_and_invalid_observations_are_ignored():
+async def test_open_peer_builds_with_none_token_and_invalid_observations_are_ignored() -> None:
     class BareFetch:
         last_clock_skew = "not-skew"
         last_protocol_negotiation = "not-negotiation"
         last_log_end_seq = True
 
-        async def __call__(self, _after_seq):
+        async def __call__(self, _after_seq: int) -> list[StoredEvent]:
             return []
 
     built = []
 
-    def builder(_uri, *, token, **_kwargs):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
         built.append(token)
         return BareFetch()
 
@@ -123,13 +138,13 @@ async def test_open_peer_builds_with_none_token_and_invalid_observations_are_ign
     assert fetcher.last_log_end_seq is None
 
 
-async def test_secret_scoped_exceptions_drop_causes_and_reflected_text(tmp_path):
+async def test_secret_scoped_exceptions_drop_causes_and_reflected_text(tmp_path: Path) -> None:
     _path, source = _source(tmp_path, "TOP-SECRET")
     failure = ConnectionError("ordinary outage")
     reflected = [False]
 
-    def builder(_uri, *, token, **_kwargs):
-        async def fetch(_after_seq):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             if reflected[0]:
                 raise RuntimeError(f"peer reflected {token}")
             raise failure
@@ -156,12 +171,13 @@ async def test_secret_scoped_exceptions_drop_causes_and_reflected_text(tmp_path)
     assert redacted.value.__context__ is None
 
 
-def test_missing_token_file_fails_before_transport_build(tmp_path):
+def test_missing_token_file_fails_before_transport_build(tmp_path: Path) -> None:
     called = False
 
-    def builder(*_args, **_kwargs):
+    def builder(*_args: object, **_kwargs: object) -> EventFetcher:
         nonlocal called
         called = True
+        pytest.fail("transport must not be built without its token file")
 
     with pytest.raises(TokenSourceError, match="unavailable"):
         LiveTokenFetcher(
@@ -173,10 +189,10 @@ def test_missing_token_file_fails_before_transport_build(tmp_path):
     assert called is False
 
 
-def test_eager_transport_builder_cannot_leak_the_initial_token(tmp_path):
+def test_eager_transport_builder_cannot_leak_the_initial_token(tmp_path: Path) -> None:
     _path, source = _source(tmp_path, "INITIAL-BUILDER-SECRET")
 
-    def builder(_uri, *, token, **_kwargs):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
         raise RuntimeError(f"builder reflected {token}")
 
     with pytest.raises(RedactedPeerError) as failure:
@@ -190,10 +206,10 @@ def test_eager_transport_builder_cannot_leak_the_initial_token(tmp_path):
     assert failure.value.__context__ is None
 
 
-def test_open_peer_builder_failure_preserves_the_original_exception():
+def test_open_peer_builder_failure_preserves_the_original_exception() -> None:
     failure = RuntimeError("builder failed")
 
-    def builder(*_args, **_kwargs):
+    def builder(*_args: object, **_kwargs: object) -> EventFetcher:
         raise failure
 
     with pytest.raises(RuntimeError) as raised:
@@ -206,37 +222,21 @@ def test_open_peer_builder_failure_preserves_the_original_exception():
     assert raised.value is failure
 
 
-async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(tmp_path, monkeypatch):
+async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from synapse_fleet import live_trust_fetcher as module
 
     path, source = _source(tmp_path, "trust-token-one")
     built = []
     reflect = [False]
 
-    class Peer:
-        certfiles = ("peer.pem",)
-
-    class Snapshot:
-        generation = "trust-generation"
-        certificate_pem = b"certificate"
-        client_certificate_pem = None
-        client_key_pem = None
-        peer = Peer()
-
-        def authoriser(self, _clock):
-            return None
-
-    class Trust:
-        def snapshot_for(self, peer_id):
-            assert peer_id == "hub-b"
-            return Snapshot()
-
-    def builder(_uri, *, token, **_kwargs):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
         if token == "trust-token-three":
             raise RuntimeError(f"builder reflected {token}")
         built.append(token)
 
-        async def fetch(_after_seq):
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             if reflect[0]:
                 raise RuntimeError(f"peer reflected {token}")
             return []
@@ -249,7 +249,7 @@ async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(tmp_pat
         link=PeerLink(peer_id="hub-b", uri="wss://peer:8876"),
         local_id="fleet-a",
         token_source=source,
-        trust=Trust(),
+        trust=make_live_trust(tmp_path),
     )
 
     await fetcher(0)
@@ -274,43 +274,34 @@ async def test_live_trust_fetcher_refreshes_token_and_redacts_reflection(tmp_pat
     assert builder_failure.value.__context__ is None
 
 
-async def test_live_trust_fetcher_rebuilds_before_using_rotated_client_identity(monkeypatch):
+async def test_live_trust_fetcher_rebuilds_before_using_rotated_client_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from synapse_fleet import live_trust_fetcher as module
 
-    class Peer:
-        certfiles = ("peer.pem",)
+    certificates = [make_certificate(tmp_path, name) for name in ("client-one", "client-two")]
+    certificate_file = tmp_path / "client.pem"
+    key_file = tmp_path / "client.key"
 
-    class Snapshot:
-        certificate_pem = "server pin"
-        peer = Peer()
+    def select_client(source: Path) -> None:
+        certificate_file.write_bytes(source.read_bytes())
+        certificate_file.chmod(0o600)
+        key_file.write_bytes(source.with_suffix(".key").read_bytes())
+        key_file.chmod(0o600)
 
-        def __init__(self, generation, certificate, private_key):
-            self.generation = generation
-            self.client_certificate_pem = certificate
-            self.client_key_pem = private_key
-
-        def authoriser(self, _clock):
-            return None
-
-    snapshots = [
-        Snapshot("generation-one", b"client-one", b"key-one"),
-        Snapshot("generation-two", b"client-two", b"key-two"),
-    ]
-    selected = [0]
-
-    class Trust:
-        def snapshot_for(self, peer_id):
-            assert peer_id == "hub-b"
-            return snapshots[selected[0]]
+    select_client(certificates[0])
+    trust = make_live_trust(
+        tmp_path, client_certificate_file=certificate_file, client_key_file=key_file
+    )
 
     connector_builds = []
 
-    def connector(certificate_pem, **kwargs):
+    def connector(certificate_pem: bytes, **kwargs: object) -> object:
         connector_builds.append((certificate_pem, kwargs))
         return object()
 
-    def builder(_uri, **_kwargs):
-        async def fetch(_after_seq):
+    def builder(_uri: str, **_kwargs: object) -> EventFetcher:
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -321,34 +312,36 @@ async def test_live_trust_fetcher_rebuilds_before_using_rotated_client_identity(
         link=PeerLink(peer_id="hub-b", uri="wss://peer:8876"),
         local_id="fleet-a",
         token_source=None,
-        trust=Trust(),
+        trust=trust,
     )
 
     await fetcher(0)
-    selected[0] = 1
+    previous_generation = fetcher.generation
+    select_client(certificates[1])
     await fetcher(1)
 
     assert [build[1]["client_certificate_pem"] for build in connector_builds] == [
-        b"client-one",
-        b"client-two",
+        path.read_bytes() for path in certificates
     ]
     assert [build[1]["client_key_pem"] for build in connector_builds] == [
-        b"key-one",
-        b"key-two",
+        path.with_suffix(".key").read_bytes() for path in certificates
     ]
-    assert fetcher.generation == "generation-two"
+    assert fetcher.generation != previous_generation
+    assert fetcher.generation == trust.snapshot_for("hub-b").generation
 
 
-async def test_one_running_daemon_rotates_then_recovers_from_unreadable_token(tmp_path):
+async def test_one_running_daemon_rotates_then_recovers_from_unreadable_token(
+    tmp_path: Path,
+) -> None:
     path, source = _source(tmp_path, "daemon-token-one")
     clock = [10_000.0]
     built = []
     reflect = [False]
 
-    def builder(_uri, *, token, **_kwargs):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
         built.append(token)
 
-        async def fetch(after_seq):
+        async def fetch(after_seq: int) -> list[StoredEvent]:
             if reflect[0]:
                 raise RuntimeError(f"peer reflected {token}")
             if token == "daemon-token-two" and after_seq == 0:

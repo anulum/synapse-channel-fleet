@@ -20,6 +20,7 @@ from synapse_channel.core.causality_otel import OtelProjection
 from synapse_channel.otel_export import push_projection
 
 from otel_test_support import capturing_collector, sample_batch, sample_snapshot
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.otel_capture import OtelCaptureError, decode_captured_projection
 from synapse_fleet.otel_receipt import projection_sha256
 
@@ -265,7 +266,9 @@ def test_capture_refuses_invalid_receipt_only_skipped_counts(
     skipped: object,
 ) -> None:
     """Do not admit ambiguous counts that OTLP itself cannot carry."""
-    with pytest.raises(OtelCaptureError, match="non-negative integer"):
+    with raises_for_invalid_argument(
+        OtelCaptureError, match="non-negative integer", untyped=not isinstance(skipped, int)
+    ):
         decode_captured_projection(
             _request(capture),
             expected_service_name=capture.projection.service_name,

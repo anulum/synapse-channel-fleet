@@ -33,6 +33,7 @@ from synapse_channel.core.protocol import MessageType
 from websockets.asyncio.client import ClientConnection, connect
 
 from otel_test_support import LiveHub, running_hub, write_live_fleet_config
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet import cli
 from synapse_fleet.doctor import DoctorReport, diagnose
 from synapse_fleet.fleet_config import HealthProbeConfig, load_fleet_config, parse_fleet_config
@@ -234,7 +235,9 @@ async def test_a_hub_older_than_the_backlog_field_is_named(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("age", [True, -1.0, math.nan, math.inf, "300"])
 async def test_an_unusable_backlog_age_limit_is_refused(tmp_path: Path, age: object) -> None:
-    with pytest.raises(ValueError, match="forward backlog age"):
+    with raises_for_invalid_argument(
+        ValueError, match="forward backlog age", untyped=not isinstance(age, (int, float))
+    ):
         await diagnose(
             local_id="fleet-a",
             links=[],

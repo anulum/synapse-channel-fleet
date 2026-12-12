@@ -21,6 +21,7 @@ import pytest
 from cli_offline_runtime_support import document, object_map, receipt
 from maintenance_live_support import preview_args
 from maintenance_process_support import maintenance_fixture, owned_worker, service_finding
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
 
 
@@ -106,7 +107,9 @@ def test_preview_refuses_unknown_unit_scope_before_state_creation(tmp_path: Path
     runtime, config = maintenance_fixture(tmp_path / "invalid-scope")
     try:
         rollback = runtime.root / "uncreated-rollback"
-        with pytest.raises(ValueError, match="unit scope must be user or system"):
+        with raises_for_invalid_argument(
+            ValueError, match="unit scope must be user or system", untyped=True
+        ):
             build_maintenance_preview(
                 config,
                 config,

@@ -21,9 +21,9 @@ from a crash, so this reads both:
 
 Every committed lock under ``.github/requirements`` needs its own pip-audit
 report, which must name exactly the lock's pins that apply on the runner; the
-others, such as Windows-only ones, are covered by OSV-Scanner, whose log must
-show every lock it scans read with all of its pins. A lock added without an
-audit therefore fails the check.
+others, such as Windows-only ones, are covered by OSV-Scanner. OSV must
+report the complete export in ``pylock.toml`` and every requirement lock.
+A lock added without an audit therefore fails the check.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -44,6 +45,7 @@ CLEAN = "clean"
 FINDINGS = "findings"
 INCOMPLETE = "did-not-run"
 LOCKS = Path(".github") / "requirements"
+PYLOCK = Path("pylock.toml")
 # Semgrep's own lock is audited by pip-audit under the owner's expiring exception
 # (semgrep-exceptions.toml), so tools/run_osv_scanner.sh leaves it out.
 OSV_EXEMPT_LOCK = "requirements-semgrep.txt"
@@ -175,14 +177,15 @@ def _pip_audit(status: int, report: object, expected: set[LockPin]) -> str:
     return _classify(status, findings, frozenset({1}))
 
 
-def _osv(status: int, report: object, log: str, expected: Mapping[str, int]) -> str:
+def _osv(status: int, report: object, log: str, expected: Mapping[str, int], root: Path) -> str:
     if not isinstance(report, dict) or "results" not in report:
         return INCOMPLETE
     scanned: dict[str, int] = {}
+    pylock = (root / PYLOCK).resolve()
     for match in _OSV_SCANNED.finditer(log):
-        lock = Path(match[1]).name
-        if Path(match[1]).parent.parts[-2:] == LOCKS.parts:
-            scanned[lock] = int(match[2])
+        path = Path(match[1])
+        if path.parent.parts[-2:] == LOCKS.parts or path.resolve() == pylock:
+            scanned[path.name] = int(match[2])
     if scanned != expected:
         return INCOMPLETE
     findings = 0
@@ -228,6 +231,10 @@ def summarise(directory: Path, root: Path) -> dict[str, str]:
             raise ValueError("no committed lock to audit")
         pins = {lock.name: lock_pins(lock) for lock in locks}
         applicable = {lock: _applicable(declared) for lock, declared in pins.items()}
+        pylock = tomllib.loads((root / PYLOCK).read_text(encoding="utf-8"))
+        packages = _records(pylock.get("packages"))
+        if not packages:
+            raise ValueError("pylock.toml has no locked packages")
     except (OSError, UnicodeError, ValueError) as error:
         states["locks"] = INCOMPLETE
         print(f"scan evidence: cannot read the locks: {error}", file=sys.stderr)
@@ -235,12 +242,14 @@ def summarise(directory: Path, root: Path) -> dict[str, str]:
     for lock, audited in applicable.items():
         states[f"pip-audit-{lock[:-4]}"] = _state(directory, f"pip-audit-{lock[:-4]}", audited)
     expected = {lock: len(declared) for lock, declared in pins.items() if lock != OSV_EXEMPT_LOCK}
+    expected[PYLOCK.name] = len(packages)
     try:
         states["osv-scanner"] = _osv(
             _status(directory / "osv-scanner.exit"),
             _report(directory / "osv-scanner.json"),
             (directory / "osv-scanner.log").read_text(encoding="utf-8"),
             expected,
+            root,
         )
     except (OSError, UnicodeError, ValueError, TypeError):
         states["osv-scanner"] = INCOMPLETE

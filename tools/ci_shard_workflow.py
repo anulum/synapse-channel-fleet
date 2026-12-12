@@ -64,14 +64,32 @@ ORDER_PLUGIN_COMMAND = (
     '  sleep "$((attempt * 5))"\n'
     "done"
 )
+SHARD_SELECTION = '--ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT" '
+SHARD_ORDER = (
+    '--ci-shard-plan="shard-plan/$PYTHON_PROFILE.json" '
+    '--randomly-seed="$GITHUB_RUN_NUMBER" --randomly-dont-reset-seed '
+)
+SHARD_WARNINGS = "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
+TYPECHECK_STEP = "Check package types at runtime"
+TYPECHECK_COMMAND = (
+    "set -euo pipefail\n"
+    'if [[ "$PYTHON_PROFILE" == "3.12" ]]; then\n'
+    "  python -m pytest -p tools.pytest_shard "
+    + SHARD_SELECTION
+    + "--ci-shard-output=typeguard-report.json "
+    + SHARD_ORDER
+    + "--junitxml=typeguard-junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
+    "--typeguard-packages=synapse_fleet --typeguard-collection-check-strategy=ALL_ITEMS --no-cov "
+    "-W error::typeguard.InstrumentationWarning " + SHARD_WARNINGS + "\n"
+    "fi\n"
+)
 SHARD_COMMAND = (
     "python -m pytest -p tools.pytest_shard "
-    '--ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT" '
-    '--ci-shard-output=ci-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json" '
-    '--randomly-seed="$GITHUB_RUN_NUMBER" --randomly-dont-reset-seed '
-    "--junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
-    "--cov --cov-fail-under=0 "
-    "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
+    + SHARD_SELECTION
+    + "--ci-shard-output=ci-report.json "
+    + SHARD_ORDER
+    + "--junitxml=junit.xml -o junit_family=xunit1 -o junit_duration_report=total "
+    "--cov --cov-fail-under=0 " + SHARD_WARNINGS
 )
 PACK_COMMAND = (
     "python tools/ci_shard_artifacts.py pack --manifest ci-report.json "
@@ -134,12 +152,15 @@ PLAN_COUNT = "${{ needs.timings.outputs.count }}"
 PYTHON_PROFILE = "${{ matrix.python-version }}"
 # Matrix values reach the shell through the environment, never by template expansion
 # into the script, and each step binds exactly these names.
+SHARD_ENV = {
+    "SHARD_COUNT": PLAN_COUNT,
+    "SHARD_INDEX": "${{ matrix.shard }}",
+    "PYTHON_PROFILE": PYTHON_PROFILE,
+}
 STEP_ENV = {
-    "Run package shard": {
-        "SHARD_COUNT": PLAN_COUNT,
-        "SHARD_INDEX": "${{ matrix.shard }}",
-        "PYTHON_PROFILE": PYTHON_PROFILE,
-    },
+    "Install hash-locked dependencies": {"PYTHON_PROFILE": PYTHON_PROFILE},
+    TYPECHECK_STEP: SHARD_ENV,
+    "Run package shard": SHARD_ENV,
     "Seal the completed package artifact": {"PYTHON_PROFILE": PYTHON_PROFILE},
 }
 CACHE_PATH = "timing-cache/timings.json"
@@ -372,9 +393,21 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     for name, env in STEP_ENV.items():
         if _step(tests, name).get("env") != env:
             raise ValueError(f"shard step environment changed: {name}")
+    _command(
+        tests,
+        "Install hash-locked dependencies",
+        'bash tools/install_package_test_dependencies.sh "$PYTHON_PROFILE"',
+    )
     _command(tests, ORDER_PLUGIN_STEP, ORDER_PLUGIN_COMMAND)
+    _command(tests, TYPECHECK_STEP, TYPECHECK_COMMAND)
     _command(tests, "Run package shard", SHARD_COMMAND)
     _command(tests, "Seal the completed package artifact", PACK_COMMAND)
+    names = [step.get("name") for step in _steps(tests)]
+    positions = [
+        names.index(name) for name in (ORDER_PLUGIN_STEP, TYPECHECK_STEP, "Run package shard")
+    ]
+    if positions != sorted(positions):
+        raise ValueError("runtime type checks must precede coverage measurement")
     _command(quality, "Certify complete package coverage", VERIFY_COMMAND)
     _command(native, "Exercise native Windows custody boundaries", NATIVE_RUN_COMMAND)
     for job, name in (

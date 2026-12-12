@@ -13,6 +13,7 @@ from typing import cast
 
 import pytest
 
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.authority_profile import (
     decide_authority,
     decision_to_json,
@@ -65,7 +66,7 @@ def test_unissued_epoch_and_bad_inputs_are_refused() -> None:
         decide_authority("chat", snapshot_epoch=1, fence_epoch=1)
     with pytest.raises(ValueError, match="snapshot_epoch"):
         decide_authority("claim", snapshot_epoch=-1, fence_epoch=1)
-    with pytest.raises(ValueError, match="booleans"):
+    with raises_for_invalid_argument(ValueError, match="booleans", untyped=True):
         decide_authority(
             "claim",
             snapshot_epoch=1,

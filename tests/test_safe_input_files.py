@@ -12,10 +12,12 @@ from __future__ import annotations
 import errno
 import os
 import stat
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from runtime_type_support import change_file_mtime_after_fstat
 from synapse_fleet import safe_input_files
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
@@ -26,7 +28,7 @@ from synapse_fleet.safe_input_files import (
 )
 
 
-def test_leaf_descriptor_open_refuses_unsupported_platform(monkeypatch) -> None:
+def test_leaf_descriptor_open_refuses_unsupported_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(safe_input_files, "os", SimpleNamespace(name="unsupported"))
 
     with pytest.raises(OSError) as failure:
@@ -35,7 +37,7 @@ def test_leaf_descriptor_open_refuses_unsupported_platform(monkeypatch) -> None:
     assert failure.value.errno == errno.ENOTSUP
 
 
-def test_ordinary_regular_file_loads(tmp_path) -> None:
+def test_ordinary_regular_file_loads(tmp_path: Path) -> None:
     path = tmp_path / "input.bin"
     path.write_bytes(b"payload-bytes")
     path.chmod(0o644)
@@ -44,7 +46,7 @@ def test_ordinary_regular_file_loads(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("mode", [0o400, 0o600])
-def test_owner_only_reader_accepts_exact_private_modes(tmp_path, mode) -> None:
+def test_owner_only_reader_accepts_exact_private_modes(tmp_path: Path, mode: int) -> None:
     path = tmp_path / "credential.pem"
     path.write_bytes(b"private-material")
     path.chmod(mode)
@@ -52,7 +54,7 @@ def test_owner_only_reader_accepts_exact_private_modes(tmp_path, mode) -> None:
     assert read_owner_only_file_nofollow(path, label="client key") == b"private-material"
 
 
-def test_owner_only_leaf_reader_stays_bound_to_held_directory(tmp_path) -> None:
+def test_owner_only_leaf_reader_stays_bound_to_held_directory(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     path = state / "metadata.json"
@@ -84,7 +86,7 @@ def test_owner_only_leaf_reader_stays_bound_to_held_directory(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("name", ["", ".", "..", "nested/metadata.json", "/metadata.json"])
-def test_owner_only_leaf_reader_refuses_non_leaf_names(tmp_path, name) -> None:
+def test_owner_only_leaf_reader_refuses_non_leaf_names(tmp_path: Path, name: str) -> None:
     descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         with pytest.raises(UnsafeInputFileError, match="unavailable"):
@@ -94,7 +96,7 @@ def test_owner_only_leaf_reader_refuses_non_leaf_names(tmp_path, name) -> None:
 
 
 @pytest.mark.parametrize("mode", [0o440, 0o640, 0o644, 0o660, 0o666])
-def test_owner_only_reader_refuses_every_other_mode(tmp_path, mode) -> None:
+def test_owner_only_reader_refuses_every_other_mode(tmp_path: Path, mode: int) -> None:
     path = tmp_path / "credential.pem"
     path.write_bytes(b"must-not-appear-in-the-error")
     path.chmod(mode)
@@ -105,7 +107,7 @@ def test_owner_only_reader_refuses_every_other_mode(tmp_path, mode) -> None:
     assert "must-not-appear" not in str(failure.value)
 
 
-def test_owner_only_reader_refuses_unreadable_mode(tmp_path) -> None:
+def test_owner_only_reader_refuses_unreadable_mode(tmp_path: Path) -> None:
     path = tmp_path / "credential.pem"
     path.write_bytes(b"private-material")
     path.chmod(0o000)
@@ -114,7 +116,7 @@ def test_owner_only_reader_refuses_unreadable_mode(tmp_path) -> None:
         read_owner_only_file_nofollow(path, label="client key")
 
 
-def test_owner_only_reader_refuses_empty_and_symlink_credentials(tmp_path) -> None:
+def test_owner_only_reader_refuses_empty_and_symlink_credentials(tmp_path: Path) -> None:
     empty = tmp_path / "empty.pem"
     empty.touch(mode=0o600)
     with pytest.raises(UnsafeInputFileError, match="empty"):
@@ -129,7 +131,7 @@ def test_owner_only_reader_refuses_empty_and_symlink_credentials(tmp_path) -> No
         read_owner_only_file_nofollow(link, label="client key")
 
 
-def test_symlink_final_path_is_refused(tmp_path) -> None:
+def test_symlink_final_path_is_refused(tmp_path: Path) -> None:
     target = tmp_path / "real.bin"
     target.write_bytes(b"secret")
     target.chmod(0o600)
@@ -140,7 +142,7 @@ def test_symlink_final_path_is_refused(tmp_path) -> None:
         read_regular_file_nofollow(link, label="input")
 
 
-def test_symlinked_parent_component_is_refused(tmp_path) -> None:
+def test_symlinked_parent_component_is_refused(tmp_path: Path) -> None:
     real_parent = tmp_path / "real-parent"
     real_parent.mkdir()
     target = real_parent / "input.bin"
@@ -152,7 +154,7 @@ def test_symlinked_parent_component_is_refused(tmp_path) -> None:
         read_regular_file_nofollow(alias / "input.bin", label="input")
 
 
-def test_directory_is_refused_as_non_regular(tmp_path) -> None:
+def test_directory_is_refused_as_non_regular(tmp_path: Path) -> None:
     directory = tmp_path / "dir"
     directory.mkdir(mode=0o700)
 
@@ -160,7 +162,7 @@ def test_directory_is_refused_as_non_regular(tmp_path) -> None:
         read_regular_file_nofollow(directory, label="input")
 
 
-def test_fifo_is_refused_as_non_regular(tmp_path) -> None:
+def test_fifo_is_refused_as_non_regular(tmp_path: Path) -> None:
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo, 0o600)
 
@@ -168,12 +170,12 @@ def test_fifo_is_refused_as_non_regular(tmp_path) -> None:
         read_regular_file_nofollow(fifo, label="input")
 
 
-def test_missing_path_is_unavailable(tmp_path) -> None:
+def test_missing_path_is_unavailable(tmp_path: Path) -> None:
     with pytest.raises(UnsafeInputFileError, match="unavailable"):
         read_regular_file_nofollow(tmp_path / "missing.bin", label="input")
 
 
-def test_oversized_file_is_refused(tmp_path) -> None:
+def test_oversized_file_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "big.bin"
     path.write_bytes(b"x" * 32)
     path.chmod(0o600)
@@ -186,14 +188,14 @@ def test_default_max_bytes_is_one_mib() -> None:
     assert DEFAULT_MAX_INPUT_FILE_BYTES == 1_048_576
 
 
-def test_invalid_max_bytes_is_rejected(tmp_path) -> None:
+def test_invalid_max_bytes_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "ok.bin"
     path.write_bytes(b"x")
     with pytest.raises(UnsafeInputFileError, match="max_bytes"):
         read_regular_file_nofollow(path, label="input", max_bytes=0)
 
 
-def test_open_failure_is_unavailable(tmp_path, monkeypatch) -> None:
+def test_open_failure_is_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An ``os.open`` OSError (e.g. O_NOFOLLOW race, permission) fails closed."""
     path = tmp_path / "ok.bin"
     path.write_bytes(b"payload")
@@ -207,7 +209,9 @@ def test_open_failure_is_unavailable(tmp_path, monkeypatch) -> None:
         read_regular_file_nofollow(path, label="input")
 
 
-def test_descriptor_non_regular_after_open_is_refused(tmp_path, monkeypatch) -> None:
+def test_descriptor_non_regular_after_open_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A path that passes lstat but whose fd is non-regular (TOCTOU) is refused."""
     path = tmp_path / "ok.bin"
     path.write_bytes(b"payload")
@@ -222,62 +226,31 @@ def test_descriptor_non_regular_after_open_is_refused(tmp_path, monkeypatch) -> 
         read_regular_file_nofollow(path, label="input")
 
 
-def test_owner_only_reader_refuses_foreign_effective_owner(tmp_path, monkeypatch) -> None:
+def test_owner_only_reader_refuses_foreign_effective_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = tmp_path / "credential.pem"
     path.write_bytes(b"private-material")
     path.chmod(0o600)
-    actual = path.stat()
-    foreign = SimpleNamespace(
-        st_dev=actual.st_dev,
-        st_ino=actual.st_ino,
-        st_uid=os.geteuid() + 1,
-        st_mode=actual.st_mode,
-        st_nlink=actual.st_nlink,
-        st_size=actual.st_size,
-        st_mtime_ns=actual.st_mtime_ns,
-        st_ctime_ns=actual.st_ctime_ns,
-    )
-    monkeypatch.setattr(os, "fstat", lambda _fd: foreign)
+    foreign_uid = path.stat().st_uid + 1
+    monkeypatch.setattr(os, "geteuid", lambda: foreign_uid)
 
     with pytest.raises(UnsafeInputFileError, match="effective service user"):
         read_owner_only_file_nofollow(path, label="client key")
 
 
-def test_descriptor_metadata_change_during_read_is_refused(tmp_path, monkeypatch) -> None:
+def test_descriptor_metadata_change_during_read_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = tmp_path / "input.bin"
     path.write_bytes(b"payload")
-    actual = path.stat()
-    before = SimpleNamespace(
-        st_dev=actual.st_dev,
-        st_ino=actual.st_ino,
-        st_uid=actual.st_uid,
-        st_mode=actual.st_mode,
-        st_nlink=actual.st_nlink,
-        st_size=actual.st_size,
-        st_mtime_ns=actual.st_mtime_ns,
-        st_ctime_ns=actual.st_ctime_ns,
-    )
-    after = SimpleNamespace(**vars(before))
-    after.st_mtime_ns += 1
-    observations = iter((before, after))
-    real_fstat = os.fstat
-
-    def observed(descriptor: int) -> object:
-        """Return the two scripted read observations, then the real metadata.
-
-        The test framework may itself call ``os.fstat`` after the read; such a
-        call must not consume or exhaust the scripted observations.
-        """
-        return next(observations, None) or real_fstat(descriptor)
-
-    monkeypatch.setattr(os, "fstat", observed)
+    change_file_mtime_after_fstat(path, monkeypatch)
 
     with pytest.raises(UnsafeInputFileError, match="changed while"):
         read_regular_file_nofollow(path, label="input")
-    assert next(observations, None) is None
 
 
-def test_read_error_surfaces_as_unreadable(tmp_path, monkeypatch) -> None:
+def test_read_error_surfaces_as_unreadable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An ``os.read`` OSError after a valid open surfaces as could-not-read."""
     path = tmp_path / "ok.bin"
     path.write_bytes(b"payload")
@@ -291,16 +264,26 @@ def test_read_error_surfaces_as_unreadable(tmp_path, monkeypatch) -> None:
         read_regular_file_nofollow(path, label="input")
 
 
-def test_growth_past_bound_after_fstat_is_refused(tmp_path, monkeypatch) -> None:
-    """A file under-reported by fstat but larger on read is refused post-loop."""
+def test_growth_past_bound_after_fstat_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file that grows after fstat is refused by the bounded read."""
     path = tmp_path / "ok.bin"
-    path.write_bytes(b"x" * 64)
+    path.write_bytes(b"")
     path.chmod(0o600)
+    initial = path.stat()
+    real_fstat = os.fstat
+    grew = False
 
-    class _UnderReportStat:
-        st_mode = stat.S_IFREG | 0o600
-        st_size = 0
+    def grow_after_fstat(descriptor: int) -> os.stat_result:
+        nonlocal grew
+        metadata = real_fstat(descriptor)
+        if not grew and os.path.samestat(metadata, initial):
+            path.write_bytes(b"x" * 64)
+            grew = True
+        return metadata
 
-    monkeypatch.setattr(os, "fstat", lambda _fd: _UnderReportStat())
+    monkeypatch.setattr(os, "fstat", grow_after_fstat)
     with pytest.raises(UnsafeInputFileError, match="exceeds"):
         read_regular_file_nofollow(path, label="input", max_bytes=8)
+    assert grew

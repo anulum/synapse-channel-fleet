@@ -18,6 +18,7 @@ from synapse_channel.federation_api.identity import (
     PeerRegistrationSigner,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
 from synapse_fleet.fleet_config import (
     FleetConfig,
@@ -78,12 +79,12 @@ class ResolvedSyncConfig:
     signer: PeerRegistrationSigner | None = None
 
 
-def configure_config_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def configure_config_parser(commands: SubParsers) -> None:
     """Register the top-level ``config validate`` command.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction[argparse.ArgumentParser]
+    commands : SubParsers
         Root command collection.
     """
     config = commands.add_parser("config", help="validate versioned fleet configuration")

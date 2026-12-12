@@ -43,6 +43,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.claim_forwarding import RetryPolicy
 from synapse_fleet.federation_trust import FleetTrustError
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
@@ -66,12 +67,12 @@ class SpendCommandError(ValueError):
     """The command line or its input files are invalid."""
 
 
-def configure_spend_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def configure_spend_parser(commands: SubParsers) -> None:
     """Register ``synapse-fleet spend``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction[argparse.ArgumentParser]
+    commands : SubParsers
         Root command collection.
     """
     spend = commands.add_parser("spend", help="reserve and settle on a shared-pool owner hub")

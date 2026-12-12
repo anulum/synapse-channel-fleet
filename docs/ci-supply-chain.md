@@ -107,6 +107,17 @@ by `requirements-random-order.txt` and pass
 `--randomly-seed=<logged-seed> --randomly-dont-reset-seed` to pytest with
 the failing worker's test selection.
 
+The Python 3.12 Linux package workers sync an isolated environment from
+`pylock.toml` before installing Fleet and the ordering plugin. Every test in
+those shards runs with Typeguard's import hook for `synapse_fleet` and checks
+every item in annotated collections. Instrumentation warnings fail the
+shard. Tests that deliberately pass a wrong-typed argument check Fleet's
+production error for that call with instrumentation temporarily disabled.
+The required Typeguard pass runs without coverage. Its rewritten functions
+change the branch observations produced by coverage.py. A separate pass
+measures the original package with the same selection and seed, and the
+existing quality gate certifies those measurements.
+
 The existing `quality (3.xx)` checks always report and first require every
 package and tooling job to succeed. Each verifies the planned selection of
 every worker, exactly-once ownership of the current inventory and agreement
@@ -202,13 +213,16 @@ cache, runtime, or secret path (`docs/internal/`, `.git/`, `.venv/`,
 
 ## Hash-locked environments
 
-The human-edited inputs live in `.github/requirements/*.in`. Their paired
-`.txt` files pin the complete transitive graph and every accepted distribution
-hash. CI installs external Python dependencies only with `--require-hashes`.
-The local Fleet source or built wheel is then installed with `--no-deps`, so
-package metadata cannot initiate an unreviewed resolution.
+The `test` and `assurance` dependency groups in `pyproject.toml` declare
+development tools and their direct pins. The `assurance` group includes
+the test environment. Other human-edited inputs live in
+`.github/requirements/*.in`. The resolved `.txt` and PEP 751 locks pin the
+transitive graphs and accepted distribution hashes. CI installs external
+Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
 
 - `requirements-test.txt` binds the exact Core 0.99.74 product environment.
+- `pylock.toml` exports the same test resolutions as a PEP 751 lock. The
+  Python 3.12 package workers sync it, and OSV checks the full export.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
   environment. Fleet's wheel metadata remains pinned to 0.99.74; the diagnostic
   validator is the only accepted check in this intentionally inconsistent
@@ -231,8 +245,9 @@ package metadata cannot initiate an unreviewed resolution.
   the distribution validators. `requirements-diffoscope.txt` pins the package
   comparison diagnostics, which CI installs when the digests differ.
 
-Regenerate a lock from the repository root with a Python 3.11
-universal resolution:
+Regenerate the package test locks from the repository root with uv 0.13.8.
+Keep their SPDX headers and apply the repository TOML formatting policy to
+the PEP 751 export.
 
 ```bash
 uv pip compile \
@@ -241,18 +256,30 @@ uv pip compile \
   --generate-hashes \
   --no-header \
   --no-emit-package pip \
-  .github/requirements/requirements-test.in \
+  --group test \
   --output-file .github/requirements/requirements-test.txt
+uv pip compile --python-version 3.11 --universal --only-binary :all: \
+  --no-header --group test --constraint .github/requirements/requirements-test.txt \
+  --format pylock.toml --output-file pylock.toml
 ```
 
-Use the corresponding input and output names for the diagnostic lock. Resolve
-`requirements-tools.in` for Python 3.12, matching the security and supply-chain
-jobs: patched tool dependencies no longer support Python 3.10. Resolve the tools
-lock without `--no-emit-package pip`: `pip-api` depends on `pip`, so the tools
-lock pins `pip` with its hashes. Use `--upgrade`
-when refreshing the complete graphs. Review the full diff, retain the
-proprietary SPDX header, and run the focused contract tests and complete lock
-audits before proposing the update.
+Compile the `assurance` group for Python 3.12 with `--universal` and
+`--generate-hashes` to refresh `requirements-tools.txt`. Its graph includes
+`pip`, which `pip-api` needs. Compile the diagnostic lock from
+`requirements-core-nminus1.in`. Review the full diff and run the lock
+audits before proposing an update.
+
+To run Fleet with runtime type checking, sync a fresh Python 3.12
+environment from the export and install the source from the checkout.
+
+```bash
+python3.12 -m venv .venv
+uv pip sync --python .venv/bin/python --require-hashes --only-binary :all: pylock.toml
+uv pip install --python .venv/bin/python --no-deps --no-build-isolation .
+.venv/bin/python -m pytest --typeguard-packages=synapse_fleet \
+  --typeguard-collection-check-strategy=ALL_ITEMS \
+  --no-cov -W error::typeguard.InstrumentationWarning
+```
 
 Python lock installation has up to three bounded attempts.
 Tests, scans, builds, validators, and publication-boundary checks run once.

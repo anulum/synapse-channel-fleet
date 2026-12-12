@@ -11,6 +11,9 @@ import hashlib
 import json
 import os
 import stat
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, NoReturn, cast
 
 import pytest
 from synapse_channel.core.journal import EventKind
@@ -22,6 +25,7 @@ from synapse_channel.federation_api.models import (
     JournalInstance,
 )
 
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet import journal_checkpoint
 from synapse_fleet.journal_atomic import open_owner_directory_nofollow
 from synapse_fleet.journal_checkpoint import (
@@ -39,14 +43,14 @@ from synapse_fleet.journal_checkpoint import (
     write_checkpoint,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.safe_input_files import UnsafeInputFileError
+from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_at
 
 
-def _hub_event(hub_id, seq, ts, kind, **payload):
+def _hub_event(hub_id: str, seq: int, ts: float, kind: str, **payload: object) -> HubEvent:
     return HubEvent(hub_id=hub_id, seq=seq, ts=ts, kind=kind, payload=payload)
 
 
-def _peer(cursor):
+def _peer(cursor: int) -> CheckpointPeer:
     return CheckpointPeer(
         cursor=cursor,
         base_last_seq=0,
@@ -56,7 +60,7 @@ def _peer(cursor):
     )
 
 
-def _prefix_events():
+def _prefix_events() -> list[HubEvent]:
     return [
         _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t1", status="open"),
         _hub_event("hub-b", 1, 20.0, EventKind.LEDGER_TASK, task_id="t1", status="done"),
@@ -68,7 +72,15 @@ def _prefix_events():
     ]
 
 
-def test_checkpoint_is_a_minimal_basis_with_exact_core_fold():
+def _object_rows(document: Mapping[str, object], key: str) -> dict[str, dict[str, object]]:
+    """Return a checked view of a serialized table with object-valued rows."""
+    table = document[key]
+    assert isinstance(table, dict)
+    assert all(isinstance(name, str) and isinstance(row, dict) for name, row in table.items())
+    return cast(dict[str, dict[str, object]], table)
+
+
+def test_checkpoint_is_a_minimal_basis_with_exact_core_fold() -> None:
     events = _prefix_events()
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
@@ -85,10 +97,11 @@ def test_checkpoint_is_a_minimal_basis_with_exact_core_fold():
         (EventKind.RELEASE, 3),
     ]
     assert checkpoint.observed_state["observed_claims"] == {}
-    assert len(checkpoint.observed_state["progress"]) == 2
+    progress = checkpoint.observed_state["progress"]
+    assert isinstance(progress, list) and len(progress) == 2
 
 
-def test_checkpoint_retains_causal_parent_closure_of_current_heads():
+def test_checkpoint_retains_causal_parent_closure_of_current_heads() -> None:
     first = _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t", status="open")
     prefix = [
         first,
@@ -120,13 +133,12 @@ def test_checkpoint_retains_causal_parent_closure_of_current_heads():
     expected = fold_observed_state(merge_event_logs(prefix, [child])).to_dict()
     assert first in checkpoint.anchors
     assert checkpoint.observed_state == expected
-    assert (
-        checkpoint.observed_state["board_conflicts"]["t"]["contenders"][-1]["causal_parent_status"]
-        == "verified"
-    )
+    contenders = _object_rows(checkpoint.observed_state, "board_conflicts")["t"]["contenders"]
+    assert isinstance(contenders, list) and isinstance(contenders[-1], dict)
+    assert contenders[-1]["causal_parent_status"] == "verified"
 
 
-def test_checkpoint_makes_a_later_reference_before_the_causal_horizon_unresolved():
+def test_checkpoint_makes_a_later_reference_before_the_causal_horizon_unresolved() -> None:
     first = _hub_event("hub-a", 1, 10.0, EventKind.LEDGER_TASK, task_id="t", status="open")
     checkpoint = JournalCheckpoint.create(
         created_at=30.0,
@@ -159,11 +171,12 @@ def test_checkpoint_makes_a_later_reference_before_the_causal_horizon_unresolved
     )
 
     assert first not in checkpoint.anchors
-    contenders = advanced.observed_state["board_conflicts"]["t"]["contenders"]
+    contenders = _object_rows(advanced.observed_state, "board_conflicts")["t"]["contenders"]
+    assert isinstance(contenders, list) and isinstance(contenders[-1], dict)
     assert contenders[-1]["causal_parent_status"] == "missing"
 
 
-def test_checkpoint_uses_latest_local_sequence_when_timestamps_run_backwards():
+def test_checkpoint_uses_latest_local_sequence_when_timestamps_run_backwards() -> None:
     latest = _hub_event(
         "hub-a",
         2,
@@ -182,10 +195,10 @@ def test_checkpoint_uses_latest_local_sequence_when_timestamps_run_backwards():
     )
 
     assert checkpoint.anchors == (latest,)
-    assert checkpoint.observed_state["board"]["t"]["status"] == "latest-sequence"
+    assert _object_rows(checkpoint.observed_state, "board")["t"]["status"] == "latest-sequence"
 
 
-def test_checkpoint_preserves_invalid_parent_status_without_following_it():
+def test_checkpoint_preserves_invalid_parent_status_without_following_it() -> None:
     head = _hub_event(
         "hub-a",
         1,
@@ -201,10 +214,11 @@ def test_checkpoint_preserves_invalid_parent_status_without_following_it():
     )
 
     assert checkpoint.anchors == (head,)
-    assert checkpoint.observed_state["board_provenance"]["t"]["causal_parent_status"] == "invalid"
+    provenance = _object_rows(checkpoint.observed_state, "board_provenance")
+    assert provenance["t"]["causal_parent_status"] == "invalid"
 
 
-def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors():
+def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors() -> None:
     opaque = _hub_event(
         "hub-a",
         5,
@@ -232,7 +246,7 @@ def test_checkpoint_retains_forward_compatible_events_as_opaque_anchors():
     assert opaque in advanced.anchors
 
 
-def test_checkpoint_refuses_unbounded_opaque_anchor_growth():
+def test_checkpoint_refuses_unbounded_opaque_anchor_growth() -> None:
     events = [
         _hub_event("hub-a", seq, float(seq), f"future_kind_{seq}")
         for seq in range(1, MAX_OPAQUE_ANCHORS + 2)
@@ -246,7 +260,7 @@ def test_checkpoint_refuses_unbounded_opaque_anchor_growth():
         )
 
 
-def test_late_suffix_order_and_release_tombstone_match_full_replay():
+def test_late_suffix_order_and_release_tombstone_match_full_replay() -> None:
     prefix = _prefix_events()
     first = JournalCheckpoint.create(
         created_at=100.0,
@@ -266,12 +280,12 @@ def test_late_suffix_order_and_release_tombstone_match_full_replay():
 
     full_state = fold_observed_state(merge_event_logs(prefix, suffix)).to_dict()
     assert advanced.observed_state == full_state
-    assert advanced.observed_state["board"]["t1"]["status"] == "done"
+    assert _object_rows(advanced.observed_state, "board")["t1"]["status"] == "done"
     assert advanced.observed_state["observed_claims"] == {}
     assert any(event.kind == EventKind.RELEASE for event in advanced.anchors)
 
 
-def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
+def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path: Path) -> None:
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
         peers={"hub-a": _peer(4), "hub-b": _peer(3)},
@@ -288,9 +302,9 @@ def test_checkpoint_round_trips_through_owner_only_atomic_file(tmp_path):
 
 
 def test_descriptor_relative_checkpoint_load_handles_missing_leaf_and_read_refusal(
-    tmp_path,
-    monkeypatch,
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     state = tmp_path / "state"
     checkpoint_dir = state / "checkpoint"
     checkpoint_dir.mkdir(parents=True, mode=0o700)
@@ -319,9 +333,9 @@ def test_descriptor_relative_checkpoint_load_handles_missing_leaf_and_read_refus
 
 
 def test_checkpoint_reader_stays_bound_to_validated_directory_during_swap(
-    tmp_path,
-    monkeypatch,
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     state = tmp_path / "state"
     replacement = tmp_path / "replacement"
     original = tmp_path / "original"
@@ -329,12 +343,26 @@ def test_checkpoint_reader_stays_bound_to_validated_directory_during_swap(
     replaced = JournalCheckpoint.create(created_at=2.0, peers={}, events=[])
     write_checkpoint(state, validated)
     write_checkpoint(replacement, replaced)
-    real_read = journal_checkpoint.read_owner_only_file_at
 
-    def swap_then_read(directory_descriptor, name, **kwargs):
+    def swap_then_read(
+        directory_descriptor: int,
+        name: str,
+        *,
+        label: str,
+        max_bytes: int,
+        expected_posix_mode: int,
+        require_single_link: bool,
+    ) -> bytes:
         state.rename(original)
         replacement.rename(state)
-        return real_read(directory_descriptor, name, **kwargs)
+        return read_owner_only_file_at(
+            directory_descriptor,
+            name,
+            label=label,
+            max_bytes=max_bytes,
+            expected_posix_mode=expected_posix_mode,
+            require_single_link=require_single_link,
+        )
 
     monkeypatch.setattr(journal_checkpoint, "read_owner_only_file_at", swap_then_read)
 
@@ -342,7 +370,7 @@ def test_checkpoint_reader_stays_bound_to_validated_directory_during_swap(
     assert decode_checkpoint(checkpoint_path(state).read_bytes()) == replaced
 
 
-def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
+def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path: Path) -> None:
     assert load_checkpoint(tmp_path) is None
     checkpoint_path(tmp_path).parent.mkdir(mode=0o700)
     assert load_checkpoint(tmp_path) is None
@@ -357,7 +385,7 @@ def test_missing_checkpoint_is_none_and_wrong_mode_fails(tmp_path):
         load_checkpoint(tmp_path)
 
 
-def test_checkpoint_loader_refuses_links_and_oversized_files(tmp_path):
+def test_checkpoint_loader_refuses_links_and_oversized_files(tmp_path: Path) -> None:
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
     path = write_checkpoint(tmp_path, checkpoint)
     alias = path.with_name("checkpoint-alias.json")
@@ -372,7 +400,9 @@ def test_checkpoint_loader_refuses_links_and_oversized_files(tmp_path):
         load_checkpoint(tmp_path)
 
 
-def test_checkpoint_refuses_to_serialize_past_its_read_bound(monkeypatch):
+def test_checkpoint_refuses_to_serialize_past_its_read_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
     encoded = checkpoint.to_bytes()
     monkeypatch.setattr(journal_checkpoint, "MAX_CHECKPOINT_BYTES", len(encoded) - 1)
@@ -381,7 +411,7 @@ def test_checkpoint_refuses_to_serialize_past_its_read_bound(monkeypatch):
         checkpoint.to_bytes()
 
 
-def test_checkpoint_loader_refuses_symlinked_parent(tmp_path):
+def test_checkpoint_loader_refuses_symlinked_parent(tmp_path: Path) -> None:
     target = tmp_path / "target"
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
     write_checkpoint(target, checkpoint)
@@ -412,14 +442,14 @@ def test_checkpoint_loader_refuses_symlinked_parent(tmp_path):
         ),
     ],
 )
-def test_peer_proof_rejects_invalid_pairs_and_bounds(values, match):
+def test_peer_proof_rejects_invalid_pairs_and_bounds(values: dict[str, object], match: str) -> None:
     fields = _peer(3).to_dict()
     fields.update(values)
     with pytest.raises(JournalIntegrityError, match=match):
-        CheckpointPeer(**fields)
+        cast(Callable[..., CheckpointPeer], CheckpointPeer)(**fields)
 
 
-def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors():
+def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors() -> None:
     events = _prefix_events()
     valid = JournalCheckpoint.create(
         created_at=100.0,
@@ -464,19 +494,19 @@ def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors():
         )
 
 
-def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes():
+def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes() -> None:
     with pytest.raises(JournalIntegrityError, match="created_at"):
         JournalCheckpoint(float("nan"), {}, (), {})
     with pytest.raises(JournalIntegrityError, match="peer ids"):
         JournalCheckpoint(1.0, {"": _peer(0)}, (), {})
     with pytest.raises(JournalIntegrityError, match="peer proofs"):
-        JournalCheckpoint(1.0, {"hub-a": "bad"}, (), {})
+        JournalCheckpoint(1.0, {"hub-a": cast(CheckpointPeer, "bad")}, (), {})
     with pytest.raises(JournalIntegrityError, match="peers must be an object"):
-        JournalCheckpoint(1.0, [], (), {})
+        JournalCheckpoint(1.0, cast(Mapping[str, CheckpointPeer], []), (), {})
     with pytest.raises(JournalIntegrityError, match="observed_state fields"):
         JournalCheckpoint(1.0, {}, (), {})
     with pytest.raises(JournalIntegrityError, match="observed_state fields"):
-        JournalCheckpoint(1.0, {}, (), [])
+        JournalCheckpoint(1.0, {}, (), cast(Mapping[str, object], []))
     with pytest.raises(JournalIntegrityError, match="not strict JSON"):
         JournalCheckpoint(
             1.0,
@@ -487,10 +517,10 @@ def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes():
 
 
 def test_checkpoint_accepts_exact_additive_core_state_and_legacy_projection(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class AdditiveObservedState:
-        def to_dict(self):
+        def to_dict(self) -> dict[str, object]:
             return {
                 "board": {},
                 "board_policy": {"mode": "display-only-lww"},
@@ -518,13 +548,13 @@ def test_checkpoint_accepts_exact_additive_core_state_and_legacy_projection(
     assert decode_checkpoint(legacy_checkpoint.to_bytes()) == legacy_checkpoint
 
 
-def _tampered(checkpoint, mutate):
+def _tampered(checkpoint: JournalCheckpoint, mutate: Callable[[dict[str, Any]], object]) -> bytes:
     document = json.loads(checkpoint.to_bytes())
     mutate(document)
     return json.dumps(document).encode()
 
 
-def _encode_checkpoint_body(body):
+def _encode_checkpoint_body(body: object) -> bytes:
     body_bytes = json.dumps(
         body,
         allow_nan=False,
@@ -542,7 +572,7 @@ def _encode_checkpoint_body(body):
     ).encode("ascii")
 
 
-def test_decoder_rejects_checksum_peer_anchor_and_schema_tampering():
+def test_decoder_rejects_checksum_peer_anchor_and_schema_tampering() -> None:
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
         peers={"hub-a": _peer(4), "hub-b": _peer(3)},
@@ -574,7 +604,9 @@ def test_decoder_rejects_checksum_peer_anchor_and_schema_tampering():
         (lambda body: body["anchors"][0].update(payload=[]), "payload must be an object"),
     ],
 )
-def test_decoder_rejects_checksummed_schema_and_anchor_drift(mutate, match):
+def test_decoder_rejects_checksummed_schema_and_anchor_drift(
+    mutate: Callable[[dict[str, Any]], object], match: str
+) -> None:
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
         peers={"hub-a": _peer(4), "hub-b": _peer(3)},
@@ -587,7 +619,7 @@ def test_decoder_rejects_checksummed_schema_and_anchor_drift(mutate, match):
         decode_checkpoint(_encode_checkpoint_body(body))
 
 
-def test_decoder_rejects_invalid_envelope_digest_and_peer_digest():
+def test_decoder_rejects_invalid_envelope_digest_and_peer_digest() -> None:
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
         peers={"hub-a": _peer(4), "hub-b": _peer(3)},
@@ -599,17 +631,20 @@ def test_decoder_rejects_invalid_envelope_digest_and_peer_digest():
         decode_checkpoint(json.dumps(document).encode())
 
     body = checkpoint.to_dict()
-    body["peers"]["hub-a"]["base_last_seq"] = 1
-    body["peers"]["hub-a"]["base_chain_sha256"] = "bad"
+    peer = _object_rows(body, "peers")["hub-a"]
+    peer["base_last_seq"] = 1
+    peer["base_chain_sha256"] = "bad"
     with pytest.raises(JournalIntegrityError, match="base_chain_sha256"):
         decode_checkpoint(_encode_checkpoint_body(body))
 
 
-def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
+def test_checkpoint_load_wraps_filesystem_read_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
     write_checkpoint(tmp_path, checkpoint)
 
-    def fail_checkpoint_read(*_args, **_kwargs):
+    def fail_checkpoint_read(*_args: object, **_kwargs: object) -> NoReturn:
         raise UnsafeInputFileError("injected checkpoint read refusal")
 
     monkeypatch.setattr(
@@ -620,14 +655,16 @@ def test_checkpoint_load_wraps_filesystem_read_failure(tmp_path, monkeypatch):
         load_checkpoint(tmp_path)
 
 
-def test_checkpoint_load_wraps_filesystem_metadata_failure(tmp_path, monkeypatch):
+def test_checkpoint_load_wraps_filesystem_metadata_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
     write_checkpoint(tmp_path, checkpoint)
 
-    def fail_checkpoint_stat(*_args, **_kwargs):
+    def fail_checkpoint_stat(*_args: object, **_kwargs: object) -> NoReturn:
         raise PermissionError("injected checkpoint metadata refusal")
 
-    monkeypatch.setattr(journal_checkpoint.os, "stat", fail_checkpoint_stat)
+    monkeypatch.setattr(os, "stat", fail_checkpoint_stat)
     with pytest.raises(JournalIntegrityError, match="checkpoint is unreadable"):
         load_checkpoint(tmp_path)
 
@@ -640,15 +677,15 @@ def test_checkpoint_load_wraps_filesystem_metadata_failure(tmp_path, monkeypatch
         (b'{"checkpoint":NaN,"sha256":"' + b"0" * 64 + b'"}', "invalid JSON"),
     ],
 )
-def test_decoder_rejects_malformed_duplicate_and_nonfinite_json(raw, match):
+def test_decoder_rejects_malformed_duplicate_and_nonfinite_json(raw: bytes, match: str) -> None:
     with pytest.raises(JournalIntegrityError, match=match):
         decode_checkpoint(raw)
 
 
-def _raw_checkpoint(anchors):
+def _raw_checkpoint(anchors: Sequence[HubEvent]) -> JournalCheckpoint:
     """A checkpoint built without reduction, as an older pinned Core wrote it."""
     ordered = tuple(merge_event_logs(anchors))
-    cursors = {}
+    cursors: dict[str, int] = {}
     for event in ordered:
         cursors[event.hub_id] = max(cursors.get(event.hub_id, 0), event.seq)
     return JournalCheckpoint(
@@ -659,7 +696,7 @@ def _raw_checkpoint(anchors):
     )
 
 
-def test_opaque_anchors_a_newer_core_knows_survive_the_pin_upgrade():
+def test_opaque_anchors_a_newer_core_knows_survive_the_pin_upgrade() -> None:
     """A checkpoint from a Core that did not know these kinds still verifies and compacts."""
     enrolment = _hub_event("hub-a", 5, 50.0, EventKind.IDENTITY_ENROLLMENT, outcome="applied")
     older = _hub_event("hub-a", 6, 60.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"})
@@ -676,7 +713,7 @@ def test_opaque_anchors_a_newer_core_knows_survive_the_pin_upgrade():
     assert not {enrolment.identity, older.identity} & kept
 
 
-def test_the_latest_advertisement_per_hub_and_alias_is_retained():
+def test_the_latest_advertisement_per_hub_and_alias_is_retained() -> None:
     adverts = [
         _hub_event("hub-a", 1, 1.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "a"}),
         _hub_event("hub-a", 2, 2.0, EventKind.ENTITLEMENT_ADVERT, advert={"pool_alias": "b"}),
@@ -688,7 +725,7 @@ def test_the_latest_advertisement_per_hub_and_alias_is_retained():
     assert sorted(kept) == [("hub-a", 2), ("hub-a", 3), ("hub-b", 1), ("hub-b", 2)]
 
 
-def test_a_surplus_folded_or_unbounded_anchor_is_still_refused():
+def test_a_surplus_folded_or_unbounded_anchor_is_still_refused() -> None:
     stale_board = _hub_event("hub-a", 5, 5.0, EventKind.LEDGER_TASK, task_id="t1", status="old")
     fresh_board = _hub_event("hub-a", 6, 6.0, EventKind.LEDGER_TASK, task_id="t1", status="new")
     with pytest.raises(JournalIntegrityError, match="not a minimal fold basis"):
@@ -701,7 +738,9 @@ def test_a_surplus_folded_or_unbounded_anchor_is_still_refused():
         _raw_checkpoint(flood)
 
 
-def test_checkpoint_accepts_explicit_reviewed_max_bytes_override(tmp_path, monkeypatch):
+def test_checkpoint_accepts_explicit_reviewed_max_bytes_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Explicit positive max_bytes works across serialization, file and descriptor APIs."""
     checkpoint = JournalCheckpoint.create(
         created_at=100.0,
@@ -738,22 +777,24 @@ def test_checkpoint_accepts_explicit_reviewed_max_bytes_override(tmp_path, monke
 
 
 @pytest.mark.parametrize("bad_limit", [0, -1, True, False, "1024"])
-def test_checkpoint_rejects_invalid_max_bytes_override(tmp_path, bad_limit):
+def test_checkpoint_rejects_invalid_max_bytes_override(tmp_path: Path, bad_limit: object) -> None:
     """Non-positive or boolean max_bytes limits are rejected before I/O."""
     checkpoint = JournalCheckpoint.create(created_at=1.0, peers={}, events=[])
-    with pytest.raises(ValueError, match="positive integer"):
-        checkpoint.to_bytes(max_bytes=bad_limit)
-    with pytest.raises(ValueError, match="positive integer"):
-        write_checkpoint(tmp_path, checkpoint, max_bytes=bad_limit)
-    with pytest.raises(ValueError, match="positive integer"):
-        load_checkpoint(tmp_path, max_bytes=bad_limit)
+    untyped = not isinstance(bad_limit, int)
+    limit = cast(int, bad_limit)
+    with raises_for_invalid_argument(ValueError, match="positive integer", untyped=untyped):
+        checkpoint.to_bytes(max_bytes=limit)
+    with raises_for_invalid_argument(ValueError, match="positive integer", untyped=untyped):
+        write_checkpoint(tmp_path, checkpoint, max_bytes=limit)
+    with raises_for_invalid_argument(ValueError, match="positive integer", untyped=untyped):
+        load_checkpoint(tmp_path, max_bytes=limit)
     assert not checkpoint_path(tmp_path).exists()
 
 
 INSTANCE = JournalInstance(instance="89abcdef" * 4, floor=12)
 
 
-def _bound_peer(cursor, instance=INSTANCE):
+def _bound_peer(cursor: int, instance: JournalInstance = INSTANCE) -> CheckpointPeer:
     return CheckpointPeer(
         cursor=cursor,
         base_last_seq=0,
@@ -764,7 +805,7 @@ def _bound_peer(cursor, instance=INSTANCE):
     )
 
 
-def _checkpoint(**peers):
+def _checkpoint(**peers: CheckpointPeer) -> JournalCheckpoint:
     return JournalCheckpoint.create(
         created_at=100.0,
         peers=peers or {"hub-a": _peer(4), "hub-b": _peer(3)},
@@ -772,17 +813,17 @@ def _checkpoint(**peers):
     )
 
 
-def _legacy_bytes(checkpoint):
+def _legacy_bytes(checkpoint: JournalCheckpoint) -> bytes:
     """Return the version-two document an older Fleet wrote for ``checkpoint``."""
     body = checkpoint.to_dict()
     body["version"] = 2
     del body["min_reader_version"]
-    for peer in body["peers"].values():
+    for peer in _object_rows(body, "peers").values():
         del peer["journal_instance"]
     return _encode_checkpoint_body(body)
 
 
-def _write_raw(state, name, raw):
+def _write_raw(state: Path, name: str, raw: bytes) -> Path:
     directory = state / "checkpoint"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory / name
@@ -791,22 +832,23 @@ def _write_raw(state, name, raw):
     return path
 
 
-def test_checkpoint_writes_version_three_with_its_reader_and_bound_peers():
+def test_checkpoint_writes_version_three_with_its_reader_and_bound_peers() -> None:
     """A new checkpoint names its reader and carries each peer's binding."""
     checkpoint = _checkpoint(**{"hub-a": _bound_peer(4), "hub-b": _peer(3)})
     body = checkpoint.to_dict()
     assert CHECKPOINT_VERSION == 3
     assert body["version"] == 3
     assert body["min_reader_version"] == 3
-    assert body["peers"]["hub-a"]["journal_instance"] == {
+    peers = _object_rows(body, "peers")
+    assert peers["hub-a"]["journal_instance"] == {
         "instance": INSTANCE.instance,
         "floor": 12,
     }
-    assert body["peers"]["hub-b"]["journal_instance"] is None
+    assert peers["hub-b"]["journal_instance"] is None
     assert decode_checkpoint(checkpoint.to_bytes()) == checkpoint
 
 
-def test_legacy_checkpoint_is_read_only_from_its_own_file_and_version(tmp_path):
+def test_legacy_checkpoint_is_read_only_from_its_own_file_and_version(tmp_path: Path) -> None:
     """An older Fleet's observed-v2.json still loads, with every peer unbound."""
     checkpoint = _checkpoint()
     _write_raw(tmp_path, LEGACY_CHECKPOINT_FILE_NAME, _legacy_bytes(checkpoint))
@@ -818,7 +860,7 @@ def test_legacy_checkpoint_is_read_only_from_its_own_file_and_version(tmp_path):
     assert decode_checkpoint(_legacy_bytes(checkpoint), legacy=True) == checkpoint
 
 
-def test_legacy_reader_refuses_current_keys_and_other_versions():
+def test_legacy_reader_refuses_current_keys_and_other_versions() -> None:
     """The legacy path is exact: version two only, with no version-three keys."""
     checkpoint = _checkpoint()
     with pytest.raises(JournalIntegrityError, match="journal checkpoint fields are invalid"):
@@ -841,21 +883,21 @@ def test_legacy_reader_refuses_current_keys_and_other_versions():
         decode_checkpoint(tampered, legacy=True)
 
 
-def test_current_file_refuses_a_version_two_body():
+def test_current_file_refuses_a_version_two_body() -> None:
     """observed.json never holds version two; that version lives only in the legacy file."""
     with pytest.raises(JournalIntegrityError, match="unsupported journal checkpoint version 2"):
         decode_checkpoint(_legacy_bytes(_checkpoint()))
 
 
-def test_current_peer_proof_requires_its_journal_instance():
+def test_current_peer_proof_requires_its_journal_instance() -> None:
     """A version-three peer proof without the instance key is refused."""
     body = _checkpoint().to_dict()
-    del body["peers"]["hub-a"]["journal_instance"]
+    del _object_rows(body, "peers")["hub-a"]["journal_instance"]
     with pytest.raises(JournalIntegrityError, match="peer fields"):
         decode_checkpoint(_encode_checkpoint_body(body))
 
     body = _checkpoint().to_dict()
-    body["peers"]["hub-a"]["journal_instance"] = {"instance": "z" * 32, "floor": 1}
+    _object_rows(body, "peers")["hub-a"]["journal_instance"] = {"instance": "z" * 32, "floor": 1}
     with pytest.raises(JournalIntegrityError, match="32 lowercase hexadecimal"):
         decode_checkpoint(_encode_checkpoint_body(body))
 
@@ -866,11 +908,11 @@ def test_current_peer_proof_requires_its_journal_instance():
             base_chain_sha256=None,
             sealed_last_seq=0,
             sealed_chain_sha256=None,
-            journal_instance="a" * 32,
+            journal_instance=cast(JournalInstance, "a" * 32),
         )
 
 
-def test_writing_a_checkpoint_removes_the_legacy_file_after_the_current_one(tmp_path):
+def test_writing_a_checkpoint_removes_the_legacy_file_after_the_current_one(tmp_path: Path) -> None:
     """Both writers remove observed-v2.json once observed.json is durable."""
     checkpoint = _checkpoint()
     legacy = _write_raw(
@@ -893,12 +935,14 @@ def test_writing_a_checkpoint_removes_the_legacy_file_after_the_current_one(tmp_
         os.close(root_descriptor)
 
 
-def test_legacy_file_is_removed_only_after_the_current_write_succeeds(tmp_path, monkeypatch):
+def test_legacy_file_is_removed_only_after_the_current_write_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A failed current write leaves the legacy checkpoint in place and readable."""
     checkpoint = _checkpoint()
     legacy = _write_raw(tmp_path, LEGACY_CHECKPOINT_FILE_NAME, _legacy_bytes(checkpoint))
 
-    def refuse(*_args, **_kwargs):
+    def refuse(*_args: object, **_kwargs: object) -> NoReturn:
         raise JournalIntegrityError("cannot persist journal checkpoint")
 
     monkeypatch.setattr(journal_checkpoint, "atomic_replace_bytes", refuse)
@@ -909,7 +953,7 @@ def test_legacy_file_is_removed_only_after_the_current_write_succeeds(tmp_path, 
     assert load_checkpoint(tmp_path) == checkpoint
 
 
-def test_crash_window_with_both_files_reads_the_current_checkpoint(tmp_path):
+def test_crash_window_with_both_files_reads_the_current_checkpoint(tmp_path: Path) -> None:
     """A crash after the current write and before the unlink still reads version three."""
     current = _checkpoint(**{"hub-a": _bound_peer(4), "hub-b": _peer(3)})
     stale = JournalCheckpoint.create(created_at=50.0, peers={}, events=[])
@@ -919,7 +963,7 @@ def test_crash_window_with_both_files_reads_the_current_checkpoint(tmp_path):
     assert load_checkpoint(tmp_path) == current
 
 
-def test_unreadable_current_checkpoint_never_falls_back_to_the_legacy_one(tmp_path):
+def test_unreadable_current_checkpoint_never_falls_back_to_the_legacy_one(tmp_path: Path) -> None:
     """A corrupt or unsafe observed.json refuses even beside a valid legacy file."""
     checkpoint = _checkpoint()
     _write_raw(tmp_path, LEGACY_CHECKPOINT_FILE_NAME, _legacy_bytes(checkpoint))
@@ -933,7 +977,7 @@ def test_unreadable_current_checkpoint_never_falls_back_to_the_legacy_one(tmp_pa
         load_checkpoint(tmp_path)
 
 
-def test_newer_checkpoint_declaring_this_reader_is_read_as_version_three():
+def test_newer_checkpoint_declaring_this_reader_is_read_as_version_three() -> None:
     """A newer writer that declares reader three is read, and rewritten, as version three."""
     checkpoint = _checkpoint(**{"hub-a": _bound_peer(4), "hub-b": _peer(3)})
     body = checkpoint.to_dict()
@@ -949,7 +993,7 @@ def test_newer_checkpoint_declaring_this_reader_is_read_as_version_three():
     assert "future_summary" not in rewritten
 
 
-def test_newer_checkpoint_needing_a_newer_reader_names_both_versions():
+def test_newer_checkpoint_needing_a_newer_reader_names_both_versions() -> None:
     """A checkpoint only a newer Fleet can read refuses with the reader it needs."""
     body = _checkpoint().to_dict()
     body["version"] = 5
@@ -963,7 +1007,7 @@ def test_newer_checkpoint_needing_a_newer_reader_names_both_versions():
         decode_checkpoint(_encode_checkpoint_body(body))
 
 
-def test_current_checkpoint_must_declare_its_own_reader():
+def test_current_checkpoint_must_declare_its_own_reader() -> None:
     """Version three must declare min_reader_version three, exactly."""
     body = _checkpoint().to_dict()
     body["min_reader_version"] = 2
@@ -982,7 +1026,7 @@ def test_current_checkpoint_must_declare_its_own_reader():
         decode_checkpoint(tampered)
 
 
-def test_checkpoint_body_that_is_not_an_object_refuses():
+def test_checkpoint_body_that_is_not_an_object_refuses() -> None:
     """The envelope's checkpoint member must be a JSON object."""
     raw = json.dumps({"checkpoint": [], "sha256": "0" * 64}).encode()
     with pytest.raises(JournalIntegrityError, match="journal checkpoint fields are invalid"):

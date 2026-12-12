@@ -51,6 +51,7 @@ dev = [
   "pytest-cov>=5.0",
   "coverage>=7.15",
   "pytest-asyncio>=0.23",
+  "typeguard>=4.6,<5",
   "bandit>=1.7",
   "pre-commit>=4.6",
   "cryptography>=50.0.0",
@@ -61,6 +62,40 @@ dev = [
 
 [project.scripts]
 synapse-fleet = "synapse_fleet.cli:main"
+
+[dependency-groups]
+test = [
+  "bandit==1.9.4",
+  "build==1.6.1",
+  "certifi==2026.10.23",
+  "cryptography==50.0.2",
+  "defusedxml==0.7.1",
+  "griffelib==2.4.1",
+  "hypothesis==6.170.15",
+  "mypy==2.4.1",
+  "opentelemetry-exporter-otlp-proto-http==1.45.2",
+  "opentelemetry-sdk==1.45.2",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.4.1",
+  "pytest-cov==7.1.0",
+  "pyyaml==6.0.4",
+  "ruff==0.17.3",
+  "setuptools==84.2.1",
+  "synapse-channel==0.99.74",
+  "typeguard==4.6.0",
+  "types-defusedxml==0.7.0.20260504",
+  "types-pyyaml==6.0.12.20261030",
+  "wheel==0.48.0",
+]
+assurance = [
+  { include-group = "test" },
+  "cyclonedx-bom==7.6.0",
+  "pip-audit==2.10.1",
+  "pre-commit==4.7.0",
+  "reuse==6.3.0",
+  "stevedore==5.9.1",
+  "virtualenv==21.15.2",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

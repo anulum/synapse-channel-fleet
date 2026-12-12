@@ -16,6 +16,7 @@ import sys
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.doctor import DoctorReport
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
@@ -30,7 +31,7 @@ LiveProbe = Callable[[FleetConfig], Coroutine[Any, Any, DoctorReport]]
 
 
 def configure_maintenance_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    commands: SubParsers,
 ) -> None:
     """Register the explicit read-only maintenance preview surface."""
     maintenance = commands.add_parser("maintenance", help="read-only maintenance diagnostics")

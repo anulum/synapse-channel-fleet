@@ -18,6 +18,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from synapse_channel.core.spend_epoch import sign_owner_revocation
 
+from runtime_type_support import raises_for_invalid_argument
 from spend_owner_support import OPERATOR_KEY, OPERATOR_KEYS, write_json
 from synapse_fleet.spend_revocations import RevocationStore, RevocationStoreError
 
@@ -58,7 +59,12 @@ def test_a_store_needs_valid_pinned_keys(tmp_path: Path) -> None:
         ({"operator-1": 5}, "base64 text"),
         ({"operator-1": "!" + OPERATOR_KEYS["operator-1"]}, "strict base64"),
     ):
-        with pytest.raises(RevocationStoreError, match=f"pinned .*{match}"):
+        untyped = not isinstance(keys, dict) or any(
+            not isinstance(value, str) for value in keys.values()
+        )
+        with raises_for_invalid_argument(
+            RevocationStoreError, match=f"pinned .*{match}", untyped=untyped
+        ):
             _store(tmp_path, keys)
 
 

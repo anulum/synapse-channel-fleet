@@ -21,6 +21,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.licence_gate import LicenceError, verify_licence
@@ -42,12 +43,12 @@ EXIT_NOT_OK = 1
 EXIT_ERROR = 2
 
 
-def configure_ops_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def configure_ops_parser(commands: SubParsers) -> None:
     """Register ``ops``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction
+    commands : SubParsers
         Top-level fleet subparsers.
     """
     ops = commands.add_parser(

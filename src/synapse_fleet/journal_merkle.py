@@ -34,6 +34,7 @@ from synapse_channel.federation_api.records import (
     EventLogReader,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.journal_audit_files import COMMITMENT_VIEW_FIELD, describe_view
 from synapse_fleet.journal_audit_receipt import verify_source_receipt
 from synapse_fleet.journal_audit_signing import (
@@ -46,13 +47,13 @@ from synapse_fleet.peer_journal import PeerJournal
 
 
 def configure_merkle_parser(
-    actions: argparse._SubParsersAction[argparse.ArgumentParser],
+    actions: SubParsers,
 ) -> None:
     """Register source, mirror, and offline-compatible Merkle actions.
 
     Parameters
     ----------
-    actions : argparse._SubParsersAction[argparse.ArgumentParser]
+    actions : SubParsers
         Journal command action registry.
     """
     merkle = actions.add_parser(

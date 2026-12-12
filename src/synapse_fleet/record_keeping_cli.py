@@ -30,6 +30,7 @@ from synapse_channel.federation_api.records import (
     retention_to_json,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.record_keeping_signing import (
     DEFAULT_FRAMEWORK,
     SUPPORTED_FRAMEWORKS,
@@ -111,13 +112,13 @@ def run_record_keeping_command(args: argparse.Namespace) -> int:
 
 
 def add_record_keeping_parsers(
-    actions: argparse._SubParsersAction[argparse.ArgumentParser],
+    actions: SubParsers,
 ) -> None:
     """Register snapshot export, signed-export verification, and retention observation.
 
     Parameters
     ----------
-    actions : argparse._SubParsersAction
+    actions : SubParsers
         Journal subparsers. None of these verbs prune peer segments.
     """
     export = actions.add_parser(

@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.incident_timeline import (
     build_incident_timeline,
     render_timeline,
@@ -61,13 +62,13 @@ def run_incident_command(args: argparse.Namespace) -> int:
 
 
 def add_incident_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    commands: SubParsers,
 ) -> None:
     """Register ``synapse-fleet incident timeline``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction
+    commands : SubParsers
         Top-level fleet subparsers.
     """
     incident = commands.add_parser(

@@ -21,6 +21,8 @@ from synapse_channel.core.federation_store import (
 )
 from synapse_channel.core.tls import certificate_sha256_pin
 
+from synapse_fleet.federation_trust import FederationTrust
+
 DOMAIN = "hub-b"
 NAMESPACE = "PROJ"
 KEY_ID = "key-b"
@@ -95,3 +97,20 @@ def write_trust_file(
     path = tmp_path / "trust.json"
     path.write_text(json.dumps({"version": 1, "peers": {peer_id: entry}}))
     return path
+
+
+def make_live_trust(
+    tmp_path: Path,
+    *,
+    peer_id: str = DOMAIN,
+    client_certificate_file: Path | None = None,
+    client_key_file: Path | None = None,
+) -> FederationTrust:
+    """Build a live trust loader from the fixture's real policy and credentials."""
+    certificate = make_certificate(tmp_path)
+    return FederationTrust.load(
+        federation_store=make_federation_store(tmp_path, certificate),
+        trust_config=write_trust_file(tmp_path, certificate, peer_id=peer_id),
+        client_certificate_file=client_certificate_file,
+        client_key_file=client_key_file,
+    )

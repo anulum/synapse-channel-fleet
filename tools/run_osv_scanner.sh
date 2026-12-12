@@ -11,7 +11,7 @@
 #
 # OSV_SCANNER is the executable tools/install_osv_scanner.py installed; each
 # SCAN_OPTION, such as --format json, goes to its "scan source" command. Every
-# tracked hash-locked requirement profile and npm lock file is scanned, except
+# tracked Python lock and npm lock file is scanned, except
 # Semgrep's own lock, which security.yml audits against OSV under the owner's
 # expiring exception. The scanner's exit status is the result (non-zero on a
 # known vulnerability).
@@ -28,7 +28,7 @@ while IFS= read -r lock; do
     *.txt) locks+=("--lockfile=requirements.txt:$lock") ;;
     *) locks+=("--lockfile=$lock") ;;
   esac
-done < <(git ls-files -- '.github/requirements/*.txt' '*package-lock.json')
+done < <(git ls-files -- '.github/requirements/*.txt' pylock.toml '*package-lock.json')
 if [ "${#locks[@]}" -eq 0 ]; then
   printf 'no committed lock file to scan\n' >&2
   exit 2

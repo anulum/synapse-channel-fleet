@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from otel_test_support import sample_receipt
+from runtime_type_support import change_file_mtime_after_fstat
 from synapse_fleet.otel_receipt import ReceiptIntegrityError
 from synapse_fleet.otel_receipt_io import (
     MAX_RECEIPT_BYTES,
@@ -208,28 +209,7 @@ def test_reader_refuses_same_size_metadata_change(
 ) -> None:
     """Detect a receipt mutation even when its byte count stays unchanged."""
     published = _published(tmp_path / "published")
-    real_fstat = os.fstat
-    calls = 0
-
-    def changing_fstat(descriptor: int) -> os.stat_result | SimpleNamespace:
-        """Change the second metadata observation without changing the file size."""
-        nonlocal calls
-        metadata = real_fstat(descriptor)
-        calls += 1
-        if calls != 2:
-            return metadata
-        return SimpleNamespace(
-            st_mode=metadata.st_mode,
-            st_dev=metadata.st_dev,
-            st_ino=metadata.st_ino,
-            st_uid=metadata.st_uid,
-            st_nlink=metadata.st_nlink,
-            st_size=metadata.st_size,
-            st_mtime_ns=metadata.st_mtime_ns,
-            st_ctime_ns=metadata.st_ctime_ns + 1,
-        )
-
-    monkeypatch.setattr(os, "fstat", changing_fstat)
+    change_file_mtime_after_fstat(published, monkeypatch)
     with pytest.raises(ReceiptIntegrityError, match="changed while it was being read"):
         read_export_receipt(published)
 
@@ -335,29 +315,22 @@ def test_reader_rechecks_descriptor_metadata_after_open(
 ) -> None:
     """Reject a file whose opened descriptor no longer matches preflight."""
     published = _published(tmp_path / "published")
+    original = published.stat()
     real_fstat = os.fstat
 
-    def changed_descriptor(descriptor: int) -> SimpleNamespace:
+    def changed_descriptor(descriptor: int) -> os.stat_result:
         """Present the selected unsafe descriptor metadata to the receipt reader."""
         metadata = real_fstat(descriptor)
-        mode = metadata.st_mode
-        size = metadata.st_size
+        if not os.path.samestat(original, metadata):
+            return metadata
         if failure == "nonregular":
-            mode = stat.S_IFDIR | 0o700
-        elif failure == "mode":
-            mode = (mode & ~0o777) | 0o644
+            return published.parent.stat()
+        if failure == "mode":
+            published.chmod(0o644)
         else:
-            size = MAX_RECEIPT_BYTES + 1
-        return SimpleNamespace(
-            st_mode=mode,
-            st_dev=metadata.st_dev,
-            st_ino=metadata.st_ino,
-            st_uid=metadata.st_uid,
-            st_nlink=metadata.st_nlink,
-            st_size=size,
-            st_mtime_ns=metadata.st_mtime_ns,
-            st_ctime_ns=metadata.st_ctime_ns,
-        )
+            with published.open("r+b") as stream:
+                stream.truncate(MAX_RECEIPT_BYTES + 1)
+        return real_fstat(descriptor)
 
     monkeypatch.setattr(os, "fstat", changed_descriptor)
     with pytest.raises(ReceiptIntegrityError, match=match):

@@ -18,6 +18,7 @@ from synapse_channel.core.multihub_fold import fold_observed_state
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import StoredEvent
 
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.journal_checkpoint import CheckpointPeer, JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_replay import JournalReplayFollower, event_fingerprint
@@ -296,7 +297,10 @@ def test_event_fingerprint_matches_core_and_rejects_malformed_shapes() -> None:
     ],
 )
 def test_replay_rejects_invalid_seed_cursors(cursors: dict[str, Any]) -> None:
-    with pytest.raises(JournalIntegrityError, match="cursors"):
+    untyped = any(
+        not isinstance(peer, str) or not isinstance(cursor, int) for peer, cursor in cursors.items()
+    )
+    with raises_for_invalid_argument(JournalIntegrityError, match="cursors", untyped=untyped):
         JournalReplayFollower(cursors)
 
 

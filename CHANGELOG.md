@@ -14,6 +14,10 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The complete Python 3.12 Linux package suite checks Fleet's runtime type
+  annotations in the environment installed from the PEP 751 lock. Coverage
+  measures a separate run with the same planned tests. The test and assurance
+  dependency groups serve as inputs to the reviewed locks.
 - Linux package shards use a logged, repeatable random test order to expose
   dependencies between tests. A run and its retries use the same seed.
 - CI qualifies the full Linux package suite on CPython 3.14 and 3.15

@@ -7,12 +7,15 @@
 # SYNAPSE Fleet — tests for binding each mirrored peer to its journal instance
 """The binding rule, the first durable bind, replaced peers, and every production fetcher."""
 
+from __future__ import annotations
+
 import ast
 import asyncio
 import inspect
 import json
 import socket
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -30,7 +33,7 @@ from multihub_serving_test_support import injected_serving_policy, write_multihu
 from synapse_fleet import live_trust_fetcher
 from synapse_fleet.journal_checkpoint_ops import verify_checkpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_instance_binding import bound_journal_instance
+from synapse_fleet.journal_instance_binding import bound_journal_instance, checked_journal_instance
 from synapse_fleet.journal_manifest import SegmentManifest
 from synapse_fleet.journal_manifest_codec import encode_manifest_envelope
 from synapse_fleet.journal_policy import JournalPolicy
@@ -39,12 +42,13 @@ from synapse_fleet.live_trust_fetcher import LiveTrustFetcher
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.peer_transport_selection import default_fetcher_factory
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
+from trust_test_support import make_live_trust
 
 FIRST = JournalInstance(instance="1" * 32, floor=0)
 SECOND = JournalInstance(instance="2" * 32, floor=0)
 
 
-def _event(seq):
+def _event(seq: int) -> StoredEvent:
     return StoredEvent(seq=seq, ts=1000.0 + seq, kind="task_update", payload={"n": seq})
 
 
@@ -52,7 +56,11 @@ def _event(seq):
     ("bound", "observed", "expected"),
     [(None, None, None), (None, FIRST, FIRST), (FIRST, FIRST, FIRST)],
 )
-def test_binding_rule_allows_staying_unbound_one_bind_and_no_change(bound, observed, expected):
+def test_binding_rule_allows_staying_unbound_one_bind_and_no_change(
+    bound: JournalInstance | None,
+    observed: JournalInstance | None,
+    expected: JournalInstance | None,
+) -> None:
     """Unbound may stay unbound or bind once; a bound peer may only repeat its instance."""
     assert bound_journal_instance(bound, observed, peer_id="hub-b") == expected
 
@@ -64,13 +72,15 @@ def test_binding_rule_allows_staying_unbound_one_bind_and_no_change(bound, obser
         (None, f"stopped reporting its bound journal instance {FIRST.instance}"),
     ],
 )
-def test_binding_rule_refuses_a_changed_or_withdrawn_instance(observed, match):
+def test_binding_rule_refuses_a_changed_or_withdrawn_instance(
+    observed: JournalInstance | None, match: str
+) -> None:
     """A bound peer that reports another instance, or none, is refused."""
     with pytest.raises(JournalIntegrityError, match=match):
         bound_journal_instance(FIRST, observed, peer_id="hub-b")
 
 
-def test_manifest_bind_returns_itself_unless_it_binds():
+def test_manifest_bind_returns_itself_unless_it_binds() -> None:
     """The pure helper keeps the same manifest when nothing changes."""
     unbound = SegmentManifest(peer_id="hub-b")
     assert unbound.bind_journal_instance(None) is unbound
@@ -79,7 +89,7 @@ def test_manifest_bind_returns_itself_unless_it_binds():
     assert bound.bind_journal_instance(FIRST) is bound
 
 
-def test_first_reported_instance_binds_an_empty_manifest_before_any_event(tmp_path):
+def test_first_reported_instance_binds_an_empty_manifest_before_any_event(tmp_path: Path) -> None:
     """An empty first page still pins the peer, in a manifest with no segment."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
@@ -97,7 +107,7 @@ def test_first_reported_instance_binds_an_empty_manifest_before_any_event(tmp_pa
     assert verify_checkpoint(journal) is None
 
 
-def test_an_upgraded_mirror_binds_into_its_existing_version_one_manifest(tmp_path):
+def test_an_upgraded_mirror_binds_into_its_existing_version_one_manifest(tmp_path: Path) -> None:
     """A 0.12.0 mirror with sealed segments gains its binding and keeps its whole chain."""
     state = tmp_path / "state"
     journal = PeerJournal(state, policy=JournalPolicy(segment_max_bytes=1, segment_max_events=1))
@@ -123,7 +133,7 @@ def test_an_upgraded_mirror_binds_into_its_existing_version_one_manifest(tmp_pat
     assert verify_checkpoint(journal) is None
 
 
-def test_unbound_peer_stays_without_a_manifest(tmp_path):
+def test_unbound_peer_stays_without_a_manifest(tmp_path: Path) -> None:
     """A peer whose Core reports no instance leaves no binding behind."""
     state = tmp_path / "state"
     journal = PeerJournal(state)
@@ -135,7 +145,7 @@ def test_unbound_peer_stays_without_a_manifest(tmp_path):
     assert journal.segment_state("hub-b").manifest.journal_instance is None
 
 
-def test_a_changed_or_withdrawn_instance_appends_nothing(tmp_path):
+def test_a_changed_or_withdrawn_instance_appends_nothing(tmp_path: Path) -> None:
     """The refusal comes before any byte of the page is written."""
     journal = PeerJournal(tmp_path / "state")
     journal.append_events(
@@ -151,7 +161,7 @@ def test_a_changed_or_withdrawn_instance_appends_nothing(tmp_path):
     assert journal.segment_state("hub-b").manifest.journal_instance == FIRST
 
 
-def test_a_floor_above_the_mirrored_tail_is_accepted(tmp_path):
+def test_a_floor_above_the_mirrored_tail_is_accepted(tmp_path: Path) -> None:
     """An upgraded hub stamps its floor at its highest sequence, above a lagging mirror."""
     journal = PeerJournal(tmp_path / "state")
     upgraded = JournalInstance(instance="3" * 32, floor=1_000_000)
@@ -167,37 +177,41 @@ def test_a_floor_above_the_mirrored_tail_is_accepted(tmp_path):
 class _PeerAddress:
     """One link's fetcher whose hub can be replaced under the same address."""
 
-    def __init__(self, store, limit):
+    def __init__(self, store: EventStore, limit: int) -> None:
         self.limit = limit
         self.serve(store)
 
-    def serve(self, store):
+    def serve(self, store: EventStore) -> None:
         self._fetch = store_fetcher(store)
 
     @property
-    def last_journal_instance(self):
-        return self._fetch.last_journal_instance
+    def last_journal_instance(self) -> JournalInstance | None:
+        return checked_journal_instance(
+            getattr(self._fetch, "last_journal_instance", None), "store"
+        )
 
-    async def __call__(self, after_seq):
+    async def __call__(self, after_seq: int) -> list[StoredEvent]:
         return list(await self._fetch(after_seq))[: self.limit]
 
 
 class _Clock:
-    def __init__(self):
+    def __init__(self) -> None:
         self.now = 10_000.0
 
-    def __call__(self):
+    def __call__(self) -> float:
         return self.now
 
 
-def _store(path, count):
+def _store(path: Path, count: int) -> EventStore:
     store = EventStore(path)
     for index in range(count):
         store.append("task_update", {"n": index + 1})
     return store
 
 
-def _two_peer_daemon(state, addresses, clock):
+def _two_peer_daemon(
+    state: Path, addresses: dict[str, _PeerAddress], clock: Callable[[], float]
+) -> SyncDaemon:
     return SyncDaemon(
         local_id="fleet-a",
         links=[
@@ -212,7 +226,7 @@ def _two_peer_daemon(state, addresses, clock):
     )
 
 
-async def test_a_replaced_peer_journal_stops_only_that_peer(tmp_path):
+async def test_a_replaced_peer_journal_stops_only_that_peer(tmp_path: Path) -> None:
     """A new journal under a known peer fails closed, by empty page and by full page."""
     store_b = _store(tmp_path / "b.db", 3)
     store_c = _store(tmp_path / "c.db", 2)
@@ -234,7 +248,8 @@ async def test_a_replaced_peer_journal_stops_only_that_peer(tmp_path):
     second = {peer.peer_id: peer for peer in (await daemon.run_cycle()).peers}
 
     assert second["hub-b"].consecutive_failures == 1
-    assert "journal instance changed" in second["hub-b"].last_error
+    second_error = second["hub-b"].last_error
+    assert second_error is not None and "journal instance changed" in second_error
     assert second["hub-b"].cursor == 3
     assert second["hub-c"].cursor == 3
     assert second["hub-c"].consecutive_failures == 0
@@ -245,13 +260,14 @@ async def test_a_replaced_peer_journal_stops_only_that_peer(tmp_path):
     clock.now += 100.0
     third = {peer.peer_id: peer for peer in (await daemon.run_cycle()).peers}
     assert third["hub-b"].consecutive_failures == 2
-    assert "journal instance changed" in third["hub-b"].last_error
+    third_error = third["hub-b"].last_error
+    assert third_error is not None and "journal instance changed" in third_error
     assert [event.seq for event in journal.read_events("hub-b")] == [1, 2, 3]
     for store in (store_b, store_c, replacement):
         store.close()
 
 
-async def test_a_bound_peer_whose_fetcher_reports_nothing_is_refused(tmp_path):
+async def test_a_bound_peer_whose_fetcher_reports_nothing_is_refused(tmp_path: Path) -> None:
     """Verification is not switched off by a fetcher that lacks the observation."""
     store = _store(tmp_path / "b.db", 2)
     state = tmp_path / "state"
@@ -266,7 +282,7 @@ async def test_a_bound_peer_whose_fetcher_reports_nothing_is_refused(tmp_path):
     )
     await bound.run_cycle()
 
-    async def plain(after_seq):
+    async def plain(after_seq: int) -> list[StoredEvent]:
         return list(await address(after_seq))
 
     silent = SyncDaemon(
@@ -277,18 +293,19 @@ async def test_a_bound_peer_whose_fetcher_reports_nothing_is_refused(tmp_path):
         clock=_Clock(),
     )
     status = (await silent.run_cycle()).peers[0]
+    assert status.last_error is not None
     assert "stopped reporting its bound journal instance" in status.last_error
     assert status.cursor == 2
     store.close()
 
 
-async def test_a_malformed_reported_instance_is_a_protocol_error(tmp_path):
+async def test_a_malformed_reported_instance_is_a_protocol_error(tmp_path: Path) -> None:
     """A fetcher that reports something other than an instance stops the drain."""
 
     class Odd:
         last_journal_instance = {"instance": "1" * 32, "floor": 0}
 
-        async def __call__(self, _after_seq):
+        async def __call__(self, _after_seq: int) -> list[StoredEvent]:
             return [_event(1)]
 
     journal = PeerJournal(tmp_path / "state")
@@ -300,18 +317,19 @@ async def test_a_malformed_reported_instance_is_a_protocol_error(tmp_path):
         clock=_Clock(),
     )
     status = (await daemon.run_cycle()).peers[0]
+    assert status.last_error is not None
     assert status.last_error.startswith("PeerDrainProtocolError")
     assert "not one" in status.last_error
     assert journal.cursor("hub-b") == 0
 
 
-def _free_port():
+def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+        return int(probe.getsockname()[1])
 
 
-async def _wait_for_listener(port):
+async def _wait_for_listener(port: int) -> None:
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
         try:
@@ -325,25 +343,9 @@ async def _wait_for_listener(port):
     pytest.fail(f"listener on port {port} did not become ready")
 
 
-class _TrustSnapshot:
-    generation = "trust-generation"
-    certificate_pem = b"certificate"
-    client_certificate_pem = None
-    client_key_pem = None
-
-    class peer:
-        certfiles = ("peer.pem",)
-
-    def authoriser(self, _clock):
-        return None
-
-
-class _Trust:
-    def snapshot_for(self, _peer_id):
-        return _TrustSnapshot()
-
-
-async def test_every_production_fetcher_reports_the_peer_journal_instance(tmp_path, monkeypatch):
+async def test_every_production_fetcher_reports_the_peer_journal_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Each fetcher Fleet builds for sync exposes the served instance after a real read."""
     peer_store = EventStore(tmp_path / "peer.db")
     peer_store.append(
@@ -372,7 +374,8 @@ async def test_every_production_fetcher_reports_the_peer_journal_instance(tmp_pa
         await _wait_for_listener(port)
         link = PeerLink(peer_id="syn-peer", uri=uri, batch_limit=10)
         open_factory = default_fetcher_factory("fleet-a")
-        trusted_factory = default_fetcher_factory("fleet-a", trust_by_peer={"syn-peer": _Trust()})
+        trust = make_live_trust(tmp_path, peer_id="syn-peer")
+        trusted_factory = default_fetcher_factory("fleet-a", trust_by_peer={"syn-peer": trust})
         fetchers = {
             "store_fetcher": store_fetcher(peer_store),
             "network_fetcher": network_fetcher(uri, local_id="fleet-a", limit=10),
@@ -384,7 +387,7 @@ async def test_every_production_fetcher_reports_the_peer_journal_instance(tmp_pa
         for name, fetcher in fetchers.items():
             events = await fetcher(0)
             assert [event.seq for event in events] == [1], name
-            assert fetcher.last_journal_instance == served, name
+            assert getattr(fetcher, "last_journal_instance", None) == served, name
     finally:
         server.cancel()
         with pytest.raises(asyncio.CancelledError):

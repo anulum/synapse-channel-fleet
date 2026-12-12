@@ -21,6 +21,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,10 @@ def _checkout(tmp_path: Path) -> tuple[Path, Path]:
     locks.mkdir(parents=True)
     (locks / "requirements-tools.txt").write_text(TOOLS_LOCK, encoding="utf-8")
     (locks / "requirements-semgrep.txt").write_text(SEMGREP_LOCK, encoding="utf-8")
+    (root / "pylock.toml").write_text(
+        'lock-version = "1.0"\n[[packages]]\nname = "alpha"\nversion = "1.0"\n',
+        encoding="utf-8",
+    )
     evidence = root / "scan-evidence"
     evidence.mkdir()
     bandit = {"errors": [], "results": [], "metrics": {"_totals": {}, "src/a.py": {}}}
@@ -74,6 +79,7 @@ def _checkout(tmp_path: Path) -> tuple[Path, Path]:
     _write(evidence, "osv-scanner", 0, {"results": [], "experimental_config": {}})
     (evidence / "osv-scanner.log").write_text(
         f"Scanned {locks}/requirements-tools.txt file and found 3 packages\n"
+        f"Scanned {root}/pylock.toml file and found 1 package\n"
         f"Scanned {root}/web/package-lock.json file and found 9 packages\n"
         "End status: 0 dirs visited\n",
         encoding="utf-8",
@@ -310,8 +316,38 @@ def test_osv_scanner_must_read_every_lock_it_scans(
     root, evidence = _checkout(tmp_path)
     _write(evidence, "osv-scanner", status, report)
     locks = root / ".github" / "requirements"
-    (evidence / "osv-scanner.log").write_text(log.format(locks=locks, root=root), encoding="utf-8")
+    log = log.format(locks=locks, root=root)
+    (evidence / "osv-scanner.log").write_text(
+        log + f"Scanned {root}/pylock.toml file and found 1 package\n", encoding="utf-8"
+    )
     assert _states(root, evidence)["osv-scanner"] == state
+
+
+@pytest.mark.parametrize("receipt", ["", "Scanned {root}/pylock.toml file and found 2 packages\n"])
+def test_osv_scanner_must_read_the_exported_python_lock(tmp_path: Path, receipt: str) -> None:
+    """Missing or incomplete coverage of the committed PEP 751 lock fails the gate."""
+    root, evidence = _checkout(tmp_path)
+    log = evidence / "osv-scanner.log"
+    lines = [line for line in log.read_text().splitlines() if "pylock.toml" not in line]
+    log.write_text("\n".join(lines) + "\n" + receipt.format(root=root))
+    assert _states(root, evidence)["osv-scanner"] == "did-not-run"
+
+
+def test_empty_python_lock_is_incomplete(tmp_path: Path) -> None:
+    """An empty export cannot qualify the Python package audit."""
+    root, evidence = _checkout(tmp_path)
+    (root / "pylock.toml").write_text('lock-version = "1.0"\npackages = []\n')
+    assert _states(root, evidence)["locks"] == "did-not-run"
+
+
+def test_committed_python_lock_matches_the_test_environment() -> None:
+    """Read the actual lock files and require the same resolved package versions."""
+    exported = tomllib.loads((ROOT / "pylock.toml").read_text())
+    legacy = scans.lock_pins(ROOT / ".github/requirements/requirements-test.txt")
+    assert exported["lock-version"] == "1.0"
+    assert {(p["name"], p["version"]) for p in exported["packages"]} == {
+        (name, str(version)) for name, version, _ in legacy
+    }
 
 
 def test_osv_scanner_without_its_log_did_not_run(tmp_path: Path) -> None:

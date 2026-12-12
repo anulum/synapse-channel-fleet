@@ -25,6 +25,7 @@ from synapse_channel.federation_api.claims import (
     forward_claim,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.claim_forward_protocol import (
     MAX_FORWARD_JSON_BYTES,
     MAX_FORWARD_JSON_DEPTH,
@@ -79,13 +80,13 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def configure_forward_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    commands: SubParsers,
 ) -> None:
     """Register ``forward claim`` and ``forward status``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction[argparse.ArgumentParser]
+    commands : SubParsers
         Root parser command collection.
     """
     forward = commands.add_parser("forward", help="forward claims to their owning peer hub")

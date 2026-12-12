@@ -7,35 +7,41 @@
 # SYNAPSE Fleet — offline licence verification tests
 """Exercise signed scope, trust rotation, file safety, and refusal paths."""
 
+from __future__ import annotations
+
 import base64
 import os
-from types import SimpleNamespace
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from licence_test_support import (
+    LicenceMaterial,
     licence_document,
     sign_document,
     trust_document,
     write_json,
     write_licence_material,
 )
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet import licence_gate
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 
 NOW = 2_000_000_000
 
 
-def _rewrite_licence(material, document):
+def _rewrite_licence(material: LicenceMaterial, document: dict[str, object]) -> None:
     write_json(material.licence_path, document, 0o600)
 
 
-def _rewrite_trust(material, document):
+def _rewrite_trust(material: LicenceMaterial, document: dict[str, object]) -> None:
     write_json(material.trust_path, document, 0o644)
 
 
-def test_valid_signed_scope_is_detached_and_perpetual_expiry_is_supported(tmp_path):
+def test_valid_signed_scope_is_detached_and_perpetual_expiry_is_supported(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW, hub_limit=3, expires_at=None)
 
     verified = verify_licence(
@@ -54,7 +60,7 @@ def test_valid_signed_scope_is_detached_and_perpetual_expiry_is_supported(tmp_pa
     assert verified.key_id == material.key_id
 
 
-def test_payload_tampering_and_a_different_signing_key_fail_closed(tmp_path):
+def test_payload_tampering_and_a_different_signing_key_fail_closed(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     tampered = dict(material.document)
     tampered["hub_limit"] = 100
@@ -109,7 +115,9 @@ def test_payload_tampering_and_a_different_signing_key_fail_closed(tmp_path):
         (lambda document: document.update(hub_limit=True), "hub_limit must be a positive integer"),
     ],
 )
-def test_resigned_invalid_scope_is_refused_for_its_exact_reason(tmp_path, mutate, match):
+def test_resigned_invalid_scope_is_refused_for_its_exact_reason(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], object], match: str
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     document = dict(material.document)
     mutate(document)
@@ -124,7 +132,7 @@ def test_resigned_invalid_scope_is_refused_for_its_exact_reason(tmp_path, mutate
         )
 
 
-def test_configured_fleet_cannot_exceed_the_signed_hub_limit(tmp_path):
+def test_configured_fleet_cannot_exceed_the_signed_hub_limit(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW, hub_limit=2)
     with pytest.raises(LicenceError, match="hub limit is below"):
         verify_licence(
@@ -136,19 +144,23 @@ def test_configured_fleet_cannot_exceed_the_signed_hub_limit(tmp_path):
 
 
 @pytest.mark.parametrize("required_hubs", [0, -1, True, 1.5])
-def test_required_hub_count_must_be_an_exact_positive_integer(tmp_path, required_hubs):
+def test_required_hub_count_must_be_an_exact_positive_integer(
+    tmp_path: Path, required_hubs: object
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
-    with pytest.raises(LicenceError, match="required_hubs"):
+    with raises_for_invalid_argument(
+        LicenceError, match="required_hubs", untyped=not isinstance(required_hubs, int)
+    ):
         verify_licence(
             material.licence_path,
             material.trust_path,
-            required_hubs=required_hubs,
+            required_hubs=cast(int, required_hubs),
             clock=lambda: NOW,
         )
 
 
 @pytest.mark.parametrize("clock_value", [float("nan"), float("inf"), True, "now"])
-def test_verification_clock_must_be_finite(tmp_path, clock_value):
+def test_verification_clock_must_be_finite(tmp_path: Path, clock_value: float) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     with pytest.raises(LicenceError, match="clock must be finite"):
         verify_licence(
@@ -180,7 +192,9 @@ def test_verification_clock_must_be_finite(tmp_path, clock_value):
         ),
     ],
 )
-def test_trust_store_schema_and_key_material_are_strict(tmp_path, mutate, match):
+def test_trust_store_schema_and_key_material_are_strict(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], object], match: str
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     trust = trust_document(material.private_key)
     mutate(trust)
@@ -195,7 +209,7 @@ def test_trust_store_schema_and_key_material_are_strict(tmp_path, mutate, match)
         )
 
 
-def test_revoked_and_duplicate_trust_keys_are_refused(tmp_path):
+def test_revoked_and_duplicate_trust_keys_are_refused(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW, revoked=True)
     with pytest.raises(LicenceError, match="signature key is revoked"):
         verify_licence(
@@ -206,7 +220,9 @@ def test_revoked_and_duplicate_trust_keys_are_refused(tmp_path):
         )
 
     trust = trust_document(material.private_key)
-    trust["keys"].append(dict(trust["keys"][0]))
+    keys = trust["keys"]
+    assert isinstance(keys, list) and isinstance(keys[0], dict)
+    keys.append(dict(keys[0]))
     _rewrite_trust(material, trust)
     with pytest.raises(LicenceError, match="duplicate key_id"):
         verify_licence(
@@ -230,7 +246,9 @@ def test_revoked_and_duplicate_trust_keys_are_refused(tmp_path):
         (lambda document: document.update(signature=[]), "signature must be an object"),
     ],
 )
-def test_licence_schema_is_exact_without_coercion(tmp_path, mutate, match):
+def test_licence_schema_is_exact_without_coercion(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], object], match: str
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     document = dict(material.document)
     mutate(document)
@@ -267,10 +285,14 @@ def test_licence_schema_is_exact_without_coercion(tmp_path, mutate, match):
         ),
     ],
 )
-def test_signature_envelope_is_strict_and_verified(tmp_path, mutate, match):
+def test_signature_envelope_is_strict_and_verified(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], object], match: str
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     document = dict(material.document)
-    signature = dict(document["signature"])
+    original_signature = document["signature"]
+    assert isinstance(original_signature, dict)
+    signature = dict(original_signature)
     mutate(signature)
     document["signature"] = signature
     _rewrite_licence(material, document)
@@ -285,7 +307,9 @@ def test_signature_envelope_is_strict_and_verified(tmp_path, mutate, match):
 
 
 @pytest.mark.parametrize("target", ["licence", "trust"])
-def test_duplicate_json_fields_and_non_object_roots_are_rejected(tmp_path, target):
+def test_duplicate_json_fields_and_non_object_roots_are_rejected(
+    tmp_path: Path, target: str
+) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     path = material.licence_path if target == "licence" else material.trust_path
     path.write_text('{"version":1,"version":1}', encoding="utf-8")
@@ -308,7 +332,7 @@ def test_duplicate_json_fields_and_non_object_roots_are_rejected(tmp_path, targe
         )
 
 
-def test_file_modes_symlinks_size_and_availability_are_enforced(tmp_path):
+def test_file_modes_symlinks_size_and_availability_are_enforced(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     trust_directory = tmp_path / "trust-directory"
     trust_directory.mkdir()
@@ -371,7 +395,7 @@ def test_file_modes_symlinks_size_and_availability_are_enforced(tmp_path):
         )
 
 
-def test_invalid_utf8_and_unreadable_trust_mode_are_rejected(tmp_path):
+def test_invalid_utf8_and_unreadable_trust_mode_are_rejected(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     material.licence_path.write_bytes(b"\xff")
     with pytest.raises(LicenceError, match="not valid UTF-8 JSON"):
@@ -393,28 +417,21 @@ def test_invalid_utf8_and_unreadable_trust_mode_are_rejected(tmp_path):
         )
 
 
-def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(tmp_path, monkeypatch):
+def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = tmp_path / "licence.json"
     path.write_bytes(b"{}")
     path.chmod(0o600)
-    original_fstat = os.fstat
-
-    def wrong_owner(descriptor):
-        metadata = original_fstat(descriptor)
-        return SimpleNamespace(
-            st_mode=metadata.st_mode,
-            st_uid=os.geteuid() + 1,
-            st_size=metadata.st_size,
-        )
 
     with monkeypatch.context() as patch:
-        patch.setattr(licence_gate.os, "fstat", wrong_owner)
+        patch.setattr(os, "geteuid", lambda: path.stat().st_uid + 1)
         with pytest.raises(LicenceError, match="owned by root or the running service user"):
             licence_gate._read_document(path, "licence file", owner_only=True)
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            licence_gate.os,
+            os,
             "read",
             lambda _descriptor, _size: (_ for _ in ()).throw(OSError("denied")),
         )
@@ -423,12 +440,12 @@ def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(tmp_path
 
     chunks = [b"x" * (licence_gate.MAX_LICENCE_FILE_BYTES + 1)]
     with monkeypatch.context() as patch:
-        patch.setattr(licence_gate.os, "read", lambda _descriptor, _size: chunks.pop())
+        patch.setattr(os, "read", lambda _descriptor, _size: chunks.pop())
         with pytest.raises(LicenceError, match="exceeds"):
             licence_gate._read_document(path, "licence file", owner_only=True)
 
 
-def test_signing_payload_refuses_noncanonical_data():
+def test_signing_payload_refuses_noncanonical_data() -> None:
     signature = {"version": 1, "algorithm": "ed25519", "key_id": "key"}
     with pytest.raises(LicenceError, match="cannot be signed canonically"):
         licence_gate._signing_bytes(

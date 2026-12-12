@@ -8,12 +8,14 @@
 """Exercise exact batch and journal validation without filesystem I/O."""
 
 import json
+from typing import Any, cast
 
 import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from journal_test_support import event
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.journal_codec import (
     KNOWN_EVENT_KINDS,
     JournalIntegrityError,
@@ -24,8 +26,8 @@ from synapse_fleet.journal_codec import (
 )
 
 
-def _line(**changes):
-    body = {
+def _line(**changes: object) -> bytes:
+    body: dict[str, object] = {
         "seq": 1,
         "ts": 1001.0,
         "kind": EventKind.TASK_UPDATE,
@@ -35,7 +37,7 @@ def _line(**changes):
     return (json.dumps(body) + "\n").encode()
 
 
-def test_valid_batch_round_trips_exactly():
+def test_valid_batch_round_trips_exactly() -> None:
     events = [event(2, payload={"score": 1.25}), event(5, payload={"task": "T5"})]
 
     encoded, tail = encode_event_batch("hub-b", events, after_seq=1)
@@ -52,10 +54,14 @@ def test_valid_batch_round_trips_exactly():
         (StoredEvent(2, True, EventKind.TASK_UPDATE, {}), 1, "non-numeric ts"),
         (event(2, ts=float("inf")), 1, "non-finite ts"),
         (StoredEvent(2, 2.0, "", {}), 1, "non-string or empty kind"),
-        (StoredEvent(2, 2.0, 7, {}), 1, "non-string or empty kind"),
-        (StoredEvent(2, 2.0, EventKind.TASK_UPDATE, []), 1, "payload must be an object"),
+        (StoredEvent(2, 2.0, cast(str, 7), {}), 1, "non-string or empty kind"),
         (
-            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {1: "not-string-key"}),
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], [])),
+            1,
+            "payload must be an object",
+        ),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], {1: "not-string-key"})),
             1,
             "string keys",
         ),
@@ -81,21 +87,27 @@ def test_valid_batch_round_trips_exactly():
         ),
     ],
 )
-def test_encode_refuses_invalid_event_fields(candidate, after_seq, reason):
-    with pytest.raises(JournalIntegrityError, match=reason):
+def test_encode_refuses_invalid_event_fields(
+    candidate: StoredEvent, after_seq: int, reason: str
+) -> None:
+    with raises_for_invalid_argument(
+        JournalIntegrityError, match=reason, untyped=not isinstance(candidate.kind, str)
+    ):
         encode_event_batch("hub-b", [candidate], after_seq=after_seq)
 
 
-def test_encode_refuses_non_event_objects_and_duplicate_batch_sequences():
-    with pytest.raises(JournalIntegrityError, match="must be a StoredEvent"):
-        encode_event_batch("hub-b", [object()], after_seq=0)
+def test_encode_refuses_non_event_objects_and_duplicate_batch_sequences() -> None:
+    with raises_for_invalid_argument(
+        JournalIntegrityError, match="must be a StoredEvent", untyped=True
+    ):
+        encode_event_batch("hub-b", [cast(StoredEvent, object())], after_seq=0)
 
     with pytest.raises(JournalIntegrityError, match="non-monotonic"):
         encode_event_batch("hub-b", [event(1), event(1)], after_seq=0)
 
 
-def test_encode_refuses_cyclic_payloads_without_recursion_failure():
-    payload = {}
+def test_encode_refuses_cyclic_payloads_without_recursion_failure() -> None:
+    payload: dict[str, object] = {}
     payload["self"] = payload
 
     with pytest.raises(JournalIntegrityError, match="cyclic"):
@@ -106,8 +118,8 @@ def test_encode_refuses_cyclic_payloads_without_recursion_failure():
         )
 
 
-def test_encode_reports_json_depth_failure_as_an_integrity_error():
-    nested = "leaf"
+def test_encode_reports_json_depth_failure_as_an_integrity_error() -> None:
+    nested: object = "leaf"
     for _index in range(10_000):
         nested = [nested]
 
@@ -144,12 +156,12 @@ def test_encode_reports_json_depth_failure_as_an_integrity_error():
         (b'{"kind":"task_update","payload":{},"seq":1,"ts":NaN}\n', "non-finite"),
     ],
 )
-def test_decode_refuses_corrupt_or_coerced_lines(raw, reason):
+def test_decode_refuses_corrupt_or_coerced_lines(raw: bytes, reason: str) -> None:
     with pytest.raises(JournalIntegrityError, match=reason):
         decode_journal("hub-b", raw)
 
 
-def test_decode_refuses_duplicate_and_out_of_order_sequences():
+def test_decode_refuses_duplicate_and_out_of_order_sequences() -> None:
     duplicate = _line(seq=2) + _line(seq=2)
     out_of_order = _line(seq=3) + _line(seq=2)
 
@@ -159,13 +171,13 @@ def test_decode_refuses_duplicate_and_out_of_order_sequences():
         decode_journal("hub-b", out_of_order)
 
 
-def test_blank_lines_are_tolerated_between_strict_events():
+def test_blank_lines_are_tolerated_between_strict_events() -> None:
     raw = b"\n" + _line(seq=1) + b"  \n" + _line(seq=2)
 
     assert [stored.seq for stored in decode_journal("hub-b", raw)] == [1, 2]
 
 
-def test_a_forward_compatible_kind_from_a_newer_peer_round_trips():
+def test_a_forward_compatible_kind_from_a_newer_peer_round_trips() -> None:
     """A peer kind this core does not define is stored and forwarded, not rejected.
 
     The 2026-07-10 mixed-version freeze: a 0.99.x hub emitted ``mailbox_watermark``
@@ -184,14 +196,14 @@ def test_a_forward_compatible_kind_from_a_newer_peer_round_trips():
     assert decoded[0].kind == "mailbox_watermark_v_next"
 
 
-def test_is_known_kind_separates_local_semantics_from_forward_compatibility():
+def test_is_known_kind_separates_local_semantics_from_forward_compatibility() -> None:
     assert is_known_kind(EventKind.TASK_UPDATE) is True
     assert is_known_kind("mailbox_watermark") is True
     assert is_known_kind("mailbox_watermark_from_the_future") is False
     assert EventKind.TASK_UPDATE in KNOWN_EVENT_KINDS
 
 
-def test_unknown_kinds_reports_only_the_forward_compatible_tags():
+def test_unknown_kinds_reports_only_the_forward_compatible_tags() -> None:
     events = [
         event(2, payload={}),
         StoredEvent(3, 3.0, "brand_new_kind", {}),

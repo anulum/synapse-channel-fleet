@@ -7,14 +7,21 @@
 # SYNAPSE Fleet — versioned config CLI tests
 """Exercise preferred config, validation, redaction, and legacy conversion."""
 
+from __future__ import annotations
+
 import json
 from argparse import Namespace
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict, Unpack
 
 import pytest
+from synapse_channel.federation_api.models import StoredEvent
+from synapse_channel.federation_api.peers import EventFetcher
 
 from licence_test_support import write_licence_material
 from synapse_fleet import cli, peer_transport_selection
+from synapse_fleet.federation_trust import FederationTrust
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.sync_cli_config import _runtime_from_config, resolve_sync_config
 from synapse_fleet.sync_cli_scheduling import drain_budget_from_args
@@ -22,12 +29,30 @@ from synapse_fleet.sync_daemon import PeerLink
 from trust_test_support import make_certificate, make_federation_store, write_trust_file
 
 
-def _write_token(path, value, mode=0o600):
+class _TransportCall(TypedDict):
+    uri: str
+    local_id: str
+    token: str | None
+    limit: int | None
+
+
+class _TrustPaths(TypedDict):
+    """Path arguments recorded at the configuration loader boundary."""
+
+    federation_store: str | Path
+    trust_config: str | Path
+    client_certificate_file: NotRequired[str | Path | None]
+    client_key_file: NotRequired[str | Path | None]
+
+
+def _write_token(path: Path, value: str, mode: int = 0o600) -> None:
     path.write_text(value, encoding="utf-8")
     path.chmod(mode)
 
 
-def _write_config(tmp_path, peers=None):
+def _write_config(
+    tmp_path: Path, peers: Sequence[Mapping[str, object]] | None = None
+) -> tuple[Path, dict[str, Any]]:
     configured_peers = peers or [
         {
             "id": "hub-b",
@@ -62,13 +87,20 @@ def _write_config(tmp_path, peers=None):
 
 
 @pytest.fixture()
-def recording_transport(monkeypatch):
-    built = []
+def recording_transport(monkeypatch: pytest.MonkeyPatch) -> list[_TransportCall]:
+    built: list[_TransportCall] = []
 
-    def builder(uri, *, local_id, token=None, limit=None, **_kwargs):
+    def builder(
+        uri: str,
+        *,
+        local_id: str,
+        token: str | None = None,
+        limit: int | None = None,
+        **_kwargs: object,
+    ) -> EventFetcher:
         built.append({"uri": uri, "local_id": local_id, "token": token, "limit": limit})
 
-        async def fetch(_after_seq):
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -78,8 +110,8 @@ def recording_transport(monkeypatch):
 
 
 def test_config_validate_and_sync_run_use_only_per_peer_token_files(
-    tmp_path, recording_transport, capsys
-):
+    tmp_path: Path, recording_transport: list[_TransportCall], capsys: pytest.CaptureFixture[str]
+) -> None:
     secret = "CONFIG-ONLY-SECRET"
     _write_token(tmp_path / "hub-b.token", secret)
     config_path, _document = _write_config(tmp_path)
@@ -109,7 +141,9 @@ def test_config_validate_and_sync_run_use_only_per_peer_token_files(
 
 
 @pytest.mark.parametrize("condition", ["missing", "too-open", "unreadable"])
-def test_config_validation_refuses_unsafe_token_files_without_secret(tmp_path, capsys, condition):
+def test_config_validation_refuses_unsafe_token_files_without_secret(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], condition: str
+) -> None:
     secret = "VALIDATION-MUST-NOT-LEAK"
     token_path = tmp_path / "hub-b.token"
     if condition != "missing":
@@ -122,7 +156,9 @@ def test_config_validation_refuses_unsafe_token_files_without_secret(tmp_path, c
     assert "token file for peer 'hub-b'" in diagnostic
 
 
-def test_config_validation_loads_owner_only_client_identity_without_leaking_it(tmp_path, capsys):
+def test_config_validation_loads_owner_only_client_identity_without_leaking_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     certificate = make_certificate(tmp_path, "mutual-client")
     private_key = certificate.with_suffix(".key")
     certificate.chmod(0o600)
@@ -157,7 +193,9 @@ def test_config_validation_loads_owner_only_client_identity_without_leaking_it(t
     assert "PRIVATE KEY" not in diagnostic
 
 
-def test_config_diagnostic_never_echoes_an_inline_secret(tmp_path, capsys):
+def test_config_diagnostic_never_echoes_an_inline_secret(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     secret = "INLINE-SECRET-MUST-NOT-LEAK"
     config_path, document = _write_config(tmp_path)
     document["peers"][0]["token"] = secret
@@ -169,7 +207,9 @@ def test_config_diagnostic_never_echoes_an_inline_secret(tmp_path, capsys):
     assert secret not in diagnostic
 
 
-def test_config_and_legacy_flags_cannot_be_mixed(tmp_path, capsys):
+def test_config_and_legacy_flags_cannot_be_mixed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     _write_token(tmp_path / "hub-b.token", "secret")
     config_path, _document = _write_config(tmp_path)
 
@@ -191,8 +231,8 @@ def test_config_and_legacy_flags_cannot_be_mixed(tmp_path, capsys):
 
 
 def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
-    tmp_path, recording_transport, capsys
-):
+    tmp_path: Path, recording_transport: list[_TransportCall], capsys: pytest.CaptureFixture[str]
+) -> None:
     licence = write_licence_material(tmp_path, hub_limit=2)
     assert (
         cli.main(
@@ -222,8 +262,8 @@ def test_legacy_flags_flow_through_one_deprecated_path_with_defaults(
 
 
 def test_legacy_sync_rejects_credentials_directory_before_licence_or_transport(
-    tmp_path, recording_transport, capsys
-):
+    tmp_path: Path, recording_transport: list[_TransportCall], capsys: pytest.CaptureFixture[str]
+) -> None:
     licence = write_licence_material(tmp_path, hub_limit=2)
 
     code = cli.main(
@@ -253,19 +293,23 @@ def test_legacy_sync_rejects_credentials_directory_before_licence_or_transport(
     assert captured.err == "error: sync run --credentials-dir requires --config\n"
 
 
-def test_legacy_resolver_rejects_credentials_directory_before_required_fields():
+def test_legacy_resolver_rejects_credentials_directory_before_required_fields() -> None:
     with pytest.raises(FleetConfigError, match="sync run --credentials-dir requires --config"):
         resolve_sync_config(
             Namespace(config=None, credentials_dir="/definitely/missing/credentials")
         )
 
 
-def test_legacy_mode_reports_missing_required_fields(tmp_path, capsys):
+def test_legacy_mode_reports_missing_required_fields(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert cli.main(["sync", "run", "--state-dir", str(tmp_path), "--once"]) == 2
     assert "require --state-dir, --local-id" in capsys.readouterr().err
 
 
-def test_legacy_mode_cannot_bypass_licence_admission(tmp_path, capsys):
+def test_legacy_mode_cannot_bypass_licence_admission(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert (
         cli.main(
             [
@@ -285,7 +329,9 @@ def test_legacy_mode_cannot_bypass_licence_admission(tmp_path, capsys):
     assert "require --licence-file and --licence-trust-store" in capsys.readouterr().err
 
 
-def test_legacy_sync_rejects_duplicate_peer_ids_before_licence_or_state(tmp_path, capsys):
+def test_legacy_sync_rejects_duplicate_peer_ids_before_licence_or_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     state_dir = tmp_path / "state"
 
     code = cli.main(
@@ -315,13 +361,15 @@ def test_legacy_sync_rejects_duplicate_peer_ids_before_licence_or_state(tmp_path
     assert not state_dir.exists()
 
 
-def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
+def test_link_token_wins_over_deprecated_global_factory_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured = []
 
-    def builder(_uri, *, token, **_kwargs):
+    def builder(_uri: str, *, token: str | None, **_kwargs: object) -> EventFetcher:
         captured.append(token)
 
-        async def fetch(_after_seq):
+        async def fetch(_after_seq: int) -> list[StoredEvent]:
             return []
 
         return fetch
@@ -334,8 +382,8 @@ def test_link_token_wins_over_deprecated_global_factory_token(monkeypatch):
 
 
 def test_systemd_credential_reference_is_validated_via_cli_override(
-    tmp_path, recording_transport, capsys
-):
+    tmp_path: Path, recording_transport: list[_TransportCall], capsys: pytest.CaptureFixture[str]
+) -> None:
     credential_dir = tmp_path / "credentials"
     credential_dir.mkdir()
     _write_token(credential_dir / "peer_hub-b.token", "credential-secret")
@@ -363,7 +411,9 @@ def test_systemd_credential_reference_is_validated_via_cli_override(
     assert "valid fleet config" in capsys.readouterr().out
 
 
-def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, monkeypatch):
+def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     peers = [
         {
             "id": peer_id,
@@ -386,10 +436,10 @@ def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, 
         }
     )
     path, _document = _write_config(tmp_path, peers)
-    sentinel = object()
-    calls = []
+    sentinel = FederationTrust(tmp_path / "federation.json", tmp_path / "trust.json")
+    calls: list[_TrustPaths] = []
 
-    def load(**kwargs):
+    def load(**kwargs: Unpack[_TrustPaths]) -> FederationTrust:
         calls.append(kwargs)
         return sentinel
 
@@ -412,8 +462,8 @@ def test_runtime_shares_identical_trust_pairs_and_allows_an_open_peer(tmp_path, 
 
 
 def test_runtime_never_shares_a_trust_loader_across_distinct_client_identities(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     peers = []
     for peer_id in ("hub-b", "hub-c"):
         peers.append(
@@ -431,18 +481,18 @@ def test_runtime_never_shares_a_trust_loader_across_distinct_client_identities(
             }
         )
     path, _document = _write_config(tmp_path, peers)
-    loaded = []
+    loaded: list[_TrustPaths] = []
 
-    def load(**kwargs):
+    def load(**kwargs: Unpack[_TrustPaths]) -> FederationTrust:
         loaded.append(kwargs)
-        return object()
+        return FederationTrust(**kwargs)
 
     monkeypatch.setattr("synapse_fleet.sync_cli_config.FederationTrust.load", load)
     runtime = _runtime_from_config(load_fleet_config(path), once=True)
 
     assert len(loaded) == 2
     assert runtime.trust_by_peer["hub-b"] is not runtime.trust_by_peer["hub-c"]
-    assert {call["client_key_file"] for call in loaded} == {
+    assert {call.get("client_key_file") for call in loaded} == {
         tmp_path / "hub-b.key",
         tmp_path / "hub-c.key",
     }
@@ -455,8 +505,10 @@ def test_runtime_never_shares_a_trust_loader_across_distinct_client_identities(
         ("interval", "not-numeric", "--interval must be numeric"),
     ],
 )
-def test_legacy_converter_defends_against_non_argparse_namespaces(tmp_path, field, value, match):
-    values = {
+def test_legacy_converter_defends_against_non_argparse_namespaces(
+    tmp_path: Path, field: str, value: object, match: str
+) -> None:
+    values: dict[str, object] = {
         "config": None,
         "state_dir": str(tmp_path),
         "local_id": "fleet-a",
@@ -477,7 +529,7 @@ def test_legacy_converter_defends_against_non_argparse_namespaces(tmp_path, fiel
         resolve_sync_config(Namespace(**values))
 
 
-def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values():
+def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values() -> None:
     defaults = drain_budget_from_args(
         Namespace(max_pages=None, max_events=None, max_peer_seconds=None)
     )
@@ -487,7 +539,7 @@ def test_legacy_drain_budget_helper_applies_defaults_and_explicit_values():
     assert (explicit.max_pages, explicit.max_events, explicit.max_seconds) == (2, 3, 4.0)
 
 
-def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
+def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path: Path) -> None:
     licence = write_licence_material(tmp_path, hub_limit=2)
     runtime = resolve_sync_config(
         Namespace(
@@ -514,12 +566,14 @@ def test_legacy_runtime_uses_bounded_default_journal_policy(tmp_path):
     assert runtime.journal_policy.segment_max_events == 50_000
 
 
-def test_legacy_runtime_preserves_explicit_limits_and_paired_trust(tmp_path, monkeypatch):
+def test_legacy_runtime_preserves_explicit_limits_and_paired_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     licence = write_licence_material(tmp_path, hub_limit=2)
-    sentinel = object()
-    calls = []
+    sentinel = FederationTrust(tmp_path / "federation.json", tmp_path / "trust.json")
+    calls: list[_TrustPaths] = []
 
-    def load(**kwargs):
+    def load(**kwargs: Unpack[_TrustPaths]) -> FederationTrust:
         calls.append(kwargs)
         return sentinel
 

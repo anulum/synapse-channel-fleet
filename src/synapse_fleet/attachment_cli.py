@@ -41,6 +41,7 @@ from synapse_channel.federation_api.attachments import (
     request_attachment,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.attachment_fetch import (
     AttachmentFetchError,
     AttachmentRead,
@@ -87,13 +88,13 @@ class AttachmentCommandError(RuntimeError):
 
 
 def configure_attachment_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    commands: SubParsers,
 ) -> None:
     """Register ``attachment fetch``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction
+    commands : SubParsers
         Top-level fleet subparsers.
     """
     attachment = commands.add_parser(

@@ -294,7 +294,14 @@ def test_the_scan_script_passes_every_committed_lock_file(tmp_path: Path) -> Non
     )
     assert done.returncode == 3
     tracked = subprocess.run(  # fixed test-only Git invocation
-        ["git", "ls-files", "--", ".github/requirements/*.txt", "*package-lock.json"],
+        [
+            "git",
+            "ls-files",
+            "--",
+            ".github/requirements/*.txt",
+            "pylock.toml",
+            "*package-lock.json",
+        ],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -313,6 +320,7 @@ def test_the_scan_script_passes_every_committed_lock_file(tmp_path: Path) -> Non
     assert record.read_text(encoding="utf-8").split() == expected
     assert any(path.endswith("requirements-test.txt") for path in tracked)
     assert any(path.endswith("requirements-core-nminus1.txt") for path in tracked)
+    assert "--lockfile=pylock.toml" in expected
 
 
 def test_the_ci_security_job_installs_the_pinned_release_and_scans() -> None:

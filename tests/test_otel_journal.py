@@ -17,12 +17,16 @@ from types import SimpleNamespace
 
 import pytest
 from synapse_channel.core.merkle import build_root
+from synapse_channel.federation_api.models import StoredEvent
 
 from otel_test_support import HUB_A, HUB_B, NOW, federated_logs, write_federated_state
+from runtime_type_support import change_file_mtime_after_fstat, raises_for_invalid_argument
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_inspection import inspect_peer_in_root
 from synapse_fleet.journal_lock import JournalLockError
 from synapse_fleet.journal_policy import JournalPolicy
+from synapse_fleet.journal_recovery import JournalReport
 from synapse_fleet.journal_retention import prune_before_checkpoint
 from synapse_fleet.otel_journal import MAX_STATUS_BYTES, load_federated_journal
 from synapse_fleet.peer_journal import PeerJournal
@@ -301,27 +305,7 @@ def test_status_reader_refuses_same_size_metadata_change(
     """Detect a status mutation even when its byte count stays unchanged."""
     state = tmp_path / "state"
     write_federated_state(state)
-    real_fstat = os.fstat
-    calls = 0
-
-    def changing_fstat(descriptor: int) -> os.stat_result | SimpleNamespace:
-        nonlocal calls
-        metadata = real_fstat(descriptor)
-        if os.readlink(f"/proc/self/fd/{descriptor}") != str(_status_path(state)):
-            return metadata
-        calls += 1
-        if calls != 2:
-            return metadata
-        return SimpleNamespace(
-            st_mode=metadata.st_mode,
-            st_dev=metadata.st_dev,
-            st_ino=metadata.st_ino,
-            st_size=metadata.st_size,
-            st_mtime_ns=metadata.st_mtime_ns + 1,
-            st_ctime_ns=metadata.st_ctime_ns,
-        )
-
-    monkeypatch.setattr(os, "fstat", changing_fstat)
+    change_file_mtime_after_fstat(_status_path(state), monkeypatch)
     with pytest.raises(JournalIntegrityError, match="changed while it was read"):
         load_federated_journal(state, clock=lambda: NOW)
 
@@ -461,9 +445,9 @@ def test_live_reader_succeeds_under_held_writer_lock_and_validates_boolean_flags
         )
     assert live_snapshot == locked_snapshot
 
-    with pytest.raises(ValueError, match="allow_live_reader"):
+    with raises_for_invalid_argument(ValueError, match="allow_live_reader", untyped=True):
         load_federated_journal(state, allow_live_reader=cast("bool", 1))
-    with pytest.raises(ValueError, match="allow_pruned_window"):
+    with raises_for_invalid_argument(ValueError, match="allow_pruned_window", untyped=True):
         load_federated_journal(state, allow_pruned_window=cast("bool", "yes"))
 
 
@@ -538,13 +522,14 @@ def test_live_reader_retries_concurrent_status_updates_and_fails_closed_when_uns
     assert checks == 2
 
     # Case 2: Transient unhealthy peer or cursor mismatch during a live write retries cleanly.
-    real_inspect = otel_journal_module.inspect_peer_in_root
     inspect_calls = 0
 
-    def transient_unhealthy(fd: int, peer_id: str, checkpoint: JournalCheckpoint | None):
+    def transient_unhealthy(
+        fd: int, peer_id: str, checkpoint: JournalCheckpoint | None
+    ) -> tuple[JournalReport, list[StoredEvent]]:
         nonlocal inspect_calls
         inspect_calls += 1
-        report, events = real_inspect(fd, peer_id, checkpoint)
+        report, events = inspect_peer_in_root(fd, peer_id, checkpoint)
         if inspect_calls == 1:
             from dataclasses import replace
 

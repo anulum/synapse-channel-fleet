@@ -25,6 +25,7 @@ from synapse_channel.federation_api.evidence import (
     push_projection,
 )
 
+from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.federated_otel import build_federated_otel_projection
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import JournalLockError
@@ -68,13 +69,13 @@ class OtelExportRefusal(RuntimeError):
 
 
 def configure_otel_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    commands: SubParsers,
 ) -> None:
     """Register ``otel export`` and ``otel verify``.
 
     Parameters
     ----------
-    commands : argparse._SubParsersAction[argparse.ArgumentParser]
+    commands : SubParsers
         Root Fleet command registry.
     """
     otel = commands.add_parser("otel", help="export verified multi-hub traces over OTLP/HTTP")
