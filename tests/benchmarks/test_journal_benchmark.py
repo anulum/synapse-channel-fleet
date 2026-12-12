@@ -13,6 +13,7 @@ import os
 import runpy
 import statistics
 import sys
+from itertools import accumulate
 from pathlib import Path
 
 import journal_benchmark
@@ -39,6 +40,27 @@ def test_real_journal_report(
             assert measurement["median_ns"] == statistics.median([a, b])
             assert measurement["mean_ns"] == (a + b) / 2
             assert math.isclose(measurement["mean_standard_uncertainty_ns"], abs(a - b) / 2)
+
+
+def test_asymmetric_journal_report(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise real mirrors with fixed clock readings so mean and median must differ."""
+    # Each batch has a warmup and three runs. Encoding and decoding share a boundary.
+    ticks = accumulate(
+        step
+        for duration in (9, 1, 2, 6) * 2
+        for step in (1, duration, duration, 1, duration, 1, duration)
+    )
+    monkeypatch.setattr(journal_benchmark, "perf_counter_ns", ticks.__next__)
+    journal_benchmark.main(["--samples", "3"])
+    report = json.loads(capsys.readouterr().out)
+    for batch in report["batches"]:
+        for measurement in batch["operations"].values():
+            assert measurement["samples_ns"] == [1, 2, 6]
+            assert measurement["median_ns"] == 2
+            assert measurement["mean_ns"] == 3
+            assert math.isclose(measurement["mean_standard_uncertainty_ns"], math.sqrt(7 / 3))
 
 
 @pytest.mark.parametrize("count", ["1", "31"])

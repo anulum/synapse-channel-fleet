@@ -157,10 +157,15 @@ python -m pytest tests/test_backoff_delays.py tests/test_backoff_mutations.py
 ## Measuring the peer journal
 
 Run this command from the repository root with the test environment active.
-Choose a temporary directory on the filesystem you want to measure.
+The benchmark creates each mirror with Python’s `TemporaryDirectory`.
+On POSIX, set `TMPDIR` for this command to an existing writable directory
+on the filesystem you want to measure. Replace the example path below.
+Python can fall back to another directory if the selected one is unusable.
+To check the resolved location first, run
+`TMPDIR=/mnt/data/tmp python -c "import tempfile; print(tempfile.gettempdir())"`.
 
 ```bash
-python tests/benchmarks/journal_benchmark.py --samples 7
+TMPDIR=/mnt/data/tmp python tests/benchmarks/journal_benchmark.py --samples 7
 ```
 
 The JSON report covers batches of one and 64 events. It times encoding
