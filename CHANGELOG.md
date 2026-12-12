@@ -232,6 +232,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Maintenance recovery now requires a live probe taken after the saved
+  preview. A recent probe from before the change could previously count
+  as evidence of recovery, even for an idle peer.
+
 - The metrics server now shares one listener across repeated starts and
   closes outstanding client connections before a restart. A partial
   request can no longer return a health response after shutdown.

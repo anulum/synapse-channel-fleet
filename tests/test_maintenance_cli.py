@@ -134,7 +134,7 @@ async def test_preview_validates_live_tls_and_rejects_expired_replacement_withou
         service = await asyncio.create_subprocess_exec(
             sys.executable, "-c", "import time; time.sleep(120)"
         )
-        options = (
+        options: tuple[str, ...] = (
             "maintenance",
             "preview",
             "--config",
@@ -212,7 +212,7 @@ async def test_preview_validates_live_tls_and_rejects_expired_replacement_withou
         assert "rollback_events_differ" in {item.reason for item in events_result.findings}
         baseline = tmp_path / "baseline.json"
         baseline.write_text(output, encoding="utf-8")
-        verify_options = (
+        verify_options: tuple[str, ...] = (
             "maintenance",
             "verify",
             "--config",
@@ -330,6 +330,18 @@ async def test_preview_validates_live_tls_and_rejects_expired_replacement_withou
             str(service.pid) if item == str(old_service_pid) else item for item in options
         )
         assert upgrade_service_pid != service.pid
+
+        # A real post-restart sync can prove recovery without creating a new event.
+        code, output, error = await _fleet_cli("sync", "run", "--config", str(config), "--once")
+        assert (code, error) == (0, ""), output
+        code, output, error = await _fleet_cli(*verify_options)
+        assert (code, error) == (0, ""), output
+        idle = json.loads(output)
+        assert idle["recovered"] is True
+        assert idle["current_cursors"] == {"hub-b": 2}
+        assert {"cursor_caught_up_idle", "authenticated_read"} <= {
+            item["reason"] for item in idle["findings"]
+        }
 
         store.append(
             EventKind.LEDGER_TASK,

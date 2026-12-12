@@ -94,7 +94,8 @@ nothing beyond that record.
 - **Maintenance evidence** — `maintenance preview` validates a proposed
   configuration, signed licence, pinned TLS material, retained rollback copy,
   service dependencies and live authenticated peer state before an operator
-  change. `maintenance verify` checks post-change health and cursor progress.
+  change. `maintenance verify` requires a live probe newer than the preview
+  and checks cursor progress or confirms an idle peer has caught up.
   Typed authentication findings survive credential redaction and remain
   distinct from unreachable peers and superseded connections.
   Both commands are read-only; see the [maintenance runbook](docs/maintenance.md).

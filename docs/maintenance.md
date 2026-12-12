@@ -98,7 +98,11 @@ synapse-fleet maintenance verify \
 ```
 
 `verify` accepts only a ready preview generated within four hours with the
-same local identity and peer set. Exit 0 requires all recovery checks; exit 1
+same local identity and peer set. The live probe must be newer than the saved
+preview and at most 120 seconds old, even if the cursor has advanced. A probe
+at or before the preview timestamp produces `live_probe_not_after_baseline`.
+Run `verify` again to collect a new probe.
+Exit 0 requires all recovery checks; exit 1
 means recovery is unproven; exit 2 means malformed or stale baseline input.
 On a healthy idle hub, let the restarted daemon complete one authenticated sync
 cycle after the baseline timestamp instead of manufacturing synthetic events in

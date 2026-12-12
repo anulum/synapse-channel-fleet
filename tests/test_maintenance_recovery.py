@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ def test_recovery_baseline_requires_fresh_ready_bounded_evidence(tmp_path: Path)
     assert baseline.local_id == "fleet-a"
     assert baseline.cursors == {"hub-b": 5}
 
-    for change in (
+    changes: tuple[dict[str, object], ...] = (
         {"ready_for_operator": False},
         {"replacement_valid": False},
         {"current_cursors": {"hub-b": -1}},
@@ -63,7 +64,8 @@ def test_recovery_baseline_requires_fresh_ready_bounded_evidence(tmp_path: Path)
         {"findings": [{"check": "service", "state": "blocked"}]},
         {"local_id": ""},
         {"current_cursors": {}},
-    ):
+    )
+    for change in changes:
         path.write_text(json.dumps(document | change), encoding="utf-8")
         with pytest.raises(MaintenanceBaselineError):
             load_maintenance_baseline(path, now=1001.0)
@@ -145,6 +147,35 @@ def test_recovery_reports_changed_scope_and_missing_retained_state(tmp_path: Pat
             report=None,
             clock=lambda: float("inf"),
         )
+
+
+def _check_probe_window(
+    config: Path, baseline: Path, rollback: Path, report: DoctorReport, now: float
+) -> None:
+    """Use both saved cursor positions to distinguish evidence age from progress."""
+    preview = json.loads(baseline.read_text(encoding="utf-8"))
+    for before, progress in ((1, "cursor_caught_up_idle"), (0, "cursor_advanced")):
+        path = baseline.with_name(f"preview-{before}.json")
+        preview["current_cursors"] = {"hub-b": before}
+        path.write_text(json.dumps(preview), encoding="utf-8")
+        for offset in (-1.0, 0.0, 0.5):
+            observed_at = preview["generated_at"] + offset
+            result = verify_maintenance_recovery(
+                config,
+                path,
+                rollback,
+                report=replace(report, generated_at=observed_at),
+                service_pid=os.getpid(),
+                clock=lambda: now,
+            )
+            reasons = {item.reason for item in result.findings}
+            if offset > 0:
+                assert result.recovered and progress in reasons
+            else:
+                assert not result.recovered
+                assert "live_probe_not_after_baseline" in reasons
+                assert "authenticated_read" not in reasons
+                assert "cursor_caught_up_idle" not in reasons
 
 
 def test_recovery_accepts_healthy_idle_peer_after_fresh_post_baseline_sync(
@@ -292,6 +323,8 @@ def test_recovery_accepts_healthy_idle_peer_after_fresh_post_baseline_sync(
         (f.check, f.state, f.reason) for f in recovered.findings
     }
 
+    _check_probe_window(config, baseline, rollback, _doctor(), now)
+
     # 3. Any live probe defect (pending events, stale report, wrong peer, revoked peering) blocks.
     for bad_report in (
         None,
@@ -394,6 +427,14 @@ def test_recovery_accepts_healthy_idle_peer_after_fresh_post_baseline_sync(
         assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
             (f.check, f.state, f.reason) for f in blocked_status.findings
         }
+
+    invalid_peers = {"local_id": "fleet-maintenance-test", "written_at": now, "peers": {}}
+    (state_dir / "status.json").write_text(json.dumps(invalid_peers), encoding="utf-8")
+    malformed = verify_maintenance_recovery(
+        config, baseline, rollback, report=_doctor(), service_pid=os.getpid(), clock=lambda: now
+    )
+    assert not malformed.recovered
+    assert "cursor_not_advanced" in {item.reason for item in malformed.findings}
 
     (state_dir / "status.json").write_text("{corrupt", encoding="utf-8")
     corrupt_res = verify_maintenance_recovery(

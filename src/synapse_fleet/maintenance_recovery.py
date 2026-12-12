@@ -140,12 +140,36 @@ def load_maintenance_baseline(path: str | Path, *, now: float) -> MaintenanceBas
     return MaintenanceBaseline(float(generated), local_id, cursors, digest)
 
 
+def _fresh_status_rows(
+    state_dir: Path, *, local_id: str, baseline: MaintenanceBaseline, now: float
+) -> dict[str, dict[str, object]]:
+    """Index one validated, post-baseline snapshot for the configured fleet."""
+    try:
+        status = read_status(state_dir)
+    except (JournalIntegrityError, OSError, ValueError):
+        return {}
+    if status is None or status.get("local_id") != local_id:
+        return {}
+    written_at = status.get("written_at")
+    if (
+        isinstance(written_at, bool)
+        or not isinstance(written_at, (int, float))
+        or not math.isfinite(written_at)
+        or float(written_at) <= baseline.generated_at
+        or float(written_at) > now
+    ):
+        return {}
+    # read_status validates the peer array, row types and unique string identifiers.
+    peers = cast("list[dict[str, object]]", status["peers"])
+    return {cast("str", row["peer_id"]): row for row in peers}
+
+
 def _fresh_idle_peer_verified(
     peer_id: str,
     *,
     cursor: int,
     baseline: MaintenanceBaseline,
-    status: dict[str, object] | None,
+    peer_row: dict[str, object] | None,
     report: DoctorReport | None,
     local_id: str,
     now: float,
@@ -156,25 +180,6 @@ def _fresh_idle_peer_verified(
     ``status.json`` and a fresh live doctor probe confirming reachability,
     healthy mirror state, active peering, and zero pending remote events.
     """
-    if status is None or status.get("local_id") != local_id:
-        return False
-    written_at = status.get("written_at")
-    if (
-        isinstance(written_at, bool)
-        or not isinstance(written_at, (int, float))
-        or not math.isfinite(written_at)
-        or float(written_at) <= baseline.generated_at
-        or float(written_at) > now
-    ):
-        return False
-    raw_peers = status.get("peers")
-    if not isinstance(raw_peers, list):
-        return False
-    peer_row: dict[str, object] | None = None
-    for entry in raw_peers:
-        if isinstance(entry, dict) and entry.get("peer_id") == peer_id:
-            peer_row = cast("dict[str, object]", entry)
-            break
     if peer_row is None:
         return False
     last_success = peer_row.get("last_success_at")
@@ -220,7 +225,7 @@ def verify_maintenance_recovery(
     unit_scope: Literal["user", "system"] = "system",
     clock: Callable[[], float] = time.time,
 ) -> RecoveryReport:
-    """Require fresh authenticated reads and cursor advancement after restart."""
+    """Require a post-baseline probe and either cursor progress or a verified idle sync."""
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("maintenance recovery clock must be finite")
@@ -275,11 +280,16 @@ def verify_maintenance_recovery(
                 "retained_state_green" if health.level == "green" else "retained_state_not_ready",
             )
         )
-    findings.extend(_peer_findings(report, config, now=float(now)))
-    try:
-        status = read_status(config.state_dir)
-    except (JournalIntegrityError, OSError, ValueError):
-        status = None
+    if report is not None and report.generated_at <= baseline.generated_at:
+        findings.append(
+            MaintenanceFinding("peer_probe", "blocked", "live_probe_not_after_baseline")
+        )
+        report = None
+    else:
+        findings.extend(_peer_findings(report, config, now=float(now)))
+    rows = _fresh_status_rows(
+        config.state_dir, local_id=config.local_id, baseline=baseline, now=float(now)
+    )
     journal = PeerJournal(config.state_dir, create=False)
     current_cursors: list[tuple[str, int]] = []
     for peer in config.peers:
@@ -304,7 +314,7 @@ def verify_maintenance_recovery(
                 peer.peer_id,
                 cursor=cursor,
                 baseline=baseline,
-                status=status,
+                peer_row=rows.get(peer.peer_id),
                 report=report,
                 local_id=config.local_id,
                 now=float(now),
