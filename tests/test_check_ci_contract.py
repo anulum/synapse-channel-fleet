@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -442,9 +443,9 @@ def test_contract_rejects_missing_workflow_and_nonstandard_retry(tmp_path: Path)
     _replace(
         root,
         "ci.yml",
-        "run: python -m pip install --disable-pip-version-check --no-deps .",
+        "run: bash tools/install_ci_wheel.sh python",
         "run: |\n          for attempt in 1 2 4; do echo retry; done\n"
-        "          python -m pip install --disable-pip-version-check --no-deps .",
+        "          bash tools/install_ci_wheel.sh python",
     )
     with pytest.raises(CIContractError, match="non-standard retry"):
         validate_ci_contract(root)
@@ -894,3 +895,67 @@ def test_contract_keeps_codeql_to_paths_outside_the_semgrep_cases(tmp_path: Path
 
     with pytest.raises(CIContractError, match="missing required command"):
         validate_ci_contract(root)
+
+
+def test_ci_installs_one_offline_wheel_per_job() -> None:
+    """The planner and all four consumers must share the same locked build."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    commands = {
+        name: [step.get("run", "") for step in job["steps"]]
+        for name, job in workflow["jobs"].items()
+    }
+    assert (
+        sum(
+            line.strip() == 'bash tools/install_ci_wheel.sh "$planner"'
+            for command in commands["timings"]
+            for line in command.splitlines()
+        )
+        == 1
+    )
+    for job in ("tests", "checks", "quality", "native-windows-custody"):
+        assert commands[job].count("bash tools/install_ci_wheel.sh python") == 1
+    assert all("--no-deps ." not in run for steps in commands.values() for run in steps)
+
+
+@pytest.mark.parametrize("distribution", ["synapse-channel-fleet", "unexpected-project"])
+def test_ci_installs_only_the_local_fleet_wheel(tmp_path: Path, distribution: str) -> None:
+    """Build without an index and inspect the actual installed package and its data."""
+    project = tmp_path / "project with spaces"
+    target = tmp_path / "installed"
+    scratch = tmp_path / "build scratch"
+    scratch.mkdir()
+    project.mkdir()
+    for folder in ("src", "deploy", "demos", "LICENSES"):
+        shutil.copytree(ROOT / folder, project / folder)
+    for name in ("README.md", "LICENSE"):
+        shutil.copyfile(ROOT / name, project / name)
+    metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    (project / "pyproject.toml").write_text(
+        metadata.replace('name = "synapse-channel-fleet"', f'name = "{distribution}"'),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        ["bash", str(ROOT / "tools/install_ci_wheel.sh"), sys.executable],
+        cwd=project,
+        env={
+            **os.environ,
+            "PIP_NO_INDEX": "1",
+            "PIP_TARGET": str(target),
+            "TMPDIR": str(scratch),
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert not list(scratch.iterdir())
+    if distribution == "unexpected-project":
+        assert result.returncode != 0
+        assert "expected one Fleet wheel" in result.stderr
+        assert not target.exists()
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(list(target.glob("*.dist-info"))) == 1
+    for item in ("__init__.py", "py.typed", "core_compatibility.json"):
+        assert (target / "synapse_fleet" / item).read_bytes() == (
+            project / "src/synapse_fleet" / item
+        ).read_bytes()

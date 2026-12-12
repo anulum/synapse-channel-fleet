@@ -67,6 +67,14 @@ requires 100% coverage.
 
 ## Complete package shards
 
+The planner, package workers, checks, quality and Windows custody jobs
+install Fleet through `tools/install_ci_wheel.sh`. Each job first installs
+the build tools from its hash-locked dependencies. The script then builds
+one wheel from the checkout with `--no-isolation` and the package index
+disabled. It checks the wheel name and passes the wheel's SHA-256 digest
+to pip. This binds installation to the local build output. The separate
+supply chain workflow checks reproducibility.
+
 The `timings` job collects the installed package suite under Python 3.11
 through 3.15 before the test jobs start. It publishes one immutable
 whole-module plan per interpreter and generates the worker indices from the

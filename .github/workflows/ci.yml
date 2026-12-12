@@ -165,7 +165,7 @@ jobs:
               fi
               sleep "$((attempt * 5))"
             done
-            "$planner" -m pip install --disable-pip-version-check --no-deps .
+            bash tools/install_ci_wheel.sh "$planner"
             "$planner" -m pytest -p tools.pytest_shard --collect-only -qq \
               --ci-shard-count="$PACKAGE_SHARDS" --ci-shard-plan="shard-plan/3.${version:1}.json" \
               --ci-shard-timings=timing-cache/timings.json \
@@ -227,8 +227,8 @@ jobs:
         env:
           PYTHON_PROFILE: ${{ matrix.python-version }}
         run: bash tools/install_package_test_dependencies.sh "$PYTHON_PROFILE"
-      - name: Install Fleet source without dependency resolution
-        run: python -m pip install --disable-pip-version-check --no-deps .
+      - name: Build and install the local Fleet wheel offline
+        run: bash tools/install_ci_wheel.sh python
       - name: Restore the immutable shard plans
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -346,8 +346,8 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-      - name: Install Fleet source without dependency resolution
-        run: python -m pip install --disable-pip-version-check --no-deps .
+      - name: Build and install the local Fleet wheel offline
+        run: bash tools/install_ci_wheel.sh python
       - name: Lint and format
         run: |
           ruff check src tests tools
@@ -661,8 +661,8 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-      - name: Install Fleet source without dependency resolution
-        run: python -m pip install --disable-pip-version-check --no-deps .
+      - name: Build and install the local Fleet wheel offline
+        run: bash tools/install_ci_wheel.sh python
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: fleet-shard-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}-*
@@ -770,8 +770,8 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-      - name: Install Fleet source without dependency resolution
-        run: python -m pip install --disable-pip-version-check --no-deps .
+      - name: Build and install the local Fleet wheel offline
+        run: bash tools/install_ci_wheel.sh python
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: fleet-shard-plan-${{ github.sha }}-${{ github.run_attempt }}

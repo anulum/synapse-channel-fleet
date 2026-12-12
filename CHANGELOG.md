@@ -240,6 +240,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- CI builds the local Fleet wheel with the tools pinned in each job's
+  dependency lock. Building and installing that wheel no longer requires
+  a package index.
 - The installed-wheel compatibility job now supplies Typeguard to the
   OpenTelemetry tests on Python 3.11 through 3.15. The base and OpenTelemetry
   installations keep their own runtime dependencies.
