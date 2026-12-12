@@ -126,6 +126,24 @@ genuine container measurements, and applies the 93.97% floor to the complete
 union. Workers use a zero floor while recording coverage. The tooling coverage
 gate remains 100%.
 
+Each successful Linux profile retains `coverage-ledger.json` for 14 days.
+The artifact name starts with `fleet-coverage-` and includes the commit,
+run ID, attempt and Python version. The ledger records the package totals,
+source hashes, counts, missing lines, branch destinations and excluded lines.
+It uses package paths so that measurements from different runners are comparable.
+
+The verifier compares the installed Python files with the checkout, including
+modules the tests did not import. Every module outside the existing debt list
+in `tools/ci_coverage_ledger.py` must cover every statement and branch.
+New files cannot use exclusions. Remove a path from the list when its last
+gap closes. Review the tests for evidence that they exercise real behaviour.
+
+When raising the package floor, use one successful run and attempt for all
+five Python versions. Divide covered statements and branch exits by their
+combined total for each version. Round the lowest percentage down to two
+decimal places. Keep any stronger floor. A displayed 100% requires checking
+that both missing counts are zero.
+
 The `native-windows-custody` check downloads a plan of the original groups
 and planned test functions. The native tool writes one argument file per group.
 The workflow runs a separate pytest process for each file in planner order.

@@ -171,6 +171,10 @@ SHARD_NAME = (
     "fleet-shard-${{ github.sha }}-${{ github.run_attempt }}-"
     "${{ matrix.python-version }}-${{ matrix.shard }}"
 )
+LEDGER_NAME = (
+    "fleet-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-"
+    "${{ matrix.python-version }}"
+)
 PROFILE_NAME = (
     "fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}"
 )
@@ -427,6 +431,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         _artifact(job, "download", PLAN_NAME, "shard-plan")
     _artifact(tests, "upload", SHARD_NAME, "ci-artifact/")
     _artifact(quality, "download", SHARD_NAME.replace("${{ matrix.shard }}", "*"), "ci-shards")
+    _artifact(quality, "upload", LEDGER_NAME, "ci-complete/coverage-ledger.json")
     _artifact(quality, "upload", PROFILE_NAME, "ci-complete/timings.json")
     _artifact(
         native,

@@ -26,7 +26,10 @@ from coverage.exceptions import CoverageException
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.ci_coverage_ledger import write_ledger
 from tools.ci_shard_plan import ShardPlan, config_digest, junit_durations, load_plan
+
+PACKAGE_FLOOR = 93.97
 
 
 def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -324,8 +327,10 @@ def _measure(
     config: Path,
     output: Path,
     floor: float,
+    identity: dict[str, str],
 ) -> None:
-    aliases = _aliases(artifacts, paths, _local_roots(config))
+    roots = _local_roots(config)
+    aliases = _aliases(artifacts, paths, roots)
     output.mkdir(parents=True, exist_ok=False)
     coverage = Coverage(data_file=str(output / "combined.coverage"), config_file=str(config))
     if aliases:
@@ -340,6 +345,7 @@ def _measure(
     if (floor == 100 and total < 100) or round(total, precision) < floor:
         raise ValueError(f"complete package coverage {total:.2f}% is below {floor:g}%")
     coverage.json_report(outfile=str(output / "coverage.json"))
+    write_ledger(output, roots, config.parent, identity)
 
 
 def verify(
@@ -352,7 +358,7 @@ def verify(
     config: Path,
     plan: Path,
     output: Path,
-    floor: float = 93,
+    floor: float = PACKAGE_FLOOR,
 ) -> None:
     """Verify every package worker and apply the unchanged complete coverage floor.
 
@@ -376,9 +382,9 @@ def verify(
     plan : Path
         Exact lane plan used by every worker.
     output : Path
-        New directory for complete coverage and observed timing reports.
+        New directory for coverage, the per-file ledger and timing reports.
     floor : float, optional
-        Original complete-package threshold,93percent by default.
+        Minimum coverage for the full package. Defaults to the CI package floor.
 
     Raises
     ------
@@ -419,7 +425,7 @@ def verify(
         if _digest(junit) != artifact["junit"]:
             raise ValueError("packaged JUnit report digest differs")
         observed.update(elapsed)
-    _measure(coverage_paths, artifacts, config, output, floor)
+    _measure(coverage_paths, artifacts, config, output, floor, expected)
     (output / "timings.json").write_text(
         json.dumps({"format": 1, "interpreters": {python: observed}}, sort_keys=True) + "\n",
         encoding="utf-8",
@@ -445,7 +451,7 @@ def main() -> int:
     for name in ("source", "run", "attempt", "python"):
         check.add_argument("--" + name, required=True)
     check.add_argument("--count", type=int, required=True)
-    check.add_argument("--fail-under", type=float, default=93.97)
+    check.add_argument("--fail-under", type=float, default=PACKAGE_FLOOR)
     args = parser.parse_args()
     try:
         if args.command == "pack":

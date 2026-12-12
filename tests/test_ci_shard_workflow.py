@@ -341,3 +341,13 @@ def test_live_shard_commands_expand_no_template_into_the_script() -> None:
         run = _step(workflow, "tests", name)["run"]
         assert isinstance(run, str)
         assert "${{" not in run
+
+
+@pytest.mark.parametrize("field", ["path", "name", "if-no-files-found"])
+def test_coverage_ledger_upload_is_required_for_each_profile(field: str) -> None:
+    """Reject a redirected, shared or optional coverage artifact."""
+    workflow = _workflow()
+    upload = _step(workflow, "quality", "Retain certified coverage ledger")
+    _at(upload, "with")[field] = "ignore"
+    with pytest.raises(ValueError, match="artifact|upload"):
+        validate_shard_workflow(workflow)

@@ -14,6 +14,8 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- CI retains a per-file coverage ledger for each supported Linux Python
+  version and requires full statement and branch coverage for new modules.
 - A journal benchmark reports encoding, decoding, append and reopen times
   for one and 64 events, with raw samples and uncertainty of the mean.
 - The package suite verifies that the polling and retry tests detect

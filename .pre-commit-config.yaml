@@ -91,7 +91,7 @@ repos:
           tools/check_ci_contract.py tools/check_licence_boundary.py
           tools/check_complexity_budget.py tools/complexity_revision.py
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
-          tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py
+          tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
           tests/test_complexity_budget.py

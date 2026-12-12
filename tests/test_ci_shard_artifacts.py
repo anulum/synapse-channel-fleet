@@ -15,10 +15,13 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
+from contextlib import chdir
 from pathlib import Path
 from typing import cast
 
 import pytest
+from tools.ci_coverage_ledger import write_ledger
 from tools.ci_shard_artifacts import _counterpart, pack, verify
 
 ROOT = Path(__file__).parents[1]
@@ -178,6 +181,12 @@ def test_actual_complete_union_satisfies_original_and_exact_gates(
     root = _copy(executed, tmp_path)
     _verify(root)
     coverage = _read(root / "qualified/coverage.json")
+    ledger = _read(root / "qualified/coverage-ledger.json")
+    assert ledger["totals"] == coverage["totals"]
+    assert str(tmp_path) not in json.dumps(ledger)
+    assert isinstance(ledger["identity"], dict)
+    assert ledger["identity"]["source"] == SOURCE
+    assert ledger["identity"]["python"] == VERSION
     totals = coverage["totals"]
     assert isinstance(totals, dict) and totals["percent_covered"] == 100
     history = _read(root / "qualified/timings.json")
@@ -196,6 +205,22 @@ def test_real_undercovered_execution_never_publishes_qualified_history(
 ) -> None:
     """Complete execution without the required app branches still fails coverage."""
     root = _execute(tmp_path, complete=False)
+    policy = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    minimum = policy["tool"]["coverage"]["report"]["fail_under"]
+    with pytest.raises(ValueError, match="below") as refused:
+        verify(
+            root / "artifacts",
+            SOURCE,
+            "actual-run",
+            "2",
+            VERSION,
+            2,
+            root / "project/pyproject.toml",
+            root / "project/plan.json",
+            root / "default",
+        )
+    assert str(refused.value).endswith(f"below {minimum:g}%")
+    assert not (root / "default/coverage-ledger.json").exists()
     for floor in (93, 100):
         with pytest.raises(ValueError, match="below"):
             _verify(root, f"below-{floor}", floor=floor)
@@ -608,6 +633,14 @@ def test_identical_sources_under_another_prefix_are_combined(
     root = _relocated(tmp_path, monkeypatch)
     _verify_relocated(root)
     coverage = _read(root / "qualified/coverage.json")
+    ledger = _read(root / "qualified/coverage-ledger.json")
+    assert isinstance(ledger["files"], dict)
+    assert set(ledger["files"]) == {
+        "fleetaux/__init__.py",
+        "fleetprobe/__init__.py",
+        "fleetprobe/app.py",
+    }
+    assert str(tmp_path) not in json.dumps(ledger)
     totals = coverage["totals"]
     assert isinstance(totals, dict) and totals["percent_covered"] == 100
     files = coverage["files"]
@@ -673,3 +706,61 @@ def test_a_measured_path_naming_its_root_twice_is_refused(tmp_path: Path) -> Non
     (root / "fleetprobe/app.py").write_text("")
     with pytest.raises(ValueError, match="more than once"):
         _counterpart("/worker/fleetprobe/fleetprobe/app.py", [root])
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("new", "100%"),
+        ("line", "100%"),
+        ("statements", "branch data"),
+        ("missing", "every installed module"),
+        ("checkout", "differ from checkout"),
+        ("unknown", "unknown or duplicate"),
+        ("excluded", "new coverage exclusions"),
+        ("legacy", ""),
+    ],
+)
+def test_real_branch_only_debt_and_package_inventory(
+    tmp_path: Path, case: str, reason: str
+) -> None:
+    """Measure a real missing return path with every statement executed and verify custody."""
+    installed = tmp_path / "installed/synapse_fleet"
+    installed.mkdir(parents=True)
+    name = "fresh.py" if case in {"new", "line"} else "journal_storage.py"
+    module = installed / name
+    code = "def choose(ok):\n    if ok:\n        return True\n\nassert choose(True)\n"
+    if case == "line":
+        code = "def never_called():\n    return 1\n"
+    if case == "excluded":
+        code += "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import sys\n"
+    module.write_text(code)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "COV_CORE_"))}
+    branch = [] if case == "statements" else ["--branch"]
+    for args in (["run", *branch, str(module)], ["json"]):
+        subprocess.run([sys.executable, "-m", "coverage", *args], cwd=tmp_path, env=env, check=True)
+    measured = _read(tmp_path / "coverage.json")
+    totals = measured["totals"]
+    assert isinstance(totals, dict) and totals["missing_lines"] == int(case == "line")
+    assert totals.get("missing_branches", 0) == int(case not in {"line", "statements"})
+    if case == "missing":
+        (installed / "omitted.py").write_text("value = 1\n")
+    if case == "unknown":
+        module.rename(installed / "other.py")
+    checkout = tmp_path / "src/synapse_fleet"
+    shutil.copytree(installed, checkout)
+    if case == "checkout":
+        (checkout / name).write_text("value = 2\n")
+    target = tmp_path / "coverage-ledger.json"
+    if reason:
+        with chdir(tmp_path), pytest.raises(ValueError, match=reason):
+            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE})
+        assert not target.exists()
+    else:
+        with chdir(tmp_path):
+            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE})
+        files = _read(target)["files"]
+        assert isinstance(files, dict) and set(files) == {"synapse_fleet/journal_storage.py"}
+        row = files["synapse_fleet/journal_storage.py"]
+        assert row["missing_lines"] == [] and row["missing_branches"] == [[2, -1]]
+        assert row["sha256"] == hashlib.sha256(module.read_bytes()).hexdigest()

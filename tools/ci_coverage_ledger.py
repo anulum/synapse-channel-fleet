@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — measured package coverage ledger
+"""Bind one complete coverage report to its installed and checked-out sources."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from pathlib import Path
+
+# Existing Linux gaps only. Remove paths as their last measured gap closes.
+_LEGACY_GAPS = frozenset(
+    {
+        "synapse_fleet/attachment_staging_lock.py",
+        "synapse_fleet/claim_forward_status.py",
+        "synapse_fleet/claim_forward_status_windows.py",
+        "synapse_fleet/daemon_lifecycle.py",
+        "synapse_fleet/journal_atomic.py",
+        "synapse_fleet/journal_filesystem.py",
+        "synapse_fleet/journal_lock.py",
+        "synapse_fleet/journal_lock_windows.py",
+        "synapse_fleet/journal_retention.py",
+        "synapse_fleet/journal_segments.py",
+        "synapse_fleet/journal_storage.py",
+        "synapse_fleet/journal_windows.py",
+        "synapse_fleet/maintenance_dependencies.py",
+        "synapse_fleet/maintenance_process_windows.py",
+        "synapse_fleet/nt_file_api.py",
+        "synapse_fleet/nt_file_ops.py",
+        "synapse_fleet/nt_file_security.py",
+        "synapse_fleet/otel_journal.py",
+        "synapse_fleet/otel_receipt_io.py",
+        "synapse_fleet/otel_receipt_windows.py",
+        "synapse_fleet/safe_input_files.py",
+    }
+)
+_EXCLUDED_LINES = {
+    "synapse_fleet/__init__.py": 11,
+    "synapse_fleet/argparse_types.py": 3,
+    "synapse_fleet/journal_atomic.py": 4,
+    "synapse_fleet/journal_lock.py": 8,
+    "synapse_fleet/journal_retention.py": 19,
+    "synapse_fleet/maintenance_process_windows.py": 5,
+    "synapse_fleet/observed_export.py": 2,
+    "synapse_fleet/spend_client.py": 3,
+    "synapse_fleet/sync_daemon.py": 1,
+}
+
+
+def _sources(root: Path) -> dict[str, str]:
+    """Fingerprint every Python file, including unimported and nested modules."""
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in root.rglob("*.py")
+    }
+
+
+def _inventory(roots: list[Path], checkout: Path) -> dict[Path, tuple[str, str]]:
+    """Require the Fleet wheel to contain precisely the checkout's Python sources."""
+    inventory: dict[Path, tuple[str, str]] = {}
+    for root in roots:
+        installed = _sources(root)
+        if root.name == "synapse_fleet" and installed != _sources(checkout / "src" / root.name):
+            raise ValueError("installed Fleet sources differ from checkout")
+        for path, digest in installed.items():
+            inventory[root / path] = (f"{root.name}/{path}", digest)
+    return inventory
+
+
+def write_ledger(
+    output: Path, roots: list[Path], checkout: Path, identity: Mapping[str, object]
+) -> None:
+    """Record complete package measurements without exposing local runner paths.
+
+    Read coverage.py's freshly generated report from the aggregate output directory
+    in the same working directory that produced the report.
+    Require each installed source exactly once and check new files before publishing
+    qualified timing history. Preserve raw counts even when percentages round to 100.
+    """
+    report = json.loads((output / "coverage.json").read_text(encoding="utf-8"))
+    if not report["meta"]["branch_coverage"]:
+        raise ValueError("coverage ledger requires branch data")
+    inventory = _inventory(roots, checkout)
+    files: dict[str, object] = {}
+    for name, entry in report["files"].items():
+        match = inventory.pop(Path(name).resolve(), None)
+        if match is None:
+            raise ValueError(f"unknown or duplicate coverage source {name}")
+        path, digest = match
+        if path not in _LEGACY_GAPS and (entry["missing_lines"] or entry["missing_branches"]):
+            raise ValueError(f"{path} requires 100% statement and branch coverage")
+        if len(entry["excluded_lines"]) > _EXCLUDED_LINES.get(path, 0):
+            raise ValueError(f"{path} has new coverage exclusions")
+        files[path] = {
+            "sha256": digest,
+            "summary": entry["summary"],
+            "missing_lines": entry["missing_lines"],
+            "missing_branches": entry["missing_branches"],
+            "excluded_lines": entry["excluded_lines"],
+        }
+    if inventory or not files or len(files) != len(report["files"]):
+        raise ValueError("coverage does not name every installed module exactly once")
+    ledger = {"format": 1, "identity": identity, "totals": report["totals"], "files": files}
+    (output / "coverage-ledger.json").write_text(
+        json.dumps(ledger, sort_keys=True) + "\n", encoding="utf-8"
+    )
