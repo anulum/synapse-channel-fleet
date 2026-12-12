@@ -317,6 +317,11 @@ def test_public_atomic_replace_refuses_an_actual_unavailable_parent_and_recovers
                     parent, "manifest", b"unpublished bytes\n", label="manifest"
                 )
             assert not root.exists()
+            with pytest.raises(
+                JournalIntegrityError, match="^cannot open manifest directory: path is missing$"
+            ):
+                atomic_replace_bytes(root / "manifest", b"unpublished", label="manifest")
+            assert not root.exists()
             ensure_owner_directory(root, label="recreated journal root")
             atomic_replace_bytes(root / "manifest", b"new generation\n", label="manifest")
             assert (root / "manifest").read_bytes() == b"new generation\n"

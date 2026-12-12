@@ -135,7 +135,14 @@ It uses package paths so that measurements from different runners are comparable
 The verifier compares the installed Python files with the checkout, including
 modules the tests did not import. Every module outside the existing debt list
 in `tools/ci_coverage_ledger.py` must cover every statement and branch.
-New files cannot use exclusions. Remove a path from the list when its last
+New files cannot use exclusions. The verifier rejects manual line and branch
+pragmas in every installed module, including modules on the debt list.
+A branch pragma can hide a missing exit without adding an excluded line to
+the report. Only the existing per-file allowances for automatic exclusions
+remain. They cover type-only imports, protocol declarations, adjacent blank
+lines and a traceback example in a docstring.
+
+Remove a path from the list when its last
 gap closes. Review the tests for evidence that they exercise real behaviour.
 
 When raising the package floor, use one successful run and attempt for all

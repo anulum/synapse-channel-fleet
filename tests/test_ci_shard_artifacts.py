@@ -718,6 +718,8 @@ def test_a_measured_path_naming_its_root_twice_is_refused(tmp_path: Path) -> Non
         ("checkout", "differ from checkout"),
         ("unknown", "unknown or duplicate"),
         ("excluded", "new coverage exclusions"),
+        ("pragma-cover", "manual coverage suppression"),
+        ("pragma-branch", "manual coverage suppression"),
         ("legacy", ""),
     ],
 )
@@ -728,10 +730,16 @@ def test_real_branch_only_debt_and_package_inventory(
     installed = tmp_path / "installed/synapse_fleet"
     installed.mkdir(parents=True)
     name = "fresh.py" if case in {"new", "line"} else "journal_storage.py"
+    if case.startswith("pragma-"):
+        name = "maintenance_process_windows.py"
     module = installed / name
     code = "def choose(ok):\n    if ok:\n        return True\n\nassert choose(True)\n"
     if case == "line":
         code = "def never_called():\n    return 1\n"
+    if case == "pragma-cover":
+        code = code.replace("if ok:", "if ok:  # PRAGMA: NO COVER")
+    if case == "pragma-branch":
+        code = code.replace("if ok:", "if ok:  # pragma: no branch")
     if case == "excluded":
         code += "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import sys\n"
     module.write_text(code)
@@ -742,7 +750,9 @@ def test_real_branch_only_debt_and_package_inventory(
     measured = _read(tmp_path / "coverage.json")
     totals = measured["totals"]
     assert isinstance(totals, dict) and totals["missing_lines"] == int(case == "line")
-    assert totals.get("missing_branches", 0) == int(case not in {"line", "statements"})
+    assert totals.get("missing_branches", 0) == int(
+        case not in {"line", "statements", "pragma-cover", "pragma-branch"}
+    )
     if case == "missing":
         (installed / "omitted.py").write_text("value = 1\n")
     if case == "unknown":

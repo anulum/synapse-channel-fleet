@@ -31,6 +31,7 @@ from synapse_fleet.journal_atomic import (
 )
 from synapse_fleet.journal_checkpoint import CheckpointPeer, JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_directories import require_owner_subdirectory
 from synapse_fleet.journal_filesystem import names_at, stat_at
 from synapse_fleet.journal_retention_plan import (
     MAX_PRUNE_PLAN_FILENAMES,
@@ -135,11 +136,9 @@ def _regular_file_exists_at(directory_descriptor: int, name: str, *, label: str)
 
 def recover_prune_at(state_descriptor: int, peer_id: str) -> bool:
     """Recover one interrupted prune entirely beneath a held state-root descriptor."""
-    journal_descriptor = open_owner_subdirectory_nofollow(
+    journal_descriptor = require_owner_subdirectory(
         state_descriptor, "journal", label="peer-journal directory"
     )
-    if journal_descriptor is None:  # pragma: no cover - missing_ok is false
-        raise AssertionError("required peer-journal directory was not opened")
     segment_root_descriptor = -1
     segment_descriptor = -1
     try:
@@ -409,27 +408,19 @@ def _prune_peer_at(
             )
         batch = eligible[:MAX_PRUNE_PLAN_FILENAMES]
         target, removed = state.manifest.prune_through(batch[-1].chain_sha256)
-        journal_descriptor = open_owner_subdirectory_nofollow(
+        journal_descriptor = require_owner_subdirectory(
             state_descriptor, "journal", label="peer-journal directory"
         )
-        if journal_descriptor is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required peer-journal directory was not opened")
         segment_root_descriptor = -1
         segment_descriptor = -1
         quarantine_descriptor = -1
         try:
-            opened_root = open_owner_subdirectory_nofollow(
+            segment_root_descriptor = require_owner_subdirectory(
                 journal_descriptor, "segments", label="journal segment root"
             )
-            if opened_root is None:  # pragma: no cover - missing_ok is false
-                raise AssertionError("required journal segment root was not opened")
-            segment_root_descriptor = opened_root
-            opened_segment = open_owner_subdirectory_nofollow(
+            segment_descriptor = require_owner_subdirectory(
                 segment_root_descriptor, peer_id, label=f"segment directory for {peer_id!r}"
             )
-            if opened_segment is None:  # pragma: no cover - missing_ok is false
-                raise AssertionError("required peer segment directory was not opened")
-            segment_descriptor = opened_segment
             source_manifest, source_data = _read_manifest_at(segment_descriptor, peer_id)
             # A mismatch here requires an external mutation despite the active writer lease.
             if source_manifest != state.manifest or not source_data:

@@ -25,8 +25,8 @@ from pathlib import Path
 from types import ModuleType, TracebackType
 from typing import Literal, cast
 
-from synapse_fleet.journal_atomic import open_owner_subdirectory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
+from synapse_fleet.journal_directories import require_owner_subdirectory
 
 fcntl: ModuleType | None
 try:
@@ -131,8 +131,8 @@ class StateDirectoryLock:
             os.close(descriptor)
             raise
 
-    def _check_attached(self) -> None:
-        """Latch any configured-path detachment before another protected step."""
+    def _check_attached(self) -> int:
+        """Return the pinned descriptor after checking the path, latching any detachment."""
         if self._detached:
             raise StateRootDetached("state root is detached")
         if self._root_descriptor is None or self._parent_identity is None:
@@ -143,14 +143,12 @@ class StateDirectoryLock:
             parent = self._open_parent(self._root.parent)
             if self._identity(parent) != self._parent_identity:
                 raise StateRootDetached("state root parent is detached")
-            opened = open_owner_subdirectory_nofollow(
+            root = require_owner_subdirectory(
                 parent, self._root.name, label="Fleet state directory"
             )
-            if opened is None:  # pragma: no cover - missing_ok is false
-                raise AssertionError("required Fleet state directory was not opened")
-            root = opened
             if self._identity(root) != self._root_identity:
                 raise StateRootDetached("state root is detached")
+            return self._root_descriptor
         except (OSError, JournalIntegrityError) as exc:
             self._detached = True
             if isinstance(exc, StateRootDetached):
@@ -175,10 +173,7 @@ class StateDirectoryLock:
         with self._condition:
             if self._closing:
                 raise JournalLockError("state-directory writer lease is closing")
-            self._check_attached()
-            if self._root_descriptor is None:  # pragma: no cover - checked above
-                raise AssertionError("required leased root descriptor is absent")
-            descriptor = os.dup(self._root_descriptor)
+            descriptor = os.dup(self._check_attached())
             self._borrowed += 1
         try:
             yield descriptor
@@ -269,12 +264,9 @@ class StateDirectoryLock:
                 # Other bind errors require a kernel resource or socket-policy failure.
                 raise
             parent = self._open_parent(self._root.parent)
-            opened = open_owner_subdirectory_nofollow(
+            root = require_owner_subdirectory(
                 parent, self._root.name, label="Fleet state directory"
             )
-            if opened is None:  # pragma: no cover - missing_ok is false
-                raise AssertionError("required Fleet state directory was not opened")
-            root = opened
             parent_identity = self._identity(parent)
             root_identity = self._identity(root)
             descriptor = os.open(self._path.name, flags, 0o600, dir_fd=root)
@@ -313,11 +305,9 @@ class StateDirectoryLock:
             os.fsync(descriptor)
             check_parent = self._open_parent(self._root.parent)
             try:
-                check_root = open_owner_subdirectory_nofollow(
+                check_root = require_owner_subdirectory(
                     check_parent, self._root.name, label="Fleet state directory"
                 )
-                if check_root is None:  # pragma: no cover - missing_ok is false
-                    raise AssertionError("required Fleet state directory was not opened")
                 try:
                     if (
                         self._identity(check_parent) != parent_identity

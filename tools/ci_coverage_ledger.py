@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -40,22 +41,27 @@ _LEGACY_GAPS = frozenset(
 _EXCLUDED_LINES = {
     "synapse_fleet/__init__.py": 11,
     "synapse_fleet/argparse_types.py": 3,
-    "synapse_fleet/journal_atomic.py": 4,
-    "synapse_fleet/journal_lock.py": 8,
-    "synapse_fleet/journal_retention.py": 19,
+    "synapse_fleet/journal_retention.py": 11,
     "synapse_fleet/maintenance_process_windows.py": 5,
-    "synapse_fleet/observed_export.py": 2,
     "synapse_fleet/spend_client.py": 3,
     "synapse_fleet/sync_daemon.py": 1,
 }
 
 
+# Branch pragmas can hide an exit without adding anything to excluded_lines.
+_MANUAL_SUPPRESSION = re.compile(r"#\s*pragma[:\s]?\s*no\s*(?:cover|branch)", re.IGNORECASE)
+
+
 def _sources(root: Path) -> dict[str, str]:
-    """Fingerprint every Python file, including unimported and nested modules."""
-    return {
-        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in root.rglob("*.py")
-    }
+    """Fingerprint every module and refuse manual line or branch exclusions."""
+    sources = {}
+    for path in root.rglob("*.py"):
+        name = path.relative_to(root).as_posix()
+        raw = path.read_bytes()
+        if _MANUAL_SUPPRESSION.search(raw.decode("utf-8")):
+            raise ValueError(f"{name} contains a manual coverage suppression")
+        sources[name] = hashlib.sha256(raw).hexdigest()
+    return sources
 
 
 def _inventory(roots: list[Path], checkout: Path) -> dict[Path, tuple[str, str]]:

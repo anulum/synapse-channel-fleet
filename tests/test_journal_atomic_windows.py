@@ -145,3 +145,82 @@ else:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
         child.communicate(timeout=5)
+
+
+def test_child_moved_after_creation_is_refused_before_return(tmp_path: Path) -> None:
+    """Move the new directory while the kernel delays return from a successful mkdirat."""
+    parent = tmp_path / "state"
+    journal_atomic.ensure_owner_directory(parent, label="state")
+    path = parent / "child"
+    moved = parent / "moved"
+    trace = tmp_path / "child.trace"
+    worker = """
+import os, sys
+from pathlib import Path
+from synapse_fleet.journal_atomic import ensure_owner_subdirectory
+from synapse_fleet.journal_directories import require_owner_directory
+from synapse_fleet.journal_codec import JournalIntegrityError
+
+parent = require_owner_directory(Path(sys.argv[1]), label="state")
+try:
+    os.close(ensure_owner_subdirectory(parent, "child", label="journal child"))
+except JournalIntegrityError as exc:
+    print(str(exc))
+else:
+    raise AssertionError("missing child accepted")
+finally:
+    os.close(parent)
+"""
+    child = subprocess.Popen(
+        [
+            "strace",
+            "-qq",
+            "-o",
+            str(trace),
+            "-P",
+            str(parent),
+            "-e",
+            "trace=mkdirat",
+            "-e",
+            "inject=mkdirat:delay_exit=5s:when=1",
+            sys.executable,
+            "-c",
+            worker,
+            str(parent),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        while not path.is_dir():
+            if child.poll() is not None:
+                stdout, stderr = child.communicate(timeout=5)
+                pytest.fail(f"creator exited before creating the child: {stdout} {stderr}")
+            assert time.monotonic() < deadline, "creator did not create the child"
+            time.sleep(0.005)
+        path.rename(moved)
+        stdout, stderr = child.communicate(timeout=20)
+        assert child.returncode == 0, stderr
+        assert stdout.strip() == "cannot open journal child: path is missing"
+        assert "DELAYED" in trace.read_text()
+    finally:
+        if child.poll() is None:
+            os.killpg(child.pid, signal.SIGKILL)
+        child.communicate(timeout=5)
+    assert not path.exists() and not list(moved.iterdir())
+    descriptor = journal_atomic.open_owner_directory_nofollow(parent, label="state")
+    assert descriptor is not None
+    try:
+        recovered = journal_atomic.ensure_owner_subdirectory(
+            descriptor, "child", label="journal child"
+        )
+        try:
+            assert os.path.samestat(os.fstat(recovered), path.stat())
+            assert not path.samefile(moved)
+        finally:
+            os.close(recovered)
+    finally:
+        os.close(descriptor)

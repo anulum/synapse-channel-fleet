@@ -182,7 +182,7 @@ def read_journal(path: Path, peer_id: str) -> bytes:
     except OSError:
         raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable") from None
     finally:
-        if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
+        if parent_descriptor >= 0:
             os.close(parent_descriptor)
 
 
@@ -245,7 +245,7 @@ def read_cursor(path: Path, peer_id: str) -> int:
     except OSError:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
     finally:
-        if parent_descriptor >= 0:  # pragma: no branch - open assigns or raises
+        if parent_descriptor >= 0:
             os.close(parent_descriptor)
 
 

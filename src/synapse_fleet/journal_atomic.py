@@ -287,9 +287,10 @@ def ensure_owner_subdirectory(
             parent_descriptor,
             name,
             label=label,
+            missing_ok=True,
         )
-        if opened is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required owner subdirectory was not opened")
+        if opened is None:
+            raise JournalIntegrityError(f"cannot open {label}: path is missing")
         return opened
     except JournalIntegrityError:
         raise
@@ -386,15 +387,8 @@ def atomic_replace_bytes(
         If temporary creation, write, fsync, replacement, or directory fsync
         fails. Unique temporary files are removed on failure.
     """
-    directory_descriptor = -1
+    directory_descriptor = _open_metadata_parent(path, label=label)
     try:
-        opened_directory = open_owner_directory_nofollow(
-            path.parent,
-            label=f"{label} directory",
-        )
-        if opened_directory is None:  # pragma: no cover - missing_ok is false
-            raise AssertionError("required metadata directory was not opened")
-        directory_descriptor = opened_directory
         atomic_replace_bytes_at(
             directory_descriptor,
             path.name,
@@ -403,9 +397,8 @@ def atomic_replace_bytes(
             allow_open_readers=allow_open_readers,
         )
     finally:
-        if directory_descriptor >= 0:  # pragma: no branch - open assigns or raises
-            with contextlib.suppress(OSError):
-                os.close(directory_descriptor)
+        with contextlib.suppress(OSError):
+            os.close(directory_descriptor)
 
 
 def durable_rename_at(
@@ -635,12 +628,20 @@ def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -
                 os.close(descriptor)
 
 
+def _open_metadata_parent(path: Path, *, label: str) -> int:
+    """Require a held parent for metadata publication and mutation."""
+    descriptor = open_owner_directory_nofollow(
+        path.parent, label=f"{label} directory", missing_ok=True
+    )
+    if descriptor is None:
+        raise JournalIntegrityError(f"cannot open {label} directory: path is missing")
+    return descriptor
+
+
 @contextlib.contextmanager
 def _held_owner_parent(path: Path, *, label: str) -> Iterator[int]:
     """Retain an owner-only parent throughout one path-based metadata mutation."""
-    descriptor = open_owner_directory_nofollow(path.parent, label=f"{label} directory")
-    if descriptor is None:
-        raise JournalIntegrityError("required metadata directory was not opened")
+    descriptor = _open_metadata_parent(path, label=label)
     try:
         yield descriptor
     finally:

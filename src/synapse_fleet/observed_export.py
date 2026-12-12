@@ -18,8 +18,8 @@ from pathlib import Path
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes_at,
     ensure_owner_directory,
-    open_owner_directory_nofollow,
 )
+from synapse_fleet.journal_directories import require_owner_directory
 from synapse_fleet.observed_view import (
     ObservedFleetView,
     build_observed_view,
@@ -181,11 +181,9 @@ def _publish_export(
     if len(body) > max_export_bytes:
         raise ValueError("complete export exceeds byte limit")
     ensure_owner_directory(destination.parent, label="Fleet export directory")
-    directory_descriptor = open_owner_directory_nofollow(
+    directory_descriptor = require_owner_directory(
         destination.parent, label="Fleet export directory"
     )
-    if directory_descriptor is None:  # pragma: no cover - missing_ok is false
-        raise AssertionError("required Fleet export directory was not opened")
     try:
         atomic_replace_bytes_at(
             directory_descriptor, destination.name, body, label="Fleet observed export"
