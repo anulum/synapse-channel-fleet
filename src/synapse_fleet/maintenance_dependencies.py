@@ -14,10 +14,28 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import subprocess  # nosec B404
 from typing import Literal
 
 from synapse_fleet.maintenance_report import MaintenanceFinding
+
+
+def _validate_dependency_options(
+    *,
+    service_pid: int | None,
+    service_unit: str | None,
+    tunnel_pid: int | None,
+    tunnel_unit: str | None,
+    unit_scope: Literal["user", "system"],
+) -> None:
+    """Reject ambiguous dependencies before preview or verification reads any state."""
+    if service_pid is not None and service_unit is not None:
+        raise ValueError("choose one service process or systemd unit")
+    if tunnel_pid is not None and tunnel_unit is not None:
+        raise ValueError("choose one tunnel process or systemd unit")
+    if unit_scope not in ("user", "system"):
+        raise ValueError("unit scope must be user or system")
 
 
 def _process_state(pid: int) -> bool | None:
@@ -43,8 +61,14 @@ def _process_state(pid: int) -> bool | None:
 
 def _unit_state(unit: str, scope: Literal["user", "system"]) -> bool | None:
     """Read a systemd unit's active state without starting or stopping it."""
-    if not unit or unit.startswith("-") or any(character.isspace() for character in unit):
-        raise ValueError("service unit must be one non-empty systemd unit name")
+    # systemctl show also accepts glob patterns, paths and numeric job identifiers.
+    if (
+        unit.startswith("-")
+        or unit.isdecimal()
+        or re.fullmatch(r"[^@]*@(?:\.[^.]+)?", unit)
+        or not re.fullmatch(r"(?:[a-zA-Z0-9:_.@-]|\\x[0-9a-fA-F]{2})+", unit)
+    ):
+        raise ValueError("service unit must be one exact systemd unit name")
     command = ["systemctl"]
     if scope == "user":
         command.append("--user")

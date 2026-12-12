@@ -290,6 +290,15 @@ async def test_preview_validates_live_tls_and_rejects_expired_replacement_withou
         code, text_output, error = await _fleet_cli(*post_upgrade[:-1])
         assert (code, error) == (0, ""), text_output
         assert "maintenance verify: recovered" in text_output
+        ambiguous = [*post_upgrade, "--tunnel-unit", "fleet-tunnel@*.service"]
+        code, output, error = await _fleet_cli(*ambiguous)
+        assert (code, error) == (1, ""), output
+        rejected = json.loads(output)
+        assert rejected["recovered"] is False
+        tunnel = [item for item in rejected["findings"] if item["check"] == "tunnel"]
+        assert [(item["state"], item["reason"]) for item in tunnel] == [
+            ("blocked", "invalid_process_reference")
+        ]
         rollback_upgrade = tmp_path / "rollback-upgrade"
         shutil.copytree(state, rollback_upgrade)
         rollback_preview = (

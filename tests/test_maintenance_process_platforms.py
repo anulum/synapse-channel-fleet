@@ -14,13 +14,16 @@ import hashlib
 import os
 import time
 from pathlib import Path
+from typing import Literal, cast
 
 import pytest
 
 from cli_offline_runtime_support import document, object_map, receipt
 from maintenance_process_support import maintenance_fixture, owned_worker, preview, service_finding
+from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
 from synapse_fleet.maintenance_process_windows import process_alive
+from synapse_fleet.maintenance_recovery import verify_maintenance_recovery
 
 
 async def test_public_maintenance_observes_owned_process_without_signalling(tmp_path: Path) -> None:
@@ -119,29 +122,43 @@ def test_public_maintenance_refuses_invalid_pid_and_unsupported_native_api(tmp_p
 
 
 @pytest.mark.parametrize("kind", ["service", "tunnel"])
-def test_public_maintenance_rejects_explicit_empty_unit_without_mutating_config(
-    tmp_path: Path, kind: str
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "",
+        "dbu?.service",
+        "fleet@*.service",
+        "worker[12].service",
+        "fleet@.service",
+        "123",
+        "dir/name.service",
+    ],
+)
+def test_public_maintenance_rejects_ambiguous_unit_without_mutating_config(
+    tmp_path: Path, kind: str, unit: str
 ) -> None:
-    """Classify an explicitly empty service reference as invalid through API and CLI.
+    """Classify a missing or ambiguous unit reference as invalid through API and CLI.
 
     Parameters
     ----------
     tmp_path : Path
         Owned signed configuration and reserved nonlistening peer endpoint.
     kind : str
-        Service or tunnel unit whose supplied name is empty.
+        Service or tunnel dependency.
+    unit : str
+        An empty name, a pattern or a numeric selector.
     """
-    runtime, config = maintenance_fixture(tmp_path / "maintenance-empty-unit")
+    runtime, config = maintenance_fixture(tmp_path / "maintenance-invalid-unit")
     before = hashlib.sha256(config.read_bytes()).hexdigest()
     try:
         rollback = runtime.root / "unused-owned-rollback"
         if kind == "service":
             report = build_maintenance_preview(
-                config, config, rollback, report=None, service_unit=""
+                config, config, rollback, report=None, service_unit=unit
             )
         else:
             report = build_maintenance_preview(
-                config, config, rollback, report=None, service_pid=os.getpid(), tunnel_unit=""
+                config, config, rollback, report=None, service_pid=os.getpid(), tunnel_unit=unit
             )
         items = [item for item in report.findings if item.check == kind]
         assert len(items) == 1
@@ -156,7 +173,7 @@ def test_public_maintenance_rejects_explicit_empty_unit_without_mutating_config(
             "--rollback-state-dir",
             str(rollback),
             "--" + kind + "-unit",
-            "",
+            unit,
             "--json",
         ]
         if kind == "tunnel":
@@ -170,7 +187,7 @@ def test_public_maintenance_rejects_explicit_empty_unit_without_mutating_config(
         assert findings[0]["reason"] == "invalid_process_reference"
         assert hashlib.sha256(config.read_bytes()).hexdigest() == before
         receipt(
-            runtime.root / "empty-unit-observations.json",
+            runtime.root / "invalid-unit-observations.json",
             {
                 "kind": kind,
                 "API_and_registered_CLI_invalid_reference": True,
@@ -180,5 +197,62 @@ def test_public_maintenance_rejects_explicit_empty_unit_without_mutating_config(
                 "hubs_started": 0,
             },
         )
+    finally:
+        runtime.close()
+
+
+def test_recovery_rejects_ambiguous_dependencies_before_reading_baseline(tmp_path: Path) -> None:
+    """Reject conflicting process selectors and unsupported scopes before opening any file."""
+    config = tmp_path / "absent.json"
+    baseline = tmp_path / "absent-baseline.json"
+    rollback = tmp_path / "absent-state"
+    with pytest.raises(ValueError, match="choose one service"):
+        verify_maintenance_recovery(
+            config,
+            baseline,
+            rollback,
+            report=None,
+            service_pid=os.getpid(),
+            service_unit="fleet.service",
+        )
+    with pytest.raises(ValueError, match="choose one tunnel"):
+        verify_maintenance_recovery(
+            config,
+            baseline,
+            rollback,
+            report=None,
+            tunnel_pid=os.getpid(),
+            tunnel_unit="fleet-tunnel.service",
+        )
+    with raises_for_invalid_argument(
+        ValueError, match="unit scope must be user or system", untyped=True
+    ):
+        verify_maintenance_recovery(
+            config,
+            baseline,
+            rollback,
+            report=None,
+            unit_scope=cast(Literal["user", "system"], "unsupported"),
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_preview_accepts_literal_instance_unit_names(tmp_path: Path) -> None:
+    """Pass an escaped instance name to the controller and preserve the supplied configuration."""
+    runtime, config = maintenance_fixture(tmp_path / "instance")
+    before = config.read_bytes()
+    try:
+        report = build_maintenance_preview(
+            config,
+            config,
+            runtime.root / "absent-rollback",
+            report=None,
+            service_unit=r"fleet-maintenance-test@hub\x2db.service",
+        )
+        assert service_finding(report) in {
+            ("unknown", "service_state_unavailable"),
+            ("blocked", "service_inactive"),
+        }
+        assert config.read_bytes() == before
     finally:
         runtime.close()

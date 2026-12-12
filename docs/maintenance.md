@@ -71,9 +71,14 @@ untrusted filesystem detail; preserve the state before explicit recovery.
 A pending prune
 intent is reported as invalid retained evidence and preserved for explicit
 writer recovery; diagnostic reads never finish or remove it.
-An explicitly empty `--service-unit` or `--tunnel-unit` is an invalid process
-reference and produces a blocked finding. Omit an unavailable dependency
-reference instead; an omitted service remains unknown and blocks readiness.
+
+Use one exact systemd name for each of `--service-unit` and `--tunnel-unit`.
+For example, name `synapse-fleet-sync@hubA.service` to check that instance.
+Empty names, patterns such as `synapse-fleet-sync@*.service`, templates
+without an instance, paths and bare numbers produce a blocked
+`invalid_process_reference` finding.
+Use the PID options for process IDs. An omitted service remains unknown
+and blocks readiness.
 Use `--unit-scope user` for user systemd units. `--capped-until` records the end of a bounded test; an inactive
 test remains blocked. Protect the saved preview as operator evidence. A
 preview is advisory: an operator separately authorises and executes any
@@ -109,10 +114,11 @@ cycle after the baseline timestamp instead of manufacturing synthetic events in
 production. A failed verify calls for operator investigation and, if needed,
 the separately authorised rollback procedure; the CLI never rolls back.
 
-The public preview API rejects nonfinite or boolean observation clocks, ambiguous
-PID/unit references and unsupported unit scopes before reading configuration or
-creating retained state. The CLI rejects conflicting dependency arguments and
-unsupported scopes during argument parsing. A malformed current or replacement
+The public preview and recovery APIs reject nonfinite or boolean clocks,
+conflicting PID and unit references, and unsupported unit scopes before
+reading the configuration or the saved preview. The CLI rejects conflicting
+dependency arguments and unsupported scopes during argument parsing.
+A malformed current or replacement
 configuration remains a blocked finding; its original bytes are preserved.
 
 Live maintenance regression tests use a pinned mTLS peer and actual sync cursors.

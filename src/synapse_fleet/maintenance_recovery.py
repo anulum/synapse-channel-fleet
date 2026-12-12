@@ -20,7 +20,7 @@ from typing import Literal, cast
 from synapse_fleet.doctor import DoctorReport
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import FleetHealthError, build_configured_fleet_health
-from synapse_fleet.maintenance_dependencies import _dependency_finding
+from synapse_fleet.maintenance_dependencies import _dependency_finding, _validate_dependency_options
 from synapse_fleet.maintenance_material import _material_findings
 from synapse_fleet.maintenance_preflight import _peer_findings
 from synapse_fleet.maintenance_report import MaintenanceFinding
@@ -225,10 +225,22 @@ def verify_maintenance_recovery(
     unit_scope: Literal["user", "system"] = "system",
     clock: Callable[[], float] = time.time,
 ) -> RecoveryReport:
-    """Require a post-baseline probe and either cursor progress or a verified idle sync."""
+    """Require a post-baseline probe and either cursor progress or a verified idle sync.
+
+    Supply at most one PID or exact systemd unit name per dependency.
+    Conflicting references or an unsupported unit scope raise ValueError
+    before the saved preview, configuration or rollback state is read.
+    """
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("maintenance recovery clock must be finite")
+    _validate_dependency_options(
+        service_pid=service_pid,
+        service_unit=service_unit,
+        tunnel_pid=tunnel_pid,
+        tunnel_unit=tunnel_unit,
+        unit_scope=unit_scope,
+    )
     baseline = load_maintenance_baseline(baseline_path, now=float(now))
     findings: list[MaintenanceFinding] = []
     try:

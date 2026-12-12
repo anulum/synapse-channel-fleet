@@ -24,7 +24,7 @@ from typing import Literal
 from synapse_fleet.doctor import DoctorReport
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import FleetHealthError, build_configured_fleet_health
-from synapse_fleet.maintenance_dependencies import _dependency_finding
+from synapse_fleet.maintenance_dependencies import _dependency_finding, _validate_dependency_options
 from synapse_fleet.maintenance_material import _material_findings
 from synapse_fleet.maintenance_report import MaintenanceFinding, MaintenanceReport
 from synapse_fleet.maintenance_rollback import _rollback_finding, state_evidence_digest
@@ -129,7 +129,7 @@ def build_maintenance_preview(
     service_pid, tunnel_pid : int | None
         Exact local process ids used for service-equivalent local checks.
     service_unit, tunnel_unit : str | None
-        Deployed systemd unit names for read-only production checks.
+        Exact systemd unit names for read-only production checks.
     unit_scope : {"user", "system"}
         Scope of any supplied systemd units.
     capped_until : float | None
@@ -145,12 +145,13 @@ def build_maintenance_preview(
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
         raise ValueError("maintenance clock must be finite")
-    if service_pid is not None and service_unit is not None:
-        raise ValueError("choose one service process or systemd unit")
-    if tunnel_pid is not None and tunnel_unit is not None:
-        raise ValueError("choose one tunnel process or systemd unit")
-    if unit_scope not in ("user", "system"):
-        raise ValueError("unit scope must be user or system")
+    _validate_dependency_options(
+        service_pid=service_pid,
+        service_unit=service_unit,
+        tunnel_pid=tunnel_pid,
+        tunnel_unit=tunnel_unit,
+        unit_scope=unit_scope,
+    )
     findings: list[MaintenanceFinding] = []
     try:
         current = load_fleet_config(config_path)

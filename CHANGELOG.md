@@ -232,6 +232,11 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Maintenance preview and recovery reject systemd patterns, templates
+  without an instance, paths and numeric job IDs. A matching service could
+  previously make a dependency look active. The recovery API now rejects
+  conflicting PID and unit arguments and unsupported unit scopes.
+
 - Maintenance recovery now requires a live probe taken after the saved
   preview. A recent probe from before the change could previously count
   as evidence of recovery, even for an idle peer.
