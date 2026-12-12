@@ -204,6 +204,12 @@ sealing also refuses a linked leaf or a multiply linked file. Explicit
 
 ## Persistence order
 
+On POSIX and Windows, standalone `recover_prune` keeps the peer directory
+open while it checks the plan, manifest and quarantine and restores or
+removes segments. It uses the same [quarantine limit](journal-retention.md)
+as recovery under a writer lease. Callers still need exclusive access while
+recovering a journal.
+
 Held-directory storage calls accept one literal leaf name. Empty or special
 names, absolute paths, nested paths, parent traversal, and NUL characters are
 refused before metadata lookup or mutation. Atomic replacement, rename,

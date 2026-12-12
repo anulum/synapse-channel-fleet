@@ -230,7 +230,6 @@ def _recover_after_native_descriptor_close(
     leased: bool,
     expected: str,
     mutate: Callable[[int], None],
-    metadata_only: bool = False,
 ) -> None:
     """Apply a real external constraint while one traced recovery close is delayed."""
     trace = tmp_path / "recovery.trace"
@@ -291,12 +290,7 @@ finally:
         deadline = time.monotonic() + 15
         while True:
             observed = trace.read_text() if trace.is_file() else ""
-            if pid_path.is_file() and (
-                "read(" in observed
-                or "getdents64(" in observed
-                or metadata_only
-                and "fstat(" in observed
-            ):
+            if pid_path.is_file() and "read(" in observed:
                 break
             assert process.poll() is None, "recovery exited before the selected descriptor read"
             assert time.monotonic() < deadline, "selected descriptor read was not observed"
@@ -453,18 +447,14 @@ with journal.writer_lock("maintenance"):
     assert {path.name: path.read_bytes() for path in segment_paths(state)} == segment_bytes
 
 
-def _exhaust_native_descriptor_limit(
-    producer_pid: int, *, closing_directory_descriptors: int = 0
-) -> None:
+def _exhaust_native_descriptor_limit(producer_pid: int) -> None:
     """Limit only the traced producer below its first available descriptor."""
     import resource
 
     held = {int(path.name) for path in Path(f"/proc/{producer_pid}/fd").iterdir()}
     first_free = next(index for index in range(max(held) + 2) if index not in held)
     _soft, hard = resource.prlimit(producer_pid, resource.RLIMIT_NOFILE)
-    resource.prlimit(
-        producer_pid, resource.RLIMIT_NOFILE, (first_free - closing_directory_descriptors, hard)
-    )
+    resource.prlimit(producer_pid, resource.RLIMIT_NOFILE, (first_free, hard))
 
 
 def test_leased_recovery_reports_real_quarantine_descriptor_exhaustion(tmp_path: Path) -> None:
@@ -730,7 +720,8 @@ def test_leased_recovery_rolls_back_plan_before_quarantine(tmp_path: Path) -> No
     assert not prune_plan_path(peer_segments).exists()
 
 
-def test_leased_recovery_refuses_quarantine_above_real_entry_bound(tmp_path: Path) -> None:
+@pytest.mark.parametrize("leased", [False, True], ids=["standalone", "leased"])
+def test_recovery_refuses_quarantine_above_real_entry_bound(tmp_path: Path, leased: bool) -> None:
     """Refuse an oversized quarantine while retaining its transaction evidence."""
     state, journal, checkpoint = _segmented_journal(tmp_path)
     peer_segments, _plan = _write_source_only_plan(state, journal, checkpoint)
@@ -739,10 +730,17 @@ def test_leased_recovery_refuses_quarantine_above_real_entry_bound(tmp_path: Pat
     for index in range(MAX_PRUNE_PLAN_FILENAMES + 1):
         (quarantine / f"extra-{index:05d}").touch()
 
-    with journal.writer_lock("recovery"):
-        with pytest.raises(JournalIntegrityError, match="exceeds plan bound"):
-            journal.read_events("hub-b")
-    assert prune_plan_path(peer_segments).exists()
+    plan_bytes = prune_plan_path(peer_segments).read_bytes()
+    segments = {path.name: path.read_bytes() for path in segment_paths(state)}
+    with pytest.raises(JournalIntegrityError, match="exceeds plan bound"):
+        if leased:
+            with journal.writer_lock("recovery"):
+                journal.read_events("hub-b")
+        else:
+            recover_prune(peer_segments, "hub-b")
+    assert prune_plan_path(peer_segments).read_bytes() == plan_bytes
+    assert {path.name: path.read_bytes() for path in segment_paths(state)} == segments
+    assert sum(1 for _ in quarantine.iterdir()) == MAX_PRUNE_PLAN_FILENAMES + 1
 
 
 @pytest.mark.parametrize(
@@ -1315,16 +1313,20 @@ def test_retention_wraps_filesystem_metadata_and_listing_failures(
     quarantine.mkdir(mode=0o700)
     plan_bytes = prune_plan_path(peer_segments).read_bytes()
     segment_bytes = {path.name: path.read_bytes() for path in segment_paths(state)}
-    boundary = quarantine if boundary_kind == "segment-metadata" else manifest_path(state)
-    expected = (
-        "metadata is unreadable"
-        if boundary_kind == "segment-metadata"
-        else "quarantine is unreadable"
+    boundary = (
+        prune_plan_path(peer_segments)
+        if boundary_kind == "quarantine-metadata"
+        else manifest_path(state)
     )
+    expected = {
+        "segment-metadata": "metadata is unreadable",
+        "quarantine-metadata": "cannot open prune quarantine",
+        "listing": "quarantine is unreadable",
+    }[boundary_kind]
 
     def constrain(producer_pid: int) -> None:
         if boundary_kind == "listing":
-            _exhaust_native_descriptor_limit(producer_pid, closing_directory_descriptors=1)
+            _exhaust_native_descriptor_limit(producer_pid)
         else:
             peer_segments.chmod(0o600)
 
@@ -1349,25 +1351,24 @@ def test_retention_wraps_filesystem_metadata_and_listing_failures(
 
 
 def test_orphaned_quarantine_metadata_failure_is_bounded(tmp_path: Path) -> None:
-    """Real search-permission loss refuses orphan metadata after absent-plan validation."""
+    """Refuse an inaccessible orphan without creating a plan or removing data."""
     state = tmp_path / "state"
     PeerJournal(state)
     peer_segments = segment_dir(state)
+    assert recover_prune(peer_segments, "hub-b") is False
+    assert not peer_segments.exists()
     peer_segments.mkdir(parents=True, mode=0o700)
-    peer_segments.chmod(0o700)
     quarantine = prune_quarantine_path(peer_segments)
+    quarantine.mkdir(mode=0o000)
     try:
-        _recover_after_native_descriptor_close(
-            tmp_path,
-            state,
-            boundary=peer_segments,
-            leased=False,
-            expected="quarantine is unreadable",
-            mutate=lambda _pid: peer_segments.chmod(0o600),
-            metadata_only=True,
-        )
+        with pytest.raises(JournalIntegrityError, match="cannot open prune quarantine"):
+            recover_prune(peer_segments, "hub-b")
     finally:
-        peer_segments.chmod(0o700)
+        quarantine.chmod(0o700)
+    assert not prune_plan_path(peer_segments).exists()
+    with pytest.raises(JournalIntegrityError, match="orphaned"):
+        recover_prune(peer_segments, "hub-b")
+    quarantine.rmdir()
     assert not quarantine.exists()
     assert not prune_plan_path(peer_segments).exists()
     assert recover_prune(peer_segments, "hub-b") is False
@@ -1389,7 +1390,7 @@ def test_recovery_rolls_back_a_plan_written_before_quarantine_creation(tmp_path:
         ("wrong-peer", "peer does not match"),
         ("both", "both locations"),
         ("neither", "neither location"),
-        ("mode", "mode must be 0700"),
+        ("mode", "directory must be effective-user-owned mode 0700"),
         ("not-directory", "not a directory"),
         ("extra", "unplanned entries"),
         ("non-regular", "not a regular file"),

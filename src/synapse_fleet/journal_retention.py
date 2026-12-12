@@ -22,9 +22,7 @@ from synapse_fleet.journal_atomic import (
     atomic_replace_bytes_at,
     durable_rename,
     durable_rename_at,
-    durable_rmdir,
     durable_rmdir_at,
-    durable_unlink,
     durable_unlink_at,
     ensure_owner_directory,
     ensure_owner_subdirectory,
@@ -39,9 +37,7 @@ from synapse_fleet.journal_retention_plan import (
     PRUNE_PLAN_FILE_NAME,
     PRUNE_QUARANTINE_DIRECTORY,
     PrunePlan,
-    load_prune_plan,
     load_prune_plan_at,
-    prune_plan_path,
     prune_quarantine_path,
     write_prune_plan,
     write_prune_plan_at,
@@ -122,19 +118,6 @@ class PruneReport:
 def _sha256(data: bytes) -> str:
     """Return one lowercase SHA-256 digest."""
     return hashlib.sha256(data).hexdigest()
-
-
-def _regular_file_exists(path: Path, *, label: str) -> bool:
-    """Return whether a path is a regular non-symlink file."""
-    try:
-        mode = path.lstat().st_mode
-    except FileNotFoundError:
-        return False
-    except OSError:
-        raise JournalIntegrityError(f"{label} metadata is unreadable") from None
-    if not stat.S_ISREG(mode):
-        raise JournalIntegrityError(f"{label} is not a regular file")
-    return True
 
 
 def _regular_file_exists_at(directory_descriptor: int, name: str, *, label: str) -> bool:
@@ -234,7 +217,7 @@ def prune_pending_at(state_descriptor: int, peer_id: str) -> bool:
 def _recover_prune_directory_at(segment_descriptor: int, peer_id: str) -> bool:
     """Recover a plan beneath one held peer directory without owning its handle.
 
-    Both the leased root traversal and native standalone entrypoint use this
+    Both the leased root traversal and standalone recovery use this
     same digest-bound transaction. Quarantine handles belong to this function;
     the caller retains ownership of the supplied peer-directory descriptor.
     """
@@ -328,103 +311,24 @@ def _recover_prune_directory_at(segment_descriptor: int, peer_id: str) -> bool:
             os.close(quarantine_descriptor)
 
 
-def _quarantine_entries(path: Path, plan: PrunePlan) -> set[str]:
-    """Return a strict subset of planned files held in quarantine."""
-    try:
-        metadata = path.lstat()
-    except FileNotFoundError:
-        return set()
-    except OSError:
-        raise JournalIntegrityError("journal prune quarantine is unreadable") from None
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise JournalIntegrityError("journal prune quarantine is not a directory")
-    mode = stat.S_IMODE(metadata.st_mode)
-    if mode != 0o700:
-        raise JournalIntegrityError(f"journal prune quarantine mode must be 0700, got {mode:04o}")
-    try:
-        entries = list(path.iterdir())
-    except OSError:
-        raise JournalIntegrityError("journal prune quarantine is unreadable") from None
-    names = {entry.name for entry in entries}
-    extras = names - set(plan.filenames)
-    if extras:
-        raise JournalIntegrityError(
-            "journal prune quarantine has unplanned entries: " + ", ".join(sorted(extras))
-        )
-    for entry in entries:
-        _regular_file_exists(entry, label=f"quarantined segment {entry.name!r}")
-    return names
-
-
 def recover_prune(segment_dir: Path, peer_id: str) -> bool:
     """Recover one interrupted peer prune from its durable manifest identity.
 
     Returns ``True`` when a plan was rolled back or completed. With the source
     manifest current, every quarantined file is restored. With the target
     manifest current, quarantined files are deleted. Any third state fails
-    closed without guessing. Native standalone recovery retains the peer
+    closed without guessing. Standalone recovery retains the peer
     directory and uses the same descriptor-relative transaction as a lease.
     """
-    if os.name == "nt":
-        descriptor = open_owner_directory_nofollow(
-            segment_dir, label=f"segment directory for {peer_id!r}", missing_ok=True
-        )
-        if descriptor is None:
-            return False
-        try:
-            return _recover_prune_directory_at(descriptor, peer_id)
-        finally:
-            os.close(descriptor)
-    plan = load_prune_plan(segment_dir)
-    quarantine = prune_quarantine_path(segment_dir)
-    if plan is None:
-        try:
-            quarantine.lstat()
-        except FileNotFoundError:
-            return False
-        except OSError:
-            raise JournalIntegrityError("journal prune quarantine is unreadable") from None
-        raise JournalIntegrityError(f"orphaned journal prune quarantine for {peer_id!r}")
-    if plan.peer_id != peer_id:
-        raise JournalIntegrityError("journal prune plan peer does not match its directory")
-
-    _manifest, manifest_data = read_manifest(segment_dir, peer_id)
-    current_digest = _sha256(manifest_data)
-    quarantined = _quarantine_entries(quarantine, plan)
-    if current_digest == plan.source_manifest_sha256:
-        for filename in plan.filenames:
-            retained = segment_dir / filename
-            held = quarantine / filename
-            in_retained = _regular_file_exists(retained, label=f"segment {filename!r}")
-            in_quarantine = filename in quarantined
-            if in_retained == in_quarantine:
-                state = "both locations" if in_retained else "neither location"
-                raise JournalIntegrityError(f"journal prune rollback found {filename!r} in {state}")
-            if in_quarantine:
-                durable_rename(held, retained, label=f"rollback segment {filename!r}")
-    elif current_digest == plan.target_manifest_sha256:
-        for filename in plan.filenames:
-            retained = segment_dir / filename
-            if _regular_file_exists(retained, label=f"segment {filename!r}"):
-                raise JournalIntegrityError(
-                    f"committed journal prune still retains {filename!r} outside quarantine"
-                )
-            if filename in quarantined:
-                durable_unlink(
-                    quarantine / filename,
-                    label=f"pruned segment {filename!r}",
-                )
-    else:
-        raise JournalIntegrityError(
-            f"journal prune manifest for {peer_id!r} matches neither transaction state"
-        )
-
-    durable_rmdir(quarantine, label=f"prune quarantine for {peer_id!r}", missing_ok=True)
-    durable_unlink(
-        prune_plan_path(segment_dir),
-        label=f"prune plan for {peer_id!r}",
+    descriptor = open_owner_directory_nofollow(
+        segment_dir, label=f"segment directory for {peer_id!r}", missing_ok=True
     )
-    return True
+    if descriptor is None:
+        return False
+    try:
+        return _recover_prune_directory_at(descriptor, peer_id)
+    finally:
+        os.close(descriptor)
 
 
 def _prune_peer(

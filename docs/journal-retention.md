@@ -245,6 +245,11 @@ target manifest is current, it finishes deletion. If the manifest matches
 neither state, a file exists in both/neither locations, the plan is corrupt,
 or quarantine contains an unplanned entry, recovery fails closed.
 
+Standalone recovery and recovery under a writer lease both stop at the
+4,097th quarantine entry. A prune plan can name at most 4,096 segments.
+If recovery reports `journal prune quarantine exceeds plan bound`, it leaves
+the plan, segments and quarantine intact for inspection.
+
 Preserve a filesystem-level copy of the complete state directory before the
 first production prune. Do not hand-edit manifests, checkpoints, plans, or
 quarantine contents.

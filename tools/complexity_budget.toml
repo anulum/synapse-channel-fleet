@@ -33,7 +33,6 @@ max_complexity = 10
 "src/synapse_fleet/journal_replay.py::_encode_value" = 17
 "src/synapse_fleet/journal_retention.py::_prune_peer_at" = 12
 "src/synapse_fleet/journal_retention.py::_recover_prune_directory_at" = 21
-"src/synapse_fleet/journal_retention.py::recover_prune" = 15
 "src/synapse_fleet/journal_storage.py::append_journal_at" = 12
 "src/synapse_fleet/journal_windows.py::open_directory" = 11
 "src/synapse_fleet/licence_gate.py::_read_document" = 13

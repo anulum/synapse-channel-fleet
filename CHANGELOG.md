@@ -234,6 +234,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Standalone journal recovery on POSIX now stops after finding more than
+  4,096 quarantine entries. It keeps the peer directory open throughout
+  recovery, just as it does under a writer lease.
 - The daemon restores process signal handlers after stopping, cancellation
   or a startup error. A second CLI runner in the same process cannot take
   over the active runner's stop signals.
