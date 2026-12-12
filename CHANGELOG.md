@@ -14,6 +14,8 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- A journal benchmark reports encoding, decoding, append and reopen times
+  for one and 64 events, with raw samples and uncertainty of the mean.
 - The package suite verifies that the polling and retry tests detect
   eight changes to delay calculations in isolated package copies.
 - Journal tests now check that changing batch boundaries preserves the

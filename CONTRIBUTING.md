@@ -154,6 +154,29 @@ Coverage measures the original package. The temporary copies stay separate.
 python -m pytest tests/test_backoff_delays.py tests/test_backoff_mutations.py
 ```
 
+## Measuring the peer journal
+
+Run this command from the repository root with the test environment active.
+Choose a temporary directory on the filesystem you want to measure.
+
+```bash
+python tests/benchmarks/journal_benchmark.py --samples 7
+```
+
+The JSON report covers batches of one and 64 events. It times encoding
+and decoding in memory, writing to a fresh mirror under a held writer lock,
+and opening that mirror again to read all events. The append includes the
+first peer binding. The read can use the operating system cache. Each sample
+checks both results and their cursors outside the timed intervals.
+
+Each batch size gets one warmup followed by 2 to 30 measured runs.
+The report includes all elapsed times in nanoseconds, their median and mean,
+and the sample standard deviation divided by the square root of the sample
+count. This type A standard uncertainty describes variation in the mean
+under repeated runs. It excludes systematic effects such as device caching.
+Record the revision, filesystem and host load alongside the JSON when
+comparing runs.
+
 ## Commit messages
 
 - The subject says what the commit changes, without self-applied quality
