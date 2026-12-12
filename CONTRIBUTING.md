@@ -123,6 +123,21 @@ SYNAPSE CHANNEL core. Its coverage floors are in
 [the CI contract](docs/ci-supply-chain.md). A failing check is fixed, never
 suppressed.
 
+## Journal batch tests
+
+The package suite uses Hypothesis to vary batch boundaries, sequence gaps,
+Unicode text and empty polls. One test compares the bytes of a single append
+with those of the same stream split across batches. Another changes the
+segment limit and reopens a temporary mirror after each poll to check the
+cursor and every stored event.
+
+Run both targets from the test environment on Linux. Record the seed and
+the revision to repeat the same run with the same dependency versions.
+
+```bash
+python -m pytest tests/fuzz --hypothesis-seed=20261212 --hypothesis-show-statistics
+```
+
 ## Commit messages
 
 - The subject says what the commit changes, without self-applied quality

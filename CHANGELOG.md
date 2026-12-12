@@ -14,6 +14,9 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- Journal tests now check that changing batch boundaries preserves the
+  encoded bytes and that a reopened mirror retains every event and its
+  cursor across segment rotation and empty polls.
 - The complete Python 3.12 Linux package suite checks Fleet's runtime type
   annotations in the environment installed from the PEP 751 lock. Coverage
   measures a separate run with the same planned tests. The test and assurance
