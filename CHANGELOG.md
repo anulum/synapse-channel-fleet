@@ -237,6 +237,8 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The package coverage check uses raw statement and branch counts. Rounding
+  the displayed percentage up to the minimum can no longer qualify a run.
 - Standalone segment reads now use the same open directory for the
   manifest and its sealed files, even if the directory moves during a
   read. A directory mismatch reports one unexpected or missing filename.

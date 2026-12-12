@@ -123,8 +123,11 @@ package and tooling job to succeed. Each verifies the planned selection of
 every worker, exactly-once ownership of the current inventory and agreement
 with the JUnit report. It combines package data, including subprocess and
 genuine container measurements, and applies the 93.97% floor to the complete
-union. Workers use a zero floor while recording coverage. The tooling coverage
-gate remains 100%.
+union. Qualification compares the exact ratio of covered statements and
+branch exits to all statements and branch exits against the decimal floor.
+Rounding affects display only. A report with no measurable statements or
+branches cannot qualify. Workers use a zero floor while recording coverage.
+The tooling coverage gate remains 100%.
 
 Each successful Linux profile retains `coverage-ledger.json` for 14 days.
 The artifact name starts with `fleet-coverage-` and includes the commit,

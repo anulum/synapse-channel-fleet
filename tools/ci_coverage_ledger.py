@@ -14,7 +14,9 @@ import json
 import re
 from collections import Counter
 from collections.abc import Mapping
+from fractions import Fraction
 from pathlib import Path
+from typing import TypedDict
 
 # Existing Linux gaps only. Remove paths as their last measured gap closes.
 _LEGACY_GAPS = frozenset(
@@ -77,9 +79,18 @@ def _inventory(roots: list[Path], checkout: Path) -> dict[Path, tuple[str, str]]
     return inventory
 
 
+class _Totals(TypedDict):
+    """Counts used to qualify an unrounded coverage.py branch report."""
+
+    covered_lines: int
+    covered_branches: int
+    num_statements: int
+    num_branches: int
+
+
 def _measurements(
     output: Path, roots: list[Path], checkout: Path
-) -> tuple[dict[str, object], dict[str, dict[str, object]]]:
+) -> tuple[_Totals, dict[str, dict[str, object]]]:
     """Validate branch data, source identity and exclusions for either report scope."""
     report = json.loads((output / "coverage.json").read_text(encoding="utf-8"))
     if not report["meta"]["branch_coverage"]:
@@ -106,16 +117,28 @@ def _measurements(
 
 
 def write_ledger(
-    output: Path, roots: list[Path], checkout: Path, identity: Mapping[str, object]
+    output: Path,
+    roots: list[Path],
+    checkout: Path,
+    identity: Mapping[str, object],
+    *,
+    floor: float,
 ) -> None:
     """Record complete package measurements without exposing local runner paths.
 
     Read coverage.py's freshly generated report from the aggregate output directory
     in the same working directory that produced the report.
     Require each installed source exactly once and check new files before publishing
-    qualified timing history. Preserve raw counts even when percentages round to 100.
+    qualified timing history. Compare the exact ratio to the decimal floor so
+    that report precision cannot qualify a shortfall.
     """
     totals, files = _measurements(output, roots, checkout)
+    covered = totals["covered_lines"] + totals["covered_branches"]
+    possible = totals["num_statements"] + totals["num_branches"]
+    if not possible:
+        raise ValueError("complete package coverage has no measurable statements or branches")
+    if Fraction(100 * covered, possible) < Fraction(str(floor)):
+        raise ValueError(f"complete package coverage {covered}/{possible} is below {floor:g}%")
     for path, entry in files.items():
         if path not in _LEGACY_GAPS and (entry["missing_lines"] or entry["missing_branches"]):
             raise ValueError(f"{path} requires 100% statement and branch coverage")

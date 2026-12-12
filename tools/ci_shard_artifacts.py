@@ -329,6 +329,7 @@ def _measure(
     floor: float,
     identity: dict[str, str],
 ) -> None:
+    """Combine workers and enforce the gate on the counts retained in the ledger."""
     roots = _local_roots(config)
     aliases = _aliases(artifacts, paths, roots)
     output.mkdir(parents=True, exist_ok=False)
@@ -340,12 +341,9 @@ def _measure(
     # re-mapping into another in-memory database that stays open until exit.
     coverage.set_option("paths", {})
     coverage.save()
-    total = coverage.report()
-    precision = cast("int", coverage.get_option("report:precision"))
-    if (floor == 100 and total < 100) or round(total, precision) < floor:
-        raise ValueError(f"complete package coverage {total:.2f}% is below {floor:g}%")
+    coverage.report()
     coverage.json_report(outfile=str(output / "coverage.json"))
-    write_ledger(output, roots, config.parent, identity)
+    write_ledger(output, roots, config.parent, identity, floor=floor)
 
 
 def verify(
@@ -384,7 +382,8 @@ def verify(
     output : Path
         New directory for coverage, the per-file ledger and timing reports.
     floor : float, optional
-        Minimum coverage for the full package. Defaults to the CI package floor.
+        Minimum unrounded statement and branch coverage for the full package.
+        Defaults to the CI package floor.
 
     Raises
     ------

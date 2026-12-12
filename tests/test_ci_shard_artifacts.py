@@ -36,20 +36,22 @@ def _execute(
     package: str | None = None,
     source: list[str] | None = None,
     extra: str | None = None,
+    module_name: str = "app",
 ) -> Path:
+    """Run two real shards with complementary or positive-only classification inputs."""
     project = root / "project"
     project.mkdir()
     module = project
-    importer = "app"
+    importer = module_name
     if package is not None:
         module = project / package
         module.mkdir()
         (module / "__init__.py").write_text("")
-        importer = f"{package}.app"
+        importer = f"{package}.{module_name}"
     if extra is not None:
         (project / extra).mkdir()
         (project / extra / "__init__.py").write_text("")
-    (module / "app.py").write_text(
+    (module / f"{module_name}.py").write_text(
         "def classify(value):\n    if value > 0:\n        return 'positive'\n    return 'other'\n"
     )
     if source is None:
@@ -204,7 +206,15 @@ def test_real_undercovered_execution_never_publishes_qualified_history(
     tmp_path: Path,
 ) -> None:
     """Complete execution without the required app branches still fails coverage."""
-    root = _execute(tmp_path, complete=False)
+    installed = tmp_path / "project/synapse_fleet"
+    root = _execute(
+        tmp_path,
+        complete=False,
+        package="synapse_fleet",
+        source=[str(installed)],
+        module_name="journal_storage",
+    )
+    shutil.copytree(installed, root / "project/src/synapse_fleet")
     policy = tomllib.loads((ROOT / "pyproject.toml").read_text())
     minimum = policy["tool"]["coverage"]["report"]["fail_under"]
     with pytest.raises(ValueError, match="below") as refused:
@@ -221,6 +231,15 @@ def test_real_undercovered_execution_never_publishes_qualified_history(
         )
     assert str(refused.value).endswith(f"below {minimum:g}%")
     assert not (root / "default/coverage-ledger.json").exists()
+    # This legacy module may have gaps. Only the aggregate floor can reject it.
+    _verify(root, "meets", floor=66.66)
+    totals = _read(root / "meets/coverage-ledger.json")["totals"]
+    assert isinstance(totals, dict) and totals["percent_covered_display"] == "66.67"
+    assert (root / "meets/timings.json").is_file()
+    with pytest.raises(ValueError, match=r"4/6 is below 66\.67%"):
+        _verify(root, "rounded", floor=66.67)
+    assert not (root / "rounded/coverage-ledger.json").exists()
+    assert not (root / "rounded/timings.json").exists()
     for floor in (93, 100):
         with pytest.raises(ValueError, match="below"):
             _verify(root, f"below-{floor}", floor=floor)
@@ -720,6 +739,7 @@ def test_a_measured_path_naming_its_root_twice_is_refused(tmp_path: Path) -> Non
         ("excluded", "new coverage exclusions"),
         ("pragma-cover", "manual coverage suppression"),
         ("pragma-branch", "manual coverage suppression"),
+        ("empty", "no measurable"),
         ("legacy", ""),
     ],
 )
@@ -734,6 +754,8 @@ def test_real_branch_only_debt_and_package_inventory(
         name = "maintenance_process_windows.py"
     module = installed / name
     code = "def choose(ok):\n    if ok:\n        return True\n\nassert choose(True)\n"
+    if case == "empty":
+        code = ""
     if case == "line":
         code = "def never_called():\n    return 1\n"
     if case == "pragma-cover":
@@ -751,7 +773,7 @@ def test_real_branch_only_debt_and_package_inventory(
     totals = measured["totals"]
     assert isinstance(totals, dict) and totals["missing_lines"] == int(case == "line")
     assert totals.get("missing_branches", 0) == int(
-        case not in {"line", "statements", "pragma-cover", "pragma-branch"}
+        case not in {"empty", "line", "statements", "pragma-cover", "pragma-branch"}
     )
     if case == "missing":
         (installed / "omitted.py").write_text("value = 1\n")
@@ -764,11 +786,15 @@ def test_real_branch_only_debt_and_package_inventory(
     target = tmp_path / "coverage-ledger.json"
     if reason:
         with chdir(tmp_path), pytest.raises(ValueError, match=reason):
-            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE})
+            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE}, floor=50)
         assert not target.exists()
     else:
         with chdir(tmp_path):
-            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE})
+            # A legacy module may have gaps, but it must still meet the aggregate floor.
+            with pytest.raises(ValueError, match=r"5/6 is below 83\.34%"):
+                write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE}, floor=83.34)
+            assert not target.exists()
+            write_ledger(tmp_path, [installed], tmp_path, {"source": SOURCE}, floor=83.33)
         files = _read(target)["files"]
         assert isinstance(files, dict) and set(files) == {"synapse_fleet/journal_storage.py"}
         row = files["synapse_fleet/journal_storage.py"]
