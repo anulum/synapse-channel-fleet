@@ -107,6 +107,8 @@ def _measurements(
         files[path] = {
             "sha256": digest,
             "summary": entry["summary"],
+            "executed_lines": entry["executed_lines"],
+            "executed_branches": entry["executed_branches"],
             "missing_lines": entry["missing_lines"],
             "missing_branches": entry["missing_branches"],
             "excluded_lines": entry["excluded_lines"],

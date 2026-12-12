@@ -798,5 +798,7 @@ def test_real_branch_only_debt_and_package_inventory(
         files = _read(target)["files"]
         assert isinstance(files, dict) and set(files) == {"synapse_fleet/journal_storage.py"}
         row = files["synapse_fleet/journal_storage.py"]
+        assert row["executed_lines"] == [1, 2, 3, 5]
+        assert row["executed_branches"] == [[2, 3]]
         assert row["missing_lines"] == [] and row["missing_branches"] == [[2, -1]]
         assert row["sha256"] == hashlib.sha256(module.read_bytes()).hexdigest()

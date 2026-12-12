@@ -140,8 +140,12 @@ The tooling coverage gate remains 100%.
 Each successful Linux profile retains `coverage-ledger.json` for 14 days.
 The artifact name starts with `fleet-coverage-` and includes the commit,
 run ID, attempt and Python version. The ledger records the package totals,
-source hashes, counts, missing lines, branch destinations and excluded lines.
-It uses package paths so that measurements from different runners are comparable.
+source hashes, counts and excluded lines. Each file lists the line numbers
+in `executed_lines` and `missing_lines`. The `executed_branches` and
+`missing_branches` arrays hold pairs of source and destination line numbers
+from coverage.py. A negative destination marks an exit from a code block.
+Compare entries by package path and source hash. Older ledgers without
+the execution arrays provide no direct evidence of individual hits.
 
 The verifier compares the installed Python files with the checkout, including
 modules the tests did not import. Every module outside the existing debt list
@@ -181,8 +185,10 @@ contribute measurements.
 
 The Windows job retains `native-coverage-ledger.json` for 14 days in the
 `fleet-coverage-` artifact ending in `-windows-3.12`. It records the run,
-source hashes, executed line counts per group and per-file gaps for the
-selected custody tests. Use the `native-custody` scope to track Windows behaviour separately.
+source hashes and executed line counts per group. Each file lists the same
+executed and missing lines and branches as the Linux ledger. These entries
+cover the selected custody tests across all groups. Use the `native-custody`
+scope to track Windows behaviour separately.
 Only the five complete Linux profiles determine the package floor.
 
 The history job requires all package quality checks and native custody to

@@ -194,6 +194,17 @@ def test_native_replay_seals_actual_receipts_and_junit(
     }
     row = ledger["files"]["synapse_fleet/journal_codec.py"]
     assert row["summary"]["covered_lines"] > 0 and row["missing_branches"]
+    import synapse_fleet
+
+    installed = Path(synapse_fleet.__file__).resolve().parent.parent
+    report = json.loads((output / "coverage.json").read_text())
+    assert len(report["files"]) == len(ledger["files"])
+    for filename, measurement in report["files"].items():
+        package_path = Path(filename).resolve().relative_to(installed)
+        observed = ledger["files"][package_path.as_posix()]
+        assert observed["executed_lines"] == measurement["executed_lines"]
+        assert observed["executed_branches"] == measurement["executed_branches"]
+    assert row["executed_lines"] and row["executed_branches"]
     assert ledger["totals"]["missing_lines"] > 0 and str(tmp_path) not in json.dumps(ledger)
     profiles = json.loads((output / "timings.json").read_text())["interpreters"]
     assert set(profiles[NATIVE_LANE]) == {"tests/test_alpha.py", "tests/test_beta.py", helper}
