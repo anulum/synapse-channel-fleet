@@ -234,6 +234,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The daemon restores process signal handlers after stopping, cancellation
+  or a startup error. A second CLI runner in the same process cannot take
+  over the active runner's stop signals.
 - Maintenance preview and recovery reject systemd patterns, templates
   without an instance, paths and numeric job IDs. A matching service could
   previously make a dependency look active. The recovery API now rejects

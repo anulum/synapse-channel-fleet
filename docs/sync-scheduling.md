@@ -142,6 +142,12 @@ lease. A stop received during idle polling or failure backoff wakes that wait.
 Peer connectivity failures remain visible in status even when the daemon exits
 normally with code `0`.
 
+The CLI runner restores the previous process signal handlers on exit,
+including after cancellation or a failed start. Run `run_daemon` in the
+main thread. A second overlapping call raises `ValueError` before it can
+replace the first runner's handlers. Applications that host several writers
+in one process can use `SyncDaemon.run` with their own stop predicates.
+
 An operator or dashboard must wait for the process to exit before starting a
 replacement writer. A stop request alone does not prove that the writer has
 released its state directory. Forced process termination follows a separate

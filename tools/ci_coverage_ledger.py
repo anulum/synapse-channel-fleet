@@ -20,7 +20,6 @@ _LEGACY_GAPS = frozenset(
         "synapse_fleet/attachment_staging_lock.py",
         "synapse_fleet/claim_forward_status.py",
         "synapse_fleet/claim_forward_status_windows.py",
-        "synapse_fleet/daemon_lifecycle.py",
         "synapse_fleet/journal_atomic.py",
         "synapse_fleet/journal_filesystem.py",
         "synapse_fleet/journal_lock.py",

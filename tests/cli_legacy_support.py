@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
@@ -20,7 +19,6 @@ from synapse_channel.core.persistence import StoredEvent
 
 from licence_test_support import write_licence_material
 from synapse_fleet import peer_transport_selection
-from synapse_fleet.sync_daemon import AsyncSleeper, SyncDaemon
 
 
 class TransportState(TypedDict):
@@ -72,47 +70,6 @@ def fake_transport(monkeypatch: pytest.MonkeyPatch) -> TransportState:
 
     monkeypatch.setattr(peer_transport_selection, "network_fetcher", fake_network_fetcher)
     return served
-
-
-class _CapturingDaemon(SyncDaemon):
-    """Daemon double recording every argument ``_run_daemon`` forwards.
-
-    The signature mirrors :meth:`synapse_fleet.sync_daemon.SyncDaemon.run`
-    exactly. Accepting the real keywords rather than a subset is what makes a
-    future production signature change fail these tests instead of silently
-    passing an unexercised call.
-    """
-
-    def __init__(self) -> None:
-        """Initialise captured run arguments without starting transport or state."""
-        self.stop: Callable[[], bool] | None = None
-        self.state_dir: str | None = None
-        self.sleeper: AsyncSleeper | None = None
-        self.observed_export_file: str | None = None
-        self.observed_source_id: str | None = None
-        self.metrics_bind: str | None = None
-
-    async def replay(self) -> None:
-        """Leave replay to the real-daemon process tests."""
-        return None
-
-    async def run(
-        self,
-        *,
-        state_dir: str,
-        stop: Callable[[], bool],
-        sleeper: AsyncSleeper,
-        observed_export_file: str | None = None,
-        observed_source_id: str | None = None,
-        metrics_bind: str | None = None,
-    ) -> None:
-        """Capture the complete production run contract for wiring assertions."""
-        self.stop = stop
-        self.state_dir = state_dir
-        self.sleeper = sleeper
-        self.observed_export_file = observed_export_file
-        self.observed_source_id = observed_source_id
-        self.metrics_bind = metrics_bind
 
 
 def _fed_store(

@@ -5,59 +5,53 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — daemon signal lifecycle
-"""Drain the CLI daemon after native or event-loop stop signals without cancellation."""
+"""Drain the CLI daemon on stop signals and restore the caller’s handlers."""
 
 from __future__ import annotations
 
 import asyncio
-import os
 import signal
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from threading import Lock
 from types import FrameType
 from typing import cast
 
 from synapse_fleet.sync_daemon import SyncDaemon
 
+_signal_owner = Lock()
 SignalHandler = Callable[[int, FrameType | None], object] | int
 
 
 @contextmanager
 def _stop_signals(request_stop: Callable[[], None]) -> Iterator[None]:
-    """Install stop callbacks and restore raw handlers on loops without signal support.
+    """Queue an orderly stop and restore each process handler on every exit.
 
-    POSIX uses the event loop's existing signal machinery. Windows uses Python
-    signal handlers because its event loops do not implement that machinery;
-    Ctrl+C and Ctrl+Break request the same normal daemon drain boundary.
+    Use Python signal handlers on all platforms. Replacing an asyncio callback
+    would discard the previous registration, which the loop cannot return.
+    Callbacks run on the loop so that a signal can wake an idle poll safely.
     """
     loop = asyncio.get_running_loop()
-    signums = [signal.SIGINT, signal.SIGTERM]
-    if os.name == "nt":
-        signums.append(signal.Signals["SIGBREAK"])
-    installed: dict[int, SignalHandler] = {}
 
     def receive_stop(_signum: int, _frame: FrameType | None) -> None:
-        """Request an orderly cycle drain instead of raising KeyboardInterrupt."""
-        request_stop()
+        """Schedule the stop without mutating asyncio objects in a signal handler."""
+        loop.call_soon_threadsafe(request_stop)
 
-    try:
-        for signum in signums:
-            try:
-                loop.add_signal_handler(signum, request_stop)
-            except NotImplementedError:
-                raw_handler = signal.getsignal(signum)
-                # Enum validation refuses unknown native handlers before mutation.
-                previous = (
-                    raw_handler
-                    if callable(raw_handler)
-                    else signal.Handlers(cast(int, raw_handler))
-                )
-                signal.signal(signum, receive_stop)
-                installed[signum] = previous
+    with ExitStack() as handlers:
+        if not _signal_owner.acquire(blocking=False):
+            raise ValueError("another daemon already owns the process stop signals")
+        handlers.callback(_signal_owner.release)
+        for signum in signal.Signals:
+            if signum.name not in {"SIGINT", "SIGTERM", "SIGBREAK"}:
+                continue
+            raw_handler = signal.getsignal(signum)
+            # Refuse an unknown native disposition before replacing it.
+            previous: SignalHandler = (
+                raw_handler if callable(raw_handler) else signal.Handlers(cast(int, raw_handler))
+            )
+            signal.signal(signum, receive_stop)
+            handlers.callback(signal.signal, signum, previous)
         yield
-    finally:
-        for installed_signum, original_handler in reversed(installed.items()):
-            signal.signal(installed_signum, original_handler)
 
 
 async def run_daemon(
@@ -69,6 +63,10 @@ async def run_daemon(
     metrics_bind: str | None = None,
 ) -> None:
     """Drive the real daemon to its drain boundary and release its writer normally.
+
+    Run in the main thread. The caller regains its signal handlers on return,
+    cancellation or startup failure. For concurrent embedded daemons, use
+    SyncDaemon.run with application-managed stop predicates.
 
     Parameters
     ----------
@@ -83,6 +81,12 @@ async def run_daemon(
     metrics_bind : str or None, optional
         Optional ``HOST:PORT`` bind address for read-only ``/metrics`` and
         ``/health`` HTTP endpoints.
+
+    Raises
+    ------
+    ValueError
+        If a process signal handler cannot be installed, another CLI runner
+        owns the signals or daemon configuration is invalid.
     """
     stopping = {"flag": once}
     requested = asyncio.Event()
