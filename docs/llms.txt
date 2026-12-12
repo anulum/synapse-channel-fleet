@@ -13,6 +13,7 @@
 - [Maintenance preview and recovery](maintenance/): synapse-fleet maintenance preview reads the current and proposed Fleet configurations, signed licences, credential sources, pinned certificates, retained health, a separate rollback copy, a service…
 - [NAT/proxy deployment — hub behind a TLS-terminating reverse proxy](nat-proxy-deployment/): A hub that must be reachable across a NAT boundary or from the WAN does not terminate TLS itself.
 - [Incident timeline](incident-timeline/): synapse-fleet incident timeline answers a recovery question from durable records.
+- [Find the record that blocks a retry](tutorials/incident-timeline/): Use two local journals to see why the same visible events can lead to different explanations for a blocked retry.
 
 ## Work across hubs
 

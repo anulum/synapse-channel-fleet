@@ -46,6 +46,7 @@ nav:
       - maintenance.md
       - nat-proxy-deployment.md
       - incident-timeline.md
+      - tutorials/incident-timeline.md
   - Work across hubs:
       - claim-forwarding.md
       - attachment-transfer.md

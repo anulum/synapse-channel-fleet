@@ -12,6 +12,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 `synapse-fleet incident timeline` answers a recovery question from durable
 records. It does not retry a task, prune a journal, or create a key.
 
+[Try the local example](tutorials/incident-timeline.md) to see how an earlier
+claim can block a retry even when a filter hides it.
+
 ```bash
 synapse-fleet incident timeline /var/lib/synapse/events.db \
   --task T --since 1 --state-dir /var/lib/synapse-fleet/hubA --json
