@@ -14,6 +14,8 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- The package suite verifies that the polling and retry tests detect
+  eight changes to delay calculations in isolated package copies.
 - Journal tests now check that changing batch boundaries preserves the
   encoded bytes and that a reopened mirror retains every event and its
   cursor across segment rotation and empty polls.

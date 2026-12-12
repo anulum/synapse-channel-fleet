@@ -138,6 +138,22 @@ the revision to repeat the same run with the same dependency versions.
 python -m pytest tests/fuzz --hypothesis-seed=20261212 --hypothesis-show-statistics
 ```
 
+## Delay mutation tests
+
+The package suite checks both polling and retry delays against a schedule
+that starts at a quarter of a second and levels off at five seconds.
+For each policy, the mutation tests first run the unchanged schedule in
+a temporary copy. They then change the initial delay, the exponent, the
+cap and the overflow fallback, one at a time in fresh copies.
+
+Each change must fail the matching schedule assertion. A missing source
+expression, a skipped test, a timeout or an unrelated error fails the run.
+Coverage measures the original package. The temporary copies stay separate.
+
+```bash
+python -m pytest tests/test_backoff_delays.py tests/test_backoff_mutations.py
+```
+
 ## Commit messages
 
 - The subject says what the commit changes, without self-applied quality
