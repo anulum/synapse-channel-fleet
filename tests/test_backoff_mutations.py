@@ -41,6 +41,7 @@ def _check_schedule(module: str, schedule: str, before: str, after: str) -> None
         # Mutated copies have different source lines and disappear on cleanup.
         env = dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTEST_ADDOPTS="")
         env.pop("COVERAGE_PROCESS_CONFIG", None)
+        env.pop("COVERAGE_PROCESS_START", None)
         result = subprocess.run(
             [
                 sys.executable,
