@@ -343,11 +343,29 @@ def test_live_shard_commands_expand_no_template_into_the_script() -> None:
         assert "${{" not in run
 
 
+@pytest.mark.parametrize(
+    ("job", "step"),
+    [
+        ("quality", "Retain certified coverage ledger"),
+        ("native-windows-custody", "Retain native custody coverage ledger"),
+    ],
+)
 @pytest.mark.parametrize("field", ["path", "name", "if-no-files-found"])
-def test_coverage_ledger_upload_is_required_for_each_profile(field: str) -> None:
+def test_coverage_ledger_upload_is_required_for_each_profile(
+    job: str, step: str, field: str
+) -> None:
     """Reject a redirected, shared or optional coverage artifact."""
     workflow = _workflow()
-    upload = _step(workflow, "quality", "Retain certified coverage ledger")
+    upload = _step(workflow, job, step)
     _at(upload, "with")[field] = "ignore"
     with pytest.raises(ValueError, match="artifact|upload"):
+        validate_shard_workflow(workflow)
+
+
+def test_native_custody_requires_parallel_branch_measurement() -> None:
+    """Every separate native pytest invocation must record its branch data."""
+    workflow = _workflow()
+    step = _step(workflow, "native-windows-custody", "Exercise native Windows custody boundaries")
+    step["run"] = str(step["run"]).replace(" --branch", "")
+    with pytest.raises(ValueError, match="mandatory shard command"):
         validate_shard_workflow(workflow)

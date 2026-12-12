@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from tools.ci_coverage_ledger import write_native_ledger
 from tools.ci_shard_plan import (
     announce_projection,
     junit_durations,
@@ -149,6 +150,11 @@ def prepare_native(path: Path, config: Path, output: Path) -> None:
         seal_plan(plan, identity, group.inventory, (group.inventory,))
         args = output / f"batch-{index}.args"
         arguments = [
+            f"--rcfile={config.resolve()}",
+            f"--data-file={(output / '.coverage').resolve()}",
+            f"--context={load_plan(plan).digest}",
+            "-m",
+            "pytest",
             "-q",
             "-c",
             str(config),
@@ -175,7 +181,7 @@ def prepare_native(path: Path, config: Path, output: Path) -> None:
 
 
 def verify_native(path: Path, config: Path, output: Path) -> None:
-    """Publish native timings only after every planned pytest group passed.
+    """Publish separate native coverage and timings after verifying every group.
 
     Parameters
     ----------
@@ -188,6 +194,7 @@ def verify_native(path: Path, config: Path, output: Path) -> None:
     """
     identity = run_identity(config)
     groups = _native_groups(path, identity)
+    contexts: set[str] = set()
     observations: dict[str, float] = {}
     for index, group in enumerate(groups):
         xml = output / f"junit-{index}.xml"
@@ -212,6 +219,11 @@ def verify_native(path: Path, config: Path, output: Path) -> None:
         ):
             raise ValueError("native execution receipt does not confirm the batch plan")
         observations.update(junit_durations(xml, selected))
+        # This isolated test group exercises the console test helper alone.
+        # Its receipt and JUnit remain mandatory even without a Fleet import.
+        if group.selectors != ["tests/test_native_console_process_platforms.py"]:
+            contexts.add(plan.digest)
+    write_native_ledger(output, config, identity, contexts)
     history = {"format": 1, "interpreters": {NATIVE_LANE: observations}}
     with (output / "timings.json").open("x", encoding="utf-8") as destination:
         destination.write(json.dumps(history, sort_keys=True) + "\n")

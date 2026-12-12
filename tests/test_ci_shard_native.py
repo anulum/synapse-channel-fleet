@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from coverage import CoverageData
 from tools.ci_shard_native import NATIVE_LANE, main, plan_native, prepare_native, verify_native
 from tools.ci_shard_plan import run_identity, seal_plan
 
@@ -98,15 +100,24 @@ def _replay(directory: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pat
     monkeypatch.chdir(directory)
     monkeypatch.setenv("GITHUB_SHA", SOURCE)
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
-    config = directory / "pytest.ini"
-    config.write_text("[pytest]\n")
+    config = directory / "pyproject.toml"
+    config.write_text(
+        '[tool.coverage.run]\nsource = ["synapse_fleet"]\nbranch = true\npatch = ["subprocess"]\n'
+    )
     tests = directory / "tests"
     tests.mkdir()
     (tests / "test_alpha.py").write_text(
+        "from synapse_fleet.journal_codec import decode_journal\n"
         "import pytest\n@pytest.mark.parametrize('variant', ['one', 'two'])\n"
-        "def test_a(variant):\n    assert variant\n"
+        "def test_a(variant):\n    assert decode_journal(variant, b'') == []\n"
     )
-    (tests / "test_beta.py").write_text("def test_b():\n    assert True\n")
+    (tests / "test_beta.py").write_text(
+        "import subprocess, sys\n"
+        "def test_b():\n"
+        "    subprocess.run([sys.executable, '-c', "
+        '"from synapse_fleet.journal_codec import encode_event_batch; '
+        "assert encode_event_batch('peer', [], after_seq=3) == (b'', 3)\"], check=True)\n"
+    )
     native = directory / "native.json"
     native.write_text(
         json.dumps(
@@ -125,7 +136,16 @@ def _replay(directory: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pat
 
 def _execute_batch(file: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "pytest", *file.read_text(encoding="utf-8").splitlines()],
+        [
+            sys.executable,
+            "-m",
+            "coverage",
+            "run",
+            "--branch",
+            "--parallel-mode",
+            *file.read_text(encoding="utf-8").splitlines(),
+        ],
+        env={k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE_", "COVERAGE_"))},
         capture_output=True,
         text=True,
         check=False,
@@ -141,13 +161,19 @@ def _complete_batches(output: Path) -> None:
 def test_native_replay_seals_actual_receipts_and_junit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two real pytest processes yield exact successful selections and measured JUnit profiles."""
+    """Verify parent and child measurements plus a helper-only JUnit profile."""
     path, config, output = _replay(tmp_path, monkeypatch)
+    shutil.copytree(ROOT / "src/synapse_fleet", tmp_path / "src/synapse_fleet")
+    helper = "tests/test_native_console_process_platforms.py"
+    (tmp_path / helper).write_text("import os\ndef test_pid():\n    assert os.getpid() > 0\n")
+    plan = json.loads(path.read_text())
+    plan["batches"].append({"selectors": [helper], "inventory": [helper + "::test_pid"]})
+    path.write_text(json.dumps(plan))
     args = ["--plan", str(path), "--config", str(config), "--output", str(output)]
     monkeypatch.setattr(sys, "argv", ["native", "prepare", *args])
     assert main() == 0
     assert (output / "arguments.txt").read_bytes().splitlines(keepends=True) == [
-        f"{(output / f'batch-{index}.args').as_posix()}\n".encode() for index in (0, 1)
+        f"{(output / f'batch-{index}.args').as_posix()}\n".encode() for index in (0, 1, 2)
     ]
     _complete_batches(output)
     monkeypatch.setattr(sys, "argv", ["native", "verify", *args])
@@ -155,8 +181,22 @@ def test_native_replay_seals_actual_receipts_and_junit(
     for index, tests in enumerate(([f"{NODES[0]}[one]", f"{NODES[0]}[two]"], [NODES[2]])):
         receipt = json.loads((output / f"receipt-{index}.json").read_text())
         assert receipt["success"] and receipt["completed"] == tests
+    ledger = json.loads((output / "native-coverage-ledger.json").read_text())
+    assert ledger["identity"] == run_identity(config)
+    assert ledger["scope"] == "native-custody"
+    assert min(ledger["lines_by_context"].values()) > 0
+    assert sorted(ledger["lines_by_context"]) == sorted(
+        json.loads((output / f"receipt-{index}.json").read_text())["plan"] for index in (0, 1)
+    )
+    assert set(ledger["files"]) == {
+        file.relative_to(ROOT / "src").as_posix()
+        for file in (ROOT / "src/synapse_fleet").rglob("*.py")
+    }
+    row = ledger["files"]["synapse_fleet/journal_codec.py"]
+    assert row["summary"]["covered_lines"] > 0 and row["missing_branches"]
+    assert ledger["totals"]["missing_lines"] > 0 and str(tmp_path) not in json.dumps(ledger)
     profiles = json.loads((output / "timings.json").read_text())["interpreters"]
-    assert set(profiles[NATIVE_LANE]) == {"tests/test_alpha.py", "tests/test_beta.py"}
+    assert set(profiles[NATIVE_LANE]) == {"tests/test_alpha.py", "tests/test_beta.py", helper}
 
 
 @pytest.mark.parametrize(
@@ -294,4 +334,72 @@ def test_native_verification_refuses_changed_execution_proof(
         message = "does not confirm"
     with pytest.raises(ValueError, match=message):
         verify_native(path, config, output)
+    assert not (output / "timings.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("foreign", "differs from the verified batch"),
+        ("missing", "differs from the verified batch"),
+        ("empty-context", "differs from the verified batch"),
+        ("empty", "ordinary nonempty"),
+        ("unreadable", "missing or unreadable"),
+        ("statements", "requires branch data"),
+    ],
+)
+def test_native_coverage_refuses_unbound_or_damaged_process_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, message: str
+) -> None:
+    """Working execution receipts cannot qualify foreign or damaged measurements."""
+    path, config, output = _replay(tmp_path, monkeypatch)
+    prepare_native(path, config, output)
+    if fault == "foreign":
+        first = output / "batch-0.args"
+        first.write_text(first.read_text().replace("--context=", "--context=foreign-"))
+    _complete_batches(output)
+    extra = output / ".coverage.child"
+    if fault in {"missing", "empty-context"}:
+        # Leave the verified receipt intact but remove its actual child observations.
+        digest = json.loads((output / "receipt-1.json").read_text())["plan"]
+        found = False
+        for worker in output.glob(".coverage.*"):
+            data = CoverageData(basename=str(worker))
+            try:
+                data.read()
+                if data.measured_contexts() != {digest}:
+                    continue
+                found = True
+                if fault == "empty-context":
+                    data.purge_files(data.measured_files())
+                    data.write()
+                    assert data.measured_contexts() == {digest}
+            finally:
+                data.close(force=True)
+            if fault == "missing":
+                worker.rename(tmp_path / worker.name)
+        assert found
+    elif fault == "statements":
+        statement_config = tmp_path / "statements.ini"
+        statement_config.write_text("[run]\nbranch = False\n")
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "coverage",
+                "run",
+                f"--rcfile={statement_config}",
+                f"--data-file={extra}",
+                "tests/test_alpha.py",
+            ],
+            env={
+                k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE_", "COVERAGE_"))
+            },
+            check=True,
+        )
+    elif fault != "foreign":
+        extra.write_bytes(b"" if fault == "empty" else b"broken coverage database")
+    with pytest.raises(ValueError, match=message):
+        verify_native(path, config, output)
+    assert not (output / "native-coverage-ledger.json").exists()
     assert not (output / "timings.json").exists()

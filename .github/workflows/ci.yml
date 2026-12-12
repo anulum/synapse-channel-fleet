@@ -783,8 +783,8 @@ jobs:
           python -m tools.ci_shard_native prepare --plan shard-plan/native-windows.json \
             --config pyproject.toml --output native-results
           while IFS= read -r arguments; do
-            mapfile -t pytest_args < "$arguments"
-            python -m pytest "${pytest_args[@]}"
+            mapfile -t batch_args < "$arguments"
+            python -m coverage run --branch --parallel-mode "${batch_args[@]}"
           done < native-results/arguments.txt
           python -m tools.ci_shard_native verify --plan shard-plan/native-windows.json \
             --config pyproject.toml --output native-results
@@ -793,3 +793,10 @@ jobs:
           name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-windows-3.12
           path: native-results/timings.json
           if-no-files-found: error
+      - name: Retain native custody coverage ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fleet-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-windows-3.12
+          path: native-results/native-coverage-ledger.json
+          if-no-files-found: error
+          retention-days: 14

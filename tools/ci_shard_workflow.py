@@ -141,8 +141,8 @@ NATIVE_RUN_COMMAND = (
     "set -euo pipefail\n"
     "python -m tools.ci_shard_native prepare --plan shard-plan/native-windows.json "
     "--config pyproject.toml --output native-results\n"
-    'while IFS= read -r arguments; do\n    mapfile -t pytest_args < "$arguments"\n'
-    '    python -m pytest "${pytest_args[@]}"\n'
+    'while IFS= read -r arguments; do\n    mapfile -t batch_args < "$arguments"\n'
+    '    python -m coverage run --branch --parallel-mode "${batch_args[@]}"\n'
     "done < native-results/arguments.txt\n"
     "python -m tools.ci_shard_native verify --plan shard-plan/native-windows.json "
     "--config pyproject.toml --output native-results"
@@ -438,6 +438,12 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "upload",
         PROFILE_NAME.replace("${{ matrix.python-version }}", NATIVE_LANE),
         "native-results/timings.json",
+    )
+    _artifact(
+        native,
+        "upload",
+        LEDGER_NAME.replace("${{ matrix.python-version }}", NATIVE_LANE),
+        "native-results/native-coverage-ledger.json",
     )
     history = _mapping(jobs["timing-history"])
     if history.get("needs") != ["quality", "native-windows-custody"] or "if" in history:

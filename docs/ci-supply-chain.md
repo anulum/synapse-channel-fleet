@@ -159,6 +159,21 @@ bounded JUnit reports against the plan. Every collected native parameter
 variant contributes to the Windows timing profile. The JUnit parser refuses
 document types and external references.
 
+Each group records branch coverage under its plan digest. The verifier
+includes measurements from Python child processes. It requires every group
+that runs Fleet to contribute its own context. The isolated console helper
+group runs no Fleet code and still needs a passing receipt and JUnit report.
+An executed line outside the expected contexts or an unreadable measurement
+stops publication. Processes in the same group share a digest. The report
+cannot detect a missing child file if other processes in its group still
+contribute measurements.
+
+The Windows job retains `native-coverage-ledger.json` for 14 days in the
+`fleet-coverage-` artifact ending in `-windows-3.12`. It records the run,
+source hashes, executed line counts per group and per-file gaps for the
+selected custody tests. Use the `native-custody` scope to track Windows behaviour separately.
+Only the five complete Linux profiles determine the package floor.
+
 The history job requires all package quality checks and native custody to
 succeed before merging their six timing profiles. A successful push to main
 saves that history under a key containing the run ID and attempt. Pull requests

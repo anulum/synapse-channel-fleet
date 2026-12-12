@@ -5,13 +5,14 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — measured package coverage ledger
-"""Bind one complete coverage report to its installed and checked-out sources."""
+"""Bind package and native custody measurements to the installed and checked-out sources."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -76,28 +77,20 @@ def _inventory(roots: list[Path], checkout: Path) -> dict[Path, tuple[str, str]]
     return inventory
 
 
-def write_ledger(
-    output: Path, roots: list[Path], checkout: Path, identity: Mapping[str, object]
-) -> None:
-    """Record complete package measurements without exposing local runner paths.
-
-    Read coverage.py's freshly generated report from the aggregate output directory
-    in the same working directory that produced the report.
-    Require each installed source exactly once and check new files before publishing
-    qualified timing history. Preserve raw counts even when percentages round to 100.
-    """
+def _measurements(
+    output: Path, roots: list[Path], checkout: Path
+) -> tuple[dict[str, object], dict[str, dict[str, object]]]:
+    """Validate branch data, source identity and exclusions for either report scope."""
     report = json.loads((output / "coverage.json").read_text(encoding="utf-8"))
     if not report["meta"]["branch_coverage"]:
         raise ValueError("coverage ledger requires branch data")
     inventory = _inventory(roots, checkout)
-    files: dict[str, object] = {}
+    files: dict[str, dict[str, object]] = {}
     for name, entry in report["files"].items():
         match = inventory.pop(Path(name).resolve(), None)
         if match is None:
             raise ValueError(f"unknown or duplicate coverage source {name}")
         path, digest = match
-        if path not in _LEGACY_GAPS and (entry["missing_lines"] or entry["missing_branches"]):
-            raise ValueError(f"{path} requires 100% statement and branch coverage")
         if len(entry["excluded_lines"]) > _EXCLUDED_LINES.get(path, 0):
             raise ValueError(f"{path} has new coverage exclusions")
         files[path] = {
@@ -109,7 +102,88 @@ def write_ledger(
         }
     if inventory or not files or len(files) != len(report["files"]):
         raise ValueError("coverage does not name every installed module exactly once")
-    ledger = {"format": 1, "identity": identity, "totals": report["totals"], "files": files}
+    return report["totals"], files
+
+
+def write_ledger(
+    output: Path, roots: list[Path], checkout: Path, identity: Mapping[str, object]
+) -> None:
+    """Record complete package measurements without exposing local runner paths.
+
+    Read coverage.py's freshly generated report from the aggregate output directory
+    in the same working directory that produced the report.
+    Require each installed source exactly once and check new files before publishing
+    qualified timing history. Preserve raw counts even when percentages round to 100.
+    """
+    totals, files = _measurements(output, roots, checkout)
+    for path, entry in files.items():
+        if path not in _LEGACY_GAPS and (entry["missing_lines"] or entry["missing_branches"]):
+            raise ValueError(f"{path} requires 100% statement and branch coverage")
+    ledger = {"format": 1, "identity": identity, "totals": totals, "files": files}
     (output / "coverage-ledger.json").write_text(
         json.dumps(ledger, sort_keys=True) + "\n", encoding="utf-8"
     )
+
+
+def write_native_ledger(
+    output: Path, config: Path, identity: Mapping[str, str], contexts: set[str]
+) -> None:
+    """Record the selected native tests separately from the full package gate.
+
+    Parameters
+    ----------
+    output : Path
+        Fresh native run directory containing parallel branch measurements.
+    config : Path
+        Project configuration used to record every pytest batch and its children.
+    identity : Mapping[str, str]
+        Source, platform, interpreter, configuration and run coordinates.
+    contexts : set[str]
+        Digests of the verified batch plans that exercise installed Fleet code.
+    """
+    from coverage import Coverage, CoverageData
+    from coverage.exceptions import CoverageException
+
+    import synapse_fleet
+
+    measured = Coverage(data_file=None, config_file=str(config))
+    data = measured.get_data()
+    try:
+        # A helper can record no Fleet lines. Refuse an unreadable child file
+        # even when the parent has already supplied the same context.
+        for path in output.glob(".coverage.*"):
+            if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                raise ValueError("native coverage requires ordinary nonempty files")
+            worker = CoverageData(basename=str(path))
+            try:
+                worker.read()
+                if not worker.has_arcs():
+                    raise ValueError("native coverage requires branch data")
+                data.update(worker)
+            finally:
+                worker.close(force=True)
+        hits = Counter(
+            digest
+            for name in data.measured_files()
+            for labels in data.contexts_by_lineno(name).values()
+            for digest in labels
+        )
+        if not contexts or set(hits) != contexts:
+            raise ValueError("native coverage differs from the verified batch plans")
+        measured.json_report(outfile=str(output / "coverage.json"))
+    except CoverageException as error:
+        raise ValueError("native coverage data is missing or unreadable") from error
+    finally:
+        data.close(force=True)
+    root = Path(synapse_fleet.__file__).resolve().parent
+    totals, files = _measurements(output, [root], config.parent)
+    ledger = {
+        "format": 1,
+        "scope": "native-custody",
+        "identity": identity,
+        "lines_by_context": dict(hits),
+        "totals": totals,
+        "files": files,
+    }
+    with (output / "native-coverage-ledger.json").open("x", encoding="utf-8") as destination:
+        destination.write(json.dumps(ledger, sort_keys=True) + "\n")
