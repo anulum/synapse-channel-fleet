@@ -141,8 +141,14 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
-            "--output ci-complete --fail-under 93.97",
+            "--output ci-complete --fail-under 95.71",
             "--output ci-complete --fail-under 92",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "--output ci-complete --fail-under 95.71",
+            "--output ci-complete --fail-under 95.70",
             "missing required command",
         ),
         (

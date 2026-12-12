@@ -100,7 +100,7 @@ VERIFY_COMMAND = (
     "python tools/ci_shard_artifacts.py verify --root ci-shards "
     '--source "$SOURCE_SHA" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" '
     '--python "$PYTHON_PROFILE" --count "$SHARD_COUNT" --config pyproject.toml '
-    '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 93.97'
+    '--plan "shard-plan/$PYTHON_PROFILE.json" --output ci-complete --fail-under 95.71'
 )
 GATE_COMMAND = 'set -euo pipefail\ntest "$TEST_RESULT" = success\ntest "$CHECK_RESULT" = success'
 CI_CHECK_STEP = "Require the complete Fleet CI workflow"

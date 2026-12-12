@@ -19,7 +19,7 @@ access it needs.
 
 | Workflow | Sole responsibility |
 | --- | --- |
-| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.15 package suite with a 93.97% coverage floor; CI tools retain a 100% coverage gate. |
+| `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.15 package suite with a 95.71% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
 | `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. A manual dispatch can exercise the next CPython prerelease. |
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
@@ -58,11 +58,11 @@ supply-chain jobs create fresh virtual environments from hash-locked inputs
 before building. The build uses `--no-isolation` inside each environment to
 keep the build backend on the reviewed pins.
 
-The package coverage floor is 93.97% in both `pyproject.toml` and the hosted
-package job: the complete union reached 93.975% on every Python profile in the
-last green runs, and the floor is that value rounded down to the report
-precision (2). Statement and branch measurement remains enabled,
-and the coverage target remains 100%. The separate CI-tool gate still
+The package coverage floor is 95.71% in both `pyproject.toml` and the hosted
+package job. In [CI run 48949772277](https://github.com/anulum/synapse-channel-fleet/actions/runs/48949772277),
+Python 3.14 and 3.15 had the lowest combined statement and branch coverage
+at 95.710282% before truncation to two decimal places. The target remains
+100%. The separate CI-tool gate still
 requires 100% coverage.
 
 ## Complete package shards
@@ -122,7 +122,7 @@ The existing `quality (3.xx)` checks always report and first require every
 package and tooling job to succeed. Each verifies the planned selection of
 every worker, exactly-once ownership of the current inventory and agreement
 with the JUnit report. It combines package data, including subprocess and
-genuine container measurements, and applies the 93.97% floor to the complete
+genuine container measurements, and applies the 95.71% floor to the complete
 union. Qualification compares the exact ratio of covered statements and
 branch exits to all statements and branch exits against the decimal floor.
 Rounding affects display only. A report with no measurable statements or

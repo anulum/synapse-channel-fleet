@@ -29,7 +29,7 @@ if __package__ in (None, ""):
 from tools.ci_coverage_ledger import write_ledger
 from tools.ci_shard_plan import ShardPlan, config_digest, junit_durations, load_plan
 
-PACKAGE_FLOOR = 93.97
+PACKAGE_FLOOR = 95.71
 
 
 def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:

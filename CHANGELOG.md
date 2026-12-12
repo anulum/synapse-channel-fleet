@@ -193,6 +193,9 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- The minimum combined statement and branch coverage rises from 93.97% to
+  95.71% across Python 3.11 through 3.15. New modules and CI tooling still
+  require 100%.
 - The commit hooks and CI check Ruff C901 scores against the recorded
   complexity ceilings. CI retains Vulture findings for manual review.
 - CI checks the direction of Python imports and verifies dependency

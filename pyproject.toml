@@ -150,7 +150,7 @@ source = ["synapse_fleet"]
 patch = ["subprocess"]
 
 [tool.coverage.report]
-fail_under = 93.97
+fail_under = 95.71
 precision = 2
 show_missing = true
 
