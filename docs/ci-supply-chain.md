@@ -284,6 +284,8 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   the one requirement and the Python 3.12 command that regenerates it.
 - `requirements-dependency-compatibility.txt` pins the resolver, wheel
   builder and test runner independently of the runtime versions under test.
+  The test environment includes Typeguard because the OpenTelemetry tests
+  import its assertion helpers. Fleet does not require Typeguard at runtime.
 - `requirements-release-validation.txt` pins the common build backend and
   the distribution validators. `requirements-diffoscope.txt` pins the package
   comparison diagnostics, which CI installs when the digests differ.

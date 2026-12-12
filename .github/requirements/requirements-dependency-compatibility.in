@@ -10,5 +10,6 @@ build==1.6.1
 pytest==9.2.0
 pytest-asyncio==1.4.1
 setuptools==84.2.1
+typeguard==4.6.0
 uv==0.13.8
 wheel==0.48.0

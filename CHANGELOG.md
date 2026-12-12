@@ -237,6 +237,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The installed-wheel compatibility job now supplies Typeguard to the
+  OpenTelemetry tests on Python 3.11 through 3.15. The base and OpenTelemetry
+  installations keep their own runtime dependencies.
 - The package coverage check uses raw statement and branch counts. Rounding
   the displayed percentage up to the minimum can no longer qualify a run.
 - Standalone segment reads now use the same open directory for the
