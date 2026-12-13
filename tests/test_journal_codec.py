@@ -13,6 +13,7 @@ from typing import Any, cast
 import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
+from typeguard import CollectionCheckStrategy, TypeCheckError, config
 
 from journal_test_support import event
 from runtime_type_support import raises_for_invalid_argument
@@ -56,16 +57,6 @@ def test_valid_batch_round_trips_exactly() -> None:
         (StoredEvent(2, 2.0, "", {}), 1, "non-string or empty kind"),
         (StoredEvent(2, 2.0, cast(str, 7), {}), 1, "non-string or empty kind"),
         (
-            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], [])),
-            1,
-            "payload must be an object",
-        ),
-        (
-            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], {1: "not-string-key"})),
-            1,
-            "string keys",
-        ),
-        (
             StoredEvent(2, 2.0, EventKind.TASK_UPDATE, {"nested": [{1: "coerced"}]}),
             1,
             "string keys",
@@ -94,6 +85,43 @@ def test_encode_refuses_invalid_event_fields(
         JournalIntegrityError, match=reason, untyped=not isinstance(candidate.kind, str)
     ):
         encode_event_batch("hub-b", [candidate], after_seq=after_seq)
+
+
+@pytest.mark.parametrize(
+    ("invalid", "reason", "type_error"),
+    [
+        (object(), "must be a StoredEvent", "is not a StoredEvent"),
+        (
+            StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], [])),
+            "payload must be an object",
+            "attribute 'payload'",
+        ),
+        (
+            StoredEvent(
+                2,
+                2.0,
+                EventKind.TASK_UPDATE,
+                cast(dict[str, Any], {"valid": True, 1: "not-string-key"}),
+            ),
+            "string keys",
+            "attribute 'payload'",
+        ),
+    ],
+)
+def test_batch_rejects_invalid_second_event(
+    invalid: object, reason: str, type_error: str, pytestconfig: pytest.Config
+) -> None:
+    """Reject a malformed second event, including a bad key after a valid key."""
+    events = [event(1), cast(StoredEvent, invalid)]
+    if (
+        pytestconfig.getoption("typeguard_packages", default=None) == "synapse_fleet"
+        and config.collection_check_strategy is CollectionCheckStrategy.ALL_ITEMS
+    ):
+        with pytest.raises(TypeCheckError, match=type_error):
+            encode_event_batch("hub-b", events, after_seq=0)
+    else:
+        with pytest.raises(JournalIntegrityError, match=reason):
+            encode_event_batch("hub-b", events, after_seq=0)
 
 
 def test_encode_refuses_non_event_objects_and_duplicate_batch_sequences() -> None:

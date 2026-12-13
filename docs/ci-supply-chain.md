@@ -340,6 +340,12 @@ uv pip install --python .venv/bin/python --no-deps --no-build-isolation .
   --no-cov -W error::typeguard.InstrumentationWarning
 ```
 
+The instrumented run resolves the fields of Core’s `StoredEvent` in the
+module that defines it. This lets Typeguard check payload keys even when
+the calling Fleet module does not import `Any`. The codec tests exercise
+a malformed second event and a non-string key after a valid key. The
+ordinary run checks the journal’s own rejection of the same inputs.
+
 Python lock installation has up to three bounded attempts.
 Tests, scans, builds, validators, and publication-boundary checks run once.
 
