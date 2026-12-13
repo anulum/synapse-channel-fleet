@@ -45,7 +45,7 @@ class _ArgumentComparison(ctypes.Structure):
     ]
 
 
-def _deny(operation: str) -> None:
+def _deny(operation: str, *, parent: int | None = None) -> None:
     """Install a kernel refusal only in the disposable calling process."""
     native = ctypes.CDLL("libseccomp.so.2", use_errno=True)
     native.seccomp_init.argtypes = [ctypes.c_uint32]
@@ -69,6 +69,7 @@ def _deny(operation: str) -> None:
         raise RuntimeError("kernel policy context unavailable")
     try:
         names = {
+            "close-parent": (b"close",),
             "secure-ensure": (b"openat",),
             "secure-open": (b"openat",),
             "secure-subdirectory": (b"openat",),
@@ -96,6 +97,10 @@ def _deny(operation: str) -> None:
                 _ArgumentComparison(2, 7, flags, flags),
                 _ArgumentComparison(0, 6, 2, 0),
             )
+        if operation == "close-parent":
+            assert parent is not None and parent > 2
+            comparisons[0] = _ArgumentComparison(0, 4, parent, 0)
+            guarded = True
         for name in names[operation]:
             syscall = native.seccomp_syscall_resolve_name(name)
             if syscall < 0:
@@ -158,10 +163,56 @@ def kernel_refusal(path: Path, operation: str) -> dict[str, object]:
     return outcome
 
 
+def _observe_parent_close(path: Path, operation: str) -> None:
+    """Deny only the held parent close after traversal in this single-use child."""
+    event = {"close-unlink": "os.remove", "close-rmdir": "os.rmdir", "close-rename": "os.rename"}[
+        operation
+    ]
+    held: list[int] = []
+
+    class ArmParentClose:
+        """Bind the kernel rule to the actual directory used by the public mutation."""
+
+        # CPython omits audit callbacks from tracing unless the hook opts in.
+        __cantrace__ = True
+
+        def __call__(self, name: str, args: tuple[object, ...]) -> None:
+            """Select only the requested operation on this fixture leaf."""
+            if name != event or args[0] != path.name:
+                return
+            parent = args[-1]
+            assert not held and isinstance(parent, int)
+            assert os.path.samestat(os.fstat(parent), path.parent.stat())
+            held.append(parent)
+            _deny("close-parent", parent=parent)
+
+    sys.addaudithook(ArmParentClose())
+    refusal = None
+    try:
+        if operation == "close-rename":
+            durable_rename(path, path.with_name("destination"), label="segment")
+        elif operation == "close-unlink":
+            durable_unlink(path, label="segment")
+        else:
+            durable_rmdir(path, label="segment")
+    except JournalIntegrityError as exc:
+        cause = exc.__context__
+        assert isinstance(cause, OSError) and cause.errno == errno.EIO
+        # The kernel refused close, so only child exit can release this descriptor.
+        (descriptor,) = held
+        assert os.path.samestat(os.fstat(descriptor), path.parent.stat())
+        refusal = {"refusal": str(exc), "kernel_errno": cause.errno}
+    assert refusal is not None, "metadata operation did not report the failed parent close"
+    print(json.dumps(refusal))
+
+
 def main() -> None:
     """Report refusal and live descriptor custody after the real public operation."""
     operation, argument = sys.argv[1:]
     path = Path(argument)
+    if operation in {"close-rename", "close-unlink", "close-rmdir"}:
+        _observe_parent_close(path, operation)
+        return
     if operation not in {
         "secure-ensure",
         "secure-open",

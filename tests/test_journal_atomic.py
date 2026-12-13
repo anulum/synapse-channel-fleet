@@ -667,3 +667,42 @@ def test_seal_closes_descriptor_when_file_fsync_fails(tmp_path: Path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o400
     seal_read_only(path, label="segment")
     assert path.read_bytes() == b"event"
+
+
+@pytest.mark.parametrize("operation", ["close-rename", "close-unlink", "close-rmdir"])
+def test_parent_close_refusal_preserves_completed_mutation_and_recovery(
+    tmp_path: Path, operation: str
+) -> None:
+    """Report the failed close without treating a visible mutation as rolled back.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Private parent whose single-use child releases its held descriptor on exit.
+    operation : str
+        Public journal mutation that must complete before the close refusal.
+    """
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    if operation == "close-rmdir":
+        ensure_owner_directory(source, label="segment")
+    else:
+        atomic_replace_bytes(source, b"original", label="segment")
+
+    outcome = kernel_refusal(source, operation)
+
+    assert outcome["refusal"] == "cannot close segment directory"
+    assert not source.exists()
+    if operation == "close-rename":
+        assert destination.read_bytes() == b"original"
+        durable_rename(destination, source, label="segment")
+        assert source.read_bytes() == b"original"
+    elif operation == "close-unlink":
+        durable_unlink(source, label="segment", missing_ok=True)
+        atomic_replace_bytes(source, b"recovered", label="segment")
+        assert source.read_bytes() == b"recovered"
+    else:
+        durable_rmdir(source, label="segment", missing_ok=True)
+        ensure_owner_directory(source, label="segment")
+        assert source.is_dir()
+    assert list(tmp_path.iterdir()) == [source]
