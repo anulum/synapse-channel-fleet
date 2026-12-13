@@ -94,8 +94,6 @@ def open_owner_directory_nofollow(
             os.close(previous)
         metadata = os.fstat(descriptor)
         mode = stat.S_IMODE(metadata.st_mode)
-        if not stat.S_ISDIR(metadata.st_mode):
-            raise OSError(errno.ENOTDIR, "owned state path is not a directory")
         if metadata.st_uid != os.geteuid() or mode != 0o700:
             raise JournalIntegrityError(
                 f"cannot open {label}: directory must be effective-user-owned mode 0700"
@@ -115,7 +113,8 @@ def open_owner_directory_nofollow(
         raise JournalIntegrityError(f"cannot open {label}") from None
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
 
 
 def open_owner_subdirectory_nofollow(
@@ -147,8 +146,6 @@ def open_owner_subdirectory_nofollow(
         descriptor = os.open(name, flags, dir_fd=parent_descriptor)
         metadata = os.fstat(descriptor)
         mode = stat.S_IMODE(metadata.st_mode)
-        if not stat.S_ISDIR(metadata.st_mode):
-            raise OSError(errno.ENOTDIR, "owned state path is not a directory")
         if metadata.st_uid != os.geteuid() or mode != 0o700:
             raise JournalIntegrityError(
                 f"cannot open {label}: directory must be effective-user-owned mode 0700"
@@ -168,7 +165,8 @@ def open_owner_subdirectory_nofollow(
         raise JournalIntegrityError(f"cannot open {label}") from None
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
 
 
 def ensure_owner_directory(path: Path, *, label: str) -> None:
@@ -196,6 +194,8 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
             from synapse_fleet.journal_windows import open_directory
 
             descriptor = open_directory(path, create=True)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
             return
         nofollow = _DIRECTORY_NOFOLLOW
         directory = getattr(os, "O_DIRECTORY", 0)
@@ -230,8 +230,6 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
                 metadata = os.stat(child)
                 final = index == len(components) - 1
                 if created or final:
-                    if not stat.S_ISDIR(metadata.st_mode):
-                        raise OSError(errno.ENOTDIR, "owned state path is not a directory")
                     if metadata.st_uid != os.geteuid():
                         raise OSError(
                             errno.EPERM,
@@ -243,15 +241,19 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
                     os.fsync(descriptor)
             except BaseException:
                 if child >= 0:
-                    os.close(child)
+                    closing_child, child = child, -1
+                    os.close(closing_child)
                 raise
             previous, descriptor = descriptor, child
             os.close(previous)
+        closing, descriptor = descriptor, -1
+        os.close(closing)
     except OSError:
         raise JournalIntegrityError(f"cannot prepare {label}") from None
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
 
 
 def ensure_owner_subdirectory(
@@ -351,8 +353,9 @@ def atomic_replace_bytes_at(
         raise JournalIntegrityError(f"cannot persist {label}") from None
     finally:
         if file_descriptor >= 0:
+            closing, file_descriptor = file_descriptor, -1
             with contextlib.suppress(OSError):
-                os.close(file_descriptor)
+                os.close(closing)
         if temporary is not None:
             with contextlib.suppress(OSError):
                 if os.name == "nt":
@@ -626,8 +629,9 @@ def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -
         raise JournalIntegrityError(f"cannot seal {label}") from None
     finally:
         if descriptor >= 0:
+            closing, descriptor = descriptor, -1
             with contextlib.suppress(OSError):
-                os.close(descriptor)
+                os.close(closing)
 
 
 def _open_metadata_parent(path: Path, *, label: str) -> int:

@@ -450,3 +450,22 @@ def test_public_storage_refuses_a_held_regular_file_as_its_parent_and_recovers(
     replace_cursor(cursor, "peer", 8)
     assert read_journal(journal, "peer") == b"retained\nrecovered\n"
     assert read_cursor(cursor, "peer") == 8
+
+
+def test_append_journal_fails_closed_without_secure_directory_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Appending refuses when POSIX O_DIRECTORY support is unavailable."""
+    if os.name != "posix":
+        return
+    root = tmp_path / "append-capability"
+    ensure_owner_directory(root, label="journal directory")
+    journal = root / "peer.jsonl"
+    append_journal(journal, "peer", b"first\n")
+    monkeypatch.setattr(os, "O_DIRECTORY", 0)
+
+    with pytest.raises(JournalIntegrityError, match="^cannot persist journal for 'peer'$"):
+        append_journal(journal, "peer", b"second\n")
+
+    monkeypatch.undo()
+    assert read_journal(journal, "peer") == b"first\n"

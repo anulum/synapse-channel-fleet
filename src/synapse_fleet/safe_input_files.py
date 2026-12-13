@@ -65,15 +65,14 @@ def _assert_windows_owner_only_file_path(path: Path, *, label: str) -> None:
 
 def _validate_permissions(metadata: os.stat_result, *, label: str, owner_only: bool) -> None:
     """Refuse group/world-accessible credential material when requested."""
-    if not owner_only:
+    if not owner_only or os.name == "nt":
         return
-    if os.name == "posix":
-        if not hasattr(os, "geteuid") or metadata.st_uid != os.geteuid():
-            raise UnsafeInputFileError(f"{label} is not owned by the effective service user")
-    elif os.name != "nt":
+    if os.name != "posix":
         raise UnsafeInputFileError(f"{label} owner validation is unavailable on this platform")
+    if not hasattr(os, "geteuid") or metadata.st_uid != os.geteuid():
+        raise UnsafeInputFileError(f"{label} is not owned by the effective service user")
     permissions = stat.S_IMODE(metadata.st_mode)
-    if os.name == "posix" and permissions not in {0o400, 0o600}:
+    if permissions not in {0o400, 0o600}:
         raise UnsafeInputFileError(f"{label} must use mode 0400 or 0600, not {permissions:04o}")
 
 
@@ -101,12 +100,14 @@ def _open_nofollow_descriptor(path: Path) -> int:
                 | getattr(os, "O_NONBLOCK", 0)
             )
             next_descriptor = os.open(component, flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = next_descriptor
+            previous, descriptor = descriptor, next_descriptor
+            os.close(previous)
     except BaseException:
-        os.close(descriptor)
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         raise
-    return descriptor
+    opened, descriptor = descriptor, -1
+    return opened
 
 
 def _open_nofollow_leaf_descriptor(

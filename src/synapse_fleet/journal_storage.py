@@ -126,7 +126,8 @@ def _open_owner_directory_descriptor(path: Path) -> int:
         return result
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
 
 
 def _owner_file_exists(parent_descriptor: int, filename: str) -> bool:
@@ -175,15 +176,15 @@ def read_journal(path: Path, peer_id: str) -> bytes:
     JournalIntegrityError
         If the journal exists but cannot be read.
     """
-    parent_descriptor = -1
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        return read_journal_at(parent_descriptor, path.name, peer_id)
     except OSError:
         raise JournalIntegrityError(f"journal for {peer_id!r} is unreadable") from None
+    try:
+        return read_journal_at(parent_descriptor, path.name, peer_id)
     finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
+        closing, parent_descriptor = parent_descriptor, -1
+        os.close(closing)
 
 
 def read_cursor_at(parent_descriptor: int, filename: str, peer_id: str) -> int:
@@ -238,15 +239,15 @@ def read_cursor(path: Path, peer_id: str) -> int:
     JournalIntegrityError
         If the file is unreadable or is not an exact non-negative decimal.
     """
-    parent_descriptor = -1
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        return read_cursor_at(parent_descriptor, path.name, peer_id)
     except OSError:
         raise JournalIntegrityError(f"cursor file for {peer_id!r} is unreadable") from None
+    try:
+        return read_cursor_at(parent_descriptor, path.name, peer_id)
     finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
+        closing, parent_descriptor = parent_descriptor, -1
+        os.close(closing)
 
 
 def append_journal_at(
@@ -346,12 +347,12 @@ def append_journal_at(
         raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}") from None
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
 
 
 def append_journal(path: Path, peer_id: str, data: bytes) -> None:
     """Append and sync bytes through one safely opened parent directory."""
-    parent_descriptor = -1
     try:
         nofollow = getattr(os, "O_NOFOLLOW", 0)
         directory = getattr(os, "O_DIRECTORY", 0)
@@ -360,12 +361,13 @@ def append_journal(path: Path, peer_id: str, data: bytes) -> None:
         ):
             raise OSError(errno.ENOTSUP, "secure journal append is unavailable")
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        append_journal_at(parent_descriptor, path.name, peer_id, data)
     except OSError:
         raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}") from None
+    try:
+        append_journal_at(parent_descriptor, path.name, peer_id, data)
     finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
+        closing, parent_descriptor = parent_descriptor, -1
+        os.close(closing)
 
 
 def replace_cursor_at(
@@ -441,7 +443,8 @@ def replace_cursor_at(
         raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}") from None
     finally:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
         if temporary is not None:
             with contextlib.suppress(OSError):
                 os.unlink(temporary, dir_fd=parent_descriptor)
@@ -449,12 +452,12 @@ def replace_cursor_at(
 
 def replace_cursor(path: Path, peer_id: str, cursor: int) -> None:
     """Replace one cursor through one safely opened parent directory."""
-    parent_descriptor = -1
     try:
         parent_descriptor = _open_owner_directory_descriptor(path.parent)
-        replace_cursor_at(parent_descriptor, path.name, peer_id, cursor)
     except OSError:
         raise JournalIntegrityError(f"cannot persist cursor for {peer_id!r}") from None
+    try:
+        replace_cursor_at(parent_descriptor, path.name, peer_id, cursor)
     finally:
-        if parent_descriptor >= 0:
-            os.close(parent_descriptor)
+        closing, parent_descriptor = parent_descriptor, -1
+        os.close(closing)

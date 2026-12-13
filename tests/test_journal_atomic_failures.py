@@ -17,6 +17,7 @@ from typing import Literal
 
 import pytest
 
+from synapse_fleet import journal_atomic
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     atomic_replace_bytes_at,
@@ -436,5 +437,41 @@ def test_public_child_directory_custody_refuses_actual_broad_access_and_recovers
         assert recovered is not None
         os.close(recovered)
         assert (child / "sentinel").read_bytes() == b"protected bytes\n"
+    finally:
+        os.close(parent)
+
+
+def test_atomic_operations_fail_closed_without_nofollow_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Subdirectory open, directory creation and sealing refuse when O_NOFOLLOW is absent."""
+    if os.name != "posix":
+        return
+    root = tmp_path / "atomic-capability"
+    ensure_owner_directory(root, label="journal root")
+    child = root / "child"
+    ensure_owner_directory(child, label="child")
+    segment = root / "segment"
+    atomic_replace_bytes(segment, b"original\n", label="segment")
+    uncreated = tmp_path / "uncreated"
+    parent = open_owner_directory_nofollow(root, label="journal root")
+    assert parent is not None
+    try:
+        monkeypatch.setattr(journal_atomic, "_DIRECTORY_NOFOLLOW", 0)
+        with pytest.raises(JournalIntegrityError, match="^cannot open child$"):
+            open_owner_subdirectory_nofollow(parent, "child", label="child")
+        with pytest.raises(JournalIntegrityError, match="^cannot prepare journal root$"):
+            ensure_owner_directory(uncreated, label="journal root")
+        with pytest.raises(JournalIntegrityError, match="^cannot seal segment$"):
+            seal_read_only_at(parent, "segment", label="segment")
+        assert not uncreated.exists()
+        assert stat.S_IMODE(segment.stat().st_mode) == 0o600
+        assert segment.read_bytes() == b"original\n"
+        monkeypatch.undo()
+        reopened = open_owner_subdirectory_nofollow(parent, "child", label="child")
+        assert reopened is not None
+        os.close(reopened)
+        seal_read_only_at(parent, "segment", label="segment")
+        assert stat.S_IMODE(segment.stat().st_mode) == 0o400
     finally:
         os.close(parent)

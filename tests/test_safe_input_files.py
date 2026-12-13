@@ -17,8 +17,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from journal_kernel_support import kernel_refusal
 from runtime_type_support import change_file_mtime_after_fstat
 from synapse_fleet import safe_input_files
+from synapse_fleet.journal_atomic import ensure_owner_directory
 from synapse_fleet.safe_input_files import (
     DEFAULT_MAX_INPUT_FILE_BYTES,
     UnsafeInputFileError,
@@ -287,3 +289,25 @@ def test_growth_past_bound_after_fstat_is_refused(
     with pytest.raises(UnsafeInputFileError, match="exceeds"):
         read_regular_file_nofollow(path, label="input", max_bytes=8)
     assert grew
+
+
+@pytest.mark.parametrize("operation", ["input-regular", "input-owner"])
+def test_failed_parent_close_releases_opened_input_without_retrying_close(
+    tmp_path: Path, operation: str
+) -> None:
+    """Close the newly opened input descriptor when retiring its parent directory fails."""
+    if os.name != "posix":
+        return
+    root = tmp_path / "inputs"
+    ensure_owner_directory(root, label="inputs")
+    target = root / "credential.pem"
+    target.write_bytes(b"private-material\n")
+    target.chmod(0o600)
+
+    outcome = kernel_refusal(target, "handoff-" + operation)
+
+    expected = (
+        "input is unavailable" if operation == "input-regular" else "client key is unavailable"
+    )
+    assert outcome["refusal"] == expected
+    assert read_owner_only_file_nofollow(target, label="client key") == b"private-material\n"

@@ -240,6 +240,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Safe input file traversal relinquishes each parent directory descriptor to
+  the newly opened child before closing the parent, so a parent-close error
+  releases the child descriptor instead of leaking it or retrying the failed
+  close.
 - Claim-forward counter persistence relinquishes temporary, lock and directory
   descriptors before closing them and writes temporary status snapshots
   directly to the owned file descriptor. A pre-replacement flush or close

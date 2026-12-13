@@ -34,6 +34,11 @@ from synapse_fleet.journal_atomic import (
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import StateDirectoryLock
 from synapse_fleet.journal_storage import append_journal, read_journal, replace_cursor
+from synapse_fleet.safe_input_files import (
+    UnsafeInputFileError,
+    read_owner_only_file_nofollow,
+    read_regular_file_nofollow,
+)
 
 
 class _ArgumentComparison(ctypes.Structure):
@@ -221,7 +226,7 @@ def _observe_parent_close(path: Path, operation: str) -> None:
 
 def _observe_handoff(path: Path, operation: str) -> None:
     """Refuse one close after a child opens or a journal file reaches its mode check."""
-    walking = operation in {"open", "ensure", "read", "lock"}
+    walking = operation in {"open", "ensure", "read", "lock", "input-regular", "input-owner"}
     held: list[int] = []
 
     class ArmHandoff:
@@ -261,6 +266,10 @@ def _observe_handoff(path: Path, operation: str) -> None:
         elif operation == "lock":
             with ExitStack() as stack:
                 stack.enter_context(StateDirectoryLock(path / "state", "handoff"))
+        elif operation == "input-regular":
+            read_regular_file_nofollow(path, label="input")
+        elif operation == "input-owner":
+            read_owner_only_file_nofollow(path, label="client key")
         elif operation == "append":
             append_journal(path, "peer", b"new")
         elif operation == "cursor":
@@ -270,7 +279,7 @@ def _observe_handoff(path: Path, operation: str) -> None:
         else:
             assert operation == "replace"
             atomic_replace_bytes(path, b"new", label="journal")
-    except JournalIntegrityError as exc:
+    except (JournalIntegrityError, UnsafeInputFileError) as exc:
         cause = exc.__context__
         assert isinstance(cause, OSError) and cause.errno == errno.EIO
         (descriptor,) = held
@@ -278,7 +287,7 @@ def _observe_handoff(path: Path, operation: str) -> None:
             assert not any(
                 link.is_symlink() and link.samefile(path)
                 for link in Path("/proc/self/fd").iterdir()
-            ), "new directory descriptor leaked"
+            ), "new child descriptor leaked"
         failure = {"kernel_errno": cause.errno, "descriptor": descriptor, "refusal": str(exc)}
     assert failure is not None
     print(json.dumps(failure))
