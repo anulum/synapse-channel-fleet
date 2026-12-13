@@ -148,8 +148,8 @@ def replace_status_bytes(directory: int, name: str, data: bytes) -> None:
         created = True
         _write_all(descriptor, data)
         os.fsync(descriptor)
-        os.close(descriptor)
-        descriptor = -1
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         replace_leaf_at(directory, temporary, directory, name)
         committed = True
         try:
@@ -160,8 +160,9 @@ def replace_status_bytes(directory: int, name: str, data: bytes) -> None:
             ) from None
     finally:
         if descriptor >= 0:
+            closing, descriptor = descriptor, -1
             with contextlib.suppress(OSError):
-                os.close(descriptor)
+                os.close(closing)
         if created and not committed:
             with contextlib.suppress(FileNotFoundError):
                 remove_leaf_at(directory, temporary)

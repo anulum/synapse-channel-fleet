@@ -27,6 +27,7 @@ from synapse_fleet.claim_forward_status import (
     read_forward_status,
     record_forward_metrics,
 )
+from synapse_fleet.journal_atomic import open_owner_directory_nofollow
 
 ZERO = {
     "forwarded": 0,
@@ -177,6 +178,46 @@ def test_reader_requires_platform_nofollow_support(
 
     with pytest.raises(ForwardStatusError, match="status lock no-follow open is unavailable"):
         read_forward_status(tmp_path)
+
+
+def test_standalone_reader_requires_platform_nofollow_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse direct status reads from a held directory when O_NOFOLLOW is absent."""
+    status = tmp_path / FORWARD_STATUS_NAME
+    encoded = (
+        json.dumps({"version": 1, "written_at": 1.0, "counters": ZERO}, sort_keys=True) + "\n"
+    ).encode()
+    status.write_bytes(encoded)
+    status.chmod(0o600)
+    tmp_path.chmod(0o700)
+    directory = open_owner_directory_nofollow(tmp_path, label="claim-forward status directory")
+    assert directory is not None
+    try:
+        monkeypatch.delattr(os, "O_NOFOLLOW")
+        with pytest.raises(
+            ForwardStatusError, match="^claim-forward status no-follow open is unavailable$"
+        ):
+            claim_forward_status._read_from_directory(directory)
+    finally:
+        os.close(directory)
+    assert status.read_bytes() == encoded
+
+
+def test_reader_refuses_existing_lock_when_posix_locking_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse locked POSIX snapshots when the fcntl module is unavailable."""
+    expected = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
+    monkeypatch.setattr(claim_forward_status, "fcntl", None)
+
+    with pytest.raises(
+        ForwardStatusError, match="^claim-forward status snapshot locking is unavailable$"
+    ):
+        read_forward_status(tmp_path)
+
+    monkeypatch.undo()
+    assert read_forward_status(tmp_path) == expected
 
 
 def test_lock_requires_platform_nofollow_support(
@@ -637,6 +678,30 @@ def test_temporary_open_failure_is_bounded_and_cleans_by_descriptor(tmp_path: Pa
     assert read_forward_status(tmp_path) == prior
     assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
     recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1})
+    assert recovered["counters"]["forwarded"] == 1
+    assert read_forward_status(tmp_path) == recovered
+
+
+@pytest.mark.parametrize(
+    "phase",
+    ["temporary-close", "temporary-chmod", "temporary-chmod-close"],
+)
+def test_temporary_close_and_chmod_failures_do_not_retry_close_or_strand_files(
+    tmp_path: Path, phase: str
+) -> None:
+    """Pre-replacement chmod or close denials never retry close or leave temporaries."""
+    prior = record_forward_metrics(tmp_path, ZERO, clock=lambda: 1.0)
+    status = tmp_path / FORWARD_STATUS_NAME
+    prior_bytes = status.read_bytes()
+
+    proof = counter_kernel_refusal(tmp_path, phase)
+    assert proof["refusal"] == "claim-forward status is unwritable"
+    assert proof["ambiguous"] is False
+
+    assert status.read_bytes() == prior_bytes
+    assert read_forward_status(tmp_path) == prior
+    assert list(tmp_path.glob(f".{FORWARD_STATUS_NAME}.*")) == []
+    recovered = record_forward_metrics(tmp_path, {**ZERO, "forwarded": 1}, clock=lambda: 3.0)
     assert recovered["counters"]["forwarded"] == 1
     assert read_forward_status(tmp_path) == recovered
 

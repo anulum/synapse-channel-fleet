@@ -109,3 +109,43 @@ def test_writer_admission_without_posix_locks(tmp_path: Path, writer: str) -> No
         assert "unavailable on this platform" in report["error"]
     assert result.stderr == ""
     assert state.exists() is (os.name == "nt")
+
+
+def test_reader_refuses_locked_snapshot_without_posix_locks(tmp_path: Path) -> None:
+    """Refuse a locked POSIX snapshot when fcntl is absent while admitting native reads."""
+    from synapse_fleet.claim_forward_status import record_forward_metrics
+
+    state = tmp_path / "reader-platform-proof"
+    delta = dict.fromkeys(
+        ("forwarded", "granted", "denied", "failed", "retries", "deduplicated"), 0
+    )
+    delta["forwarded"] = 2
+    expected = record_forward_metrics(state, delta, clock=lambda: 1.0)
+    script = (
+        _NO_POSIX_LOCKS + "\nimport json\nimport os\nfrom pathlib import Path\n"
+        "from synapse_fleet.claim_forward_status import ForwardStatusError, read_forward_status\n"
+        "state = Path(sys.argv[1])\n"
+        "try:\n"
+        "    snapshot = read_forward_status(state)\n"
+        "except ForwardStatusError as exc:\n"
+        "    print(json.dumps({'refused': True, 'error': str(exc), 'platform': os.name}))\n"
+        "else:\n"
+        "    print(json.dumps({'refused': False, 'snapshot': snapshot, 'platform': os.name}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(state)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    report = json.loads(result.stdout)
+    assert report["platform"] == os.name
+    if os.name == "nt":
+        assert report["refused"] is False
+        assert report["snapshot"] == expected
+    else:
+        assert report["refused"] is True
+        assert report["error"] == "claim-forward status snapshot locking is unavailable"

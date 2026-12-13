@@ -252,7 +252,8 @@ def _read_from_directory(directory_descriptor: int) -> dict[str, Any] | None:
             return _decode_status(raw)
         finally:
             if descriptor >= 0:
-                _close_descriptor(descriptor, label="claim-forward status")
+                closing, descriptor = descriptor, -1
+                _close_descriptor(closing, label="claim-forward status")
     raise error
 
 
@@ -300,10 +301,12 @@ def _read_snapshot(path: Path) -> dict[str, Any] | None:
         except OSError:
             raise ForwardStatusError("claim-forward status snapshot is unavailable") from None
         finally:
-            _close_lock(lock_descriptor, acquired=acquired)
+            closing_lock, lock_descriptor = lock_descriptor, -1
+            _close_lock(closing_lock, acquired=acquired)
     finally:
+        closing_directory, directory_descriptor = directory_descriptor, -1
         _close_descriptor(
-            directory_descriptor,
+            closing_directory,
             label="claim-forward status directory",
         )
 
@@ -339,10 +342,12 @@ def _open_lock(directory_descriptor: int, *, create: bool = True) -> int:
             os.fchmod(descriptor, 0o600)
         elif stat.S_IMODE(metadata.st_mode) != 0o600:
             raise ForwardStatusError("claim-forward status lock mode must be 0600")
-        return descriptor
+        opened, descriptor = descriptor, -1
+        return opened
     except BaseException:
         if descriptor >= 0:
-            os.close(descriptor)
+            closing, descriptor = descriptor, -1
+            os.close(closing)
         raise
 
 
@@ -418,22 +423,24 @@ def _write_unlocked(
             dir_fd=directory_descriptor,
         )
         os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "wb", closefd=True) as handle:
-            handle.write(encoded)
-            handle.flush()
-            os.fsync(handle.fileno())
-        descriptor = -1
+        view = memoryview(encoded)
+        written = 0
+        while written < len(view):
+            written += os.write(descriptor, view[written:])
+        os.fsync(descriptor)
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         os.replace(
             temporary,
             FORWARD_STATUS_NAME,
             src_dir_fd=directory_descriptor,
             dst_dir_fd=directory_descriptor,
         )
-        temporary = ""
     except BaseException:
         if descriptor >= 0:
+            closing, descriptor = descriptor, -1
             try:
-                os.close(descriptor)
+                os.close(closing)
             except OSError:
                 pass
         try:
@@ -531,7 +538,6 @@ def record_forward_metrics(
     )
 
     root = Path(state_dir)
-    directory_descriptor = -1
     try:
         ensure_owner_directory(root, label="claim-forward status directory")
         directory_descriptor = cast(
@@ -541,23 +547,16 @@ def record_forward_metrics(
                 label="claim-forward status directory",
             ),
         )
-        lock_descriptor = _open_lock(directory_descriptor)
-    except ForwardStatusError:
-        _close_descriptor(
-            directory_descriptor,
-            label="claim-forward status directory",
-        )
-        raise
     except (JournalIntegrityError, OSError):
-        if directory_descriptor >= 0:
-            _close_descriptor(
-                directory_descriptor,
-                label="claim-forward status directory",
-            )
         raise ForwardStatusError("claim-forward status directory is unavailable") from None
+    lock_descriptor = -1
     lock_acquired = False
     status_may_be_committed = False
     try:
+        try:
+            lock_descriptor = _open_lock(directory_descriptor)
+        except OSError:
+            raise ForwardStatusError("claim-forward status directory is unavailable") from None
         try:
             if os.name == "nt":
                 from synapse_fleet.claim_forward_status_windows import acquire_status_lock
@@ -595,14 +594,17 @@ def record_forward_metrics(
         return document
     finally:
         try:
-            _close_lock(
-                lock_descriptor,
-                acquired=lock_acquired,
-                status_may_be_committed=status_may_be_committed,
-            )
+            if lock_descriptor >= 0:
+                closing_lock, lock_descriptor = lock_descriptor, -1
+                _close_lock(
+                    closing_lock,
+                    acquired=lock_acquired,
+                    status_may_be_committed=status_may_be_committed,
+                )
         finally:
+            closing_directory, directory_descriptor = directory_descriptor, -1
             _close_descriptor(
-                directory_descriptor,
+                closing_directory,
                 label="claim-forward status directory",
                 status_may_be_committed=status_may_be_committed,
             )

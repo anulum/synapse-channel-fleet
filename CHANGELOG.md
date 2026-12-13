@@ -240,6 +240,10 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- Claim-forward counter persistence relinquishes temporary, lock and directory
+  descriptors before closing them and writes temporary status snapshots
+  directly to the owned file descriptor. A pre-replacement flush or close
+  error can no longer trigger a second close on the same descriptor number.
 - CI builds the local Fleet wheel with the tools pinned in each job's
   dependency lock. Building and installing that wheel no longer requires
   a package index.
