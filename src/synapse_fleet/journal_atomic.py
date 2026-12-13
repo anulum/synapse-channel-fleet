@@ -89,8 +89,9 @@ def open_owner_directory_nofollow(
         descriptor = os.open(absolute.anchor, flags)
         for component in components:
             child = os.open(component, flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
+            # Cleanup now owns the child even if retiring its parent fails.
+            previous, descriptor = descriptor, child
+            os.close(previous)
         metadata = os.fstat(descriptor)
         mode = stat.S_IMODE(metadata.st_mode)
         if not stat.S_ISDIR(metadata.st_mode):
@@ -244,8 +245,8 @@ def ensure_owner_directory(path: Path, *, label: str) -> None:
                 if child >= 0:
                     os.close(child)
                 raise
-            os.close(descriptor)
-            descriptor = child
+            previous, descriptor = descriptor, child
+            os.close(previous)
     except OSError:
         raise JournalIntegrityError(f"cannot prepare {label}") from None
     finally:
@@ -334,8 +335,9 @@ def atomic_replace_bytes_at(
             os.fchmod(file_descriptor, 0o600)
         _write_all(file_descriptor, data)
         _sync_file(file_descriptor)
-        os.close(file_descriptor)
-        file_descriptor = -1
+        # Never retry close on a number that another thread could already own.
+        closing, file_descriptor = file_descriptor, -1
+        os.close(closing)
         _replace(
             temporary,
             filename,
@@ -617,8 +619,8 @@ def seal_read_only_at(directory_descriptor: int, filename: str, *, label: str) -
             raise OSError(errno.EPERM, "segment is not owned by the effective user")
         os.fchmod(descriptor, 0o400)
         _sync_file(descriptor)
-        os.close(descriptor)
-        descriptor = -1
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         _sync_parent_descriptor(directory_descriptor)
     except OSError:
         raise JournalIntegrityError(f"cannot seal {label}") from None

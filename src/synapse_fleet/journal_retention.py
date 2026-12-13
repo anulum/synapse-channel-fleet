@@ -293,8 +293,8 @@ def _recover_prune_directory_at(segment_descriptor: int, peer_id: str) -> bool:
                 f"journal prune manifest for {peer_id!r} matches neither transaction state"
             )
         if quarantine_descriptor >= 0:
-            os.close(quarantine_descriptor)
-            quarantine_descriptor = -1
+            closing, quarantine_descriptor = quarantine_descriptor, -1
+            os.close(closing)
         durable_rmdir_at(
             segment_descriptor,
             PRUNE_QUARANTINE_DIRECTORY,

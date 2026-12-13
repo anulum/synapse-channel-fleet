@@ -112,8 +112,8 @@ def _open_owner_directory_descriptor(path: Path) -> int:
     try:
         for component in components:
             child = os.open(component, flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
+            previous, descriptor = descriptor, child
+            os.close(previous)
         metadata = os.fstat(descriptor)
         mode = stat.S_IMODE(metadata.st_mode)
         if metadata.st_uid != os.geteuid() or mode != 0o700:
@@ -295,8 +295,8 @@ def append_journal_at(
             os.lseek(descriptor, 0, os.SEEK_END)
             _write_all(descriptor, data)
             _sync_file(descriptor)
-            os.close(descriptor)
-            descriptor = -1
+            closing, descriptor = descriptor, -1
+            os.close(closing)
             _sync_parent_descriptor(parent_descriptor)
             return
         nofollow = getattr(os, "O_NOFOLLOW", 0)
@@ -339,8 +339,8 @@ def append_journal_at(
         os.fchmod(descriptor, 0o600)
         _write_all(descriptor, data)
         _sync_file(descriptor)
-        os.close(descriptor)
-        descriptor = -1
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         _sync_parent_descriptor(parent_descriptor)
     except OSError:
         raise JournalIntegrityError(f"cannot persist journal for {peer_id!r}") from None
@@ -432,8 +432,8 @@ def replace_cursor_at(
         os.fchmod(descriptor, 0o600)
         _write_all(descriptor, str(cursor).encode("ascii"))
         _sync_file(descriptor)
-        os.close(descriptor)
-        descriptor = -1
+        closing, descriptor = descriptor, -1
+        os.close(closing)
         _replace(temporary, filename, parent_descriptor, parent_descriptor)
         temporary = None
         _sync_parent_descriptor(parent_descriptor)

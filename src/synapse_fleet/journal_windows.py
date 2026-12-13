@@ -100,8 +100,8 @@ def open_directory(path: Path, *, create: bool = False, owner_only: bool = True)
                 if child >= 0:
                     os.close(child)
                 raise
-            os.close(descriptor)
-            descriptor = child
+            previous, descriptor = descriptor, child
+            os.close(previous)
         result = descriptor
         descriptor = -1
         return result

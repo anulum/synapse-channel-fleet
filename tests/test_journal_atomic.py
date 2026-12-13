@@ -706,3 +706,44 @@ def test_parent_close_refusal_preserves_completed_mutation_and_recovery(
         ensure_owner_directory(source, label="segment")
         assert source.is_dir()
     assert list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize("operation", ["open", "ensure", "read", "lock"])
+def test_failed_parent_close_releases_new_directory(tmp_path: Path, operation: str) -> None:
+    """Close the newly opened child when retiring its parent fails."""
+    root = tmp_path / "journal"
+    ensure_owner_directory(root, label="journal")
+    outcome = kernel_refusal(root, "handoff-" + operation)
+    assert (
+        outcome["refusal"]
+        == {
+            "open": "cannot open journal",
+            "ensure": "cannot prepare journal",
+            "read": "journal for 'peer' is unreadable",
+            "lock": "cannot acquire state-directory writer lock",
+        }[operation]
+    )
+    assert list(root.iterdir()) == []
+    atomic_replace_bytes(root / "events", b"recovered", label="journal")
+    assert (root / "events").read_bytes() == b"recovered"
+
+
+@pytest.mark.parametrize("operation", ["append", "cursor", "replace", "seal"])
+def test_journal_file_close_is_not_retried(tmp_path: Path, operation: str) -> None:
+    """Keep a failed close from consuming another descriptor or stranding a temporary."""
+    target = tmp_path / "journal"
+    atomic_replace_bytes(target, b"7", label="journal")
+    outcome = kernel_refusal(target, "handoff-" + operation)
+    assert (
+        outcome["refusal"]
+        == {
+            "append": "cannot persist journal for 'peer'",
+            "cursor": "cannot persist cursor for 'peer'",
+            "replace": "cannot persist journal",
+            "seal": "cannot seal journal",
+        }[operation]
+    )
+    assert target.read_bytes() == (b"7new" if operation == "append" else b"7")
+    assert list(tmp_path.iterdir()) == [target]
+    atomic_replace_bytes(target, b"recovered", label="journal")
+    assert target.read_bytes() == b"recovered"

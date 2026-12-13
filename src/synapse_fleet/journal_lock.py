@@ -124,8 +124,8 @@ class StateDirectoryLock:
         try:
             for component in path.parts[1:]:
                 child = os.open(component, flags, dir_fd=descriptor)
-                os.close(descriptor)
-                descriptor = child
+                previous, descriptor = descriptor, child
+                os.close(previous)
             return descriptor
         except BaseException:
             os.close(descriptor)

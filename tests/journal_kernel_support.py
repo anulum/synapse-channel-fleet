@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 from synapse_fleet.journal_atomic import (
@@ -31,7 +32,8 @@ from synapse_fleet.journal_atomic import (
     seal_read_only_at,
 )
 from synapse_fleet.journal_codec import JournalIntegrityError
-from synapse_fleet.journal_storage import replace_cursor
+from synapse_fleet.journal_lock import StateDirectoryLock
+from synapse_fleet.journal_storage import append_journal, read_journal, replace_cursor
 
 
 class _ArgumentComparison(ctypes.Structure):
@@ -45,7 +47,7 @@ class _ArgumentComparison(ctypes.Structure):
     ]
 
 
-def _deny(operation: str, *, parent: int | None = None) -> None:
+def _deny(operation: str, *, descriptor: int | None = None) -> None:
     """Install a kernel refusal only in the disposable calling process."""
     native = ctypes.CDLL("libseccomp.so.2", use_errno=True)
     native.seccomp_init.argtypes = [ctypes.c_uint32]
@@ -69,7 +71,7 @@ def _deny(operation: str, *, parent: int | None = None) -> None:
         raise RuntimeError("kernel policy context unavailable")
     try:
         names = {
-            "close-parent": (b"close",),
+            "close-descriptor": (b"close",),
             "secure-ensure": (b"openat",),
             "secure-open": (b"openat",),
             "secure-subdirectory": (b"openat",),
@@ -97,9 +99,9 @@ def _deny(operation: str, *, parent: int | None = None) -> None:
                 _ArgumentComparison(2, 7, flags, flags),
                 _ArgumentComparison(0, 6, 2, 0),
             )
-        if operation == "close-parent":
-            assert parent is not None and parent > 2
-            comparisons[0] = _ArgumentComparison(0, 4, parent, 0)
+        if operation == "close-descriptor":
+            assert descriptor is not None and descriptor > 2
+            comparisons[0] = _ArgumentComparison(0, 4, descriptor, 0)
             guarded = True
         for name in names[operation]:
             syscall = native.seccomp_syscall_resolve_name(name)
@@ -135,8 +137,11 @@ def kernel_refusal(path: Path, operation: str) -> dict[str, object]:
     dict[str, object]
         Actual authored refusal, verified kernel errno and remaining descriptors.
     """
+    trace = operation.startswith("handoff-")
+    prefix = ["strace", "-qq", "-e", "trace=close", "-e", "status=failed"] if trace else []
     result = subprocess.run(
         [
+            *prefix,
             sys.executable,
             str(Path(__file__).with_name("journal_kernel_support.py")),
             operation,
@@ -159,6 +164,14 @@ def kernel_refusal(path: Path, operation: str) -> dict[str, object]:
                 record,
             )
     outcome: dict[str, object] = json.loads(result.stdout)
+    if trace:
+        failed = [
+            line
+            for line in result.stderr.splitlines()
+            if line.startswith("close(") and "EIO" in line
+        ]
+        assert len(failed) == 1, result.stderr
+        assert failed[0].startswith(f"close({outcome['descriptor']})"), result.stderr
     assert outcome["kernel_errno"] == 5
     return outcome
 
@@ -184,7 +197,7 @@ def _observe_parent_close(path: Path, operation: str) -> None:
             assert not held and isinstance(parent, int)
             assert os.path.samestat(os.fstat(parent), path.parent.stat())
             held.append(parent)
-            _deny("close-parent", parent=parent)
+            _deny("close-descriptor", descriptor=parent)
 
     sys.addaudithook(ArmParentClose())
     refusal = None
@@ -206,10 +219,78 @@ def _observe_parent_close(path: Path, operation: str) -> None:
     print(json.dumps(refusal))
 
 
+def _observe_handoff(path: Path, operation: str) -> None:
+    """Refuse one close after a child opens or a journal file reaches its mode check."""
+    walking = operation in {"open", "ensure", "read", "lock"}
+    held: list[int] = []
+
+    class ArmHandoff:
+        """Observe the real traversal or file in this single-use process."""
+
+        __cantrace__ = True
+
+        def __call__(self, name: str, args: tuple[object, ...]) -> None:
+            """Select the outgoing parent or the file about to be flushed."""
+            if held:
+                return
+            if walking:
+                if name != "open" or args[0] != path.name:
+                    return
+                (fd,) = (
+                    int(link.name)
+                    for link in Path("/proc/self/fd").iterdir()
+                    if link.is_symlink() and link.samefile(path.parent)
+                )
+            else:
+                if name != "os.chmod" or not isinstance(args[0], int):
+                    return
+                fd = args[0]
+                assert Path(f"/proc/self/fd/{fd}").readlink().parent == path.parent
+            held.append(fd)
+            _deny("close-descriptor", descriptor=fd)
+
+    sys.addaudithook(ArmHandoff())
+    failure = None
+    try:
+        if operation == "open":
+            open_owner_directory_nofollow(path, label="journal")
+        elif operation == "ensure":
+            ensure_owner_directory(path, label="journal")
+        elif operation == "read":
+            read_journal(path / "events", "peer")
+        elif operation == "lock":
+            with ExitStack() as stack:
+                stack.enter_context(StateDirectoryLock(path / "state", "handoff"))
+        elif operation == "append":
+            append_journal(path, "peer", b"new")
+        elif operation == "cursor":
+            replace_cursor(path, "peer", 12)
+        elif operation == "seal":
+            seal_read_only(path, label="journal")
+        else:
+            assert operation == "replace"
+            atomic_replace_bytes(path, b"new", label="journal")
+    except JournalIntegrityError as exc:
+        cause = exc.__context__
+        assert isinstance(cause, OSError) and cause.errno == errno.EIO
+        (descriptor,) = held
+        if walking:
+            assert not any(
+                link.is_symlink() and link.samefile(path)
+                for link in Path("/proc/self/fd").iterdir()
+            ), "new directory descriptor leaked"
+        failure = {"kernel_errno": cause.errno, "descriptor": descriptor, "refusal": str(exc)}
+    assert failure is not None
+    print(json.dumps(failure))
+
+
 def main() -> None:
     """Report refusal and live descriptor custody after the real public operation."""
     operation, argument = sys.argv[1:]
     path = Path(argument)
+    if operation.startswith("handoff-"):
+        _observe_handoff(path, operation.removeprefix("handoff-"))
+        return
     if operation in {"close-rename", "close-unlink", "close-rmdir"}:
         _observe_parent_close(path, operation)
         return
