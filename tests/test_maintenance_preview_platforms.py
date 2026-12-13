@@ -278,8 +278,19 @@ async def test_preview_distinguishes_actual_live_and_exited_tunnel(tmp_path: Pat
         runtime.close()
 
 
-def test_preview_observes_system_process_without_mutating_it(tmp_path: Path) -> None:
-    """Match genuine kernel visibility through the public API and registered CLI."""
+@pytest.mark.parametrize("system_role", ["service", "tunnel"])
+def test_preview_observes_system_process_without_mutating_it(
+    tmp_path: Path, system_role: str
+) -> None:
+    """Check kernel visibility independently for the service and tunnel via API and CLI.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Fresh directory for the preview configuration.
+    system_role : str
+        Dependency observed using a system PID while the other uses the test process.
+    """
     pid = 4 if os.name == "nt" else 1
     alive: bool | None = True
     if os.name == "nt":
@@ -299,16 +310,29 @@ def test_preview_observes_system_process_without_mutating_it(tmp_path: Path) -> 
     original = config.read_bytes()
     try:
         rollback = runtime.root / "uncreated-rollback"
-        report = build_maintenance_preview(config, config, rollback, report=None, service_pid=pid)
-        assert service_finding(report) == expected and not report.ready_for_operator
+        pids = {"service": os.getpid(), "tunnel": os.getpid()}
+        pids[system_role] = pid
+        report = build_maintenance_preview(
+            config,
+            config,
+            rollback,
+            report=None,
+            service_pid=pids["service"],
+            tunnel_pid=pids["tunnel"],
+        )
+        assert not report.ready_for_operator
         args = preview_args(config, rollback)
-        args[args.index("--service-pid") + 1] = str(pid)
+        args[args.index("--service-pid") + 1] = str(pids["service"])
+        args.extend(["--tunnel-pid", str(pids["tunnel"])])
         doc = document(runtime.invoke(args, 1))
         findings = doc["findings"]
         assert isinstance(findings, list)
-        service = [object_map(item) for item in findings if object_map(item)["check"] == "service"]
-        assert len(service) == 1
-        assert (service[0]["state"], service[0]["reason"]) == expected
+        for role in pids:
+            outcome = expected if role == system_role else ("ok", "service_active")
+            api = [(f.state, f.reason) for f in report.findings if f.check == role]
+            cli = [object_map(item) for item in findings if object_map(item)["check"] == role]
+            assert api == [outcome]
+            assert [(item["state"], item["reason"]) for item in cli] == [outcome]
         assert doc["ready_for_operator"] is False
         assert config.read_bytes() == original and not runtime.state.exists()
         assert not rollback.exists()

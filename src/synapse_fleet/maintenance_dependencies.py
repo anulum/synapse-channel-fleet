@@ -50,11 +50,10 @@ def _process_state(pid: int) -> bool | None:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except PermissionError:
-        return None
     except OverflowError:
         raise ValueError("process id exceeds the operating system range") from None
     except OSError:
+        # Only a missing PID proves inactivity. Permission and other OS errors are inconclusive.
         return None
     return True
 
