@@ -67,7 +67,7 @@ synapse-fleet = "synapse_fleet.cli:main"
 test = [
   "bandit==1.9.4",
   "build==1.6.1",
-  "certifi==2026.10.23",
+  "certifi==2026.11.20",
   "cryptography==50.0.2",
   "defusedxml==0.7.1",
   "griffelib==2.4.1",
