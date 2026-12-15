@@ -193,6 +193,14 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet admits Core 0.99.78.** The product pin and its OpenTelemetry extra
+  follow the verified PyPI release (wheel SHA-256 `9be47b27…`), including both
+  hash locks, the PEP 751 lock and the supply-chain provenance input. Core
+  0.99.78 bounds the depth of every JSON document it decodes and adds
+  continuity hooks, reply-expecting requests and undelivered-message records.
+  Hub wire version 7, federation-store version 1 and the consumed Core symbols
+  are unchanged. See the
+  [Core compatibility contract](docs/core-compatibility.md#core-09978-admission).
 - The minimum combined statement and branch coverage rises from 93.97% to
   95.71% across Python 3.11 through 3.15. New modules and CI tooling still
   require 100%.

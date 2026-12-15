@@ -1034,8 +1034,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/c5/97/bba6e7ec2f5498b
 
 [[packages]]
 name = "synapse-channel"
-version = "0.99.74"
-wheels = [{ url = "https://files.pythonhosted.org/packages/32/26/470929417c87ec10bae5d319b5addcc340b5559505442900575c27392593/synapse_channel-0.99.74-py3-none-any.whl", upload-time = 2026-12-07T00:18:57Z, size = 5265024, hashes = { sha256 = "59ad792f39e3af72040841a4009b9d222dab4343ad840e3a74d9abf56e2fa5e7" } }]
+version = "0.99.78"
+wheels = [{ url = "https://files.pythonhosted.org/packages/e0/84/8d96c53a0be883c58921ce3e8f9338537af5a8ac52f2f3fc2e1826641097/synapse_channel-0.99.78-py3-none-any.whl", upload-time = 2026-12-15T13:09:32Z, size = 5382533, hashes = { sha256 = "9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed" } }]
 
 [[packages]]
 name = "typeguard"

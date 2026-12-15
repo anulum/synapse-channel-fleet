@@ -1073,9 +1073,9 @@ stevedore==5.9.1 \
     --hash=sha256:5c8ff3a9f336cc1a06ac0f597bc79d11a2f950bfd32e290ca56b5a301fafafbf \
     --hash=sha256:e97a2667923efda926e8713fde6a73616df68210a3cbc6f02b48967b676fd8bf
     # via bandit
-synapse-channel==0.99.74 \
-    --hash=sha256:02ace8ee06a4991761f60fd710d78836e4e47250fccfdf8bac334d32812f0363 \
-    --hash=sha256:59ad792f39e3af72040841a4009b9d222dab4343ad840e3a74d9abf56e2fa5e7
+synapse-channel==0.99.78 \
+    --hash=sha256:1f0473b61beb4dbe33c9ee7b7abf4a42de1b9e34b91f70d4448d4504f2367ebb \
+    --hash=sha256:9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed
     # via synapse-channel-fleet (pyproject.toml:test)
 typeguard==4.7.0 \
     --hash=sha256:060e0465dd9e0429301f5f9fa6b39d53de271e9415de85461037b4631a7e6f2c \

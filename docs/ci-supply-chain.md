@@ -20,7 +20,7 @@ access it needs.
 | Workflow | Sole responsibility |
 | --- | --- |
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.15 package suite with a 95.71% coverage floor; CI tools retain a 100% coverage gate. |
-| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.74 and diagnostic Core 0.99.5. |
+| `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.78 and diagnostic Core 0.99.5. |
 | `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. A manual dispatch can exercise the next CPython prerelease. |
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
@@ -277,11 +277,11 @@ the test environment. Other human-edited inputs live in
 transitive graphs and accepted distribution hashes. CI installs external
 Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
 
-- `requirements-test.txt` binds the exact Core 0.99.74 product environment.
+- `requirements-test.txt` binds the exact Core 0.99.78 product environment.
 - `pylock.toml` exports the same test resolutions as a PEP 751 lock. The
   Python 3.12 package workers sync it, and OSV checks the full export.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
-  environment. Fleet's wheel metadata remains pinned to 0.99.74; the diagnostic
+  environment. Fleet's wheel metadata remains pinned to 0.99.78; the diagnostic
   validator is the only accepted check in this intentionally inconsistent
   environment.
 - `requirements-tools.txt` extends the current product environment with the
@@ -545,8 +545,8 @@ The supply-chain job uploads one private CI artifact containing:
 
 The provenance input binds the source repository, ref, commit, workflow, runner
 and Python version, every built subject digest, and the exact released Core
-0.99.74 wheel digest verified at PyPI
-(<https://pypi.org/pypi/synapse-channel/0.99.74/json>). The builder creates the file
+0.99.78 wheel digest verified at PyPI
+(<https://pypi.org/pypi/synapse-channel/0.99.78/json>). The builder creates the file
 owner-only and refuses symlinks, duplicate artifact names, oversized files,
 malformed hashes, and replacement of an existing output.
 
