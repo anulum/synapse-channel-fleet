@@ -257,6 +257,9 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- The action-pin check reads GitHub's Git Database API with the job's own
+  read token. Unauthenticated, it shared a hosted runner's limit of 60 requests
+  an hour and failed with HTTP 403 when another job had spent it.
 - Safe input file traversal relinquishes each parent directory descriptor to
   the newly opened child before closing the parent, so a parent-close error
   releases the child descriptor instead of leaking it or retrying the failed

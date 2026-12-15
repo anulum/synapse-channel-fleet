@@ -177,6 +177,8 @@ jobs:
           exit "$status"
       - name: Verify action pins are commits at source
         if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # read-only; sent to api.github.com only
         run: python tools/check_action_pins.py .
       # Each release archive is checked against its pinned SHA-256 before extraction.
       - name: Install the pinned workflow scanners

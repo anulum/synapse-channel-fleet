@@ -172,7 +172,8 @@ requests. External Python dependencies are fully
 hash locked, and every committed lock is checked against OSV: by a pinned
 OSV-Scanner, or, for Semgrep's own lock, by pip-audit under an expiring owner
 exception. Third-party action pins are required to resolve as exact commit
-objects through GitHub's Git Database API. Gitleaks is installed only after
+objects through GitHub's Git Database API, read with the job's own token.
+Gitleaks is installed only after
 its pinned release archive digest is verified. The build workflow produces a
 wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
 SLSA provenance input. It cannot publish packages or create a release. See

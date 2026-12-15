@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import re
 import ssl
 import sys
@@ -164,19 +165,21 @@ def _verify_commit_object(
     repository: str,
     revision: str,
     ssl_context: ssl.SSLContext | None,
+    token: str | None,
 ) -> None:
     connection, base_path = _connection(api_base, ssl_context)
     path = f"{base_path}/repos/{repository}/git/commits/{revision}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "synapse-fleet-action-pin-verifier",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        # An unauthenticated runner shares a per-address limit of 60 requests an
+        # hour, which another job may already have spent; the limit then reads as 403.
+        headers["Authorization"] = f"Bearer {token}"
     try:
-        connection.request(
-            "GET",
-            path,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "synapse-fleet-action-pin-verifier",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
+        connection.request("GET", path, headers=headers)
         response = connection.getresponse()
         payload = response.read(MAX_RESPONSE_BYTES + 1)
     except (OSError, http.client.HTTPException) as exc:
@@ -211,6 +214,7 @@ def verify_action_pins(
     *,
     api_base: str = GITHUB_API_BASE,
     ssl_context: ssl.SSLContext | None = None,
+    token: str | None = None,
 ) -> tuple[ActionPin, ...]:
     """Read action pins from the official Git database and require commits.
 
@@ -223,6 +227,8 @@ def verify_action_pins(
         contract-test servers.
     ssl_context:
         Optional trust context for a private GitHub Enterprise API.
+    token:
+        Optional read token sent to ``api_base`` only, as a bearer credential.
 
     Returns
     -------
@@ -236,7 +242,7 @@ def verify_action_pins(
     """
     pins = discover_action_pins(root)
     for repository, revision in sorted({(pin.repository, pin.sha) for pin in pins}):
-        _verify_commit_object(api_base, repository, revision, ssl_context)
+        _verify_commit_object(api_base, repository, revision, ssl_context, token)
     return pins
 
 
@@ -252,7 +258,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     root = arguments.root.resolve()
     try:
-        pins = verify_action_pins(root, api_base=arguments.api_base)
+        pins = verify_action_pins(
+            root, api_base=arguments.api_base, token=os.environ.get("GITHUB_TOKEN") or None
+        )
     except ActionPinError as exc:
         print(f"Action pins: FAIL: {exc}", file=sys.stderr)
         return 1

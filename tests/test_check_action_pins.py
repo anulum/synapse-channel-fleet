@@ -68,12 +68,15 @@ def _git_database_api(
     responses: Mapping[str, tuple[int, bytes]],
     *,
     server_context: ssl.SSLContext | None = None,
+    authorizations: list[str | None] | None = None,
 ) -> Iterator[tuple[str, list[str]]]:
     requests: list[str] = []
 
     class GitDatabaseHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             requests.append(self.path)
+            if authorizations is not None:
+                authorizations.append(self.headers.get("Authorization"))
             revision = self.path.rsplit("/", 1)[-1]
             status, body = responses.get(
                 revision,
@@ -169,6 +172,36 @@ def test_source_verifier_accepts_commit_and_rejects_annotated_tag(
         f"/repos/owner/action/git/commits/{commit_sha}",
         f"/repos/owner/action/git/commits/{tag_sha}",
     ]
+
+
+def test_source_verifier_sends_a_given_token_and_none_otherwise(tmp_path: Path) -> None:
+    """A read token goes to the API as a bearer credential; without one, no header is sent."""
+    revision = "a" * 40
+    root = tmp_path / "repository"
+    _workflow(root, revision)
+    seen: list[str | None] = []
+    responses = {revision: (HTTPStatus.OK, _commit_payload(revision))}
+    with _git_database_api(responses, authorizations=seen) as (api_base, _requests):
+        verify_action_pins(root, api_base=api_base, token="read-token")
+        verify_action_pins(root, api_base=api_base)
+    assert seen == ["Bearer read-token", None]
+
+
+def test_cli_reads_the_token_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The command sends ``GITHUB_TOKEN`` when set and nothing when it is empty."""
+    revision = "a" * 40
+    root = tmp_path / "repository"
+    _workflow(root, revision)
+    seen: list[str | None] = []
+    responses = {revision: (HTTPStatus.OK, _commit_payload(revision))}
+    with _git_database_api(responses, authorizations=seen) as (api_base, _requests):
+        monkeypatch.setenv("GITHUB_TOKEN", "job-token")
+        assert TOOL.main([str(root), "--api-base", api_base]) == 0
+        monkeypatch.setenv("GITHUB_TOKEN", "")
+        assert TOOL.main([str(root), "--api-base", api_base]) == 0
+    assert seen == ["Bearer job-token", None]
 
 
 def test_source_verifier_uses_a_real_tls_git_database_contract(tmp_path: Path) -> None:
