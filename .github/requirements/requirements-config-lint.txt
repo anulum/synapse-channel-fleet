@@ -15,15 +15,15 @@ cfgv==3.5.0 \
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   pre-commit
-distlib==0.4.4 \
-    --hash=sha256:ca4175b4ac7f71223cc30ed7248c45d2b38c2439d8ee6e498ab67ed63cf3508d \
-    --hash=sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638
+distlib==0.4.5 \
+    --hash=sha256:0e40821787eb8831fad1a5a240bc1492f4b206dac47b2f6307576109a6539020 \
+    --hash=sha256:5ecb9de421959c555a9c322614685c4584c5875030047663ae54042ffca80a61
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   virtualenv
-filelock==4.5.1 \
-    --hash=sha256:12898bdcbcf55f9e8aaca891edb9d8005cec14e6526e5f8e76d35046e168d405 \
-    --hash=sha256:45cc800b5371a30a688357e39462584ea36dfacc1409aa6e9fc384de395922aa
+filelock==4.5.2 \
+    --hash=sha256:746171db62cdb82528ce0e20ba18bbc50b221cd46b65b124c78acca04fdae391 \
+    --hash=sha256:bd250d511fb69a67f480ede4ba2a92a88cfbf880157d4dd581bb116e5d79ff70
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   python-discovery
@@ -52,9 +52,9 @@ pathspec==1.1.1 \
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   yamllint
-platformdirs==4.14.9 \
-    --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
-    --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
+platformdirs==4.14.10 \
+    --hash=sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207 \
+    --hash=sha256:4c3da89ceb5c706064290a7c1e38bda618f8efeeecb10b738312a35ed6d9e2f0
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   virtualenv
@@ -62,9 +62,9 @@ pre-commit==4.7.0 \
     --hash=sha256:1f3deee12b914c8fa184bd2b5953391c2e4f36763e403d4a23dc9983fa7c6e86 \
     --hash=sha256:2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877
     # via -c .github/requirements/requirements-tools.txt
-python-discovery==1.9.5 \
-    --hash=sha256:86279f5d2728bc067de28b7ddc571be2eacc2ae0e7048f8629d2481a0f8848a2 \
-    --hash=sha256:a1fae8fca11e4bc61e38491c2aafff29e430b3c5e272d51ae52fb895bc4c0fac
+python-discovery==1.9.12 \
+    --hash=sha256:097f976582fd19a46aa223d91a36f8b1778f5739724623d7df18bd4165cecd2b \
+    --hash=sha256:93619c779007782b254b76b3c1015707534eea8fc06e0a4a2ca9140c80671b4e
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   virtualenv
@@ -148,9 +148,9 @@ pyyaml==6.0.4 \
     #   -c .github/requirements/requirements-tools.txt
     #   pre-commit
     #   yamllint
-virtualenv==21.15.6 \
-    --hash=sha256:4b99ab9b95ff11043939bb4cad2fa0449175fa5a478372864f62160cb6c1a7ed \
-    --hash=sha256:c8b65c7d206ca6ef18de9352c160b3f04f66fff9f6b0ec8fd31f14688eba52c4
+virtualenv==21.17.5 \
+    --hash=sha256:29b636fa839139eaf473a5cbb6ef4459af1ed8bb9b4b0be5dcc337f42a3073a6 \
+    --hash=sha256:b72bad7321b6ef64c933d54c6249b6f1b33b5e69739a70426046f01dcc102622
     # via
     #   -c .github/requirements/requirements-tools.txt
     #   pre-commit
