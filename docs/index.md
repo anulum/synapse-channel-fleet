@@ -47,5 +47,5 @@ Agreement and distributed as a private wheel, never on public PyPI.
 
 - [Offline Fleet licence verification](licence-verification.md)
 - [Private-access ledger](private-access-ledger.md)
-- [Fleet threat model](threat-model.md)
+- [Fleet threat model](THREAT_MODEL.md)
 - [CI and private supply-chain contract](ci-supply-chain.md)

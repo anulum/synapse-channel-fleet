@@ -40,5 +40,5 @@
 
 - [Offline Fleet licence verification](licence-verification/): Fleet verifies a named-licensee licence locally before a configured daemon or claim-forward process can use peer credentials or open a peer connection.
 - [Private-access ledger](private-access-ledger/): A module that reads or writes another object's private member depends on that object's internals.
-- [Fleet threat model](threat-model/): Fleet follows configured Core hubs, retains their public journal views, and forwards requests to the hubs that own claims and resource pools.
+- [Fleet threat model](THREAT_MODEL/): Fleet follows configured Core hubs, retains their public journal views, and forwards requests to the hubs that own claims and resource pools.
 - [CI and private supply-chain contract](ci-supply-chain/): Fleet separates independent release responsibilities instead of hiding them inside one privileged workflow.

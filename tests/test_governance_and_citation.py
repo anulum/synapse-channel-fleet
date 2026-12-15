@@ -36,9 +36,11 @@ GOVERNANCE_FILES = (
     "GOVERNANCE.md",
     "SUPPORT.md",
     ".github/CODEOWNERS",
-    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/pull_request_template.md",
+    ".github/FUNDING.yml",
     ".github/ISSUE_TEMPLATE/config.yml",
-    ".github/ISSUE_TEMPLATE/defect.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
 )
 DECISION = re.compile(r"Decision record: sha256:([0-9a-f]{64})")
 

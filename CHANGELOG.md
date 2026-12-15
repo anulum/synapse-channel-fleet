@@ -193,6 +193,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Governance files use the Tier 0 v2 names.** The defect form is now
+  `.github/ISSUE_TEMPLATE/bug_report.yml`, the pull request template
+  `.github/pull_request_template.md`, and the threat model
+  `docs/THREAT_MODEL.md` (site page `THREAT_MODEL/`). A feature request form
+  and `.github/FUNDING.yml`, which points to ANULUM's licensing contact, are
+  new; the governance test holds all of them to the enterprise header.
 - **The repository is public.** Workflow comments, the contribution guide,
   the security policy table, the supply-chain document, the MkDocs and
   Security Insights files no longer describe a private repository; the product

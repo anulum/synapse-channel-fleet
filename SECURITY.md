@@ -17,7 +17,7 @@ not maintained; upgrade to the current privately delivered release.
 
 Python 3.11 or newer is required. CI qualifies stable CPython 3.11 through
 3.15 against the exact Core dependency (`synapse-channel==0.99.78`).
-The [Fleet threat model](docs/threat-model.md) describes deployment trust
+The [Fleet threat model](docs/THREAT_MODEL.md) describes deployment trust
 boundaries, security controls and residual risks.
 
 ## Reporting a vulnerability

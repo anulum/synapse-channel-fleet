@@ -65,5 +65,5 @@ nav:
   - Licence, access and supply chain:
       - licence-verification.md
       - private-access-ledger.md
-      - threat-model.md
+      - THREAT_MODEL.md
       - ci-supply-chain.md
