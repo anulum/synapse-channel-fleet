@@ -6,9 +6,9 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — documentation site, built strictly in CI and never deployed
 #
-# The repository is private. The site names no public or repository URL
-# (no site_url, repo_url, repo_name or edit_uri) and loads no web fonts, so
-# the built pages make no request to a third party.
+# The site names no public or repository URL (no site_url, repo_url,
+# repo_name or edit_uri) and loads no web fonts, so the built pages make no
+# request to a third party.
 
 site_name: SYNAPSE CHANNEL Fleet
 site_description: Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL

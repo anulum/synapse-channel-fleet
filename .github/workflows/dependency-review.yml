@@ -35,7 +35,7 @@ jobs:
           egress-policy: audit
       # Dependency review reads the dependency graph, which a private repository
       # has only with GitHub Advanced Security, and this one has none. Read the
-      # visibility from the API and fail while private, so that a green check
+      # visibility from the API and fail should it turn private, so that a green check
       # always stands for a review that ran. tojson keeps a JSON string "false"
       # quoted, so only the boolean false passes.
       - name: Require a public repository

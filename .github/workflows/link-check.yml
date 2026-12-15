@@ -48,9 +48,8 @@ jobs:
         with:
           persist-credentials: false
       # One pass; lychee retries each failing link itself, and a link that still fails fails
-      # the job. Fleet is private: its own blob links are read from the checkout, and links to
-      # its own workflow runs are not reachable by an anonymous request, so only that prefix is
-      # excluded. Other repositories' blob links are read from raw.githubusercontent.com, which
+      # the job. Fleet's own blob links are read from the checkout, and links to its own
+      # workflow runs expire with the run's retention, so only that prefix is excluded. Other repositories' blob links are read from raw.githubusercontent.com, which
       # answers 404 for a missing file. Server errors are never accepted.
       - name: Check tracked Markdown links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0

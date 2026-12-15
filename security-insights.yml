@@ -22,7 +22,7 @@ project:
   repositories:
     - name: SYNAPSE CHANNEL FLEET
       url: https://github.com/anulum/synapse-channel-fleet
-      comment: Private repository with change requests restricted to authorised contributors.
+      comment: Public repository of a proprietary product; change requests are restricted to authorised contributors.
   vulnerability-reporting:
     reports-accepted: true
     bug-bounty-available: false

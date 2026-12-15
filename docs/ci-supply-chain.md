@@ -26,7 +26,7 @@ access it needs.
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis on a GitHub-hosted runner, uploaded to code scanning. |
-| `dependency-review.yml` | Review the dependency changes of every pull request to main; fail while the repository is private. |
+| `dependency-review.yml` | Review the dependency changes of every pull request to main; fail should the repository turn private. |
 
 ## Hosted runners only
 
@@ -576,8 +576,8 @@ dispatch. One pass runs, lychee retries a failing link five times, and a link
 that still fails fails the job; server errors are never accepted. Fleet's own
 `blob/main` links are read from the checkout. Other repositories' `blob` links
 are read from `raw.githubusercontent.com`, which answers 404 for a missing file.
-Links to Fleet's own workflow runs are excluded, because an anonymous request
-cannot reach a private repository's runs; no other link is excluded. The
+Links to Fleet's own workflow runs are excluded, because they expire with the
+run's retention; no other link is excluded. The
 workflow contract holds its pins, permissions and fail settings like the other
 workflows, and the report is kept as an artifact for 30 days.
 
@@ -589,7 +589,7 @@ requests that change a page, the configuration, the workflow or the
 documentation lock, and on manual dispatch. It installs only
 `requirements-docs.txt`, hash locked with the same MkDocs and Material pins as
 SYNAPSE CHANNEL, and writes the site to the runner's temporary directory.
-Nothing is deployed: the repository is private. The configuration names no
+Nothing is deployed yet. The configuration names no
 `site_url`, `repo_url`, `repo_name` or `edit_uri` and loads no web fonts, so
 the pages make no request to a third party. A strict build fails on a page
 left out of the navigation, a broken link or a link that leaves `docs/`;
@@ -651,9 +651,9 @@ The review reads the dependency graph, which a private repository has only with
 GitHub Advanced Security. Like Scorecard, the job first reads the repository's
 visibility from the API and runs the review only when the answer is the boolean
 `false`, through `jq`'s `tojson`. A private repository, a missing or malformed
-answer, or a failed request fails the job. While Fleet is private, every pull
-request therefore shows a red "not reviewed" check, never a green one that
-reviewed nothing. The review runs for real in a public window.
+answer, or a failed request fails the job, so a pull request never shows a
+green check that reviewed nothing. The repository is public, so the review runs
+on every pull request.
 
 The workflow contract holds it to `pull_request` alone. A push or a schedule
 has no pull request to review, so the contract refuses both. It is the only

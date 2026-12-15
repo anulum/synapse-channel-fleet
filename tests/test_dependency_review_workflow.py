@@ -10,8 +10,8 @@
 The workflow is read as YAML. The visibility gate's own shell script is also
 run, with ``curl`` replaced by a stub that prints a chosen API answer and the
 real ``jq`` reading it, so a gate that passes a private repository fails here.
-Fleet is private, so the gate fails every pull request until a public window:
-a red check that says "not reviewed", never a green one that did not review.
+Should Fleet turn private, the gate fails every pull request: a red check that
+says "not reviewed", never a green one that did not review.
 """
 
 from __future__ import annotations

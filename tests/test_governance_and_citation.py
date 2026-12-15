@@ -7,7 +7,7 @@
 # SYNAPSE Fleet — governance files, citation metadata and the licence decision citation
 """Keep the governance set, the citation metadata and the licence decision citation truthful.
 
-Fleet is private and proprietary. Its governance files carry the enterprise
+Fleet is public to read and proprietary. Its governance files carry the enterprise
 header; its citation metadata claims no DOI, no deposit and no open licence;
 and ``LICENSE``, ``REUSE.toml`` and ``NOTICE`` cite one owner decision record
 by the same digest, with no path into the private coordination records.

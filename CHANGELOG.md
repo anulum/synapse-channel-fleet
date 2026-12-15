@@ -193,6 +193,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **The repository is public.** Workflow comments, the contribution guide,
+  the security policy table, the supply-chain document, the MkDocs and
+  Security Insights files no longer describe a private repository; the product
+  stays proprietary under the SYNAPSE Enterprise Licence Agreement.
 - **Scorecard rates the default branch weekly.** The repository is public, so
   the analysis also runs on a schedule and on a branch protection change, not
   only on pushes. It still publishes no score: the licence boundary forbids the

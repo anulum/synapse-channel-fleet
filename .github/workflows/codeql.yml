@@ -62,8 +62,7 @@ jobs:
         with:
           languages: python
           # tests/semgrep holds the deliberately unsafe cases each Semgrep rule must
-          # match; analysing them would report findings by design and, while the
-          # repository is private, fail the scheduled run.
+          # match; analysing them would report findings by design.
           config: |
             paths-ignore:
               - tests/semgrep
@@ -71,8 +70,9 @@ jobs:
         uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           category: /language:python
-          # Code scanning is not enabled while this repository is private, so the
-          # results stay in the job there and the next step gates on them.
+          # The public repository uploads to code scanning. Should it turn private,
+          # where code scanning is not enabled, the results stay in the job and the
+          # next step gates on them.
           upload: ${{ steps.visibility.outputs.private == 'false' && 'always' || 'never' }}
           upload-database: ${{ steps.visibility.outputs.private == 'false' }}
           output: codeql-results

@@ -10,7 +10,8 @@ SYNAPSE Fleet — who may contribute and how a change lands
 
 # Contributing
 
-SYNAPSE CHANNEL FLEET is proprietary and its repository is private.
+SYNAPSE CHANNEL FLEET is proprietary. Its repository is public to read, not
+open source.
 Contributions come only from ANULUM's authorised maintainers and seats working
 under the SYNAPSE Enterprise Licence Agreement. A licensee may contribute only
 where its signed agreement says so. Pull requests from anyone else are not
@@ -111,7 +112,7 @@ first prose paragraph under each page's H1 becomes its description there.
 
 A pull request to `main` gets a dependency review: one that adds or upgrades a
 dependency with a known vulnerability of moderate severity or above fails.
-While the repository is private, the review cannot run, and the check fails
+Should the repository turn private, the review cannot run, and the check fails
 with that reason.
 
 An example in a docstring (`>>>`) must run: list its module in
