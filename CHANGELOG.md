@@ -193,6 +193,10 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Scorecard rates the default branch weekly.** The repository is public, so
+  the analysis also runs on a schedule and on a branch protection change, not
+  only on pushes. It still publishes no score: the licence boundary forbids the
+  OIDC token that publication needs.
 - **CodeQL runs on GitHub-hosted runners only.** The repository is public, so
   the scheduled and manual analyses left the owner's self-hosted runner, the
   results go to code scanning on every run, and the CI contract now refuses a

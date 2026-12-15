@@ -590,9 +590,10 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
         ),
         ("  push:\n    branches: [main]\n", "", "never on pull_request"),
         (
-            "  workflow_dispatch:\n",
-            '  workflow_dispatch:\n  schedule:\n    - cron: "0 6 * * 1"\n',
-            "must not run on a schedule",
+            "      security-events: write  # upload the Scorecard SARIF to code scanning\n",
+            "      security-events: write  # upload the Scorecard SARIF to code scanning\n"
+            "      id-token: write\n",
+            "forbidden text 'id-token: write'",
         ),
     ],
     ids=[
@@ -603,13 +604,13 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
         "actions",
         "pr",
         "no-push",
-        "schedule",
+        "id-token",
     ],
 )
-def test_contract_holds_scorecard_to_public_windows_and_no_publication(
+def test_contract_holds_scorecard_to_the_default_branch_and_no_publication(
     tmp_path: Path, old: str, new: str, message: str
 ) -> None:
-    """Scorecard runs on push only, stops while private, and never publishes a score."""
+    """Scorecard rates the default branch, stops if the repository is private, never publishes."""
     root = _workflow_copy(tmp_path)
     _replace(root, "scorecard.yml", old, new)
 
@@ -668,15 +669,17 @@ def test_contract_holds_dependency_review_to_pull_requests_and_a_fail_closed_gat
 
 
 def test_the_two_trigger_exemptions_are_disjoint_and_named() -> None:
-    assert TOOL.PUSH_ONLY_WORKFLOWS == {"scorecard.yml"}
+    assert TOOL.DEFAULT_BRANCH_WORKFLOWS == {"scorecard.yml"}
     assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
-    assert not TOOL.PUSH_ONLY_WORKFLOWS & TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+    assert not TOOL.DEFAULT_BRANCH_WORKFLOWS & TOOL.PULL_REQUEST_ONLY_WORKFLOWS
 
 
 @pytest.mark.parametrize(
     "filename",
     sorted(
-        set(TOOL.REQUIRED_WORKFLOWS) - TOOL.PUSH_ONLY_WORKFLOWS - TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+        set(TOOL.REQUIRED_WORKFLOWS)
+        - TOOL.DEFAULT_BRANCH_WORKFLOWS
+        - TOOL.PULL_REQUEST_ONLY_WORKFLOWS
     ),
 )
 def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename: str) -> None:

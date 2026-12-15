@@ -4,16 +4,18 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — OpenSSF Scorecard in public windows; nothing is published
+# SYNAPSE Fleet — OpenSSF Scorecard of the default branch; nothing is published
 name: scorecard
 
-# Hosted CI runs only while the repository is briefly public, so a push to main
-# is analysed in a public window. There is no pull_request trigger: Scorecard
-# rates the default branch. There is no schedule: a scheduled run would find the
-# repository private.
+# Scorecard rates the default branch: every push to main, a weekly run that
+# catches changes made outside the repository, and a branch protection change.
+# There is no pull_request trigger.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  branch_protection_rule:
   workflow_dispatch:
 
 permissions: {}
@@ -39,8 +41,8 @@ jobs:
         with:
           persist-credentials: false
       # The Scorecard action supports a private repository only with GitHub Advanced
-      # Security, which this repository does not have. A run while private ends here,
-      # red, rather than reporting success without an analysis.
+      # Security, which this repository does not have. Should the repository turn
+      # private, a run ends here, red, rather than report success without an analysis.
       - name: Require a public repository
         id: visibility
         env:
@@ -59,8 +61,8 @@ jobs:
               ;;
             *) echo "::error::unexpected repository visibility: ${private}"; exit 1 ;;
           esac
-      # publish_results stays false: no score of this repository is sent to
-      # api.scorecard.dev, so no id-token permission is needed.
+      # publish_results stays false: the licence boundary forbids id-token, so no
+      # score of this repository is sent to api.scorecard.dev.
       - name: Run Scorecard
         uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:

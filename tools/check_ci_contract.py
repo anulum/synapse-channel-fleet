@@ -212,11 +212,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "persist-credentials: false",
     ),
 }
-PUSH_ONLY_WORKFLOWS: Final = frozenset({"scorecard.yml"})
-"""Workflows that run on push but never on pull_request or a schedule.
+DEFAULT_BRANCH_WORKFLOWS: Final = frozenset({"scorecard.yml"})
+"""Workflows that run on push, and may run on a schedule, but never on pull_request.
 
-Scorecard rates the default branch, and it can run only while the repository
-is public.
+Scorecard rates the default branch; a pull request has no score of its own.
 """
 PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
 """Workflows that run on pull_request but never on push or a schedule.
@@ -359,7 +358,7 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
         if name == "scorecard.yml":
-            # The public-window results go to code scanning; nothing is published, so no id-token.
+            # The results go to code scanning; nothing is published, so no id-token.
             allowed |= {"security-events"}
             if permissions.get("security-events") != "write":
                 raise CIContractError("scorecard.yml must grant security-events: write")
@@ -430,12 +429,9 @@ def validate_ci_contract(root: Path) -> None:
 
         workflow = _load_workflow(path)
         triggers = _mapping(workflow.get("on"), f"{filename}.on")
-        if filename in PUSH_ONLY_WORKFLOWS:
+        if filename in DEFAULT_BRANCH_WORKFLOWS:
             if "push" not in triggers or "pull_request" in triggers:
                 raise CIContractError(f"{filename} must run on push and never on pull_request")
-            if "schedule" in triggers:
-                # A scheduled run would find the repository private and could only fail.
-                raise CIContractError(f"{filename} must not run on a schedule")
         elif filename in PULL_REQUEST_ONLY_WORKFLOWS:
             if "pull_request" not in triggers or "push" in triggers:
                 raise CIContractError(f"{filename} must run on pull_request and never on push")

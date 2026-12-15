@@ -624,20 +624,18 @@ third party. Such a request is aborted in the browser before it is sent.
 
 ## OpenSSF Scorecard
 
-`scorecard.yml` runs the OpenSSF Scorecard action on pushes to main and on
-manual dispatch, on a GitHub-hosted runner. The action supports a private
-repository only with GitHub Advanced Security, which Fleet does not have, so the
-job first reads the repository's visibility from the API. While the repository
-is private it fails with that reason and runs nothing further; a green run
-always carries an analysis. In a public window it analyses the default branch
-with `publish_results: false`, so no score is sent to `api.scorecard.dev` and no
-`id-token` permission is granted. The SARIF results are kept as an artifact for
+`scorecard.yml` runs the OpenSSF Scorecard action on pushes to main, weekly,
+on a branch protection change and on manual dispatch, on a GitHub-hosted runner.
+The action supports a private repository only with GitHub Advanced Security,
+which Fleet does not have, so the job first reads the repository's visibility
+from the API and fails, rather than report success without an analysis, should
+the repository turn private. It analyses the default branch with
+`publish_results: false`: the licence boundary forbids `id-token`, so no score is
+sent to `api.scorecard.dev`. The SARIF results are kept as an artifact for
 30 days and uploaded to code scanning. The job holds `contents: read` and
 `security-events: write` only. It is the one workflow without a
-`pull_request` trigger, and it has no schedule, because a scheduled run would
-find the repository private. The workflow contract allows that exemption for
-Scorecard alone, refuses a schedule there, and requires the visibility gate and
-`publish_results: false`.
+`pull_request` trigger. The workflow contract allows that exemption for
+Scorecard alone and requires the visibility gate and `publish_results: false`.
 
 ## Dependency review
 
