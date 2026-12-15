@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **GitHub releases of signed version tags.** A pushed `v*` tag runs
+  `sbom.yml`, which builds, validates and reproduces the packages as on every
+  push. Two tag-gated jobs then sign SLSA provenance for the exact payload and,
+  after verifying every file against its digest and its provenance, create the
+  GitHub release with the packages, the SBOM, the provenance input,
+  `SHA256SUMS` and the Sigstore bundle. The package build no longer restores a
+  pip cache, which a release must not depend on. `SECURITY.md` shows how a
+  licensee verifies a release.
 - **Architecture, validation and roadmap documents.** `ARCHITECTURE.md`
   describes the boundary with Core, the subsystems, the path of one poll and
   the invariants; `docs/ARCHITECTURE.md` maps every module to its subsystem,
@@ -207,6 +215,15 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Fleet is distributed through GitHub releases, never a package index.**
+  On the owner's decision of 2026-12-15 the licence boundary allows
+  `gh release` and `contents: write` only in `sbom.yml`, and `id-token: write`
+  only in `sbom.yml` and `scorecard.yml`; PyPI publication and `packages:
+  write` stay forbidden everywhere, and the package keeps `Private :: Do Not
+  Upload`. Scorecard now publishes its signed result. The CI contract holds
+  the signing and release jobs to a version tag and to exact permissions,
+  never cancels a release run, refuses any job that calls another workflow, and
+  no longer reads step scripts when it refuses self-hosted runners.
 - **The format and prose hooks run in `pre-commit.yml`.** yamllint,
   markdownlint, Taplo and Vale ran in the Python 3.12 leg of the `ci.yml`
   checks matrix; they now run once in their own `pre-commit` workflow, with the

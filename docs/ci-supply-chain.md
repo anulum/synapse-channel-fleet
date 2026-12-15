@@ -542,12 +542,11 @@ owner-only and refuses symlinks, duplicate artifact names, oversized files,
 malformed hashes, and replacement of an existing output.
 
 `provenance-input.json` is deliberately **unsigned input**, not an attestation
-and not release provenance. A later authorized private-delivery ceremony must
-sign or attest the exact candidate and bind the delivery channel. CI has no
-`id-token: write`, package-write, release, Twine, or PyPI publication
-permission.
+and not release provenance. Release provenance is signed only for a version tag,
+as [GitHub release](#github-release) describes. No workflow has package-write,
+Twine, or PyPI publication permission.
 
-For that offline private-delivery ceremony, `tools/build_provenance_input.py`
+For an additional offline signature of a delivery, `tools/build_provenance_input.py`
 accepts paired `--signing-key FILE` (owner-only PKCS#8 Ed25519 PEM, mode
 `0600`) and `--dsse-output FILE` flags to emit an owner-only DSSE v1
 (`application/vnd.in-toto+json`) Ed25519 envelope alongside the statement
@@ -631,12 +630,45 @@ The action supports a private repository only with GitHub Advanced Security,
 which Fleet does not have, so the job first reads the repository's visibility
 from the API and fails, rather than report success without an analysis, should
 the repository turn private. It analyses the default branch with
-`publish_results: false`: the licence boundary forbids `id-token`, so no score is
-sent to `api.scorecard.dev`. The SARIF results are kept as an artifact for
-30 days and uploaded to code scanning. The job holds `contents: read` and
-`security-events: write` only. It is the one workflow without a
-`pull_request` trigger. The workflow contract allows that exemption for
-Scorecard alone and requires the visibility gate and `publish_results: false`.
+`publish_results: true`: the signed result goes to `api.scorecard.dev`, which
+the README badge reads, and the SARIF results are kept as an artifact for 30
+days and uploaded to code scanning. The job holds `contents: read`,
+`security-events: write` and `id-token: write`. It and the release are the
+workflows without a `pull_request` trigger. The workflow contract allows that
+exemption for Scorecard and requires the visibility gate and
+`publish_results: true`.
+
+## GitHub release
+
+A pushed version tag (`v*`) runs `sbom.yml`, which builds, validates and
+smoke-installs the packages, generates the SBOM and provenance input, rebuilds
+the packages on a second runner and compares the digests, exactly as on every
+push. Only for a tag does the `attest` job then check every file of the payload
+against its digest and sign SLSA provenance for it with `actions/attest`. That
+job alone holds `id-token: write`, `attestations: write` and
+`artifact-metadata: write`. The package build restores no pip cache, so a
+cache written by another run cannot change what a tag releases.
+
+The tag-gated `release` job then requires the tag to name the packaged version, verifies
+every file against `SHA256SUMS` and, with `gh attestation verify`, against the
+Sigstore bundle, the `sbom.yml` signer, the tag, the commit and a GitHub-hosted
+runner. It writes the release notes from the tag's `CHANGELOG.md` section with
+the digests appended, and creates the GitHub release with `--verify-tag`. It
+holds `contents: write` and nothing else. A branch run of `sbom.yml` is cancelled
+when superseded; a release run never is.
+
+The workflow contract holds both jobs to a version tag and to those exact
+permissions, and refuses any job that calls another workflow. The licence
+boundary allows `gh release` and `contents: write` only in `sbom.yml`,
+`id-token: write` only in `sbom.yml` and `scorecard.yml`, and PyPI
+publication nowhere (owner decision, 2026-12-15).
+
+The provenance is SLSA Build L2: it is signed in the same workflow that
+builds. Build L3 needs the signature in a separate reusable workflow. GitHub's
+`$/` syntax for such a call is newer than Actionlint 1.7.12, which refuses it,
+and the older `./` form is a Zizmor finding; no finding is ignored here. The
+signer moves into a reusable workflow when an Actionlint release accepts
+`$/`.
 
 ## Dependency review
 

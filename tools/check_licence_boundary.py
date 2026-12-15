@@ -4,8 +4,13 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — private licence and no-publication boundary validator
-"""Validate Fleet's proprietary metadata and fail-closed publication boundary."""
+# SYNAPSE Fleet — proprietary licence and no-package-index boundary validator
+"""Validate Fleet's proprietary metadata and fail-closed publication boundary.
+
+Fleet is never uploaded to PyPI or any other package index. A signed version
+tag may become a GitHub release with signed provenance, and only the release
+and signing workflows may hold the capabilities that needs.
+"""
 
 from __future__ import annotations
 
@@ -21,11 +26,24 @@ LICENCE_ID: Final = "LicenseRef-SYNAPSE-Enterprise"
 FORBIDDEN_WORKFLOW_PATTERNS: Final = (
     re.compile(r"pypa/gh-action-pypi-publish", re.IGNORECASE),
     re.compile(r"\btwine\s+upload\b", re.IGNORECASE),
-    re.compile(r"\bgh\s+release\b", re.IGNORECASE),
-    re.compile(r"\bid-token\s*:\s*write\b", re.IGNORECASE),
     re.compile(r"\bpackages\s*:\s*write\b", re.IGNORECASE),
-    re.compile(r"\bcontents\s*:\s*write\b", re.IGNORECASE),
 )
+"""Capabilities no workflow may hold: publication to a package index or registry."""
+RELEASE_WORKFLOW: Final = "sbom.yml"
+SCOPED_WORKFLOW_PATTERNS: Final = (
+    (re.compile(r"\bgh\s+release\b", re.IGNORECASE), frozenset({RELEASE_WORKFLOW})),
+    (re.compile(r"\bcontents\s*:\s*write\b", re.IGNORECASE), frozenset({RELEASE_WORKFLOW})),
+    (
+        re.compile(r"\bid-token\s*:\s*write\b", re.IGNORECASE),
+        frozenset({RELEASE_WORKFLOW, "scorecard.yml"}),
+    ),
+)
+"""Capabilities only the named workflows may hold.
+
+Only the tag-gated release job of ``sbom.yml`` creates the GitHub release and
+writes repository contents. An OIDC token signs release provenance in
+``sbom.yml`` and the published OpenSSF Scorecard result in ``scorecard.yml``.
+"""
 
 
 class LicenceBoundaryError(ValueError):
@@ -85,7 +103,7 @@ def _validate_reuse_toml(reuse_path: Path) -> None:
 
 
 def validate_licence_boundary(root: Path) -> None:
-    """Require proprietary package metadata and prohibit public release workflows."""
+    """Require proprietary package metadata and prohibit package-index publication."""
     metadata_path = root / "pyproject.toml"
     try:
         metadata = tomllib.loads(metadata_path.read_text(encoding="utf-8"))
@@ -123,8 +141,7 @@ def validate_licence_boundary(root: Path) -> None:
     normalized_readme = " ".join(re.sub(r"[*_`]", "", readme).split())
     required_readme_phrases = (
         "Not open source",
-        "Distributed as a private wheel, never",
-        "public PyPI",
+        "never on public PyPI",
     )
     for phrase in required_readme_phrases:
         if phrase not in normalized_readme:
@@ -135,7 +152,10 @@ def validate_licence_boundary(root: Path) -> None:
         raise LicenceBoundaryError("at least one workflow must exist")
     for workflow in workflows:
         text = workflow.read_text(encoding="utf-8")
-        for pattern in FORBIDDEN_WORKFLOW_PATTERNS:
+        scoped = (
+            pattern for pattern, allowed in SCOPED_WORKFLOW_PATTERNS if workflow.name not in allowed
+        )
+        for pattern in (*FORBIDDEN_WORKFLOW_PATTERNS, *scoped):
             if pattern.search(text):
                 raise LicenceBoundaryError(
                     f"public delivery capability is forbidden in {workflow}: {pattern.pattern}"

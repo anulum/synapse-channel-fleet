@@ -5,7 +5,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — build the private wheel and source archive from an exact Git object
+# SYNAPSE Fleet — build the wheel and source archive from an exact Git object
 set -euo pipefail
 umask 022
 export LC_ALL=C TZ=UTC

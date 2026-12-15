@@ -23,7 +23,10 @@ starts. Dates are not promised; the order is.
   `ARCHITECTURE.md`, ADR 0001, `VALIDATION.md`, this roadmap).
 - The pre-commit, SBOM and security-audit workflows under the profile's names.
 - Signed commits, with signatures required on `main`.
-- Release 0.15.0 with release records.
+- The release: a signed version tag becomes a GitHub release with SLSA Build
+  L2 provenance and a Sigstore bundle, never a package index (done; owner
+  decision 2026-12-15).
+- Release 0.15.0.
 
 ## Wave 2: test strength
 
@@ -44,9 +47,12 @@ starts. Dates are not promised; the order is.
 
 ## Wave 4: release supply chain
 
-- A release workflow from a signed tag: build, SBOM, VEX, signatures and
-  provenance attestations, delivered to licensees. Which public channels it
-  may use depends on the owner's decision on the licence boundary.
+- SLSA Build L3: the signer moves into a reusable workflow once an
+  Actionlint release accepts GitHub's `$/` call syntax.
+- VEX documents and conformance attestations beside the SBOM and the SLSA
+  provenance each GitHub release already carries. PyPI, download metrics and a
+  DOI do not apply: Fleet is never published to a package index (owner
+  decision 2026-12-15).
 
 ## Wave 5: standards and proofs
 

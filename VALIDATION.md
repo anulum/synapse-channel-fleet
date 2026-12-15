@@ -41,12 +41,12 @@ Every workflow and its sole responsibility is listed in the
 | Declared dependency floors | `dependency-compatibility.yml` |
 | Bandit, lock audits, OSV-Scanner, Gitleaks, Actionlint, Zizmor, ShellCheck, typos and the action-pin check | `security-audit.yml` |
 | REUSE and the proprietary no-publication boundary | `licence.yml` |
-| Package build, SBOM, provenance input and reproducible digests | `sbom.yml` |
+| Package build, SBOM, provenance input, reproducible digests and, for a version tag, the signed SLSA provenance and the verified GitHub release | `sbom.yml` |
 | CodeQL | `codeql.yml` |
 | YAML, Markdown, TOML and prose hooks | `pre-commit.yml` |
 | Strict documentation build with its WCAG 2.2 AA audit | `docs.yml` |
 | Links in tracked Markdown | `link-check.yml` |
-| OpenSSF Scorecard of the default branch | `scorecard.yml` |
+| Published OpenSSF Scorecard of the default branch | `scorecard.yml` |
 | Dependency review of pull requests | `dependency-review.yml` |
 
 The workflow contract (`tools/check_ci_contract.py`) holds every workflow to

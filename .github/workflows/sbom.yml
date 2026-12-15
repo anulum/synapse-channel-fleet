@@ -4,19 +4,25 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — private build, SBOM, digest, and provenance input
+# SYNAPSE Fleet — build, SBOM, reproduced digests, and the GitHub release of a signed tag
 name: sbom
 
+# Every push and pull request builds, validates and reproduces the packages.
+# A pushed version tag runs the same jobs, and only then does the attest job
+# sign SLSA provenance for the exact payload and the release job publish it as
+# a GitHub release. Fleet is never uploaded to PyPI or any other package index.
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions: {}
 
+# A superseded branch run is cancelled; a release run is never cancelled half way.
 concurrency:
   group: fleet-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   artifacts:
@@ -34,13 +40,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # No dependency cache: this job builds the payload a tag releases, and a cache
+      # restored from another run could change what is built.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            .github/requirements/requirements-tools.txt
-            .github/requirements/requirements-release-validation.txt
       - name: Create hash-locked build environment
         shell: bash
         run: |
@@ -256,3 +260,137 @@ jobs:
           path: ${{ runner.temp }}/reproducibility/
           if-no-files-found: error
           retention-days: 30
+
+  attest:
+    name: attest
+    needs: [artifacts, reproduce, compare]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read  # read this run's packages and reproduced digests
+      artifact-metadata: write  # record where the attestation is stored
+      attestations: write  # store the SLSA provenance attestation
+      contents: read
+      id-token: write  # sign the SLSA provenance with this workflow's OIDC identity
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synapse-fleet-supply-chain-${{ github.sha }}
+          path: release-artifact/
+      # The build records each digest under dist/; the payload sits here without
+      # that prefix. Every file must be named, and every named file must match.
+      - name: Verify the exact release payload before signing
+        working-directory: release-artifact
+        run: |
+          set -euo pipefail
+          sed -E 's#^([0-9a-f]{64})  dist/#\1  #' SHA256SUMS > release-checksums.txt
+          sha256sum --check --strict release-checksums.txt
+          diff -u \
+            <(sed -E 's/^[0-9a-f]{64}  //' release-checksums.txt | sort) \
+            <(find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name release-checksums.txt -printf '%f\n' | sort)
+      - name: Sign SLSA provenance for the release payload
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: release-artifact/release-checksums.txt
+      - name: Preserve the portable Sigstore bundle
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          mkdir -p release-provenance
+          cp "$BUNDLE_PATH" \
+            "release-provenance/synapse-channel-fleet-${GITHUB_REF_NAME}-provenance.sigstore.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-provenance
+          path: release-provenance/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: release
+    needs: [attest]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # create the GitHub release and upload its files
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the tag to name the packaged version
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not name the packaged version ${version}"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synapse-fleet-supply-chain-${{ github.sha }}
+          path: release-artifact/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-provenance
+          path: release-provenance/
+      - name: Verify every file against its digest and its provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir release-assets
+          sed -E 's#^([0-9a-f]{64})  dist/#\1  #' release-artifact/SHA256SUMS > release-assets/SHA256SUMS
+          bundle="release-provenance/synapse-channel-fleet-${GITHUB_REF_NAME}-provenance.sigstore.json"
+          while read -r _ artifact; do
+            cp -- "release-artifact/${artifact}" "release-assets/${artifact}"
+            gh attestation verify "release-assets/${artifact}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --bundle "${bundle}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/sbom.yml" \
+              --source-ref "${GITHUB_REF}" \
+              --source-digest "${SOURCE_SHA}" \
+              --deny-self-hosted-runners
+          done < release-assets/SHA256SUMS
+          (cd release-assets && sha256sum --check --strict SHA256SUMS)
+          cp -- "${bundle}" release-assets/
+      - name: Write the release notes from the changelog
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="${version}" '
+            index($0, "## [" v "]") == 1 {p=1; next}
+            p && /^## \[/ {exit}
+            p {print}
+          ' CHANGELOG.md > "${RUNNER_TEMP}/release-notes.md"
+          if [ ! -s "${RUNNER_TEMP}/release-notes.md" ]; then
+            echo "::error::CHANGELOG.md has no section for ${version}"
+            exit 1
+          fi
+          {
+            printf '\n## Artifact checksums (SHA-256)\n\n```text\n'
+            cat release-assets/SHA256SUMS
+            printf '```\n'
+          } >> "${RUNNER_TEMP}/release-notes.md"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "SYNAPSE CHANNEL Fleet ${GITHUB_REF_NAME}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" \
+            release-assets/*

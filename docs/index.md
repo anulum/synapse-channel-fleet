@@ -12,7 +12,8 @@ SYNAPSE Fleet — documentation index
 SYNAPSE CHANNEL Fleet runs the open-source core's federation primitives as
 durable, operated services across machines. It is proprietary and **not open
 source**. It is licensed to named licensees under the SYNAPSE Enterprise Licence
-Agreement and distributed as a private wheel, never on public PyPI.
+Agreement and distributed to licensees as signed wheels on GitHub releases,
+never on public PyPI.
 
 ## Operating a fleet
 

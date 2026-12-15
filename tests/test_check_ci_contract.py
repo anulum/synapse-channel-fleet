@@ -561,7 +561,7 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
 @pytest.mark.parametrize(
     ("old", "new", "message"),
     [
-        ("publish_results: false", "publish_results: true", "missing required command"),
+        ("publish_results: true", "publish_results: false", "missing required command"),
         (
             '              echo "::error::Scorecard runs only while the repository is public'
             ' (no GitHub Advanced Security)"\n              exit 1\n',
@@ -590,27 +590,26 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
         ),
         ("  push:\n    branches: [main]\n", "", "never on pull_request"),
         (
-            "      security-events: write  # upload the Scorecard SARIF to code scanning\n",
-            "      security-events: write  # upload the Scorecard SARIF to code scanning\n"
-            "      id-token: write\n",
-            "forbidden text 'id-token: write'",
+            "      id-token: write  # sign the published result for api.scorecard.dev\n",
+            "",
+            "id-token: write",
         ),
     ],
     ids=[
-        "published",
+        "unpublished",
         "no-gate",
         "upload-ungated",
         "no-events",
         "actions",
         "pr",
         "no-push",
-        "id-token",
+        "no-id-token",
     ],
 )
-def test_contract_holds_scorecard_to_the_default_branch_and_no_publication(
+def test_contract_holds_scorecard_to_the_default_branch_and_a_published_score(
     tmp_path: Path, old: str, new: str, message: str
 ) -> None:
-    """Scorecard rates the default branch, stops if the repository is private, never publishes."""
+    """Scorecard rates the default branch, stops if the repository is private, and publishes."""
     root = _workflow_copy(tmp_path)
     _replace(root, "scorecard.yml", old, new)
 
@@ -672,6 +671,100 @@ def test_the_two_trigger_exemptions_are_disjoint_and_named() -> None:
     assert TOOL.DEFAULT_BRANCH_WORKFLOWS == {"scorecard.yml"}
     assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
     assert not TOOL.DEFAULT_BRANCH_WORKFLOWS & TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+
+
+SIGNING_OIDC = (
+    "      id-token: write  # sign the SLSA provenance with this workflow's OIDC identity\n"
+)
+RELEASE_WRITE = "      contents: write  # create the GitHub release and upload its files\n"
+TAG_GATE = "    if: startsWith(github.ref, 'refs/tags/v')\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('    tags: ["v*"]\n', "", "missing required command"),
+        (
+            "    needs: [artifacts, reproduce, compare]\n" + TAG_GATE,
+            "    needs: [artifacts, reproduce, compare]\n",
+            "attest must run only for a version tag",
+        ),
+        (
+            "    needs: [attest]\n" + TAG_GATE,
+            "    needs: [attest]\n",
+            "release must run only for a version tag",
+        ),
+        (
+            "  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}\n",
+            "  cancel-in-progress: true\n",
+            "never a release run",
+        ),
+        (SIGNING_OIDC, "", "exactly the signing permissions"),
+        (SIGNING_OIDC, SIGNING_OIDC + "      packages: write\n", "packages"),
+        (RELEASE_WRITE, RELEASE_WRITE + "      packages: write\n", "packages"),
+        (RELEASE_WRITE, "      contents: read\n", "only contents: write"),
+        (
+            "          sha256sum --check --strict release-checksums.txt\n",
+            "",
+            "missing required command",
+        ),
+        ("does not name the packaged version", "is another version", "missing required command"),
+        ("              --deny-self-hosted-runners\n", "", "missing required command"),
+        ("            --verify-tag \\\n", "", "missing required command"),
+    ],
+    ids=[
+        "no-tag-trigger",
+        "untagged-attest",
+        "untagged-release",
+        "cancellable",
+        "no-id-token",
+        "packages-in-attest",
+        "packages-in-release",
+        "read-only-release",
+        "unchecked-payload",
+        "broken-version-check",
+        "self-hosted-provenance",
+        "unverified-tag",
+    ],
+)
+def test_contract_holds_the_release_to_a_verified_signed_tag(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """Only a tag signs and releases, never cancelled, and only after every check."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "sbom.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_no_job_may_call_another_workflow(tmp_path: Path) -> None:
+    root = _workflow_copy(tmp_path)
+    _replace(
+        root,
+        "licence.yml",
+        "jobs:\n",
+        "jobs:\n  extra:\n    permissions:\n      contents: read\n"
+        "    uses: ./.github/workflows/sbom.yml\n",
+    )
+
+    with pytest.raises(CIContractError, match="must not call another workflow"):
+        validate_ci_contract(root)
+
+
+def test_a_step_may_name_self_hosted_runners_but_a_job_may_not_use_one(tmp_path: Path) -> None:
+    """The release refuses provenance built on a self-hosted runner without being one."""
+    validate_ci_contract(ROOT)
+    root = _workflow_copy(tmp_path)
+    _replace(
+        root,
+        "sbom.yml",
+        "    needs: [attest]\n" + TAG_GATE + "    runs-on: ubuntu-latest\n",
+        "    needs: [attest]\n" + TAG_GATE + "    runs-on: [self-hosted]\n",
+    )
+
+    with pytest.raises(CIContractError, match="self-hosted"):
+        validate_ci_contract(root)
 
 
 @pytest.mark.parametrize(

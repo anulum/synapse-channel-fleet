@@ -37,15 +37,29 @@ held for explicit owner authorisation.
 
 ## Offline artefact verification
 
-SYNAPSE Fleet is distributed exclusively through private enterprise channels
-and never publishes to public PyPI, public GitHub Releases, or public
-transparency logs. Recipients verify every delivered candidate offline:
+SYNAPSE Fleet is distributed to licensees as GitHub releases of signed version
+tags, and never on PyPI or any other package index. A release carries the
+wheel (`.whl`), the deterministic repacked source distribution (`.tar.gz`), the
+CycloneDX dependency SBOM (`sbom.cdx.json`), the provenance input
+(`provenance-input.json`), `SHA256SUMS`, and a Sigstore bundle of SLSA
+provenance signed by `sbom.yml`, whose signature is recorded in the public
+Sigstore transparency log. Verify every file before installation:
 
-1. **Artefact digests (`SHA256SUMS`):** Verify the SHA-256 digests of the
-   delivered wheel (`.whl`), deterministic repacked source distribution
-   (`.tar.gz`), CycloneDX dependency SBOM (`sbom.cdx.json`), and provenance
-   input (`provenance-input.json`).
-2. **Offline DSSE v1 Ed25519 provenance:** When a private delivery includes a
+1. **Artefact digests (`SHA256SUMS`):** `sha256sum --check --strict SHA256SUMS`
+   in the directory holding the downloaded files.
+2. **SLSA provenance:** verify each file against the release's bundle, the
+   signing workflow, the tag and a GitHub-hosted runner:
+
+   ```bash
+   gh attestation verify synapse_channel_fleet-0.15.0-py3-none-any.whl \
+     --repo anulum/synapse-channel-fleet \
+     --bundle synapse-channel-fleet-v0.15.0-provenance.sigstore.json \
+     --signer-workflow anulum/synapse-channel-fleet/.github/workflows/sbom.yml \
+     --source-ref refs/tags/v0.15.0 \
+     --deny-self-hosted-runners
+   ```
+
+3. **Offline DSSE v1 Ed25519 provenance:** When a private delivery includes a
    signed DSSE v1 envelope (`application/vnd.in-toto+json`), verify it offline
    against the operator-pinned Ed25519 public key before installation:
 
@@ -59,7 +73,7 @@ transparency logs. Recipients verify every delivered candidate offline:
    keys, non-finite JSON constants, algorithm or key-identifier mismatches,
    duplicate signature key identifiers, invalid Ed25519 signatures, and
    non-SLSA v1 payloads.
-3. **Deterministic source archive boundary:** `tools/repack_sdist.py` normalises
+4. **Deterministic source archive boundary:** `tools/repack_sdist.py` normalises
    archive timestamps, permissions, ownership, and ordering while refusing
    symlinks, path traversal, case/Unicode collisions, and forbidden internal,
    private, runtime, or secret paths (`docs/internal/`, `.git/`, `.venv/`,
@@ -77,8 +91,8 @@ below; no row is silently omitted.
 
 | Checklist row | Disposition | Reason | Activation condition |
 | --- | --- | --- | --- |
-| `release-workflow` | Not applicable (private delivery) | `tools/check_licence_boundary.py` forbids `pypa/gh-action-pypi-publish`, `twine upload`, `gh release`, `id-token: write`, `packages: write`, and `contents: write`. Artefacts are built in isolated hash-locked environments and delivered privately with offline DSSE v1 Ed25519 signing. | Explicit owner authorisation to enable hosted publication and registry trusted publishing. |
+| `release-workflow` | Active (GitHub releases; no package index, owner decision 2026-12-15) | For a pushed version tag, `sbom.yml` builds and reproduces the payload, signs SLSA provenance for it, verifies every file, and creates the GitHub release. `tools/check_licence_boundary.py` forbids `pypa/gh-action-pypi-publish`, `twine upload` and `packages: write` in every workflow, allows `gh release` and `contents: write` only in `sbom.yml`, and `id-token: write` only in `sbom.yml` and `scorecard.yml`. | PyPI and registry trusted publishing stay off; the owner decided against a package index. |
 | `package-identity` | Enforced (proprietary private boundary) | `pyproject.toml` declares `license = "LicenseRef-SYNAPSE-Enterprise"`, `Private :: Do Not Upload`, and `license-files = ["LICENSE", "LICENSES/*.txt"]`, verified in CI alongside `REUSE.toml` (`version = 1`, `precedence = "closest"`). | Retained permanently for proprietary builds; revisited only if the owner authorises a separate public distribution tier. |
-| `citation` | Deferred (no public `CITATION.cff` or `.zenodo.json`) | The product is privately delivered under signed enterprise agreements rather than publicly archived on Zenodo or public registries. | Explicit owner authorisation of a public release and archival DOI workflow. |
+| `citation` | Not applicable (no DOI or public archive) | `CITATION.cff` and the closed-access `.zenodo.json` claim no DOI. The product is licensed under signed enterprise agreements, not archived on Zenodo or published to a package index. | Explicit owner authorisation of an archival DOI workflow. |
 | `security-response` | Active (public repository, private reporting) | Private reporting via `protoscience@anulum.li` (`[SECURITY]`) and authorised repository advisories is documented here; live `/.well-known/security.txt` is not claimed published. | Owner authorisation to publish a live web `/.well-known/security.txt` endpoint. |
 | `source-distribution` | Active (regression-support sdist + fail-closed private exclusion) | `MANIFEST.in` retains `tests/*.py`, `tools/*.py`, `.github/workflows/*.yml`, `SECURITY.md`, `REUSE.toml`, and `NOTICE.md` while pruning `docs/internal`, and `tools/repack_sdist.py` fails closed on any internal, private, or secret member. | Reassessed only if the recipient verification contract stops testing unpacked source archives. |

@@ -77,7 +77,8 @@ def test_boundary_rejects_public_metadata(tmp_path: Path) -> None:
 
 def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
     root = _boundary_copy(tmp_path)
-    workflow = root / ".github" / "workflows" / "sbom.yml"
+    # sbom.yml's tag-gated release job may write contents; no other workflow may.
+    workflow = root / ".github" / "workflows" / "ci.yml"
     workflow.write_text(
         workflow.read_text(encoding="utf-8").replace(
             "contents: read",
@@ -88,6 +89,51 @@ def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
     )
 
     with pytest.raises(LicenceBoundaryError, match="public delivery"):
+        validate_licence_boundary(root)
+
+
+@pytest.mark.parametrize(
+    ("workflow", "line"),
+    [
+        ("ci.yml", "      - run: gh release create v0.0.0\n"),
+        ("docs.yml", "      - run: gh release upload v0.0.0 dist/x.whl\n"),
+        ("ci.yml", "      - run: echo 'id-token: write'\n"),
+        ("licence.yml", "      - run: echo 'contents: write'\n"),
+        ("sbom.yml", "      - uses: pypa/gh-action-pypi-publish@" + "0" * 40 + "\n"),
+        ("sbom.yml", "      - run: twine upload dist/*\n"),
+        ("sbom.yml", "      - run: echo 'packages: write'\n"),
+        ("scorecard.yml", "      - run: gh release create v0.0.0\n"),
+    ],
+    ids=[
+        "release-in-ci",
+        "release-in-docs",
+        "oidc-in-ci",
+        "write-in-licence",
+        "pypi-in-release",
+        "twine-in-release",
+        "packages-in-release",
+        "release-in-scorecard",
+    ],
+)
+def test_release_and_signing_capabilities_stay_in_their_workflows(
+    tmp_path: Path, workflow: str, line: str
+) -> None:
+    """GitHub release and OIDC only where named; a package index nowhere, not even in a release."""
+    validate_licence_boundary(ROOT)
+    root = _boundary_copy(tmp_path)
+    path = root / ".github" / "workflows" / workflow
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.rstrip("\n") + "\n" + line, encoding="utf-8")
+
+    with pytest.raises(LicenceBoundaryError, match="public delivery"):
+        validate_licence_boundary(root)
+
+
+def test_the_readme_keeps_the_package_index_refusal(tmp_path: Path) -> None:
+    root = _boundary_copy(tmp_path)
+    _replace(root / "README.md", "never on public PyPI", "on PyPI")
+
+    with pytest.raises(LicenceBoundaryError, match="never on public PyPI"):
         validate_licence_boundary(root)
 
 

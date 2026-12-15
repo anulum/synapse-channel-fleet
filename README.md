@@ -16,8 +16,8 @@ SYNAPSE Fleet — package overview
 
 Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL. **Not open
 source** — licensed to named licensees under the SYNAPSE Enterprise
-Licence Agreement (see `LICENSE`). Distributed as a private wheel, never
-on public PyPI.
+Licence Agreement (see `LICENSE`). Distributed to licensees as signed wheels
+on GitHub releases, never on public PyPI.
 
 The open-source core provides the federation primitives (multihub
 follower, claim forwarding, deny-by-default federation gate with
@@ -163,12 +163,13 @@ foreign-owner regression fails inside it; run that test on the host.
 
 ## CI and private build evidence
 
-Ten least-privilege workflows independently own Python quality, the exact
-Core current/N−1 wheel matrix, security, proprietary licence enforcement,
-private build evidence, CodeQL, the documentation link check, the strict
-documentation site build with its WCAG 2.2 AA audit, the weekly OpenSSF
-Scorecard analysis of the default branch, and the dependency review of pull
-requests. External Python dependencies are fully
+Twelve least-privilege workflows independently own Python quality, the exact
+Core current/N−1 wheel matrix, the declared dependency floors, security,
+proprietary licence enforcement, build evidence with the GitHub release of a
+signed version tag, CodeQL, the documentation link check, the strict
+documentation site build with its WCAG 2.2 AA audit, the published OpenSSF
+Scorecard analysis of the default branch, the format and prose hooks, and the
+dependency review of pull requests. External Python dependencies are fully
 hash locked, and every committed lock is checked against OSV: by a pinned
 OSV-Scanner, or, for Semgrep's own lock, by pip-audit under an expiring owner
 exception. Third-party action pins are required to resolve as exact commit
@@ -176,7 +177,9 @@ objects through GitHub's Git Database API, read with the job's own token.
 Gitleaks is installed only after
 its pinned release archive digest is verified. The build workflow produces a
 wheel, sdist, CycloneDX SBOM, SHA-256 digest set, and deterministic unsigned
-SLSA provenance input. It cannot publish packages or create a release. See
+SLSA provenance input. For a version tag, the same workflow signs SLSA
+provenance for that exact payload and creates the GitHub release; no workflow
+can publish to PyPI or any other package index. See
 [CI and private supply-chain contract](docs/ci-supply-chain.md).
 Access to another object's private members is held to a reviewed ledger; see
 [Private-access ledger](docs/private-access-ledger.md).

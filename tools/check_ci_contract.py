@@ -170,6 +170,18 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "sha256sum",
         "build/release/bin/python tools/build_provenance_input.py",
         "actions/upload-artifact@",
+        '    tags: ["v*"]\n',
+        "if: startsWith(github.ref, 'refs/tags/v')",
+        "sha256sum --check --strict release-checksums.txt",
+        "actions/attest@",
+        "subject-checksums: release-artifact/release-checksums.txt",
+        "does not name the packaged version",
+        "gh attestation verify",
+        '--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/sbom.yml"',
+        "--deny-self-hosted-runners",
+        "sha256sum --check --strict SHA256SUMS",
+        "gh release create",
+        "--verify-tag",
     ),
     "codeql.yml": (
         "github/codeql-action/init@",
@@ -199,7 +211,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "scorecard.yml": (
         "ossf/scorecard-action@",
-        "publish_results: false",
+        "publish_results: true",
         "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
         "::error::Scorecard runs only while the repository is public (no GitHub Advanced Security)",
         "if: ${{ steps.visibility.outputs.private == 'false' }}",
@@ -219,6 +231,13 @@ DEFAULT_BRANCH_WORKFLOWS: Final = frozenset({"scorecard.yml"})
 
 Scorecard rates the default branch; a pull request has no score of its own.
 """
+TAG_GATED_JOBS: Final = {
+    ("sbom.yml", "attest"): "startsWith(github.ref, 'refs/tags/v')",
+    ("sbom.yml", "release"): "startsWith(github.ref, 'refs/tags/v')",
+}
+"""The jobs that sign and publish a release, and the condition that limits them to a tag."""
+RELEASE_CONCURRENCY: Final = "${{ !startsWith(github.ref, 'refs/tags/v') }}"
+"""sbom.yml cancels a superseded branch run but never a release run half way."""
 PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
 """Workflows that run on pull_request but never on push or a schedule.
 
@@ -242,6 +261,22 @@ FORBIDDEN_TEXT: Final = (
     # The accessibility audit drives the runner's own Chrome; no browser is downloaded.
     "playwright install",
 )
+FORBIDDEN_TEXT_EXCEPTIONS: Final[dict[str, frozenset[str]]] = {
+    "scorecard.yml": frozenset({"id-token: write"}),
+    "sbom.yml": frozenset({"id-token: write", "contents: write"}),
+}
+"""Forbidden text two workflows need: the published score, and the signed GitHub release.
+
+The licence boundary check holds the same three workflows to the same capabilities.
+"""
+SIGNING_PERMISSIONS: Final = {
+    "actions": "read",
+    "artifact-metadata": "write",
+    "attestations": "write",
+    "contents": "read",
+    "id-token": "write",
+}
+"""The exact grant of the job that signs release provenance."""
 
 
 class CIContractError(ValueError):
@@ -347,6 +382,18 @@ def _validate_scans_always_run(workflow: Mapping[str, object]) -> None:
         raise CIContractError("security-audit.yml must classify and keep the evidence always")
 
 
+def _validate_jobs(workflow: Mapping[str, object], name: str) -> None:
+    """Refuse a call to another workflow, and hold the release jobs to a version tag."""
+    jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
+    for job_name, value in jobs.items():
+        job = _mapping(value, f"{name}.jobs.{job_name}")
+        if "uses" in job:
+            raise CIContractError(f"{name}.jobs.{job_name} must not call another workflow")
+        condition = TAG_GATED_JOBS.get((name, job_name))
+        if condition is not None and job.get("if") != condition:
+            raise CIContractError(f"{name}.jobs.{job_name} must run only for a version tag")
+
+
 def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
     if workflow.get("permissions") != {}:
         raise CIContractError(f"{name} must deny all permissions at workflow scope")
@@ -356,14 +403,28 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
         permissions = _mapping(job.get("permissions"), f"{name}.jobs.{job_name}.permissions")
         if name == "ci.yml" and job_name == "ci-gate" and permissions == {}:
             continue
+        if (name, job_name) == ("sbom.yml", "attest"):
+            # Signing release provenance needs an OIDC token and the attestation store.
+            if dict(permissions) != SIGNING_PERMISSIONS:
+                raise CIContractError(
+                    "sbom.yml attest job must grant exactly the signing permissions"
+                )
+            continue
+        if (name, job_name) == ("sbom.yml", "release"):
+            # Creating the GitHub release is the only write to repository contents.
+            if dict(permissions) != {"contents": "write"}:
+                raise CIContractError("sbom.yml release job must grant only contents: write")
+            continue
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
         if name == "scorecard.yml":
-            # The results go to code scanning; nothing is published, so no id-token.
-            allowed |= {"security-events"}
+            # The results go to code scanning, and the signed score to api.scorecard.dev.
+            allowed |= {"security-events", "id-token"}
             if permissions.get("security-events") != "write":
                 raise CIContractError("scorecard.yml must grant security-events: write")
+            if permissions.get("id-token") != "write":
+                raise CIContractError("scorecard.yml must grant id-token: write")
         if name == "codeql.yml":
             # In a private repository the analysis upload reads its own workflow run.
             allowed |= {"security-events", "actions"}
@@ -378,11 +439,17 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
 
 
 def _validate_runners(workflow: Mapping[str, object], name: str) -> None:
-    """Refuse a self-hosted runner in every job: the repository is public."""
+    """Refuse a self-hosted runner in every job: the repository is public.
+
+    Everything but the steps is read, so a label reached through a matrix is
+    refused too, while a step may still name self-hosted runners, as the
+    release verification does when it refuses provenance built on one.
+    """
     jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
     for job_name, value in jobs.items():
         job = _mapping(value, f"{name}.jobs.{job_name}")
-        if "self-hosted" in json.dumps(job, default=str):
+        settings = {key: setting for key, setting in job.items() if key != "steps"}
+        if "self-hosted" in json.dumps(settings, default=str):
             raise CIContractError(f"{name}.jobs.{job_name} must not use a self-hosted runner")
 
 
@@ -423,6 +490,8 @@ def validate_ci_contract(root: Path) -> None:
             raise CIContractError(f"required workflow is missing or unsafe: {filename}")
         text = path.read_text(encoding="utf-8")
         for forbidden in FORBIDDEN_TEXT:
+            if forbidden in FORBIDDEN_TEXT_EXCEPTIONS.get(filename, ()):
+                continue
             if forbidden.lower() in text.lower():
                 raise CIContractError(f"{filename} contains forbidden text {forbidden!r}")
         for marker in markers:
@@ -443,8 +512,13 @@ def validate_ci_contract(root: Path) -> None:
         elif "pull_request" not in triggers or "push" not in triggers:
             raise CIContractError(f"{filename} must run on push and pull_request")
         concurrency = _mapping(workflow.get("concurrency"), f"{filename}.concurrency")
-        if concurrency.get("cancel-in-progress") not in (True, "true"):
+        cancel = concurrency.get("cancel-in-progress")
+        if filename == "sbom.yml":
+            if cancel != RELEASE_CONCURRENCY:
+                raise CIContractError("sbom.yml must cancel branch runs but never a release run")
+        elif cancel not in (True, "true"):
             raise CIContractError(f"{filename} must cancel superseded runs")
+        _validate_jobs(workflow, filename)
         _validate_action_pins(workflow, filename)
         _validate_checkout_credentials(workflow, filename)
         if filename == "security-audit.yml":
