@@ -22,9 +22,9 @@ access it needs.
 | `ci.yml` | Ruff, strict MyPy, workflow-contract validation, the public API break gate, the Semgrep policy, the `docs/llms.txt` freshness check, and the Python 3.11–3.15 package suite with a 95.71% coverage floor; CI tools retain a 100% coverage gate. |
 | `compatibility.yml` | Build and install a Fleet wheel beside exact Core 0.99.78 and diagnostic Core 0.99.5. |
 | `dependency-compatibility.yml` | Test the installed Fleet wheel at declared dependency floors on push and pull requests. Test the latest compatible releases on the weekly schedule when enabled. A manual dispatch can exercise the next CPython prerelease. |
-| `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
+| `security-audit.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
-| `supply-chain.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
+| `sbom.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis on a GitHub-hosted runner, uploaded to code scanning. |
 | `dependency-review.yml` | Review the dependency changes of every pull request to main; fail should the repository turn private. |
 
@@ -604,7 +604,7 @@ refused. A pre-commit hook and the `checks` job run
 `python tools/generate_llms_txt.py --check`, and the workflow contract requires
 that command.
 
-`security.yml` audits `requirements-docs.txt` with
+`security-audit.yml` audits `requirements-docs.txt` with
 `pip-audit` beside the other locks, and the workflow contract forbids the
 `actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
 workflow.
@@ -695,7 +695,7 @@ Semgrep 1.188.0, the newest release, pins `mcp==1.29.0` and `wcmatch~=8.3`, whic
 lock of Semgrep avoids them. Semgrep runs only in its own CI environment and scans this repository's code; neither
 its MCP server nor untrusted glob input is used. The owner granted a 30-day exception on 2026-12-08, recorded in
 `.github/requirements/semgrep-exceptions.toml` with each GHSA id, its CVE alias, the package and the pinned version.
-`security.yml` audits the Semgrep lock with pip-audit against OSV, ignoring exactly those ids, so any new advisory
+`security-audit.yml` audits the Semgrep lock with pip-audit against OSV, ignoring exactly those ids, so any new advisory
 still fails the job. OSV-Scanner leaves this one lock to that audit. `tests/test_semgrep_exceptions.py` fails once
 the exception passes its expiry, if an entry names a version the lock no longer pins, or if the audit ignores
 any other id.

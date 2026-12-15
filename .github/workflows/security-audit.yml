@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — dependency, source, secret, shell, and spelling security
-name: security
+name: security-audit
 
 on:
   push:

@@ -39,9 +39,9 @@ Every workflow and its sole responsibility is listed in the
 | Ruff, strict mypy, the workflow contract, the API break gate, Semgrep, the package suite and the coverage floor | `ci.yml` |
 | The exact Core release and the diagnostic Core matrix | `compatibility.yml` |
 | Declared dependency floors | `dependency-compatibility.yml` |
-| Bandit, lock audits, OSV-Scanner, Gitleaks, Actionlint, Zizmor, ShellCheck, typos and the action-pin check | `security.yml` |
+| Bandit, lock audits, OSV-Scanner, Gitleaks, Actionlint, Zizmor, ShellCheck, typos and the action-pin check | `security-audit.yml` |
 | REUSE and the proprietary no-publication boundary | `licence.yml` |
-| Package build, SBOM, provenance input and reproducible digests | `supply-chain.yml` |
+| Package build, SBOM, provenance input and reproducible digests | `sbom.yml` |
 | CodeQL | `codeql.yml` |
 | Strict documentation build with its WCAG 2.2 AA audit | `docs.yml` |
 | Links in tracked Markdown | `link-check.yml` |

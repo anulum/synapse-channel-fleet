@@ -459,7 +459,7 @@ def test_record_scan_refuses_a_bad_invocation(tmp_path: Path, arguments: tuple[s
 
 def test_every_lock_has_its_audit_step_in_the_security_job() -> None:
     """Each committed lock is audited under the evidence name the classifier expects."""
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "security.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "security-audit.yml").read_text())
     runs = [
         " ".join(str(step.get("run", "")).split()) for step in workflow["jobs"]["scans"]["steps"]
     ]

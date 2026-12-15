@@ -77,7 +77,7 @@ def test_boundary_rejects_public_metadata(tmp_path: Path) -> None:
 
 def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
     root = _boundary_copy(tmp_path)
-    workflow = root / ".github" / "workflows" / "supply-chain.yml"
+    workflow = root / ".github" / "workflows" / "sbom.yml"
     workflow.write_text(
         workflow.read_text(encoding="utf-8").replace(
             "contents: read",

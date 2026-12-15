@@ -5,7 +5,7 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tell a clean scan from findings and from a scan that did not finish
-"""Classify every security scan of ``security.yml`` as clean, findings or did-not-run.
+"""Classify every security scan of ``security-audit.yml`` as clean, findings or did-not-run.
 
 Each scanner step runs through ``tools/record_scan.sh``, which keeps the scanner's
 exit status in ``NAME.exit`` beside its native report. A status alone cannot tell

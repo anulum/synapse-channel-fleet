@@ -10,8 +10,8 @@
 # local verdict predicts the hosted one. When a dependency refresh advances a
 # tool, advance its rev here in the same batch:
 #   ruff     -> .github/requirements/requirements-test.txt  (ruff==0.16.10)
-#   typos    -> .github/workflows/security.yml             (crate-ci/typos v1.50.3)
-#   gitleaks -> .github/workflows/security.yml             (GITLEAKS_VERSION 8.30.1)
+#   typos    -> .github/workflows/security-audit.yml       (crate-ci/typos v1.50.3)
+#   gitleaks -> .github/workflows/security-audit.yml       (GITLEAKS_VERSION 8.30.1)
 # Hooks declared `language: system` inherit the project environment and cannot
 # drift from the lock, so they carry no rev. Those that need third-party
 # packages route through `tools/hook_python.py`, which resolves the interpreter

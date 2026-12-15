@@ -207,6 +207,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Two workflows carry the Tier 0 v2 names.** `security.yml` is now
+  `security-audit.yml` and `supply-chain.yml` is now `sbom.yml`, with the
+  workflow names `security-audit` and `sbom`. Their jobs and steps are
+  unchanged; the CI contract, its tests, the scan-evidence tooling, the
+  documentation and the provenance fixture follow the new names.
 - **Governance files use the Tier 0 v2 names.** The defect form is now
   `.github/ISSUE_TEMPLATE/bug_report.yml`, the pull request template
   `.github/pull_request_template.md`, and the threat model

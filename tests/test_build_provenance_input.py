@@ -74,7 +74,7 @@ def _statement(artifacts: list[Path]) -> _Statement:
             source_ref="refs/heads/main",
             source_sha=SOURCE_SHA,
             workflow_ref=(
-                "anulum/synapse-channel-fleet/.github/workflows/supply-chain.yml@refs/heads/main"
+                "anulum/synapse-channel-fleet/.github/workflows/sbom.yml@refs/heads/main"
             ),
             runner_os="Linux",
             python_version="3.12.3",

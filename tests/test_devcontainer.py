@@ -52,7 +52,7 @@ def _single_python_minors() -> set[str]:
             for step in job.get("steps", [])
             if str(step.get("uses", "")).startswith("actions/setup-python@")
         ]
-        if (workflow, name) == ("supply-chain.yml", "reproduce"):
+        if (workflow, name) == ("sbom.yml", "reproduce"):
             assert versions == ["3.13"]
         elif len(versions) == 1 and re.fullmatch(r"\d+\.\d+", versions[0]):
             minors.add(versions[0])

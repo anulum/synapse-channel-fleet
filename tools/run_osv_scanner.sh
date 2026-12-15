@@ -12,7 +12,7 @@
 # OSV_SCANNER is the executable tools/install_osv_scanner.py installed; each
 # SCAN_OPTION, such as --format json, goes to its "scan source" command. Every
 # tracked Python lock and npm lock file is scanned, except
-# Semgrep's own lock, which security.yml audits against OSV under the owner's
+# Semgrep's own lock, which security-audit.yml audits against OSV under the owner's
 # expiring exception. The scanner's exit status is the result (non-zero on a
 # known vulnerability).
 set -euo pipefail
@@ -23,7 +23,7 @@ locks=()
 while IFS= read -r lock; do
   case "$lock" in
     # Semgrep's own lock carries advisories under the owner's expiring exception
-    # (semgrep-exceptions.toml); security.yml audits it against OSV with those ids.
+    # (semgrep-exceptions.toml); security-audit.yml audits it against OSV with those ids.
     */requirements-semgrep.txt) continue ;;
     *.txt) locks+=("--lockfile=requirements.txt:$lock") ;;
     *) locks+=("--lockfile=$lock") ;;

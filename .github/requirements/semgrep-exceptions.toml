@@ -10,7 +10,7 @@
 # lock of it avoids these advisories. Semgrep runs only in its own isolated CI
 # environment and scans this repository's code; neither its MCP server nor
 # untrusted glob input is used. The owner granted the exception on 2026-12-08
-# for 30 days. security.yml ignores exactly these ids when it audits
+# for 30 days. security-audit.yml ignores exactly these ids when it audits
 # requirements-semgrep.txt against OSV, and tests/test_semgrep_exceptions.py
 # fails once the exception expires or the lock no longer pins these versions.
 

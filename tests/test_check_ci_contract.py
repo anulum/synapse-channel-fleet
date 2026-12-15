@@ -86,7 +86,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         validate_ci_contract(root)
 
     root = _workflow_copy(tmp_path / "second")
-    supply = root / ".github" / "workflows" / "supply-chain.yml"
+    supply = root / ".github" / "workflows" / "sbom.yml"
     supply.write_text(
         supply.read_text(encoding="utf-8") + "\n# twine upload dist/*\n",
         encoding="utf-8",
@@ -135,7 +135,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "missing required command",
         ),
         (
-            "security.yml",
+            "security-audit.yml",
             "tools/record_scan.sh pip-audit-requirements-config-lint",
             "tools/record_scan.sh pip-audit-other",
             "missing required command",
@@ -347,13 +347,13 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "missing required command",
         ),
         (
-            "security.yml",
+            "security-audit.yml",
             "run: python tools/check_action_pins.py .",
             "run: python -V",
             "missing required command",
         ),
         (
-            "security.yml",
+            "security-audit.yml",
             (
                 "GITLEAKS_ARCHIVE_SHA256: "
                 "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -719,7 +719,7 @@ def test_contract_requires_the_documentation_lock_audit(tmp_path: Path) -> None:
     root = _workflow_copy(tmp_path)
     _replace(
         root,
-        "security.yml",
+        "security-audit.yml",
         "          -r .github/requirements/requirements-docs.txt\n",
         "          -r .github/requirements/requirements-tools.txt\n",
     )
@@ -820,9 +820,9 @@ def test_contract_refuses_a_checkout_that_keeps_the_token(
 def test_contract_requires_the_workflow_and_shell_scanners(
     tmp_path: Path, old: str, new: str
 ) -> None:
-    """Actionlint, pedantic Zizmor and ShellCheck over tools always run in security.yml."""
+    """Actionlint, pedantic Zizmor and ShellCheck over tools always run in security-audit.yml."""
     root = _workflow_copy(tmp_path)
-    _replace(root, "security.yml", old, new)
+    _replace(root, "security-audit.yml", old, new)
 
     with pytest.raises(CIContractError, match="missing required command"):
         validate_ci_contract(root)
@@ -864,7 +864,7 @@ def test_contract_keeps_every_scanner_running_and_classified(
 ) -> None:
     """One failed scanner never hides the later ones, and every scan is classified."""
     root = _workflow_copy(tmp_path)
-    _replace(root, "security.yml", old, new)
+    _replace(root, "security-audit.yml", old, new)
 
     with pytest.raises(CIContractError, match=message):
         validate_ci_contract(root)
@@ -873,11 +873,11 @@ def test_contract_keeps_every_scanner_running_and_classified(
 def test_contract_refuses_a_security_job_without_its_scanner_steps(tmp_path: Path) -> None:
     """A scans job cut down to its setup cannot pass as every scanner running."""
     root = _workflow_copy(tmp_path)
-    path = root / ".github" / "workflows" / "security.yml"
+    path = root / ".github" / "workflows" / "security-audit.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
     workflow["jobs"]["scans"]["steps"] = workflow["jobs"]["scans"]["steps"][:5]
     text = path.read_text(encoding="utf-8")
-    markers = "\n".join(f"# {marker}" for marker in TOOL.REQUIRED_WORKFLOWS["security.yml"])
+    markers = "\n".join(f"# {marker}" for marker in TOOL.REQUIRED_WORKFLOWS["security-audit.yml"])
     path.write_text(yaml.safe_dump(workflow, sort_keys=False) + markers + "\n", encoding="utf-8")
     assert text != path.read_text(encoding="utf-8")
 

@@ -9,7 +9,7 @@
 
 The exception covers the advisories of Semgrep's own pinned dependencies, for 30
 days. These tests fail when it expires, when an entry no longer matches a
-version the lock pins, or when the audit in ``security.yml`` ignores any other id.
+version the lock pins, or when the audit in ``security-audit.yml`` ignores any other id.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / ".github" / "requirements" / "semgrep-exceptions.toml"
 LOCK = ROOT / ".github" / "requirements" / "requirements-semgrep.txt"
-SECURITY = ROOT / ".github" / "workflows" / "security.yml"
+SECURITY = ROOT / ".github" / "workflows" / "security-audit.yml"
 MAX_DAYS = 30
 
 

@@ -107,7 +107,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/run_dependency_compatibility.sh",
         "/dependency-compatibility/*/runtime-tests.xml",
     ),
-    "security.yml": (
+    "security-audit.yml": (
         "bandit -q -r src tools -f json -o scan-evidence/bandit.json",
         "pip-audit --require-hashes --disable-pip --no-deps",
         "-r .github/requirements/requirements-tools.txt",
@@ -151,7 +151,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "mypy --strict tests/test_owner_mark_licences.py",
         "python -m pytest -p no:cacheprovider tests/test_owner_mark_licences.py",
     ),
-    "supply-chain.yml": (
+    "sbom.yml": (
         "python -m venv build/release",
         "tools/build_release_packages.sh dist",
         "-r .github/requirements/requirements-release-validation.txt",
@@ -332,17 +332,17 @@ SCAN_RUNS_ON: Final = frozenset({"${{ !cancelled() }}", "${{ always() }}"})
 def _validate_scans_always_run(workflow: Mapping[str, object]) -> None:
     # A failed scanner must not stop the later ones, or one finding hides the rest;
     # the classification and the evidence upload must run after any failure.
-    jobs = _mapping(workflow.get("jobs"), "security.yml.jobs")
-    steps = _mapping(jobs.get("scans"), "security.yml.jobs.scans").get("steps")
+    jobs = _mapping(workflow.get("jobs"), "security-audit.yml.jobs")
+    steps = _mapping(jobs.get("scans"), "security-audit.yml.jobs.scans").get("steps")
     if not isinstance(steps, list) or len(steps) <= SCAN_SETUP_STEPS + 2:
-        raise CIContractError("security.yml scans job must keep its scanner steps")
+        raise CIContractError("security-audit.yml scans job must keep its scanner steps")
     for step in steps[SCAN_SETUP_STEPS:]:
         if not isinstance(step, Mapping) or step.get("if") not in SCAN_RUNS_ON:
             raise CIContractError(
-                "every security.yml scanner step must run after an earlier failure"
+                "every security-audit.yml scanner step must run after an earlier failure"
             )
     if any(_mapping(step, "step").get("if") != "${{ always() }}" for step in steps[-2:]):
-        raise CIContractError("security.yml must classify and keep the evidence always")
+        raise CIContractError("security-audit.yml must classify and keep the evidence always")
 
 
 def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
@@ -445,7 +445,7 @@ def validate_ci_contract(root: Path) -> None:
             raise CIContractError(f"{filename} must cancel superseded runs")
         _validate_action_pins(workflow, filename)
         _validate_checkout_credentials(workflow, filename)
-        if filename == "security.yml":
+        if filename == "security-audit.yml":
             _validate_scans_always_run(workflow)
         _validate_permissions(workflow, filename)
         _validate_runners(workflow, filename)

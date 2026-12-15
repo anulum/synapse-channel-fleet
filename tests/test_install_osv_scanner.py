@@ -324,7 +324,7 @@ def test_the_scan_script_passes_every_committed_lock_file(tmp_path: Path) -> Non
 
 
 def test_the_ci_security_job_installs_the_pinned_release_and_scans() -> None:
-    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "security-audit.yml").read_text(encoding="utf-8")
     job = re.search(r"\n  scans:\n(.*)", workflow, re.DOTALL)
     assert job is not None
     install = 'python tools/install_osv_scanner.py --destination "$RUNNER_TEMP/osv/osv-scanner"'
