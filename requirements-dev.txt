@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — development toolchain
+# The hash-locked tool set that CI uses (Ruff, mypy, pytest, pre-commit, REUSE,
+# build). Install it into a fresh virtual environment with
+#   python -m pip install --require-hashes -r requirements-dev.txt
+# and Fleet itself with "python -m pip install -e ." afterwards.
+-r .github/requirements/requirements-tools.txt

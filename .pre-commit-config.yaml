@@ -91,7 +91,7 @@ repos:
           tools/check_ci_contract.py tools/check_licence_boundary.py
           tools/check_complexity_budget.py tools/complexity_revision.py
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
-          tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py
+          tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py tools/preflight.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
           tests/test_complexity_budget.py
@@ -103,7 +103,7 @@ repos:
           tests/test_devcontainer.py tests/test_docs_site.py tests/test_check_docs_accessibility.py
           tests/test_install_osv_scanner.py tests/test_check_api_breaks.py tests/test_generate_llms_txt.py
           tests/test_dependency_review_workflow.py tests/semgrep/fleet.py tests/test_semgrep_policy.py
-          tests/test_semgrep_exceptions.py tests/test_check_scan_evidence.py
+          tests/test_semgrep_exceptions.py tests/test_check_scan_evidence.py tests/test_preflight.py
         language: system
         pass_filenames: false
         files: ^(?:tools|tests)/.*\.py$

@@ -40,6 +40,12 @@ describes. The hooks then run, among others:
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
 
+`requirements-dev.txt` installs the hash-locked tool set that CI uses. Before
+a push, `python tools/preflight.py` (or `make preflight`) runs every commit and
+push hook over all files and reports each stage, without stopping at the
+first failure. It runs no tests: hosted CI runs them on every push. `make
+help` lists the other tasks.
+
 The [CI and supply-chain guide](docs/ci-supply-chain.md#hash-locked-environments)
 shows how to reproduce the locked test environment and run Fleet with runtime
 type checking.

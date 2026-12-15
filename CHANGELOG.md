@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Local preflight and development files.** `tools/preflight.py` runs every
+  commit and push hook over all files through pre-commit's own entry point and
+  reports each stage; a `Makefile` names the common tasks; `requirements-dev.txt`
+  installs the hash-locked CI tool set; `.gitattributes` marks binary files; and
+  `.github/dependabot.yml` proposes GitHub Actions and Python lock updates once
+  a month, never the Core wheel, whose admission changes its pins and records
+  together.
 - CI retains a per-file coverage ledger for each supported Linux Python
   version and requires full statement and branch coverage for new modules.
   It also rejects manual coverage exclusions throughout the package.
