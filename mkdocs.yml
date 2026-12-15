@@ -40,6 +40,9 @@ validation:
 
 nav:
   - Home: index.md
+  - Architecture:
+      - ARCHITECTURE.md
+      - adr/0001-repository-boundary.md
   - Operating a fleet:
       - fleet-configuration.md
       - sync-scheduling.md

@@ -36,3 +36,9 @@ docs/internal/
 docs/internal/**
 # Security scan reports and exit statuses that tools/record_scan.sh keeps.
 scan-evidence/
+
+# Workspace material that never belongs in this repository (Tier 0 v2).
+/BACKUP/
+/ARCHIVE/
+/.coordination/
+/04_ARCANE_SAPIENCE/

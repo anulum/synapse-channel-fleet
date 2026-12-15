@@ -6,6 +6,11 @@
 
 - [Home](./): SYNAPSE CHANNEL Fleet runs the open-source core's federation primitives as durable, operated services across machines.
 
+## Architecture
+
+- [Fleet module map](ARCHITECTURE/): This page places every module of the synapse_fleet package in one subsystem and gives the first line of its docstring.
+- [ADR 0001: Repository boundary between Fleet and Core](adr/0001-repository-boundary/): SYNAPSE CHANNEL is an open-source coordination bus under AGPL-3.0-or-later.
+
 ## Operating a fleet
 
 - [Versioned Fleet configuration and peer credentials](fleet-configuration/): This page describes the versioned JSON configuration of a Fleet daemon, and how its peer credentials are supplied without a secret in that document.

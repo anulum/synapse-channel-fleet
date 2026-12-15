@@ -1,0 +1,74 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Validation
+
+This document says how Fleet is tested, which gates a change must clear and
+where the evidence of each qualification is kept. It claims nothing beyond
+those records.
+
+## Test suite
+
+- `tests/` holds unit tests, real-runtime profiles against throwaway local Core
+  hubs, property tests and a fuzz target. Time and remote transports are
+  injected where practical; cases that need external hosts or hardware are
+  gated and say so.
+- CI runs the package suite on CPython 3.11 to 3.15 on Linux, split into
+  shards, and enforces an aggregate line-and-branch coverage floor of
+  **95.71 %** (`fail_under` in `pyproject.toml`). The Windows-specific locking,
+  handle and custody tests run natively on a Windows runner. The repository tooling in
+  `tools/` is held to **100 %** branch coverage separately.
+- The floor rises toward 100 % as modules reach full coverage; it never falls.
+
+Run the static gates locally with `python tools/preflight.py`. The tests run
+in hosted CI on every push; a full local run is `python -m pytest`.
+
+## CI gates
+
+Every workflow and its sole responsibility is listed in the
+[CI and supply-chain guide](docs/ci-supply-chain.md). In short:
+
+| Gate | Workflow |
+| --- | --- |
+| Ruff, strict mypy, the workflow contract, the API break gate, Semgrep, the package suite and the coverage floor | `ci.yml` |
+| The exact Core release and the diagnostic Core matrix | `compatibility.yml` |
+| Declared dependency floors | `dependency-compatibility.yml` |
+| Bandit, lock audits, OSV-Scanner, Gitleaks, Actionlint, Zizmor, ShellCheck, typos and the action-pin check | `security.yml` |
+| REUSE and the proprietary no-publication boundary | `licence.yml` |
+| Package build, SBOM, provenance input and reproducible digests | `supply-chain.yml` |
+| CodeQL | `codeql.yml` |
+| Strict documentation build with its WCAG 2.2 AA audit | `docs.yml` |
+| Links in tracked Markdown | `link-check.yml` |
+| OpenSSF Scorecard of the default branch | `scorecard.yml` |
+| Dependency review of pull requests | `dependency-review.yml` |
+
+The workflow contract (`tools/check_ci_contract.py`) holds every workflow to
+pinned actions, least privilege, hosted runners and its required commands, so
+a gate cannot be weakened without failing CI.
+
+## Qualification records
+
+- [Cross-hub validation](docs/cross-hub-validation.md) records which exact
+  packages, hosts, routes and cases were qualified across physical machines,
+  and what was not.
+- [Core compatibility](docs/core-compatibility.md) records the exact Core
+  release, its digest, the diagnostic test window and the immutable evidence
+  profiles.
+- The cross-hub demonstrations ([demo evidence](docs/cross-hub-demo-evidence.md),
+  [dependency unblock](docs/cross-hub-dependency-unblock.md),
+  [federated trace](docs/cross-hub-otel-federated-trace.md) and
+  [partition drill](docs/cross-hub-partition-drill.md)) each name the build and
+  the run they report.
+
+## What is not validated
+
+The package's declared status is alpha. macOS, ARM64 and free-threaded CPython
+are not in CI yet, there is no continuous fuzzing or mutation testing, and
+coverage is below 100 %. [ROADMAP.md](ROADMAP.md) lists the work that closes
+these gaps.

@@ -1,0 +1,55 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+# Roadmap
+
+Fleet is being brought to the enterprise Tier 0 v2 repository profile, in
+five waves. Each wave lands as one train with hosted CI green before the next
+starts. Dates are not promised; the order is.
+
+## Wave 1: currency and truth (in progress)
+
+- Admit the current Core release (done: Core 0.99.78).
+- Describe the repository as public to read and proprietary (done).
+- The governance, development and architecture files the profile requires
+  (done in this wave: issue and pull request templates, `.gitattributes`,
+  Dependabot, `Makefile`, `requirements-dev.txt`, `tools/preflight.py`,
+  `ARCHITECTURE.md`, ADR 0001, `VALIDATION.md`, this roadmap).
+- The pre-commit, SBOM and security-audit workflows under the profile's names.
+- Signed commits, with signatures required on `main`.
+- Release 0.15.0 with release records.
+
+## Wave 2: test strength
+
+- Line and branch coverage from 95.71 % to 100 % for every module, raising the
+  floor at each step, with real behaviour only.
+- Stateful property tests for the sync daemon, journal partitions and licence
+  state, and snapshot tests for operator reports.
+- Continuous fuzzing of the existing fuzz target and of licence parsing, and
+  mutation testing of licence verification and journal code with a recorded
+  kill-rate floor.
+
+## Wave 3: CI breadth
+
+- macOS and ARM64 lanes, and a free-threaded CPython lane for the threaded
+  daemon.
+- Commit-trailer and workflow-history audits, pyright and docstring coverage,
+  as in SYNAPSE CHANNEL.
+
+## Wave 4: release supply chain
+
+- A release workflow from a signed tag: build, SBOM, VEX, signatures and
+  provenance attestations, delivered to licensees. Which public channels it
+  may use depends on the owner's decision on the licence boundary.
+
+## Wave 5: standards and proofs
+
+- Compliance and practices documents, Cyber Resilience Act handling and a
+  readiness record, and machine-checked proofs of the invariants the
+  documentation claims.

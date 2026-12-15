@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Architecture, validation and roadmap documents.** `ARCHITECTURE.md`
+  describes the boundary with Core, the subsystems, the path of one poll and
+  the invariants; `docs/ARCHITECTURE.md` maps every module to its subsystem,
+  generated from the docstrings and held to the package by a test;
+  `docs/adr/0001-repository-boundary.md` records the Fleet/Core boundary;
+  `VALIDATION.md`, `ROADMAP.md` and `CONTRIBUTORS.md` are new, and
+  `.gitignore` refuses workspace material.
 - **Local preflight and development files.** `tools/preflight.py` runs every
   commit and push hook over all files through pre-commit's own entry point and
   reports each stage; a `Makefile` names the common tasks; `requirements-dev.txt`
