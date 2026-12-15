@@ -207,6 +207,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **The format and prose hooks run in `pre-commit.yml`.** yamllint,
+  markdownlint, Taplo and Vale ran in the Python 3.12 leg of the `ci.yml`
+  checks matrix; they now run once in their own `pre-commit` workflow, with the
+  same pinned tools and the same hook commands, which the CI contract moves
+  with them. Nothing runs twice.
 - **Two workflows carry the Tier 0 v2 names.** `security.yml` is now
   `security-audit.yml` and `supply-chain.yml` is now `sbom.yml`, with the
   workflow names `security-audit` and `sbom`. Their jobs and steps are

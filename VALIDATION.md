@@ -43,6 +43,7 @@ Every workflow and its sole responsibility is listed in the
 | REUSE and the proprietary no-publication boundary | `licence.yml` |
 | Package build, SBOM, provenance input and reproducible digests | `sbom.yml` |
 | CodeQL | `codeql.yml` |
+| YAML, Markdown, TOML and prose hooks | `pre-commit.yml` |
 | Strict documentation build with its WCAG 2.2 AA audit | `docs.yml` |
 | Links in tracked Markdown | `link-check.yml` |
 | OpenSSF Scorecard of the default branch | `scorecard.yml` |

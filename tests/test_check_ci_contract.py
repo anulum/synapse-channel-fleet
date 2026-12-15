@@ -123,13 +123,13 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "missing required command",
         ),
         (
-            "ci.yml",
+            "pre-commit.yml",
             "for hook in yamllint markdownlint taplo vale;",
             "for hook in yamllint vale;",
             "missing required command",
         ),
         (
-            "ci.yml",
+            "pre-commit.yml",
             "for hook in yamllint markdownlint taplo vale;",
             "for hook in yamllint markdownlint taplo;",
             "missing required command",

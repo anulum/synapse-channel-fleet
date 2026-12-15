@@ -32,10 +32,6 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "ci.yml": (
         "ruff check src tests tools",
         "ruff format --check src tests tools",
-        "-r .github/requirements/requirements-config-lint.txt",
-        "npm ci --prefix .github/markdownlint --ignore-scripts",
-        "for hook in yamllint markdownlint taplo vale; do",
-        'python -m pre_commit run "$hook" --all-files --show-diff-on-failure',
         "-r .github/requirements/requirements-import-linter.txt",
         "-r .github/requirements/requirements-deptry.txt",
         "PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter",
@@ -106,6 +102,12 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'python" -m build --wheel --no-isolation',
         "tools/run_dependency_compatibility.sh",
         "/dependency-compatibility/*/runtime-tests.xml",
+    ),
+    "pre-commit.yml": (
+        "-r .github/requirements/requirements-config-lint.txt",
+        "npm ci --prefix .github/markdownlint --ignore-scripts",
+        "for hook in yamllint markdownlint taplo vale; do",
+        'python -m pre_commit run "$hook" --all-files --show-diff-on-failure',
     ),
     "security-audit.yml": (
         "bandit -q -r src tools -f json -o scan-evidence/bandit.json",

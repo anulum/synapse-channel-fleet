@@ -26,6 +26,7 @@ access it needs.
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `sbom.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
 | `codeql.yml` | Least-privilege Python CodeQL analysis on a GitHub-hosted runner, uploaded to code scanning. |
+| `pre-commit.yml` | The YAML, Markdown, TOML and prose hooks (yamllint, markdownlint, Taplo, Vale) over every tracked file, once. |
 | `dependency-review.yml` | Review the dependency changes of every pull request to main; fail should the repository turn private. |
 
 ## Hosted runners only
@@ -281,10 +282,10 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
 - `requirements-config-lint.txt` pins yamllint and the pre-commit runner for
   local and CI format checks. Its header records the regeneration command.
   Markdownlint uses `.github/markdownlint/package-lock.json`; Taplo's
-  release archive is checked against a pinned SHA-256 before it runs. The
-  Python 3.12 leg of `checks` runs the format hooks across tracked
-  files. OSV-Scanner reads both dependency locks, and pip-audit checks the
-  Python lock separately.
+  release archive is checked against a pinned SHA-256 before it runs.
+  `pre-commit.yml` runs the format hooks across tracked files once, on
+  Python 3.12. OSV-Scanner reads both dependency locks, and pip-audit checks
+  the Python lock separately.
 - `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
   environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
   the one requirement and the Python 3.12 command that regenerates it.
@@ -341,11 +342,11 @@ ordinary run checks the journal’s own rejection of the same inputs.
 Python lock installation has up to three bounded attempts.
 Tests, scans, builds, validators, and publication-boundary checks run once.
 
-The Python 3.12 leg also checks tracked Markdown prose with the `vale` hook
-and the house rules in `.vale/styles/House/`. CI verifies the SHA-256 of
+`pre-commit.yml` also checks tracked Markdown prose with the `vale` hook
+and the house rules in `.vale/styles/House/`. It verifies the SHA-256 of
 the Vale 3.30.0 release archive before extracting the executable.
 
-That leg checks the Python import graph and dependency declarations using
+The Python 3.12 leg of `checks` checks the Python import graph and dependency declarations using
 `requirements-import-linter.txt` and `requirements-deptry.txt`. The import
 contracts keep runtime services below the CLI, configuration below live
 transport, and journal formats below storage and recovery. The dependency
