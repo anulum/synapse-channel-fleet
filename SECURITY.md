@@ -12,8 +12,8 @@ SYNAPSE Fleet — security policy and private-delivery dispositions
 
 ## Supported versions
 
-The current `0.14.0` enterprise line receives security fixes. Older lines are
-not maintained; upgrade to the current privately delivered release.
+The current `0.15.0` enterprise line receives security fixes. Older lines are
+not maintained; upgrade to the current release.
 
 Python 3.11 or newer is required. CI qualifies stable CPython 3.11 through
 3.15 against the exact Core dependency (`synapse-channel==0.99.78`).

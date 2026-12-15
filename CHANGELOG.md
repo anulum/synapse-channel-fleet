@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-15
+
 ### Added
 
 - **GitHub releases of signed version tags.** A pushed `v*` tag runs

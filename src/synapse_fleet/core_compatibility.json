@@ -70,7 +70,7 @@
       "wheel_sha256": "513490da4daaa17a9f0a82ef3ce0ffa8c76afcf50497fbea181b2b590faf550a"
     }
   ],
-  "fleet_version": "0.14.0",
+  "fleet_version": "0.15.0",
   "product_core": {"requirement": "synapse-channel==0.99.78", "version": "0.99.78"},
   "required_features": [
     "atomic-federation-store",

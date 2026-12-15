@@ -18,7 +18,7 @@ authors:
     given-names: "Miroslav"
     orcid: "https://orcid.org/0009-0009-3560-0851"
     affiliation: "ANULUM Institute"
-version: 0.14.0
+version: 0.15.0
 repository-code: "https://github.com/anulum/synapse-channel-fleet"
 url: "https://www.anulum.li"
 abstract: >-
