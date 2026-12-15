@@ -178,9 +178,9 @@ SYNAPSE Fleet — change history
 - Every job that reaches the network starts under Harden-Runner in egress
   audit mode, at Core's pin. The `quality` aggregate runs it right after its
   environment-only gate; `ci-gate`, with no permissions and no action,
-  carries none; the Windows job and the self-hosted CodeQL analysis guard it.
+  carries none; the Windows job guards it.
   `tests/test_workflow_runner_hardening.py` holds the pin, the order, the two
-  exceptions and both guards.
+  exceptions and the guard.
 - `link-check.yml` checks the links of every tracked Markdown file with
   lychee on documentation changes, weekly and on dispatch, behind the pinned
   egress monitor. The workflow contract now holds seven workflows, and
@@ -193,6 +193,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **CodeQL runs on GitHub-hosted runners only.** The repository is public, so
+  the scheduled and manual analyses left the owner's self-hosted runner, the
+  results go to code scanning on every run, and the CI contract now refuses a
+  self-hosted runner in every job, because a fork's pull request can rewrite
+  its own workflow.
 - **Fleet admits Core 0.99.78.** The product pin and its OpenTelemetry extra
   follow the verified PyPI release (wheel SHA-256 `9be47b27…`), including both
   hash locks, the PEP 751 lock and the supply-chain provenance input. Core

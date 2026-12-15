@@ -533,35 +533,29 @@ def test_registered_script_entrypoint(tmp_path: Path) -> None:
     [
         (
             "codeql.yml",
-            TOOL.SELF_HOSTED_RUNS_ON,
-            "[self-hosted, linux, x64, fleet-codeql]",
-            "only for scheduled or manual runs",
-        ),
-        (
-            "codeql.yml",
-            "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
-            "github.event_name == 'pull_request'",
-            "only for scheduled or manual runs",
+            "    runs-on: ubuntu-latest\n",
+            "    runs-on: [self-hosted, linux, x64]\n",
+            "must not use a self-hosted",
         ),
         ("ci.yml", "runs-on: ubuntu-latest", "runs-on: self-hosted", "must not use a self-hosted"),
     ],
 )
-def test_contract_keeps_the_self_hosted_runner_to_scheduled_codeql(
+def test_contract_refuses_every_self_hosted_runner(
     tmp_path: Path, filename: str, old: str, new: str, message: str
 ) -> None:
-    """A fork's pull request must never reach the owner's runner."""
+    """A fork's pull request in the public repository must never reach a self-hosted runner."""
     root = _workflow_copy(tmp_path)
     _replace(root, filename, old, new)
     with pytest.raises(CIContractError, match=message):
         validate_ci_contract(root)
 
 
-def test_live_codeql_job_uses_the_approved_runner_rule() -> None:
-    """The maintained workflow carries exactly the approved expression."""
+def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
+    """The maintained CodeQL job runs on a GitHub-hosted runner."""
     workflow = TOOL._load_workflow(ROOT / ".github" / "workflows" / "codeql.yml")
     jobs = TOOL._mapping(workflow.get("jobs"), "jobs")
     analyze = TOOL._mapping(jobs["analyze"], "analyze")
-    assert analyze["runs-on"] == TOOL.SELF_HOSTED_RUNS_ON
+    assert analyze["runs-on"] == "ubuntu-latest"
 
 
 @pytest.mark.parametrize(

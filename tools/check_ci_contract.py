@@ -243,18 +243,6 @@ FORBIDDEN_TEXT: Final = (
 )
 
 
-SELF_HOSTED_RUNS_ON: Final = (
-    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
-    '&& fromJSON(\'["self-hosted","linux","x64","fleet-codeql"]\') || \'ubuntu-latest\' }}'
-)
-"""The only self-hosted placement: scheduled or manual CodeQL on the owner's runner.
-
-A push or pull-request run happens only while the repository is briefly public,
-and a fork's pull request can rewrite its own workflow, so every other job runs
-on a GitHub-hosted runner and the self-hosted runner is stopped in those windows.
-"""
-
-
 class CIContractError(ValueError):
     """Raised when a workflow violates the Fleet CI contract."""
 
@@ -389,16 +377,10 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
 
 
 def _validate_runners(workflow: Mapping[str, object], name: str) -> None:
-    """Allow a self-hosted runner only for the scheduled or manual CodeQL analysis."""
+    """Refuse a self-hosted runner in every job: the repository is public."""
     jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
     for job_name, value in jobs.items():
-        job = dict(_mapping(value, f"{name}.jobs.{job_name}"))
-        if name == "codeql.yml" and job_name == "analyze":
-            if job.pop("runs-on", None) != SELF_HOSTED_RUNS_ON:
-                raise CIContractError(
-                    "codeql.yml analyze may use the self-hosted runner only for "
-                    "scheduled or manual runs"
-                )
+        job = _mapping(value, f"{name}.jobs.{job_name}")
         if "self-hosted" in json.dumps(job, default=str):
             raise CIContractError(f"{name}.jobs.{job_name} must not use a self-hosted runner")
 

@@ -25,26 +25,18 @@ access it needs.
 | `security.yml` | Bandit, a pin-by-pin audit of every hash lock, OSV-Scanner, Gitleaks, Actionlint and Zizmor over the workflows, ShellCheck, and typos; every scanner runs even after another fails, and each result is classified as clean, findings or did-not-run. |
 | `licence.yml` | REUSE compliance and the proprietary no-publication boundary. |
 | `supply-chain.yml` | Build, validate and smoke-install the packages, generate the SBOM and provenance input, and check that a separate runner reproduces both package digests. Offline operator signing uses `tools/build_provenance_input.py`. |
-| `codeql.yml` | Least-privilege Python CodeQL analysis. Scheduled and manual runs use the owner's self-hosted runner; push and pull-request runs use a GitHub-hosted runner. |
+| `codeql.yml` | Least-privilege Python CodeQL analysis on a GitHub-hosted runner, uploaded to code scanning. |
 | `dependency-review.yml` | Review the dependency changes of every pull request to main; fail while the repository is private. |
 
-## Self-hosted runner for scheduled CodeQL
+## Hosted runners only
 
-The repository is private, and private hosted minutes are not funded, so the
-weekly scheduled CodeQL run and a manual `workflow_dispatch` run on one
-self-hosted runner with the labels `self-hosted, linux, x64, fleet-codeql`.
-Push and pull-request runs only happen while the repository is briefly public,
-and a fork's pull request can rewrite its own workflow file. Those runs
-therefore stay on GitHub-hosted runners, and the self-hosted runner is stopped
-before the repository is made public and started again after it is private.
-`tools/check_ci_contract.py` accepts the self-hosted label set only in the
-CodeQL `analyze` job, behind the scheduled-or-manual condition, and refuses it
-in every other job.
+Every job runs on a GitHub-hosted runner. The repository is public, and a
+fork's pull request can rewrite its own workflow file, so
+`tools/check_ci_contract.py` refuses a self-hosted runner in every job.
 
 CodeQL leaves out `tests/semgrep` and nothing else. That file holds the
 deliberately unsafe cases each Semgrep rule must match, so analysing it would
-report findings by design, and a scheduled run while the repository is private
-fails on any finding. The workflow contract requires that exclusion as written.
+report findings by design. The workflow contract requires that exclusion as written.
 
 The runner is registered to this repository alone. It runs as a user service
 with memory and CPU limits, and it has no container runtime. The analysis
@@ -510,9 +502,7 @@ under its pedantic persona with the online audits enabled.
 archive over HTTPS and checks it against the SHA-256 pinned in the script
 before anything is extracted, so a replaced archive stops the job before a
 downloaded binary runs. Any finding fails the job; no audit is switched off
-and no finding is ignored. The one result the pedantic persona leaves out is
-the auditor-only note that `codeql.yml` uses the owner's self-hosted runner,
-which is the placement described above.
+and no finding is ignored.
 
 The workflows meet those audits as follows:
 
@@ -576,9 +566,7 @@ the hosts it contacted. Two jobs differ by name, and
 reasons. The `quality` aggregate first requires every mandatory result, an
 environment-only step, and runs the monitor right after it, before the
 checkout. `ci-gate` has no permissions and one environment-only step, so it
-carries no monitor. The native Windows job runs the step only on Linux, and
-the CodeQL analysis skips it on its self-hosted runner, where the monitor's
-agent is not installed.
+carries no monitor. The native Windows job runs the step only on Linux.
 
 ## Documentation link check
 

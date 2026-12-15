@@ -17,9 +17,7 @@ job, with two named exceptions that the shard contract fixes:
   no action and no checkout. Adding a third-party action there would add, not
   remove, attack surface, so it carries no monitor.
 
-Two jobs guard the step: the native Windows job runs it only on Linux, and the
-CodeQL analysis skips it on its self-hosted runner, where the monitor's agent is
-not installed.
+One job guards the step: the native Windows job runs it only on Linux.
 """
 
 from __future__ import annotations
@@ -38,7 +36,6 @@ SECOND_STEP = {("ci.yml", "quality")}
 """Jobs whose first step is an environment-only gate that the monitor follows."""
 GUARDED = {
     ("ci.yml", "native-windows-custody"): "runner.os == 'Linux'",
-    ("codeql.yml", "analyze"): "runner.os == 'Linux' && runner.environment == 'github-hosted'",
 }
 """Jobs whose monitor step runs only where the guard holds."""
 
