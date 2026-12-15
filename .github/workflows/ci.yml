@@ -553,6 +553,7 @@ jobs:
             tests/test_check_api_breaks.py \
             tests/test_generate_llms_txt.py \
             tests/test_check_scan_evidence.py \
+            tests/test_preflight.py \
             --cov=tools --cov-branch --cov-fail-under=100
 
   quality:
