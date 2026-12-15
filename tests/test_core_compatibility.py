@@ -166,7 +166,7 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
     assert "Core 0.99.78 is published as an immutable PyPI wheel" in contract_doc
-    assert "59ad792f39e3af72040841a4009b9d222dab4343ad840e3a74d9abf56e2fa5e7" in contract_doc
+    assert "9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed" in contract_doc
     assert "does not replace the" in contract_doc
     assert (
         "multi-platform CI, SBOM, provenance, or publication gates owned by the "
