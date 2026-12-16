@@ -334,7 +334,12 @@ def test_the_subject_is_read_after_git_comment_lines() -> None:
 
 
 def test_only_the_commit_msg_hook_runs_the_gate_so_published_history_stays_valid() -> None:
-    """Each commit is held to the rules of the copy it was made with; nothing re-checks history."""
+    """Each commit is held to the rules of the copy it was made with, never a later copy.
+
+    The commit-msg hook runs the working copy. The one workflow that audits pushed
+    commits, ``commit-trailers.yml``, runs each commit's own copy from its tree, so
+    a tightened policy never re-judges published history.
+    """
     config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
     runs = [hook for hook in hooks if "tools/check_commit_trailers.py" in str(hook.get("entry"))]
@@ -342,10 +347,16 @@ def test_only_the_commit_msg_hook_runs_the_gate_so_published_history_stays_valid
 
     workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
     assert workflows
+    own_copy = 'git show "$commit:tools/check_commit_trailers.py" > "$RUNNER_TEMP/gate.py"'
     for workflow in workflows:
-        assert "tools/check_commit_trailers.py" not in workflow.read_text(encoding="utf-8"), (
-            workflow.name
-        )
+        text = workflow.read_text(encoding="utf-8")
+        if workflow.name == "commit-trailers.yml":
+            assert own_copy in text
+            # The only mention of the gate is the per-commit copy from that commit's tree.
+            assert text.count("tools/check_commit_trailers.py") == 1
+            assert 'python "$RUNNER_TEMP/gate.py" "$RUNNER_TEMP/message"' in text
+        else:
+            assert "tools/check_commit_trailers.py" not in text, workflow.name
 
     with pytest.raises(SystemExit) as raised:
         TOOL.main([])

@@ -55,10 +55,16 @@ _LINUX_GAPS_CLOSED_ON_WINDOWS = frozenset(
 _EXCLUDED_LINES = {
     "synapse_fleet/__init__.py": 11,
     "synapse_fleet/argparse_types.py": 3,
+    # Protocol members whose body is only a docstring and ``...``: coverage leaves
+    # the whole stub out, and none of it is executable code (pyright, 2026-12-16).
+    "synapse_fleet/journal_checkpoint_ops.py": 12,
     "synapse_fleet/journal_retention.py": 11,
     "synapse_fleet/maintenance_process_windows.py": 5,
+    "synapse_fleet/otel_cli.py": 3,
+    "synapse_fleet/peer_drain.py": 5,
     "synapse_fleet/spend_client.py": 3,
     "synapse_fleet/sync_daemon.py": 1,
+    "synapse_fleet/token_source.py": 3,
 }
 
 

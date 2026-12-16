@@ -9,8 +9,8 @@ name: commit-trailers
 
 # The commit-msg hook checks a message before it is created; this audit checks
 # what actually reached the repository, from the commit before it was introduced
-# onwards. A Dependabot pull request is left to the push audit of its squash
-# commit on main.
+# onwards, each commit with the gate of its own tree. A Dependabot pull request
+# is left to the push audit of its squash commit on main.
 on:
   push:
     branches: [main]
@@ -93,10 +93,16 @@ jobs:
           status=0
           count=0
           for commit in $(git rev-list --reverse "$RANGE"); do
+            # Each commit is held to the gate of its own tree, never to a later
+            # copy, so tightening the policy never invalidates published history.
+            if ! git show "$commit:tools/check_commit_trailers.py" > "$RUNNER_TEMP/gate.py" 2>/dev/null; then
+              echo "$commit predates the commit message gate"
+              continue
+            fi
             count=$((count + 1))
             git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
-            if ! python tools/check_commit_trailers.py "$RUNNER_TEMP/message"; then
-              echo "::error::$commit breaks the commit message policy"
+            if ! python "$RUNNER_TEMP/gate.py" "$RUNNER_TEMP/message"; then
+              echo "::error::$commit breaks the commit message policy of its own tree"
               status=1
             fi
           done

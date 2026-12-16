@@ -685,8 +685,10 @@ tools coverage gate on every push.
 ## Commit message audit
 
 The `commit-msg` hook checks each message before Git creates the commit.
-`commit-trailers.yml` checks what actually reached the repository, with the
-same `tools/check_commit_trailers.py`, one commit at a time:
+`commit-trailers.yml` checks what actually reached the repository, one commit
+at a time. Each commit is run against the copy of `tools/check_commit_trailers.py`
+in its own tree, never a later one, so a tightened policy never re-judges
+published history. A commit older than the gate is skipped. The ranges are:
 
 - **Push to main:** the pushed range. Each push has a concurrency group of its
   own commit, so a later push cannot cancel the audit of an earlier one.

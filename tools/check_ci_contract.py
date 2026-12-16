@@ -232,7 +232,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "fetch-depth: 0",
         "github.event_name == 'push' && github.sha || github.ref",
         'git rev-list --reverse "$RANGE"',
-        'python tools/check_commit_trailers.py "$RUNNER_TEMP/message"',
+        'git show "$commit:tools/check_commit_trailers.py" > "$RUNNER_TEMP/gate.py"',
+        'python "$RUNNER_TEMP/gate.py" "$RUNNER_TEMP/message"',
         'range="$BASELINE..HEAD"',
     ),
     "actions-history-audit.yml": (
