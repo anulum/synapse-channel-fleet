@@ -8,6 +8,7 @@
 """Derive disk, age, replay, and prunable-prefix data from verified files."""
 
 from journal_test_support import event
+from snapshot_support import assert_matches_snapshot
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_recovery import JournalReport, enrich_journal_report
 from synapse_fleet.peer_journal import PeerJournal
@@ -43,6 +44,7 @@ def test_report_enrichment_uses_verified_segments_and_checkpoint_proof(tmp_path)
     assert report.prunable_segments == 1
     assert "sealed_segments=2" in report.render()
     assert "oldest_segment_at=1001.000000" in report.render()
+    assert_matches_snapshot("journal-report-recovery-detail", report.render() + "\n")
     assert report.to_dict()["retained_bytes"] == state.retained_bytes
 
 

@@ -1,0 +1,16 @@
+fleet fleet-a: failed
+  ok             daemon_alive
+  ok             authenticated_peer ok
+  ok             replication_fresh ok
+  ok             authenticated_peer old-error [2 earlier failure(s)]
+  ok             replication_fresh old-error
+  failed         authenticated_peer failing (refused now) [1 earlier failure(s)]
+  failed         replication_fresh failing (the last pull is not current)
+  failed         authenticated_peer stale (no successful pull within 60 s)
+  failed         replication_fresh stale (the last pull is not current)
+  ok             authenticated_peer behind
+  failed         replication_fresh behind (the peer has events this hub has not pulled)
+  ok             authenticated_peer maybe
+  unknown        replication_fresh maybe (no catch-up evidence)
+  unknown        authenticated_peer absent (the snapshot has no row for this peer)
+  unknown        replication_fresh absent (the snapshot has no row for this peer)

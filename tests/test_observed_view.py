@@ -21,6 +21,7 @@ from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
+from snapshot_support import assert_matches_snapshot
 from synapse_fleet import journal_snapshot
 from synapse_fleet.journal_policy import JournalPolicy
 from synapse_fleet.journal_retention import prune_before_checkpoint
@@ -216,6 +217,8 @@ async def test_board_conflict_and_provenance_survive_projection(
     assert "[display@hub-b]" in rendered
     assert "[conflict: unresolved; hubs=hub-a,hub-b]" in rendered
     assert ADVISORY_NOTICE in rendered
+    # A checkpoint changes how the mirror is stored, never what the view shows.
+    assert_matches_snapshot("observed-view-board-conflict", rendered)
     executable = shutil.which("synapse-fleet", path=str(Path(sys.executable).parent))
     assert executable is not None
     argv = [executable, "observed", "--state-dir", str(state)]

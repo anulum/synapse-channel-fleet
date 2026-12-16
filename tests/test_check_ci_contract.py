@@ -940,6 +940,16 @@ def test_contract_requires_the_documentation_lock_audit(tmp_path: Path) -> None:
         validate_ci_contract(root)
 
 
+@pytest.mark.parametrize("filename", ["ci.yml", "clusterfuzzlite.yml"])
+def test_contract_refuses_a_workflow_that_rewrites_snapshots(tmp_path: Path, filename: str) -> None:
+    """Report snapshots change only in a reviewed commit, never by being rewritten in CI."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, filename, "\njobs:\n", "\nenv:\n  FLEET_UPDATE_SNAPSHOTS: '1'\n\njobs:\n")
+
+    with pytest.raises(CIContractError, match="forbidden text 'FLEET_UPDATE_SNAPSHOTS'"):
+        validate_ci_contract(root)
+
+
 def test_contract_refuses_a_browser_download(tmp_path: Path) -> None:
     """The audit uses the runner's Chrome; a Playwright browser download is refused."""
     root = _workflow_copy(tmp_path)

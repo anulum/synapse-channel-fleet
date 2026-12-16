@@ -1,0 +1,1 @@
+hub-b: healthy cursor=2 tail=2 bytes=1143 sealed_segments=2 oldest_segment_at=1001.000000 repairable=false — verified

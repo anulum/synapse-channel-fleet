@@ -1,0 +1,1 @@
+fleet health: green policy=2 peers=1 events=2 contention=0 expired_claims=0 dead_letters=0 unmeasured_dead_letters=0 recoveries=0 escalations=0 partitions=1 heals=1 active_partitions=0 expected=0 missing_journals=0 stale_status=0 failing_peers=0 uncaught_up=0 wire_unobserved=0 wire_warnings=0 invalid_inputs=0

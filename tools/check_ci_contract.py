@@ -281,6 +281,8 @@ FORBIDDEN_TEXT: Final = (
     "actions/upload-pages-artifact@",
     # The accessibility audit drives the runner's own Chrome; no browser is downloaded.
     "playwright install",
+    # Snapshots change only in a reviewed commit, never by rewriting them in CI.
+    "FLEET_UPDATE_SNAPSHOTS",
 )
 FORBIDDEN_TEXT_EXCEPTIONS: Final[dict[str, frozenset[str]]] = {
     "scorecard.yml": frozenset({"id-token: write"}),

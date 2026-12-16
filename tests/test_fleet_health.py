@@ -17,6 +17,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from multihub_serving_test_support import write_multihub_test_material
+from snapshot_support import assert_matches_snapshot
 from synapse_fleet.fleet_health import (
     FleetHealthError,
     build_configured_fleet_health,
@@ -261,7 +262,9 @@ def test_valid_heal_clears_active_partition_but_preserves_history_counts(tmp_pat
 
     assert report.level == "green"
     assert (report.partition_events, report.heal_events, report.active_partitions) == (1, 1, 0)
-    assert "partitions=1 heals=1 active_partitions=0" in render_fleet_health(report)
+    text = render_fleet_health(report)
+    assert "partitions=1 heals=1 active_partitions=0" in text
+    assert_matches_snapshot("fleet-health-healed-partition", text)
 
 
 def test_unproven_heal_does_not_clear_partition(tmp_path: Path) -> None:

@@ -161,6 +161,24 @@ Coverage measures the original package. The temporary copies stay separate.
 python -m pytest tests/test_backoff_delays.py tests/test_backoff_mutations.py
 ```
 
+## Report snapshots
+
+Operator reports are compared with reviewed snapshots in `tests/snapshots/`:
+the ops report, fleet health, the observed view, the incident timeline and the
+journal recovery line. Each snapshot is the exact text of one report for a
+fixed input, so any change to wording, order or spacing fails its test with a
+unified diff. When a change is meant, regenerate the snapshots of the tests
+you ran, read the diff of `tests/snapshots/`, and commit it with the change:
+
+```bash
+FLEET_UPDATE_SNAPSHOTS=1 python -m pytest tests/test_ops_view.py
+git diff tests/snapshots/
+```
+
+CI never sets `FLEET_UPDATE_SNAPSHOTS`; the workflow contract refuses it, so a
+missing or stale snapshot always fails there. A snapshot that no test names
+fails `tests/test_snapshot_support.py`.
+
 ## Measuring the peer journal
 
 Run this command from the repository root with the test environment active.

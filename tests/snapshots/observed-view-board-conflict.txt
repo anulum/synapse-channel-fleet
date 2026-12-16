@@ -1,0 +1,6 @@
+# observed views are advisory; they never grant claims or local authority
+peers:
+  hub-a: cursor=1 events=1 last_sync=unknown failures=unknown status_snapshot=unknown caught_up=unknown
+  hub-b: cursor=1 events=1 last_sync=unknown failures=unknown status_snapshot=unknown caught_up=unknown
+tasks (1 observed, 0 progress notes):
+  shared: done 'right title' [display@hub-b] [conflict: unresolved; hubs=hub-a,hub-b]

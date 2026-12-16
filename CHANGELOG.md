@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Reviewed snapshots of operator reports.** The ops report, fleet health,
+  the observed view (with and without a checkpoint), the incident timeline and
+  the journal recovery line are compared with exact text in `tests/snapshots/`,
+  so a change in wording, order or spacing fails with a unified diff.
+  `FLEET_UPDATE_SNAPSHOTS=1` regenerates them for review; the workflow contract
+  refuses the variable in CI, and a snapshot no test names fails. The helper
+  needs no new dependency.
 - **Continuous fuzzing of licences and peer journals.**
   `tools/fuzz_fleet_inputs.py` is an Atheris harness whose first byte picks a
   licence file, a trust store, a JSON object it signs before verification (to

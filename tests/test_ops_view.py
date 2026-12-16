@@ -25,6 +25,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
+from snapshot_support import assert_matches_snapshot
 from synapse_fleet import cli, ops_view
 from synapse_fleet.fleet_config import load_fleet_config
 from synapse_fleet.ops_view import (
@@ -143,6 +144,7 @@ def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:
     assert text.startswith(f"fleet {LOCAL}: failed\n")
     assert "authenticated_peer old-error [2 earlier failure(s)]" in text
     assert "replication_fresh behind (the peer has events this hub has not pulled)" in text
+    assert_matches_snapshot("ops-report-every-peer-state", text)
 
 
 def test_a_foreign_or_old_snapshot_fails_the_daemon_check(tmp_path: Path) -> None:

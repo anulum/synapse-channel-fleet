@@ -19,6 +19,7 @@ from synapse_channel.core.journal import EventKind, record_release
 from synapse_channel.core.persistence import EventStore
 
 from journal_test_support import cursor_path, event, journal_path, manifest_path, segment_dir
+from snapshot_support import assert_matches_snapshot
 from synapse_fleet.cli import main
 from synapse_fleet.incident_timeline import build_incident_timeline
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, decode_checkpoint
@@ -97,6 +98,7 @@ def test_retry_is_safe_only_when_every_record_agrees(
     unchecked = capsys.readouterr().out
     assert "SAFE_TO_RETRY" not in unchecked
     assert "peer freshness not checked" in unchecked
+    assert_matches_snapshot("incident-timeline-unchecked-peers", unchecked)
 
 
 def test_observed_mutation_is_not_a_retry(

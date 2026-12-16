@@ -1,0 +1,5 @@
+Incident timeline
+1 2023-11-14T22:13:20+00:00 claim hub=hub-b task=T
+Verdicts
+T UNKNOWN_INQUIRE evidence_seq=1
+  peer freshness not checked
