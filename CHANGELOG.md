@@ -103,6 +103,15 @@ SYNAPSE Fleet — change history
   validator requires the step, its floor and its commit. Code that runs only on
   Windows had counted as missing in every Linux profile.
 
+### Changed
+
+- **Combined coverage is gated at 100 %.** CI run 49707134579 measured the
+  union of the five Linux ledgers and the native Windows ledger at 18,563 of
+  18,563 statements and branches, after the Windows refusal tests joined the
+  native custody job. The combined floor rises from 99.77 % to 100 %. The list
+  of Linux-ledger gaps is renamed for what it is, the Windows-only lines a
+  Linux ledger cannot run, which the union must now close every time.
+
 ### Fixed
 
 - **The state machine tests seal in CI.** The peer journal and licence state

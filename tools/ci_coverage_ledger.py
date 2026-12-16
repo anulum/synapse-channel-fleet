@@ -27,8 +27,10 @@ from fractions import Fraction
 from pathlib import Path
 from typing import TypedDict, cast
 
-# Existing Linux gaps only. Remove paths as their last measured gap closes.
-_LEGACY_GAPS = frozenset(
+# Files whose Linux package ledger leaves Windows-only lines and branches open: only
+# the native Windows ledger executes them. The combined union, held to 100 % in CI,
+# must close every one of them.
+_LINUX_GAPS_CLOSED_ON_WINDOWS = frozenset(
     {
         "synapse_fleet/attachment_staging_lock.py",
         "synapse_fleet/claim_forward_status.py",
@@ -151,7 +153,9 @@ def write_ledger(
     if Fraction(100 * covered, possible) < Fraction(str(floor)):
         raise ValueError(f"complete package coverage {covered}/{possible} is below {floor:g}%")
     for path, entry in files.items():
-        if path not in _LEGACY_GAPS and (entry["missing_lines"] or entry["missing_branches"]):
+        if path not in _LINUX_GAPS_CLOSED_ON_WINDOWS and (
+            entry["missing_lines"] or entry["missing_branches"]
+        ):
             raise ValueError(f"{path} requires 100% statement and branch coverage")
     ledger = {"format": 1, "identity": identity, "totals": totals, "files": files}
     (output / "coverage-ledger.json").write_text(
@@ -316,7 +320,7 @@ def combine_ledgers(
     ------
     ValueError
         If a ledger is missing, foreign or inconsistent, the union is below the
-        floor, or a file outside the legacy gaps is not fully covered.
+        floor, or a file outside the Windows-closed Linux gaps is not fully covered.
     """
     ledgers = _read_ledgers(root)
     _check_identities(ledgers, source, pythons)
@@ -338,7 +342,7 @@ def combine_ledgers(
         missing = _union(entry["missing_lines"] for entry in entries) - executed
         taken = _union(entry["executed_branches"] for entry in entries)
         untaken = _union(entry["missing_branches"] for entry in entries) - taken
-        if (missing or untaken) and name not in _LEGACY_GAPS:
+        if (missing or untaken) and name not in _LINUX_GAPS_CLOSED_ON_WINDOWS:
             raise ValueError(f"{name} requires 100% statement and branch coverage")
         covered += len(executed) + len(taken)
         possible += len(executed | missing) + len(taken | untaken)
