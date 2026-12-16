@@ -93,6 +93,35 @@ def _snapshot(
     )
 
 
+def test_a_snapshot_written_while_the_report_reads_is_never_in_its_future(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The daemon may write between two steps of the report; the clock follows the read.
+
+    A real daemon writes its snapshot concurrently. When the report took the time
+    first, a snapshot written just after it read ahead of ``now`` and the daemon
+    looked failed ("in the future"). The fake clock moves on at every call, and the
+    fake daemon writes at the current fake time during the read.
+    """
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    clock = [1000.0]
+    read_status = ops_view.read_status
+
+    def ticking_time() -> float:
+        clock[0] += 1.0
+        return clock[0]
+
+    def daemon_writes_during_the_read(state_dir: Path) -> Any:
+        _snapshot(tmp_path, PeerSyncStatus("hub-a", 1, last_success_at=clock[0]), at=clock[0] + 0.5)
+        return read_status(state_dir)
+
+    monkeypatch.setattr(ops_view.time, "time", ticking_time)
+    monkeypatch.setattr(ops_view, "read_status", daemon_writes_during_the_read)
+    report = build_ops_report(config)
+    assert report.checks[0].state == OK
+    assert report.generated_at > 1000.5
+
+
 def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:
     peers = {
         name: "ws://127.0.0.1:1"

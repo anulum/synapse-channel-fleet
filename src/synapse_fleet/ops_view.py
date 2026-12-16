@@ -362,8 +362,10 @@ def build_ops_report(
     """
     if not max_status_age > 0 or max_status_age == float("inf"):
         raise ValueError("the maximum status age must be a positive finite number")
-    now = time.time() if clock is None else clock
+    # The time is taken after the read: a snapshot the daemon writes while this
+    # report reads it is then never dated after the evaluation time.
     status = read_status(config.state_dir)
+    now = time.time() if clock is None else clock
     checks: list[Check] = [_daemon_alive(status, config.local_id, now=now, max_age=max_status_age)]
     rows = _peer_rows(status)
     for peer in config.peers:

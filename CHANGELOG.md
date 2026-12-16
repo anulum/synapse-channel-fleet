@@ -147,6 +147,12 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- **`ops` no longer reports a live daemon as failed while it writes.** The
+  report took the time before it read the daemon's status snapshot, so a
+  snapshot written between the two steps was dated after the evaluation time
+  and `daemon_alive` failed with "in the future", raising a false alert. The
+  time is now taken after the read. Seen in CI run 49888183905, where a second
+  `ops` call during an outage gained a spurious `daemon_alive` alert.
 - **The state machine tests seal in CI.** The peer journal and licence state
   machines were exposed as Hypothesis's generated `TestCase`, whose JUnit
   record names `hypothesis/stateful.py` outside the repository; the CI shard
