@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — forward-only audit of every pushed commit message
+name: commit-trailers
+
+# The commit-msg hook checks a message before it is created; this audit checks
+# what actually reached the repository, from the commit before it was introduced
+# onwards. A Dependabot pull request is left to the push audit of its squash
+# commit on main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "5 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # Each push audits its own range, so a push gets a group of its own commit and
+  # a later push cannot cancel it; pull request and scheduled runs replace stale
+  # work on their ref.
+  group: fleet-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Select the forward-only audit range
+        id: range
+        env:
+          ACTOR: ${{ github.actor }}
+          AFTER_SHA: ${{ github.event.after }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASELINE: "9004239390912a6a2a792f3ccd82ebe55e7cee85"
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ "$ACTOR" = "dependabot[bot]" ] || [[ "$HEAD_REF" = dependabot/* ]]; then
+                range=""
+              else
+                range="$BASE_SHA..$HEAD_SHA"
+              fi
+              ;;
+            push)
+              if [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+                range="$AFTER_SHA^!"
+              elif git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+                range="$BEFORE_SHA..$AFTER_SHA"
+              else
+                range="$AFTER_SHA^!"
+              fi
+              ;;
+            *)
+              range="$BASELINE..HEAD"
+              ;;
+          esac
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          echo "Audit range: $range"
+      - name: Enforce the commit message policy on every commit in the range
+        if: ${{ steps.range.outputs.range != '' }}
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          set -euo pipefail
+          status=0
+          count=0
+          for commit in $(git rev-list --reverse "$RANGE"); do
+            count=$((count + 1))
+            git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
+            if ! python tools/check_commit_trailers.py "$RUNNER_TEMP/message"; then
+              echo "::error::$commit breaks the commit message policy"
+              status=1
+            fi
+          done
+          echo "Audited $count commit(s) in $RANGE"
+          exit "$status"

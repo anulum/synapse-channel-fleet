@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Forward-only audit of pushed commit messages.** `commit-trailers.yml`
+  runs the commit message policy (Conventional Commits subject, one `Seat:` and
+  one authorship trailer, no vendor attribution trailers, no internal
+  coordination identifiers in the body) on every commit a push or pull request
+  brings, and weekly on everything since the audit was introduced. The CI
+  contract registers it.
 - **macOS, Linux ARM64 and free-threaded CPython lanes.** `platforms.yml`
   runs the whole package suite on macOS (CPython 3.14), on Linux ARM64
   (CPython 3.14) and on free-threaded CPython 3.14t with the GIL held off and

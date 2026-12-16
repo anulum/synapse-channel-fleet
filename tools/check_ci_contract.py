@@ -226,6 +226,13 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'FLEET_FUZZ_SCALE: "50"',
         "python -m pytest -q tests/fuzz",
     ),
+    "commit-trailers.yml": (
+        "fetch-depth: 0",
+        "github.event_name == 'push' && github.sha || github.ref",
+        'git rev-list --reverse "$RANGE"',
+        'python tools/check_commit_trailers.py "$RUNNER_TEMP/message"',
+        'range="$BASELINE..HEAD"',
+    ),
     "platforms.yml": (
         "macos-latest",
         "ubuntu-24.04-arm",

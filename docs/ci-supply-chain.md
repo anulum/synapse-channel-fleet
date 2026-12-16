@@ -676,6 +676,22 @@ corpus. The workflow contract requires one builder image pinned by digest, no
 `build.sh`. `python tools/fuzz_fleet_inputs.py --smoke` runs the seeds in the
 tools coverage gate on every push.
 
+## Commit message audit
+
+The `commit-msg` hook checks each message before Git creates the commit.
+`commit-trailers.yml` checks what actually reached the repository, with the
+same `tools/check_commit_trailers.py`, one commit at a time:
+
+- **Push to main:** the pushed range. Each push has a concurrency group of its
+  own commit, so a later push cannot cancel the audit of an earlier one.
+- **Pull request:** the base to head range. A Dependabot pull request is left
+  to the push audit of its squash commit.
+- **Weekly and dispatched runs:** every commit from the one before the audit
+  was introduced up to HEAD.
+
+The audit is forward-only, as the policy is: nothing checks older history
+against it.
+
 ## Platform lanes
 
 `platforms.yml` runs the whole package suite on three lanes:
