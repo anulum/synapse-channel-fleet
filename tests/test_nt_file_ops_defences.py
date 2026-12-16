@@ -30,6 +30,9 @@ import pytest
 
 from synapse_fleet import nt_file_ops
 
+# Held directory descriptors come from os.open, which Windows does not allow on a directory.
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX directory descriptors")
+
 DIRECTORY_ATTRIBUTE = 0x10
 NO_MORE_FILES = 0x80000006
 

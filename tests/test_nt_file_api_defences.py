@@ -23,6 +23,9 @@ import pytest
 
 from synapse_fleet.nt_file_api import NtFileApi
 
+# Held directory descriptors come from os.open, which Windows does not allow on a directory.
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX directory descriptors")
+
 
 class _Native:
     @staticmethod
