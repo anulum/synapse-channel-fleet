@@ -55,6 +55,7 @@ Every workflow and its sole responsibility is listed in the
 | Links in tracked Markdown | `link-check.yml` |
 | Published OpenSSF Scorecard of the default branch | `scorecard.yml` |
 | Weekly mutation kill rates of the licence gate (floor 76/77) and journal codec (27/28) | `mutation.yml` |
+| The package suite on macOS, Linux ARM64 and free-threaded CPython 3.14t | `platforms.yml` |
 | Coverage-guided fuzzing of licences and peer journals, and the Hypothesis journal fuzz target at fifty times its examples | `clusterfuzzlite.yml` |
 | Dependency review of pull requests | `dependency-review.yml` |
 
@@ -79,5 +80,5 @@ a gate cannot be weakened without failing CI.
 ## What is not validated
 
 The package's declared status is alpha. macOS, ARM64 and free-threaded CPython
-are not in CI yet, and coverage is below 100 %. [ROADMAP.md](ROADMAP.md) lists the work that closes
+run weekly and on demand, not yet on every push. [ROADMAP.md](ROADMAP.md) lists the work that closes
 these gaps.

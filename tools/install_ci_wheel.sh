@@ -25,7 +25,8 @@ if [[ ${#wheels[@]} != 1 || ${wheels[0]} != synapse_channel_fleet-*.whl ]]; then
 fi
 
 # Bind pip to the exact local output, with no index or dependency resolution.
-digest=$(sha256sum -- "${wheels[0]}")
-printf './%s --hash=sha256:%s\n' "${wheels[0]}" "${digest%% *}" > local-wheel.txt
+# Python computes the digest: macOS runners have no sha256sum.
+digest=$("$interpreter" -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "${wheels[0]}")
+printf './%s --hash=sha256:%s\n' "${wheels[0]}" "$digest" > local-wheel.txt
 "$interpreter" -m pip install --disable-pip-version-check --no-index --no-deps \
     --require-hashes -r local-wheel.txt

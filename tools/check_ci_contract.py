@@ -226,6 +226,16 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'FLEET_FUZZ_SCALE: "50"',
         "python -m pytest -q tests/fuzz",
     ),
+    "platforms.yml": (
+        "macos-latest",
+        "ubuntu-24.04-arm",
+        'python: "3.14t"',
+        "export PYTHON_GIL=0",
+        "assert not sys._is_gil_enabled()",
+        "--require-hashes -r .github/requirements/requirements-test.txt",
+        "bash tools/install_ci_wheel.sh python",
+        "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning",
+    ),
     "mutation.yml": (
         "--require-hashes -r .github/requirements/requirements-test.txt",
         "bash tools/install_ci_wheel.sh python",
@@ -253,11 +263,13 @@ TAG_GATED_JOBS: Final = {
 """The jobs that sign and publish a release, and the condition that limits them to a tag."""
 RELEASE_CONCURRENCY: Final = "${{ !startsWith(github.ref, 'refs/tags/v') }}"
 """sbom.yml cancels a superseded branch run but never a release run half way."""
-SCHEDULED_WORKFLOWS: Final = frozenset({"mutation.yml"})
+SCHEDULED_WORKFLOWS: Final = frozenset({"mutation.yml", "platforms.yml"})
 """Workflows that run on a schedule and on manual dispatch, never on push or pull_request.
 
 The mutation gate runs the target's tests once per mutant, which takes minutes;
-it measures the kill rate weekly and on demand instead of on every change.
+it measures the kill rate weekly and on demand instead of on every change. The
+platform lanes start here until every lane is green, then join push and pull
+request.
 """
 PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
 """Workflows that run on pull_request but never on push or a schedule.

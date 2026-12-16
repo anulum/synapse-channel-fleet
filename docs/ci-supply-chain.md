@@ -676,6 +676,23 @@ corpus. The workflow contract requires one builder image pinned by digest, no
 `build.sh`. `python tools/fuzz_fleet_inputs.py --smoke` runs the seeds in the
 tools coverage gate on every push.
 
+## Platform lanes
+
+`platforms.yml` runs the whole package suite on three lanes:
+
+- macOS (`macos-latest`, CPython 3.14);
+- Linux on ARM64 (`ubuntu-24.04-arm`, CPython 3.14);
+- free-threaded CPython 3.14t on Linux.
+
+Each lane installs from the hash-locked test lock and builds the local Fleet
+wheel offline. The wheel digest is computed in Python, because macOS has no
+`sha256sum`. The free-threaded lane sets `PYTHON_GIL=0` and first proves that
+the GIL stays off once Fleet, `cryptography` and `pydantic` are imported.
+Harden-Runner supports only Linux, so the macOS lane runs without it.
+
+The lanes start weekly and on manual dispatch, so a platform finding never
+turns main red unseen. Once every lane is green they join push and pull request.
+
 ## Mutation gate
 
 `mutation.yml` runs `tools/mutation_gate.py` weekly and on manual dispatch, on
