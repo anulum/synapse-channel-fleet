@@ -180,7 +180,7 @@ LEDGER_NAME = (
 PROFILE_NAME = (
     "fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}"
 )
-COMBINED_FLOOR = "99.34"
+COMBINED_FLOOR = "99.77"
 """Combined Linux and native Windows coverage floor; it only ever rises."""
 COMBINE_COMMAND = (
     "python -m tools.ci_coverage_ledger combine --root coverage-ledgers "

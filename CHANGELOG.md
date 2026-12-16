@@ -14,11 +14,19 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Tests for the native boundary's defences.** A scripted NT syscall boundary
+  over real record bytes, ACL memory, descriptors and identities drives the
+  refusals of `nt_file_ops`, `nt_file_security`, `nt_file_api` and the native
+  claim-forward status protocol that a real kernel never reaches. With two
+  safe-input tests they close 79 of 121 uncovered lines and branches: CI run
+  49680745805 measures 99.7737 % combined coverage, and the floor rises to
+  99.77 %.
 - **Combined Linux and Windows coverage gate.** `tools/ci_coverage_ledger.py
   combine` joins the five Linux interpreter ledgers with the native Windows
   ledger of the same commit, binds each to the checked-out source (the Windows
   ledger through the CRLF form of each file), counts a line or branch covered
-  when any platform executed it, and holds the union to 99.34 %. CI runs it in
+  when any platform executed it, and holds the union to a floor that only
+  rises, now 99.77 %. CI runs it in
   `timing-history` and retains the combined ledger; the shard workflow
   validator requires the step, its floor and its commit. Code that runs only on
   Windows had counted as missing in every Linux profile.

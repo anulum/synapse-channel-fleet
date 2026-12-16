@@ -379,7 +379,7 @@ def test_combined_coverage_is_certified_for_the_workflow_commit(change: str, mes
     workflow = _workflow()
     step = _step(workflow, "timing-history", COMBINE)
     if change == "floor":
-        step["run"] = str(step["run"]).replace("--fail-under 99.34", "--fail-under 95")
+        step["run"] = str(step["run"]).replace("--fail-under 99.77", "--fail-under 95")
     elif change == "source":
         step["env"] = {"SOURCE_SHA": "${{ github.event.before }}"}
     elif change == "upload":

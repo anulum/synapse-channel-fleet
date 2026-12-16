@@ -66,8 +66,8 @@ requires one Linux ledger per interpreter and one native Windows ledger, all
 naming the workflow's own commit. It binds each ledger to the checked-out
 source, a Linux ledger by each file's SHA-256 and the Windows ledger by the
 SHA-256 of the same file or of its CRLF checkout form. A line or branch counts as
-covered when any of them executed it. The union is held to **99.34%**: run
-49202278284 measured 99.3481% (18,440 of 18,561 statements and branches), and
+covered when any of them executed it. The union is held to **99.77%**: run
+49680745805 measured 99.7737% (18,519 of 18,561 statements and branches), and
 every file outside the listed legacy gaps must be complete. The combined ledger
 is retained for 14 days as `fleet-combined-coverage-…`. The floor only rises,
 toward 100%.
