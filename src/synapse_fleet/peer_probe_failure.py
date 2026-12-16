@@ -39,7 +39,7 @@ class PeerProbeError(RuntimeError):
     ) -> None:
         """Store transport metadata independently of any wrapper message."""
         super().__init__(message)
-        self.failure_kind = failure_kind
+        self.failure_kind: ProbeFailureKind = failure_kind
         self.name_conflict = name_conflict
 
 

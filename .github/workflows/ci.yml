@@ -414,6 +414,10 @@ jobs:
           path: ${{ runner.temp }}/vulture-report
           if-no-files-found: error
           retention-days: 30
+      - name: Second type checker (pyright, hash-locked through npm)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix .github/pyright
+          .github/pyright/node_modules/.bin/pyright --pythonpath "$(command -v python)"
       - name: Strict types
         run: |
           mypy

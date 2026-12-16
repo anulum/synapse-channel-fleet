@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **pyright as a second type checker.** The checks job runs pyright 1.1.414 in
+  standard mode over the package, installed by `npm ci` from the integrity-hashed
+  lock in `.github/pyright/`, with no install scripts; Dependabot proposes its
+  updates monthly. Its 23 first findings were fixed without a change in
+  behaviour: `Protocol` members now end in `...`; the Windows API object
+  declares the attributes it loads only on Windows and raises through a
+  `NoReturn` helper, so a failed handle is never passed on; a probe failure
+  carries its literal kind; the journal merkle command keeps the receipt's view
+  in its own branch; and the native input path returns the opened descriptor.
 - **Weekly audit of the workflow history of main.**
   `actions-history-audit.yml` lists the latest 500 runs of main with a
   read-only token and fails on any failed or cancelled run that no later run

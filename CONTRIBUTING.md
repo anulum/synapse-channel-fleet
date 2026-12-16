@@ -35,7 +35,8 @@ Set up the development environment as [README.md](README.md#getting-started)
 describes. The hooks then run, among others:
 
 - `ruff` and `ruff format`, `typos` and `gitleaks`;
-- strict `mypy` over the package, the repository tooling and their tests;
+- strict `mypy` over the package, the repository tooling and their tests, and
+  `pyright` in standard mode over the package;
 - the CI workflow contract, the private-access ledger, the licence boundary
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.

@@ -267,11 +267,12 @@ def _open_windows_nofollow_descriptor(path: Path) -> int:
             file_attributes=tag.FileAttributes,
         )
 
-        descriptor = msvcrt_mod.open_osfhandle(
+        opened: int = msvcrt_mod.open_osfhandle(
             handle_value,
             os.O_RDONLY | getattr(os, "O_BINARY", 0),
         )
-        return descriptor
+        descriptor = opened
+        return opened
     finally:
         if descriptor is None:
             close_handle(handle_value)

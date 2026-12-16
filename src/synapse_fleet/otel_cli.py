@@ -62,6 +62,7 @@ class ProjectionPusher(Protocol):
         timeout: float,
     ) -> int:
         """Push ``projection`` and return its exported span count."""
+        ...
 
 
 class OtelExportRefusal(RuntimeError):

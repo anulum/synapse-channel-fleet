@@ -309,14 +309,16 @@ def run_merkle_command(args: argparse.Namespace, journal: PeerJournal) -> int:
             )
         through = source.commitment.last_seq
         expected = source.commitment.root
+        source_view: str | None = source.view
     else:
         through = args.through
         expected = args.expect.strip().lower()
+        source_view = None
     with journal.writer_lock("journal-merkle"):
         if args.peer not in journal.peers():
             raise ValueError(f"peer {args.peer!r} has no durable mirror")
         events = _verified_complete_events(journal, args.peer)
-    view = _mirror_commitment_view(events, through, source.view if receipt_mode else None)
+    view = _mirror_commitment_view(events, through, source_view)
     root = build_root(viewed_events(events, view=view), through_seq=through)
     matches = verify_root(root.root, expected) if expected else None
 

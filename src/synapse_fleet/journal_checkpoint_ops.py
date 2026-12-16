@@ -36,15 +36,19 @@ class ReplayJournal(Protocol):
 
     def checkpoint_root(self) -> AbstractContextManager[int]:
         """Prepare recovery and retain one owner root for the transaction."""
+        ...
 
     def peers_at(self, state_descriptor: int) -> list[str]:
         """Return peers beneath one held owner state root."""
+        ...
 
     def segment_state_at(self, state_descriptor: int, peer_id: str) -> SegmentState:
         """Return one peer state beneath the held root."""
+        ...
 
     def cursor_at(self, state_descriptor: int, peer_id: str) -> int:
         """Return one cursor beneath the held root."""
+        ...
 
 
 class CheckpointJournal(ReplayJournal, Protocol):
@@ -58,6 +62,7 @@ class CheckpointJournal(ReplayJournal, Protocol):
         force: bool = False,
     ) -> SegmentState:
         """Seal one peer beneath the held root."""
+        ...
 
 
 def _is_proven_intermediate_base(

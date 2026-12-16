@@ -14,7 +14,7 @@ import errno
 import os
 from functools import lru_cache
 from importlib import import_module
-from typing import Any
+from typing import Any, NoReturn
 
 from synapse_fleet.nt_file_types import FileIdDescriptor, FileIdInfo, IoStatusBlock
 
@@ -26,6 +26,10 @@ class NtFileApi:
     every returned descriptor; a failed CRT conversion always closes the raw
     kernel handle. Linux imports do not load a Windows library.
     """
+
+    _native: Any
+    _crt: Any
+    _libraries: dict[str, Any]
 
     def __init__(self) -> None:
         """Load and prototype native APIs, refusing unsupported platforms.
@@ -40,7 +44,7 @@ class NtFileApi:
         native: Any = ctypes
         self._native = native
         self._crt = import_module("msvcrt")
-        self._libraries: dict[str, Any] = {
+        self._libraries = {
             "kernel": native.WinDLL("kernel32", use_last_error=True),
             "nt": native.WinDLL("ntdll", use_last_error=True),
             "security": native.WinDLL("advapi32", use_last_error=True),
@@ -162,7 +166,11 @@ class NtFileApi:
     def check_boolean(self, result: object) -> None:
         """Raise the captured Windows error when a BOOL operation failed."""
         if not result:
-            raise self._native.WinError(self._native.get_last_error())
+            self.raise_last_error()
+
+    def raise_last_error(self) -> NoReturn:
+        """Raise the captured Windows error of the operation that just failed."""
+        raise self._native.WinError(self._native.get_last_error())
 
     def check_windows_error(self, code: int) -> None:
         """Raise an explicit Win32 error code returned by a security API."""
@@ -212,7 +220,7 @@ class NtFileApi:
             0x02200000,
         )
         if handle is None or handle == ctypes.c_void_p(-1).value:
-            self.check_boolean(False)
+            self.raise_last_error()
         return self.take_handle(int(handle), writable=writable)
 
     def set_information(self, descriptor: int, information: Any, kind: int) -> None:

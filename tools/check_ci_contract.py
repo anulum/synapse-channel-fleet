@@ -31,6 +31,8 @@ ACTION_PATTERN: Final = re.compile(
 REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "ci.yml": (
         "ruff check src tests tools",
+        "npm ci --ignore-scripts --no-audit --no-fund --prefix .github/pyright",
+        '.github/pyright/node_modules/.bin/pyright --pythonpath "$(command -v python)"',
         "ruff format --check src tests tools",
         "-r .github/requirements/requirements-import-linter.txt",
         "-r .github/requirements/requirements-deptry.txt",

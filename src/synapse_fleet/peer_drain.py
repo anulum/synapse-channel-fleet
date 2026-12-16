@@ -55,9 +55,11 @@ class ObservedFollower(Protocol):
 
     async def poll(self, peer_id: str, fetch: EventFetcher) -> ObservedState:
         """Consume one fetched peer suffix and return the observed fold."""
+        ...
 
     def cursor(self, peer_id: str) -> int:
         """Return the highest peer sequence consumed so far."""
+        ...
 
 
 class PeerDrainProtocolError(RuntimeError):

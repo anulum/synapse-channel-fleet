@@ -56,7 +56,7 @@ def open_directory(path: Path, *, create: bool = False, owner_only: bool = True)
         None,
     )
     if handle is None or handle == ctypes.c_void_p(-1).value:
-        api.check_boolean(False)
+        api.raise_last_error()
     descriptor = api.take_handle(int(handle), writable=False)
     try:
         attributes_at_descriptor(descriptor)

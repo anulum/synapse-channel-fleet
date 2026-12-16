@@ -130,6 +130,12 @@ convention = "numpy"
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
 
+[tool.pyright]
+# The second type checker (CI step after mypy): the package source, standard mode.
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+
 [tool.mypy]
 strict = true
 python_version = "3.11"

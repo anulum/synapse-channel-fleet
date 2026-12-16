@@ -58,6 +58,7 @@ class TokenSource(Protocol):
 
     def read(self) -> TokenMaterial:
         """Return the current token material or raise safely."""
+        ...
 
 
 def _fingerprint(value: str | None) -> bytes:

@@ -1,0 +1,8 @@
+{
+  "name": "fleet-pyright",
+  "private": true,
+  "description": "Hash-locked pyright, the second type checker of SYNAPSE Fleet's CI",
+  "devDependencies": {
+    "pyright": "1.1.414"
+  }
+}

@@ -333,6 +333,18 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "ci.yml",
+            '.github/pyright/node_modules/.bin/pyright --pythonpath "$(command -v python)"',
+            "true",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
+            "npm ci --ignore-scripts --no-audit --no-fund --prefix .github/pyright",
+            "npm install --prefix .github/pyright",
+            "missing required command",
+        ),
+        (
+            "ci.yml",
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
