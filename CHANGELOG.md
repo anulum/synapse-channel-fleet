@@ -14,6 +14,14 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Stateful property test of licence issue, trust and time.** A Hypothesis
+  state machine issues licences with any of four keys, trusts and revokes keys,
+  lets time pass, sets the clock at the exact 300 s skew edges of issue and
+  expiry, resizes the fleet and tampers with the signed file, and after every
+  step holds `verify_licence` on the real files to an independent model of the
+  licence rules, including the exact scope of an accepted licence. Planted
+  defects (an ignored revocation, an expiry or issue check off by one second,
+  a hub limit off by one) are found.
 - **Mutation floors recorded at 76/77 and 27/28.** The first hosted mutation
   run killed 70 of 77 licence gate mutants and 25 of 28 journal codec mutants.
   New tests kill the meaningful survivors: a licensee named in non-ASCII text
