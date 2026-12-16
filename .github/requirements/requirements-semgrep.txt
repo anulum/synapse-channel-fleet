@@ -513,9 +513,9 @@ opentelemetry-instrumentation-requests==0.66b3 \
     --hash=sha256:746e127859cd9ed72289cf195c3ee5400d490f7e9f03062ee52605d09e1b5651 \
     --hash=sha256:c1dd855258154330f40fbe75112ede14eab30c8ecaace5c582928984ba21398e
     # via semgrep
-opentelemetry-instrumentation-threading==0.66b3 \
-    --hash=sha256:09fa1112d55752c3f79d6a1d1c770bdb09ec40c32f400f3c08726609802d8457 \
-    --hash=sha256:8046e6d8cf8e7d2fce6589428380594e5d371484990cca68653b336a840ee512
+opentelemetry-instrumentation-threading==0.67b1 \
+    --hash=sha256:14f32e451dd18647815659e6511f26848b1d0ae93a47f9fa8c4ec8b49ddf5f89 \
+    --hash=sha256:19caf7ea6439112d7dc34e3f2ac418222ebbcd6fe382f3e3b898de830aaa11a0
     # via semgrep
 opentelemetry-proto==1.45.3 \
     --hash=sha256:2d73eba02afff4d353d07b6c185762cdbf7af8376dd9a6674296e32a9992e6d2 \
