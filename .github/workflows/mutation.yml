@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — weekly module mutation gate against the recorded kill-rate floors
+name: mutation
+
+# Each mutant runs its target's tests in a fresh interpreter, so a run takes
+# minutes; it runs weekly and on demand rather than on every push.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fleet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install hash-locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --disable-pip-version-check \
+              --require-hashes -r .github/requirements/requirements-test.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Build and install the local Fleet wheel offline
+        run: bash tools/install_ci_wheel.sh python
+      - name: Run the mutation gate
+        run: >-
+          python -m tools.mutation_gate --config tools/mutation_targets.toml
+          --report "${RUNNER_TEMP}/mutation"
+      - name: Keep the mutation reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fleet-mutation-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/mutation/
+          if-no-files-found: error
+          retention-days: 30

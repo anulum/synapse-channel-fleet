@@ -555,6 +555,7 @@ jobs:
             tests/test_generate_llms_txt.py \
             tests/test_check_scan_evidence.py \
             tests/test_preflight.py \
+            tests/test_mutation_gate.py \
             tests/test_ci_coverage_ledger.py \
             --cov=tools --cov-branch --cov-fail-under=100
 

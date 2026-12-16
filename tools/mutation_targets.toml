@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — mutation gate targets: module, killing tests, kill-rate floor
+#
+# The floors are measured, then recorded here, and only ever rise. They start at
+# 0 until the first hosted run of mutation.yml measures each target.
+
+[[target]]
+name = "licence"
+module = "src/synapse_fleet/licence_gate.py"
+tests = ["tests/test_licence_gate.py", "tests/test_licence_startup.py"]
+floor = "0"
+timeout = 120
+
+[[target]]
+name = "journal-codec"
+module = "src/synapse_fleet/journal_codec.py"
+tests = ["tests/test_journal_codec.py", "tests/test_properties.py"]
+floor = "0"
+timeout = 120

@@ -648,10 +648,26 @@ the repository turn private. It analyses the default branch with
 `publish_results: true`: the signed result goes to `api.scorecard.dev`, which
 the README badge reads, and the SARIF results are kept as an artifact for 30
 days and uploaded to code scanning. The job holds `contents: read`,
-`security-events: write` and `id-token: write`. It and the release are the
-workflows without a `pull_request` trigger. The workflow contract allows that
+`security-events: write` and `id-token: write`. It, the release and the weekly
+mutation gate are the workflows without a `pull_request` trigger. The workflow contract allows that
 exemption for Scorecard and requires the visibility gate and
 `publish_results: true`.
+
+## Mutation gate
+
+`mutation.yml` runs `tools/mutation_gate.py` weekly and on manual dispatch, on
+a GitHub-hosted runner, with `contents: read` only. For each target in
+`tools/mutation_targets.toml` (the licence gate and the journal codec) it makes
+one mutant per comparison, boolean operator, `not` and boolean constant, writes
+it into a disposable copy of `src/`, and runs the target's tests against it in a
+fresh interpreter. The tests first run against the unmutated copy; unless they
+pass there, no mutant is tried and the target fails. A mutant counts as killed
+only when pytest itself reports failing tests: the child adds 64 to pytest's
+status, so a child that crashes before pytest runs is invalid, never killed. A
+timeout is unknown and counts against the kill rate; an invalid mutant is left
+out. Each target must reach its recorded floor, and the JSON reports are kept
+for 30 days. The workflow contract holds it to a schedule and manual dispatch,
+never push or pull request, and refuses any workflow file it does not register.
 
 ## GitHub release
 

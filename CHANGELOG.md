@@ -14,6 +14,20 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Mutation gate with recorded kill-rate floors.** `tools/mutation_gate.py`
+  mutates every comparison, boolean operator, `not` and boolean constant of a
+  target module in a disposable copy of `src/` and runs the target's tests
+  against each mutant in a fresh interpreter. The tests must pass on the
+  unmutated copy first, and only pytest's own failing-test status counts as a
+  kill, so a crash cannot pass for one. `mutation.yml` runs it weekly and on
+  demand for the licence gate and the journal codec, against the floors in
+  `tools/mutation_targets.toml`, which start at 0 until the first hosted run
+  measures them. The tool is measured in the complete tools coverage gate.
+- **The workflow contract refuses unregistered workflows.** A workflow file
+  that `tools/check_ci_contract.py` does not register used to run without any
+  of its checks; the contract now refuses it, and registers `mutation.yml` in a
+  third trigger class: on a schedule and on dispatch, never on push or pull
+  request.
 - **Stateful property test of the peer journal.** A Hypothesis state machine
   drives two peer mirrors through batches (empty ones included), refused stale
   batches, forced seals, global checkpoints and restarts in any order, and after

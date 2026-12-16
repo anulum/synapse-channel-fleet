@@ -217,6 +217,12 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "if: ${{ steps.visibility.outputs.private == 'false' }}",
         "if-no-files-found: error",
     ),
+    "mutation.yml": (
+        "--require-hashes -r .github/requirements/requirements-test.txt",
+        "bash tools/install_ci_wheel.sh python",
+        "python -m tools.mutation_gate --config tools/mutation_targets.toml",
+        "if-no-files-found: error",
+    ),
     "dependency-review.yml": (
         "actions/dependency-review-action@",
         "fail-on-severity: moderate",
@@ -238,6 +244,12 @@ TAG_GATED_JOBS: Final = {
 """The jobs that sign and publish a release, and the condition that limits them to a tag."""
 RELEASE_CONCURRENCY: Final = "${{ !startsWith(github.ref, 'refs/tags/v') }}"
 """sbom.yml cancels a superseded branch run but never a release run half way."""
+SCHEDULED_WORKFLOWS: Final = frozenset({"mutation.yml"})
+"""Workflows that run on a schedule and on manual dispatch, never on push or pull_request.
+
+The mutation gate runs the target's tests once per mutant, which takes minutes;
+it measures the kill rate weekly and on demand instead of on every change.
+"""
 PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
 """Workflows that run on pull_request but never on push or a schedule.
 
@@ -474,7 +486,7 @@ def validate_ci_contract(root: Path) -> None:
     Parameters
     ----------
     root : Path
-        Fleet repository containing the ten maintained workflow files.
+        Fleet repository whose workflow directory holds exactly the registered workflows.
 
     Raises
     ------
@@ -484,6 +496,12 @@ def validate_ci_contract(root: Path) -> None:
         If a required workflow cannot be read.
     """
     workflow_dir = root / ".github" / "workflows"
+    unregistered = sorted(
+        entry.name for entry in workflow_dir.iterdir() if entry.name not in REQUIRED_WORKFLOWS
+    )
+    if unregistered:
+        # A workflow the contract does not name would run unchecked.
+        raise CIContractError(f"unregistered workflow escapes the contract: {unregistered}")
     for filename, markers in REQUIRED_WORKFLOWS.items():
         path = workflow_dir / filename
         if path.is_symlink() or not path.is_file():
@@ -503,6 +521,11 @@ def validate_ci_contract(root: Path) -> None:
         if filename in DEFAULT_BRANCH_WORKFLOWS:
             if "push" not in triggers or "pull_request" in triggers:
                 raise CIContractError(f"{filename} must run on push and never on pull_request")
+        elif filename in SCHEDULED_WORKFLOWS:
+            if "push" in triggers or "pull_request" in triggers:
+                raise CIContractError(f"{filename} must never run on push or pull_request")
+            if "schedule" not in triggers or "workflow_dispatch" not in triggers:
+                raise CIContractError(f"{filename} must run on a schedule and on dispatch")
         elif filename in PULL_REQUEST_ONLY_WORKFLOWS:
             if "pull_request" not in triggers or "push" in triggers:
                 raise CIContractError(f"{filename} must run on pull_request and never on push")

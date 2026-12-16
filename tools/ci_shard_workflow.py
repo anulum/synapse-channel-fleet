@@ -49,6 +49,7 @@ TOOL_TESTS = [
     "generate_llms_txt",
     "check_scan_evidence",
     "preflight",
+    "mutation_gate",
     "ci_coverage_ledger",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"

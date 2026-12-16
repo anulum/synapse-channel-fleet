@@ -667,10 +667,59 @@ def test_contract_holds_dependency_review_to_pull_requests_and_a_fail_closed_gat
         validate_ci_contract(root)
 
 
-def test_the_two_trigger_exemptions_are_disjoint_and_named() -> None:
+def test_the_three_trigger_exemptions_are_disjoint_and_named() -> None:
     assert TOOL.DEFAULT_BRANCH_WORKFLOWS == {"scorecard.yml"}
     assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
-    assert not TOOL.DEFAULT_BRANCH_WORKFLOWS & TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+    assert TOOL.SCHEDULED_WORKFLOWS == {"mutation.yml"}
+    classes = (
+        TOOL.DEFAULT_BRANCH_WORKFLOWS,
+        TOOL.PULL_REQUEST_ONLY_WORKFLOWS,
+        TOOL.SCHEDULED_WORKFLOWS,
+    )
+    assert sum(len(names) for names in classes) == len(frozenset().union(*classes))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n", "never run on push"),
+        ("  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n", "never run on push"),
+        ('  schedule:\n    - cron: "41 4 * * 1"\n', "", "on a schedule and on dispatch"),
+        ("  workflow_dispatch:\n", "", "on a schedule and on dispatch"),
+        (
+            "python -m tools.mutation_gate --config",
+            "python -m tools.mutation_gate --cfg",
+            "missing",
+        ),
+        ("--require-hashes -r .github/requirements/requirements-test.txt", "-r x.txt", "missing"),
+        ("          if-no-files-found: error\n", "", "missing required command"),
+        ("    permissions:\n      contents: read\n", "", "permissions"),
+    ],
+    ids=["push", "pull-request", "no-schedule", "no-dispatch", "gate", "unhashed", "lost", "perm"],
+)
+def test_contract_holds_the_mutation_gate_to_its_schedule_and_commands(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """The mutation gate runs weekly and on demand from hash-locked tools and keeps its reports."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "mutation.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize("name", ["extra.yml", "extra.yaml", "notes.md"])
+def test_contract_refuses_a_workflow_it_does_not_register(tmp_path: Path, name: str) -> None:
+    """A workflow file outside the registry would run without any of these checks."""
+    root = _workflow_copy(tmp_path)
+    shutil.copy(
+        root / ".github" / "workflows" / "licence.yml", root / ".github" / "workflows" / name
+    )
+
+    with pytest.raises(
+        CIContractError, match=f"unregistered workflow escapes the contract: .*{name}"
+    ):
+        validate_ci_contract(root)
 
 
 SIGNING_OIDC = (
@@ -773,10 +822,11 @@ def test_a_step_may_name_self_hosted_runners_but_a_job_may_not_use_one(tmp_path:
         set(TOOL.REQUIRED_WORKFLOWS)
         - TOOL.DEFAULT_BRANCH_WORKFLOWS
         - TOOL.PULL_REQUEST_ONLY_WORKFLOWS
+        - TOOL.SCHEDULED_WORKFLOWS
     ),
 )
 def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename: str) -> None:
-    """Only Scorecard is push-only and only dependency review is pull-request-only."""
+    """Only Scorecard is push-only, dependency review pull-request-only, mutation scheduled."""
     root = _workflow_copy(tmp_path)
     _replace(root, filename, "\n  pull_request:", "\n  merge_group:")
 
