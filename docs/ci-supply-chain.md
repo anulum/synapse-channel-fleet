@@ -692,6 +692,20 @@ same `tools/check_commit_trailers.py`, one commit at a time:
 The audit is forward-only, as the policy is: nothing checks older history
 against it.
 
+## Workflow history audit
+
+`actions-history-audit.yml` runs weekly and on dispatch. Its job holds
+`actions: read` and `contents: read` only. It lists the latest 500 runs of
+main and classifies them with `tools/audit_github_actions_history.py`, which
+comes from SYNAPSE CHANNEL and has the same rights holder:
+
+- **Repaired.** A failed or cancelled run counts as repaired only when a later
+  run of the same workflow, on the same branch and from the same event,
+  succeeded. A manual pass does not repair a scheduled failure.
+- **Ambiguous.** A run whose identity is unclear fails the audit.
+- **Result.** The audit fails on any unresolved run and keeps the raw list and
+  the classification for 30 days. It writes nothing to the repository.
+
 ## Platform lanes
 
 `platforms.yml` runs the whole package suite on three lanes:

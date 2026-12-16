@@ -51,6 +51,7 @@ TOOL_TESTS = [
     "preflight",
     "mutation_gate",
     "fuzz_fleet_inputs",
+    "github_actions_history_audit",
     "ci_coverage_ledger",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"

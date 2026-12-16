@@ -62,7 +62,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,ci_coverage_ledger}.py"
+            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -233,6 +233,15 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'python tools/check_commit_trailers.py "$RUNNER_TEMP/message"',
         'range="$BASELINE..HEAD"',
     ),
+    "actions-history-audit.yml": (
+        "--branch main",
+        "--limit 500",
+        "--json databaseId,conclusion,status,workflowName,workflowDatabaseId,"
+        "headSha,headBranch,createdAt,event,displayTitle",
+        "python tools/audit_github_actions_history.py",
+        "--exclude-workflow actions-history-audit",
+        "if-no-files-found: error",
+    ),
     "platforms.yml": (
         "macos-latest",
         "ubuntu-24.04-arm",
@@ -270,13 +279,15 @@ TAG_GATED_JOBS: Final = {
 """The jobs that sign and publish a release, and the condition that limits them to a tag."""
 RELEASE_CONCURRENCY: Final = "${{ !startsWith(github.ref, 'refs/tags/v') }}"
 """sbom.yml cancels a superseded branch run but never a release run half way."""
-SCHEDULED_WORKFLOWS: Final = frozenset({"mutation.yml", "platforms.yml"})
+SCHEDULED_WORKFLOWS: Final = frozenset(
+    {"actions-history-audit.yml", "mutation.yml", "platforms.yml"}
+)
 """Workflows that run on a schedule and on manual dispatch, never on push or pull_request.
 
 The mutation gate runs the target's tests once per mutant, which takes minutes;
 it measures the kill rate weekly and on demand instead of on every change. The
 platform lanes start here until every lane is green, then join push and pull
-request.
+request. The history audit reads the runs of main weekly.
 """
 PULL_REQUEST_ONLY_WORKFLOWS: Final = frozenset({"dependency-review.yml"})
 """Workflows that run on pull_request but never on push or a schedule.
@@ -467,6 +478,11 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
                 raise CIContractError("scorecard.yml must grant security-events: write")
             if permissions.get("id-token") != "write":
                 raise CIContractError("scorecard.yml must grant id-token: write")
+        if name == "actions-history-audit.yml":
+            # The audit lists main's workflow runs; it reads them and writes nothing.
+            allowed |= {"actions"}
+            if permissions.get("actions") != "read":
+                raise CIContractError("actions-history-audit.yml must grant actions: read")
         if name == "codeql.yml":
             # In a private repository the analysis upload reads its own workflow run.
             allowed |= {"security-events", "actions"}

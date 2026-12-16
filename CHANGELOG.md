@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Weekly audit of the workflow history of main.**
+  `actions-history-audit.yml` lists the latest 500 runs of main with a
+  read-only token and fails on any failed or cancelled run that no later run
+  of the same workflow, branch and event repaired, and on any run whose
+  identity is ambiguous. The classifier, `tools/audit_github_actions_history.py`,
+  comes from SYNAPSE CHANNEL with its tests and is measured in the complete
+  tools coverage gate.
 - **Forward-only audit of pushed commit messages.** `commit-trailers.yml`
   runs the commit message policy (Conventional Commits subject, one `Seat:` and
   one authorship trailer, no vendor attribution trailers, no internal

@@ -336,7 +336,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,ci_coverage_ledger}.py"
+                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -671,7 +671,11 @@ def test_contract_holds_dependency_review_to_pull_requests_and_a_fail_closed_gat
 def test_the_three_trigger_exemptions_are_disjoint_and_named() -> None:
     assert TOOL.DEFAULT_BRANCH_WORKFLOWS == {"scorecard.yml"}
     assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
-    assert TOOL.SCHEDULED_WORKFLOWS == {"mutation.yml", "platforms.yml"}
+    assert TOOL.SCHEDULED_WORKFLOWS == {
+        "actions-history-audit.yml",
+        "mutation.yml",
+        "platforms.yml",
+    }
     classes = (
         TOOL.DEFAULT_BRANCH_WORKFLOWS,
         TOOL.PULL_REQUEST_ONLY_WORKFLOWS,
@@ -774,6 +778,35 @@ def test_contract_requires_the_fuzz_build_files(tmp_path: Path, name: str) -> No
     (root / ".clusterfuzzlite" / name).unlink()
 
     with pytest.raises(CIContractError, match="Dockerfile and build.sh are required"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "      actions: read  # list main's workflow runs; nothing is written\n",
+            "      actions: write\n",
+            "must grant actions: read",
+        ),
+        (
+            "      actions: read  # list main's workflow runs; nothing is written\n",
+            "",
+            "must grant actions: read",
+        ),
+        ("--exclude-workflow actions-history-audit", "--exclude-workflow ci", "missing"),
+        ('  schedule:\n    - cron: "15 6 * * 1"\n', "", "on a schedule and on dispatch"),
+    ],
+    ids=["actions-write", "no-actions", "excludes-other", "no-schedule"],
+)
+def test_contract_holds_the_history_audit_to_a_read_only_weekly_run(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """The audit reads main's runs, never writes, and leaves out only itself."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "actions-history-audit.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
         validate_ci_contract(root)
 
 

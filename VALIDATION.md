@@ -57,6 +57,7 @@ Every workflow and its sole responsibility is listed in the
 | Weekly mutation kill rates of the licence gate (floor 76/77) and journal codec (27/28) | `mutation.yml` |
 | The package suite on macOS, Linux ARM64 and free-threaded CPython 3.14t | `platforms.yml` |
 | The commit message policy on every pushed commit, forward from its introduction | `commit-trailers.yml` |
+| Every failed or cancelled run of main repaired by a later run of the same workflow, branch and event | `actions-history-audit.yml` |
 | Coverage-guided fuzzing of licences and peer journals, and the Hypothesis journal fuzz target at fifty times its examples | `clusterfuzzlite.yml` |
 | Dependency review of pull requests | `dependency-review.yml` |
 

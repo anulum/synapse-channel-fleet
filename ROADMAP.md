@@ -48,7 +48,8 @@ starts. Dates are not promised; the order is.
   daemon (started: `platforms.yml` runs weekly and on demand; the lanes join
   push and pull request once every one is green).
 - Commit-trailer and workflow-history audits, pyright and docstring coverage,
-  as in SYNAPSE CHANNEL (the commit-trailer audit is done: `commit-trailers.yml`).
+  as in SYNAPSE CHANNEL (the commit-trailer and workflow-history audits are
+  done: `commit-trailers.yml`, `actions-history-audit.yml`).
 
 ## Wave 4: release supply chain
 
