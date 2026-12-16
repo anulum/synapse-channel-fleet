@@ -241,8 +241,18 @@ jobs:
           sudo apt-get install --no-install-recommends --yes strace libseccomp2
       - name: Prepare isolated foreign-owner fixture runtime
         run: |
+          set -euo pipefail
           docker info
-          docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+          # The registry's token service fails now and then; three bounded tries.
+          for attempt in 1 2 3; do
+            if docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
       - name: Install the hash-locked pytest-randomly plugin
         shell: bash
         run: |
