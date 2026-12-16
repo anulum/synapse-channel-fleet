@@ -7,6 +7,7 @@
 # SYNAPSE Fleet — generated journal batch boundaries
 """Vary valid peer batches while holding their logical event stream fixed."""
 
+import os
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,6 +23,8 @@ from synapse_fleet.peer_journal import PeerJournal
 _PEER = "hub-b"
 _INSTANCE = JournalInstance(instance="b" * 32, floor=0)
 _Batches = list[list[tuple[int, str]]]
+_SCALE = int(os.environ.get("FLEET_FUZZ_SCALE", "1"))
+"""Multiplies every example count; the weekly fuzz job sets it to run far more cases."""
 _batches = st.lists(
     st.lists(st.tuples(st.integers(1, 1000), st.text(max_size=32)), max_size=4),
     min_size=1,
@@ -49,7 +52,7 @@ def _stream(batches: _Batches) -> list[list[StoredEvent]]:
     return stream
 
 
-@settings(max_examples=150, database=None, deadline=None)
+@settings(max_examples=150 * _SCALE, database=None, deadline=None)
 @given(batches=_batches)
 @example(batches=[[], [(1, "a\nb")], [], [(7, "λ"), (1, "🚀")], []])
 def test_batch_boundaries_preserve_journal_bytes(batches: _Batches) -> None:
@@ -68,7 +71,7 @@ def test_batch_boundaries_preserve_journal_bytes(batches: _Batches) -> None:
     assert decode_journal(_PEER, whole) == expected
 
 
-@settings(max_examples=24, database=None, deadline=None)
+@settings(max_examples=24 * _SCALE, database=None, deadline=None)
 @given(batches=_batches, limit=st.integers(1, 5))
 @example(batches=[[], [(1, "a"), (4, "b")], [], [(2, "c")], []], limit=2)
 @example(batches=[[(2, "λ")], [(3, "🚀")], [(4, "a\nb")]], limit=1)

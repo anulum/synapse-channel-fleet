@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Continuous fuzzing of licences and peer journals.**
+  `tools/fuzz_fleet_inputs.py` is an Atheris harness whose first byte picks a
+  licence file, a trust store, a JSON object it signs before verification (to
+  reach the scope checks behind the signature) or a peer journal, which must
+  survive encoding and decoding unchanged. `clusterfuzzlite.yml` fuzzes changed
+  code on pull requests, main on every push and everything weekly, and the
+  weekly run also runs the Hypothesis journal fuzz target at fifty times its
+  examples (`FLEET_FUZZ_SCALE`). The build image is pinned by digest and
+  installs only from the hash lock, which the workflow contract now enforces.
 - **Mutation gate with recorded kill-rate floors.** `tools/mutation_gate.py`
   mutates every comparison, boolean operator, `not` and boolean constant of a
   target module in a disposable copy of `src/` and runs the target's tests

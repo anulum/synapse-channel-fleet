@@ -62,7 +62,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,ci_coverage_ledger}.py"
+            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,ci_coverage_ledger}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -216,6 +216,15 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "::error::Scorecard runs only while the repository is public (no GitHub Advanced Security)",
         "if: ${{ steps.visibility.outputs.private == 'false' }}",
         "if-no-files-found: error",
+    ),
+    "clusterfuzzlite.yml": (
+        "google/clusterfuzzlite/actions/build_fuzzers@",
+        "google/clusterfuzzlite/actions/run_fuzzers@",
+        "sanitizer: address",
+        "mode: ${{ github.event_name == 'pull_request' && 'code-change' || 'batch' }}",
+        "--require-hashes -r .github/requirements/requirements-test.txt",
+        'FLEET_FUZZ_SCALE: "50"',
+        "python -m pytest -q tests/fuzz",
     ),
     "mutation.yml": (
         "--require-hashes -r .github/requirements/requirements-test.txt",
@@ -480,6 +489,31 @@ def _validate_dependency_installs(workflow: Mapping[str, object], name: str) -> 
             raise CIContractError(f"{name} contains an unbounded or non-standard retry loop")
 
 
+FUZZ_IMAGE: Final = re.compile(
+    r"^FROM gcr\.io/oss-fuzz-base/base-builder-python@sha256:[0-9a-f]{64}$", re.MULTILINE
+)
+"""The ClusterFuzzLite build image, named by digest so a moved tag cannot change it."""
+
+
+def _validate_fuzz_build(root: Path) -> None:
+    """Hold the ClusterFuzzLite image to a digest and its installs to the hash lock."""
+    build = root / ".clusterfuzzlite"
+    try:
+        dockerfile = (build / "Dockerfile").read_text(encoding="utf-8")
+        script = (build / "build.sh").read_text(encoding="utf-8")
+    except OSError:
+        raise CIContractError("the ClusterFuzzLite Dockerfile and build.sh are required") from None
+    instructions = [line for line in dockerfile.splitlines() if line and not line.startswith("#")]
+    images = [line for line in instructions if line.startswith("FROM ")]
+    if len(images) != 1 or not FUZZ_IMAGE.search(images[0]):
+        raise CIContractError("the ClusterFuzzLite image must be one builder pinned by digest")
+    if any(line.startswith(("RUN ", "ADD ")) for line in instructions):
+        raise CIContractError("the ClusterFuzzLite image may only copy the checkout")
+    for line in script.splitlines():
+        if "pip install" in line and "--require-hashes" not in line:
+            raise CIContractError("ClusterFuzzLite installs must use --require-hashes")
+
+
 def validate_ci_contract(root: Path) -> None:
     """Validate every required workflow and the shared security invariants.
 
@@ -554,6 +588,7 @@ def validate_ci_contract(root: Path) -> None:
                 validate_shard_workflow(workflow)
             except ValueError as exc:
                 raise CIContractError(f"ci.yml shard contract: {exc}") from exc
+    _validate_fuzz_build(root)
 
 
 def _parser() -> argparse.ArgumentParser:

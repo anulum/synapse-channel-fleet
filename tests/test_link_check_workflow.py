@@ -125,6 +125,7 @@ def test_the_workflow_contract_holds_the_link_check(
 ) -> None:
     root = tmp_path / "repo"
     shutil.copytree(ROOT / ".github" / "workflows", root / ".github" / "workflows")
+    shutil.copytree(ROOT / ".clusterfuzzlite", root / ".clusterfuzzlite")
     contract.validate_ci_contract(root)
     copy = root / ".github" / "workflows" / "link-check.yml"
     text = copy.read_text(encoding="utf-8")

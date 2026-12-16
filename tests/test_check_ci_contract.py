@@ -33,6 +33,7 @@ SCANNERS = '"$RUNNER_TEMP/workflow-scanners'
 def _workflow_copy(tmp_path: Path) -> Path:
     target = tmp_path / "repo"
     shutil.copytree(ROOT / ".github" / "workflows", target / ".github" / "workflows")
+    shutil.copytree(ROOT / ".clusterfuzzlite", target / ".clusterfuzzlite")
     return target
 
 
@@ -335,7 +336,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,ci_coverage_ledger}.py"
+                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,ci_coverage_ledger}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
@@ -705,6 +706,74 @@ def test_contract_holds_the_mutation_gate_to_its_schedule_and_commands(
     _replace(root, "mutation.yml", old, new)
 
     with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("sanitizer: address", "sanitizer: undefined", "missing required command"),
+        ('FLEET_FUZZ_SCALE: "50"', 'FLEET_FUZZ_SCALE: "1"', "missing required command"),
+        ("  pull_request:\n", "", "push and pull_request"),
+        ("    permissions:\n      contents: read\n", "", "permissions"),
+        ("github.event_name == 'pull_request' && 'code-change'", "true && 'batch'", "missing"),
+    ],
+    ids=["sanitizer", "scale", "no-pull-request", "permissions", "mode"],
+)
+def test_contract_holds_the_fuzzers_to_their_modes_and_scale(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """ClusterFuzzLite fuzzes changes, pushes and weekly batches; Hypothesis runs at fifty times."""
+    root = _workflow_copy(tmp_path)
+    path = root / ".github" / "workflows" / "clusterfuzzlite.yml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    # Every occurrence changes: the build and run steps must both lose the setting.
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def _rewrite(root: Path, name: str, old: str, new: str) -> None:
+    path = root / ".clusterfuzzlite" / name
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new", "message"),
+    [
+        (
+            "Dockerfile",
+            "base-builder-python@sha256:",
+            "base-builder-python:v1#",
+            "pinned by digest",
+        ),
+        ("Dockerfile", "\nCOPY . ", "\nFROM python:3.12\nCOPY . ", "pinned by digest"),
+        ("Dockerfile", "\nCOPY . ", "\nRUN pip install atheris\nCOPY . ", "only copy the checkout"),
+        ("Dockerfile", "\nCOPY . ", "\nADD https://example.invalid/x /x\nCOPY . ", "only copy"),
+        ("build.sh", " --require-hashes", "", "must use --require-hashes"),
+    ],
+    ids=["tag", "second-image", "run", "add", "unhashed"],
+)
+def test_contract_holds_the_fuzz_image_to_a_digest_and_the_hash_lock(
+    tmp_path: Path, name: str, old: str, new: str, message: str
+) -> None:
+    root = _workflow_copy(tmp_path)
+    _rewrite(root, name, old, new)
+
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", "build.sh"])
+def test_contract_requires_the_fuzz_build_files(tmp_path: Path, name: str) -> None:
+    root = _workflow_copy(tmp_path)
+    (root / ".clusterfuzzlite" / name).unlink()
+
+    with pytest.raises(CIContractError, match="Dockerfile and build.sh are required"):
         validate_ci_contract(root)
 
 

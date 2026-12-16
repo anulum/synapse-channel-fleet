@@ -653,6 +653,29 @@ mutation gate are the workflows without a `pull_request` trigger. The workflow c
 exemption for Scorecard and requires the visibility gate and
 `publish_results: true`.
 
+## Continuous fuzzing
+
+`clusterfuzzlite.yml` builds `tools/fuzz_fleet_inputs.py` with ClusterFuzzLite
+and Atheris under the address sanitizer. The first input byte picks the target:
+a licence file against a fixed trust store, a trust store against a fixed
+licence, a JSON object that the harness signs with its fixed key before
+verification (so the fuzzer reaches the scope checks behind the signature), or
+a peer journal, which must encode again and decode to the same events.
+`LicenceError` and `JournalIntegrityError` are the expected rejections; any
+other exception, or a journal that changes in the round trip, is a finding. A
+pull request fuzzes the code it changes for five minutes, a push to main fuzzes
+for five and the weekly run for thirty. The weekly run also runs the Hypothesis
+journal fuzz target in `tests/fuzz` with `FLEET_FUZZ_SCALE=50`, fifty times its
+usual examples.
+
+The build image in `.clusterfuzzlite/Dockerfile` is the OSS-Fuzz Python
+builder named by digest, and `build.sh` installs Fleet's runtime dependencies
+from the hash-locked test lock and writes the harness's seeds as the seed
+corpus. The workflow contract requires one builder image pinned by digest, no
+`RUN` or `ADD` in the image, and `--require-hashes` on every install in
+`build.sh`. `python tools/fuzz_fleet_inputs.py --smoke` runs the seeds in the
+tools coverage gate on every push.
+
 ## Mutation gate
 
 `mutation.yml` runs `tools/mutation_gate.py` weekly and on manual dispatch, on
