@@ -75,6 +75,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends --yes strace libseccomp2
+      - name: Prepare the isolated foreign-owner fixture runtime
+        if: ${{ runner.os == 'Linux' }}
+        # The pinned digest is a multi-architecture index: ARM64 pulls its arm64 image.
+        run: |
+          docker info
+          docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
       - name: Run the package suite
         shell: bash
         env:

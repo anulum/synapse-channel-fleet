@@ -249,6 +249,10 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ubuntu-24.04-arm",
         'python: "3.14t"',
         "export PYTHON_GIL=0",
+        (
+            "docker pull python@sha256:"
+            "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+        ),
         "import sys, synapse_fleet, synapse_channel, cryptography, websockets;",
         "assert not sys._is_gil_enabled()",
         "--require-hashes -r .github/requirements/requirements-test.txt",
