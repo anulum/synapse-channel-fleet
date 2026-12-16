@@ -16,7 +16,8 @@ those records.
 ## Test suite
 
 - `tests/` holds unit tests, real-runtime profiles against throwaway local Core
-  hubs, property tests and a fuzz target. Time and remote transports are
+  hubs, property tests, a stateful property test of the peer journal's whole
+  lifecycle, and a fuzz target. Time and remote transports are
   injected where practical; cases that need external hosts or hardware are
   gated and say so.
 - CI runs the package suite on CPython 3.11 to 3.15 on Linux, split into

@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Stateful property test of the peer journal.** A Hypothesis state machine
+  drives two peer mirrors through batches (empty ones included), refused stale
+  batches, forced seals, global checkpoints and restarts in any order, and after
+  every step holds each mirror to the accepted batches: the same events, a
+  cursor at the last sequence and a healthy report. A planted defect in
+  `read_events` is found with a minimal failing sequence.
 - **Native Windows refusal tests.** `tests/test_native_windows_refusals_platforms.py`
   runs, on a real Windows kernel in the native custody job, the 28 lines and 14
   branches that only Windows executes and no custody suite reached: a missing
