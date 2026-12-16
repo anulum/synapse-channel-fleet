@@ -58,6 +58,20 @@ at 95.710282% before truncation to two decimal places. The target remains
 100%. The separate CI-tool gate still
 requires 100% coverage.
 
+Code that runs only on Windows can never be covered by the Linux profiles, so
+the per-interpreter floor understates the package. The `timing-history` job
+therefore also certifies the union of all five Linux ledgers with the native
+Windows ledger of the same commit: `tools/ci_coverage_ledger.py combine`
+requires one Linux ledger per interpreter and one native Windows ledger, all
+naming the workflow's own commit. It binds each ledger to the checked-out
+source, a Linux ledger by each file's SHA-256 and the Windows ledger by the
+SHA-256 of the same file or of its CRLF checkout form. A line or branch counts as
+covered when any of them executed it. The union is held to **99.34%**: run
+49202278284 measured 99.3481% (18,440 of 18,561 statements and branches), and
+every file outside the listed legacy gaps must be complete. The combined ledger
+is retained for 14 days as `fleet-combined-coverage-…`. The floor only rises,
+toward 100%.
+
 ## Complete package shards
 
 The planner, package workers, checks, quality and Windows custody jobs
@@ -182,7 +196,8 @@ source hashes and executed line counts per group. Each file lists the same
 executed and missing lines and branches as the Linux ledger. These entries
 cover the selected custody tests across all groups. Use the `native-custody`
 scope to track Windows behaviour separately.
-Only the five complete Linux profiles determine the package floor.
+The five complete Linux profiles determine the per-interpreter package floor;
+together with this ledger they determine the combined floor.
 
 The history job requires all package quality checks and native custody to
 succeed before merging their six timing profiles. A successful push to main

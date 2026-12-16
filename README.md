@@ -192,7 +192,9 @@ history or the committed package baseline when the cache is cold. The existing
 all package and tooling jobs, verify the complete disjoint test union, and
 apply the 95.71% package coverage floor after combining real branch data.
 CI tooling still requires 100% coverage, and native Windows custody remains a
-separate job. Timing history is published only after every aggregate succeeds.
+separate job. The union of every Linux ledger with the native Windows ledger is
+held to a 99.34% combined floor. Timing history is published only after every
+aggregate succeeds.
 
 See [cross-hub validation](docs/cross-hub-validation.md) for the finite physical
 Linux matrix, exact tested artifacts, network prerequisites and result scope.

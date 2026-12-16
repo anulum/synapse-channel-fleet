@@ -30,7 +30,9 @@ starts. Dates are not promised; the order is.
 
 ## Wave 2: test strength
 
-- Line and branch coverage from 95.71 % to 100 % for every module, raising the
+- Line and branch coverage to 100 % for every module: the combined Linux and
+  Windows union is gated at 99.34 % (done), and the remaining 83 lines and 38
+  branches, mostly Windows error paths, close next, raising the
   floor at each step, with real behaviour only.
 - Stateful property tests for the sync daemon, journal partitions and licence
   state, and snapshot tests for operator reports.

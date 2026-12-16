@@ -48,6 +48,7 @@ TOOL_TESTS = [
     "generate_llms_txt",
     "check_scan_evidence",
     "preflight",
+    "ci_coverage_ledger",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"
 ORDER_PLUGIN_COMMAND = (
@@ -178,6 +179,16 @@ LEDGER_NAME = (
 )
 PROFILE_NAME = (
     "fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.python-version }}"
+)
+COMBINED_FLOOR = "99.34"
+"""Combined Linux and native Windows coverage floor; it only ever rises."""
+COMBINE_COMMAND = (
+    "python -m tools.ci_coverage_ledger combine --root coverage-ledgers "
+    '--source "$SOURCE_SHA" --python ' + " ".join(PYTHONS) + " "
+    "--fail-under " + COMBINED_FLOOR + " --output combined-coverage/coverage-ledger.json"
+)
+COMBINED_NAME = (
+    "fleet-combined-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
 )
 
 
@@ -463,3 +474,15 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "--python " + " ".join([*PYTHONS, NATIVE_LANE]) + " --output " + CACHE_PATH,
     )
     _artifact(history, "upload", "fleet-shard-timings", CACHE_PATH)
+    _artifact(
+        history,
+        "download",
+        LEDGER_NAME.replace("${{ matrix.python-version }}", "*"),
+        "coverage-ledgers",
+    )
+    _command(history, "Certify combined Linux and Windows coverage", COMBINE_COMMAND)
+    if _mapping(_step(history, "Certify combined Linux and Windows coverage").get("env")) != {
+        "SOURCE_SHA": "${{ github.sha }}"
+    }:
+        raise ValueError("combined coverage must certify the workflow's own commit")
+    _artifact(history, "upload", COMBINED_NAME, "combined-coverage/coverage-ledger.json")

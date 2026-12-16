@@ -5,18 +5,27 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — measured package coverage ledger
-"""Bind package and native custody measurements to the installed and checked-out sources."""
+"""Bind package and native custody measurements to the installed and checked-out sources.
+
+``combine`` joins the certified Linux package ledgers of every interpreter with the
+native Windows custody ledger of the same source, so that code which only runs on
+Windows counts as covered where Windows ran it, and enforces one floor over the union.
+Every ledger is bound to the checked-out source: a Linux ledger by the file's SHA-256,
+the Windows ledger by the SHA-256 of the same file or of its CRLF checkout form.
+"""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
+import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
 
 # Existing Linux gaps only. Remove paths as their last measured gap closes.
 _LEGACY_GAPS = frozenset(
@@ -212,3 +221,182 @@ def write_native_ledger(
     }
     with (output / "native-coverage-ledger.json").open("x", encoding="utf-8") as destination:
         destination.write(json.dumps(ledger, sort_keys=True) + "\n")
+
+
+PACKAGE_LEDGER = "coverage-ledger.json"
+NATIVE_LEDGER = "native-coverage-ledger.json"
+
+
+def _read_ledgers(root: Path) -> list[Mapping[str, object]]:
+    """Read every downloaded ledger, one artifact directory below ``root``."""
+    ledgers: list[Mapping[str, object]] = []
+    for path in sorted(root.glob(f"*/{PACKAGE_LEDGER}")) + sorted(root.glob(f"*/{NATIVE_LEDGER}")):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{path.name} must be an ordinary file")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or document.get("format") != 1:
+            raise ValueError(f"{path.parent.name}/{path.name} is not a format 1 ledger")
+        ledgers.append(document)
+    return ledgers
+
+
+def _check_identities(
+    ledgers: Sequence[Mapping[str, object]], source: str, pythons: Sequence[str]
+) -> None:
+    """Require one Linux ledger per interpreter and one native Windows ledger of ``source``."""
+    package: list[str] = []
+    native = 0
+    for ledger in ledgers:
+        identity = cast(Mapping[str, object], ledger.get("identity", {}))
+        if identity.get("source") != source:
+            raise ValueError(f"a ledger measures {identity.get('source')!r}, not {source}")
+        if ledger.get("scope") == "native-custody" and identity.get("platform") == "win32":
+            native += 1
+        elif "scope" not in ledger and identity.get("platform") == "linux":
+            package.append(str(identity.get("python")))
+        else:
+            raise ValueError("a ledger is neither a Linux package nor a Windows native ledger")
+    if sorted(package) != sorted(pythons) or native != 1:
+        raise ValueError(
+            f"expected Linux ledgers for {sorted(pythons)} and one native ledger, "
+            f"found {sorted(package)} and {native}"
+        )
+
+
+def _union(values: Iterable[object]) -> set[tuple[int, ...]]:
+    """Normalise lines and ``[from, to]`` branch arcs from several ledgers into one set."""
+    merged: set[tuple[int, ...]] = set()
+    for value in values:
+        for item in cast(list[object], value):
+            merged.add(
+                tuple(cast(list[int], item)) if isinstance(item, list) else (cast(int, item),)
+            )
+    return merged
+
+
+def _checkout_digests(checkout: Path, names: Iterable[str]) -> dict[str, tuple[str, str]]:
+    """Return each measured file's SHA-256 as checked out here and in CRLF form."""
+    digests: dict[str, tuple[str, str]] = {}
+    for name in names:
+        path = checkout / "src" / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{name} is not an ordinary file of the checkout")
+        raw = path.read_bytes()
+        digests[name] = (
+            hashlib.sha256(raw).hexdigest(),
+            hashlib.sha256(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")).hexdigest(),
+        )
+    return digests
+
+
+def combine_ledgers(
+    root: Path, *, source: str, pythons: Sequence[str], floor: float, checkout: Path
+) -> dict[str, object]:
+    """Join the certified ledgers of one source and hold the union to ``floor``.
+
+    Parameters
+    ----------
+    root : Path
+        Directory holding one downloaded artifact directory per ledger.
+    source : str
+        Commit every ledger must have measured.
+    pythons : Sequence[str]
+        Interpreter profiles that must each contribute exactly one Linux ledger.
+    floor : float
+        Minimum percentage of covered statements and branches over the union.
+    checkout : Path
+        Repository checkout of ``source`` whose files every ledger must have measured.
+
+    Returns
+    -------
+    dict of str to object
+        The combined ledger: per-file executed and missing lines and branches.
+
+    Raises
+    ------
+    ValueError
+        If a ledger is missing, foreign or inconsistent, the union is below the
+        floor, or a file outside the legacy gaps is not fully covered.
+    """
+    ledgers = _read_ledgers(root)
+    _check_identities(ledgers, source, pythons)
+    measured = [cast(Mapping[str, Mapping[str, object]], ledger["files"]) for ledger in ledgers]
+    names = set(measured[0])
+    if any(set(files) != names for files in measured):
+        raise ValueError("ledgers name different files")
+    digests = _checkout_digests(checkout, names)
+    native = [ledger.get("scope") == "native-custody" for ledger in ledgers]
+    combined: dict[str, dict[str, object]] = {}
+    covered = possible = 0
+    for name in sorted(names):
+        entries = [files[name] for files in measured]
+        plain, crlf = digests[name]
+        for entry, windows in zip(entries, native, strict=True):
+            if entry["sha256"] not in ((plain, crlf) if windows else (plain,)):
+                raise ValueError(f"{name} was not measured from the checked-out source")
+        executed = _union(entry["executed_lines"] for entry in entries)
+        missing = _union(entry["missing_lines"] for entry in entries) - executed
+        taken = _union(entry["executed_branches"] for entry in entries)
+        untaken = _union(entry["missing_branches"] for entry in entries) - taken
+        if (missing or untaken) and name not in _LEGACY_GAPS:
+            raise ValueError(f"{name} requires 100% statement and branch coverage")
+        covered += len(executed) + len(taken)
+        possible += len(executed | missing) + len(taken | untaken)
+        combined[name] = {
+            "sha256": plain,
+            "executed_lines": sorted(line for (line,) in executed),
+            "missing_lines": sorted(line for (line,) in missing),
+            "executed_branches": sorted(list(arc) for arc in taken),
+            "missing_branches": sorted(list(arc) for arc in untaken),
+        }
+    if not possible:
+        raise ValueError("combined coverage has no measurable statements or branches")
+    if Fraction(100 * covered, possible) < Fraction(str(floor)):
+        raise ValueError(f"combined coverage {covered}/{possible} is below {floor:g}%")
+    return {
+        "format": 1,
+        "scope": "combined",
+        "identity": {"source": source, "pythons": sorted(pythons), "native": "windows"},
+        "totals": {"covered": covered, "possible": possible},
+        "files": combined,
+    }
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    combine = commands.add_parser("combine", help="join Linux and native Windows ledgers")
+    combine.add_argument("--root", type=Path, required=True)
+    combine.add_argument("--source", required=True)
+    combine.add_argument("--python", nargs="+", required=True, dest="pythons")
+    combine.add_argument("--fail-under", type=float, required=True)
+    combine.add_argument("--checkout", type=Path, default=Path.cwd())
+    combine.add_argument("--output", type=Path, required=True)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Combine the ledgers, write the result and print the measured percentage."""
+    arguments = _parser().parse_args(argv)
+    try:
+        ledger = combine_ledgers(
+            arguments.root,
+            source=arguments.source,
+            pythons=arguments.pythons,
+            floor=arguments.fail_under,
+            checkout=arguments.checkout,
+        )
+        arguments.output.parent.mkdir(parents=True, exist_ok=True)
+        with arguments.output.open("x", encoding="utf-8") as destination:
+            destination.write(json.dumps(ledger, sort_keys=True) + "\n")
+    except (OSError, ValueError) as error:
+        print(f"combined coverage: FAIL: {error}", file=sys.stderr)
+        return 1
+    totals = cast(Mapping[str, int], ledger["totals"])
+    percent = 100 * Fraction(totals["covered"], totals["possible"])
+    print(f"combined coverage: {float(percent):.4f}% ({totals['covered']}/{totals['possible']})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

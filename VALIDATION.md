@@ -22,8 +22,10 @@ those records.
 - CI runs the package suite on CPython 3.11 to 3.15 on Linux, split into
   shards, and enforces an aggregate line-and-branch coverage floor of
   **95.71 %** (`fail_under` in `pyproject.toml`). The Windows-specific locking,
-  handle and custody tests run natively on a Windows runner. The repository tooling in
-  `tools/` is held to **100 %** branch coverage separately.
+  handle and custody tests run natively on a Windows runner. The union of all
+  five Linux ledgers with that Windows ledger, for the same commit, is held to
+  **99.34 %**: code that only runs on Windows counts where Windows ran it. The
+  repository tooling in `tools/` is held to **100 %** branch coverage separately.
 - The floor rises toward 100 % as modules reach full coverage; it never falls.
 
 Run the static gates locally with `python tools/preflight.py`. The tests run

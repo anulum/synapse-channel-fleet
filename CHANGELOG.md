@@ -12,6 +12,17 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+### Added
+
+- **Combined Linux and Windows coverage gate.** `tools/ci_coverage_ledger.py
+  combine` joins the five Linux interpreter ledgers with the native Windows
+  ledger of the same commit, binds each to the checked-out source (the Windows
+  ledger through the CRLF form of each file), counts a line or branch covered
+  when any platform executed it, and holds the union to 99.34 %. CI runs it in
+  `timing-history` and retains the combined ledger; the shard workflow
+  validator requires the step, its floor and its commit. Code that runs only on
+  Windows had counted as missing in every Linux profile.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added

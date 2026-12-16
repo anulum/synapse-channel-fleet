@@ -362,6 +362,50 @@ def test_coverage_ledger_upload_is_required_for_each_profile(
         validate_shard_workflow(workflow)
 
 
+COMBINE = "Certify combined Linux and Windows coverage"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("floor", "mandatory shard command changed"),
+        ("source", "own commit"),
+        ("upload", "artifact"),
+        ("download", "artifact"),
+    ],
+)
+def test_combined_coverage_is_certified_for_the_workflow_commit(change: str, message: str) -> None:
+    """The union of every ledger is held to its floor, for this commit, and retained."""
+    workflow = _workflow()
+    step = _step(workflow, "timing-history", COMBINE)
+    if change == "floor":
+        step["run"] = str(step["run"]).replace("--fail-under 99.34", "--fail-under 95")
+    elif change == "source":
+        step["env"] = {"SOURCE_SHA": "${{ github.event.before }}"}
+    elif change == "upload":
+        _at(_step_using(workflow, "timing-history", "upload", "combined-coverage"), "with")[
+            "path"
+        ] = "elsewhere"
+    else:
+        _at(_step_using(workflow, "timing-history", "download", "coverage-ledgers"), "with")[
+            "merge-multiple"
+        ] = True
+    with pytest.raises(ValueError, match=message):
+        validate_shard_workflow(workflow)
+
+
+def _step_using(workflow: dict[str, object], job: str, action: str, path: str) -> dict[str, object]:
+    """Return the one artifact step of ``job`` whose path starts with ``path``."""
+    steps = cast(list[dict[str, object]], _at(workflow, "jobs." + job)["steps"])
+    (found,) = (
+        step
+        for step in steps
+        if str(step.get("uses", "")).startswith(f"actions/{action}-artifact@")
+        and str(cast(dict[str, object], step["with"]).get("path", "")).startswith(path)
+    )
+    return found
+
+
 def test_native_custody_requires_parallel_branch_measurement() -> None:
     """Every separate native pytest invocation must record its branch data."""
     workflow = _workflow()
