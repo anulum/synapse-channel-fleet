@@ -307,7 +307,7 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   `pre-commit.yml` runs the format hooks across tracked files once, on
   Python 3.12. OSV-Scanner reads both dependency locks, and pip-audit checks
   the Python lock separately.
-- `requirements-semgrep.txt` holds Semgrep 1.188.0 alone, in its own
+- `requirements-semgrep.txt` holds Semgrep 1.189.0 alone, in its own
   environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
   the one requirement and the Python 3.12 command that regenerates it.
 - `requirements-dependency-compatibility.txt` pins the resolver, wheel
@@ -833,10 +833,10 @@ its `ruleid:` lines and none of its `ok:` lines. The script then scans `src`, `t
 finding.
 
 The `checks` job runs it once, on Python 3.12, in its own virtual environment. That environment is installed from
-`.github/requirements/requirements-semgrep.txt` (Semgrep 1.188.0, hash-locked), with the bounded retry the contract
+`.github/requirements/requirements-semgrep.txt` (Semgrep 1.189.0, hash-locked), with the bounded retry the contract
 requires. The cases file is type-checked with the tools, so every case is valid code.
 
-Semgrep 1.188.0, the newest release, pins `mcp==1.29.0` and `wcmatch~=8.3`, which carry six known advisories. No
+Semgrep 1.189.0, the newest release, still pins `mcp==1.29.0` and `wcmatch~=8.3`, which carry six known advisories. No
 lock of Semgrep avoids them. Semgrep runs only in its own CI environment and scans this repository's code; neither
 its MCP server nor untrusted glob input is used. The owner granted a 30-day exception on 2026-12-08, recorded in
 `.github/requirements/semgrep-exceptions.toml` with each GHSA id, its CVE alias, the package and the pinned version.

@@ -42,7 +42,10 @@ updates:
       - dependency-name: "synapse-channel"
     # No group here: the locks in this directory are generated with hashes, and
     # Dependabot could not rewrite them as one group ("Expected content to
-    # change!", 2026-12-15), while single-dependency updates always succeeded.
+    # change!", 2026-12-15). Its single-dependency pull requests cannot pass CI
+    # either: the locks are checked against each other and Semgrep's pins hold
+    # its own graph. They signal an update, which lands as a lock regenerated
+    # with the commands in docs/ci-supply-chain.md.
     labels:
       - "dependencies"
       - "python"

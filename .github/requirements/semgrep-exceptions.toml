@@ -6,7 +6,7 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — the owner's expiring exception for the advisories of Semgrep's own dependencies
 #
-# Semgrep 1.188.0, the newest release, pins mcp==1.29.0 and wcmatch~=8.3, so no
+# Semgrep 1.189.0, the newest release, still pins mcp==1.29.0 and wcmatch~=8.3, so no
 # lock of it avoids these advisories. Semgrep runs only in its own isolated CI
 # environment and scans this repository's code; neither its MCP server nor
 # untrusted glob input is used. The owner granted the exception on 2026-12-08

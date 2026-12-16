@@ -133,12 +133,22 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Semgrep 1.189.0.** The isolated Semgrep lock is regenerated for the
+  newest release with the command in its header. Its graph moves pywin32 to
+  312, sse-starlette to 4.0.1, uvicorn to 0.58.0, protobuf to 7.37.0, urllib3
+  to 2.8.1, idna to 3.22, markdown-it-py to 4.4.0 and bracex to 3.3.
+  Semgrep 1.189.0 still pins mcp 1.29.0 and wcmatch 8.5.2, so the owner's
+  advisory exception, which expires on 2027-01-07, still applies. Dependabot
+  could not make this update itself ("Expected content to change!"): the lock
+  has no `.in` file.
 - **Dependabot proposes the generated pip locks one dependency at a time.**
   The monthly grouped pip update of 2026-12-15 failed ("Expected content to
   change!"): Dependabot could not rewrite the generated, hash-locked files in
-  `.github/requirements` as one group, while single-dependency updates there
-  always succeeded. The group is removed for that directory; the monthly
-  schedule stays, and the GitHub Actions updates stay grouped.
+  `.github/requirements` as one group. The group is removed for that
+  directory; the monthly schedule stays, and the GitHub Actions updates stay
+  grouped. A single-dependency pull request cannot pass CI on its own either,
+  since the locks are checked against each other and Semgrep's pins hold its
+  graph; it signals an update, which lands as a regenerated lock.
 - **Combined coverage is gated at 100 %.** CI run 49707134579 measured the
   union of the five Linux ledgers and the native Windows ledger at 18,563 of
   18,563 statements and branches, after the Windows refusal tests joined the
