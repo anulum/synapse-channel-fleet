@@ -247,6 +247,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "ubuntu-24.04-arm",
         'python: "3.14t"',
         "export PYTHON_GIL=0",
+        "import sys, synapse_fleet, synapse_channel, cryptography, websockets;",
         "assert not sys._is_gil_enabled()",
         "--require-hashes -r .github/requirements/requirements-test.txt",
         "bash tools/install_ci_wheel.sh python",

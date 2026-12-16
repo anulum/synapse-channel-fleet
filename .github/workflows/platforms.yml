@@ -83,9 +83,10 @@ jobs:
           set -euo pipefail
           if [[ "$LANE" == free-threaded-* ]]; then
             # Keep the GIL off even if an extension does not declare support,
-            # and prove it is off once Fleet and its dependencies are loaded.
+            # and prove it is off once Fleet and its runtime dependencies (the
+            # ones pyproject.toml declares) are loaded.
             export PYTHON_GIL=0
-            python -c "import sys, synapse_fleet, cryptography, pydantic; assert not sys._is_gil_enabled()"
+            python -c "import sys, synapse_fleet, synapse_channel, cryptography, websockets; assert not sys._is_gil_enabled()"
           fi
           python -VV
           python -m pytest -q \

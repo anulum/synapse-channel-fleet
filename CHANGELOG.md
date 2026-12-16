@@ -30,7 +30,7 @@ SYNAPSE Fleet — change history
 - **macOS, Linux ARM64 and free-threaded CPython lanes.** `platforms.yml`
   runs the whole package suite on macOS (CPython 3.14), on Linux ARM64
   (CPython 3.14) and on free-threaded CPython 3.14t with the GIL held off and
-  checked, weekly and on dispatch until every lane is green. The CI wheel
+  checked once Fleet and its runtime dependencies are imported, weekly and on dispatch until every lane is green. The CI wheel
   install computes the wheel digest in Python, since macOS has no `sha256sum`.
 - **Stateful property test of the sync daemon's peer schedule.** A Hypothesis
   state machine drives two scripted peers through publishing, outages and

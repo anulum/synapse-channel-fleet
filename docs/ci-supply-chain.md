@@ -717,7 +717,8 @@ comes from SYNAPSE CHANNEL and has the same rights holder:
 Each lane installs from the hash-locked test lock and builds the local Fleet
 wheel offline. The wheel digest is computed in Python, because macOS has no
 `sha256sum`. The free-threaded lane sets `PYTHON_GIL=0` and first proves that
-the GIL stays off once Fleet, `cryptography` and `pydantic` are imported.
+the GIL stays off once Fleet and its runtime dependencies (Core, `cryptography`,
+`websockets`) are imported.
 Harden-Runner supports only Linux, so the macOS lane runs without it.
 
 The lanes start weekly and on manual dispatch, so a platform finding never
