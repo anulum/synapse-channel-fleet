@@ -19,8 +19,9 @@ SYNAPSE Fleet — change history
   lock in `.github/pyright/`, with no install scripts; Dependabot proposes its
   updates monthly. Its 23 first findings were fixed without a change in
   behaviour: `Protocol` members now end in `...`; the Windows API object
-  declares the attributes it loads only on Windows and raises through a
-  `NoReturn` helper, so a failed handle is never passed on; a probe failure
+  declares the attributes it loads only on Windows, and a failed open is
+  converted to an integer before `check_boolean` judges it, so a failed handle
+  is never passed on; a probe failure
   carries its literal kind; the journal merkle command keeps the receipt's view
   in its own branch; and the native input path returns the opened descriptor.
 - **Weekly audit of the workflow history of main.**
@@ -144,6 +145,15 @@ SYNAPSE Fleet — change history
   native custody job. The combined floor rises from 99.77 % to 100 %. The list
   of Linux-ledger gaps is renamed for what it is, the Windows-only lines a
   Linux ledger cannot run, which the union must now close every time.
+
+### Removed
+
+- `synapse_fleet.nt_file_api.NtFileApi.raise_last_error`, added earlier in this
+  unreleased cycle so that pyright would see a failed open end there. It took
+  away the only route by which the Windows tests reached the raise in
+  `check_boolean`, and combined coverage fell to 18,573 of 18,575. Callers use
+  `NtFileApi.check_boolean`, which raises the same captured Windows error for a
+  false result.
 
 ### Fixed
 
