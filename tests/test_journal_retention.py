@@ -1247,6 +1247,10 @@ assert context
 try:
     for name in (b"unlink", b"unlinkat"):
         syscall = native.seccomp_syscall_resolve_name(name)
+        # aarch64 has no legacy unlink: no process can make that call there,
+        # and unlinkat, which it would use instead, stays denied.
+        if syscall < 0 and name == b"unlink":
+            continue
         assert syscall >= 0
         assert native.seccomp_rule_add_array(
             context, 0x00050000 | errno.EACCES, syscall, 0, None

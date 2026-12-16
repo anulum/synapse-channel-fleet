@@ -40,6 +40,11 @@ from synapse_fleet.safe_input_files import (
     read_regular_file_nofollow,
 )
 
+# Legacy calls that architectures with only the *at calls (aarch64) do not
+# provide: no process can make them there, while their *at successors, which
+# every policy below also names, stay denied.
+_LEGACY_SYSCALLS = frozenset({b"mkdir", b"rmdir", b"unlink"})
+
 
 class _ArgumentComparison(ctypes.Structure):
     """Describe one libseccomp comparison against a syscall argument."""
@@ -110,6 +115,8 @@ def _deny(operation: str, *, descriptor: int | None = None) -> None:
             guarded = True
         for name in names[operation]:
             syscall = native.seccomp_syscall_resolve_name(name)
+            if syscall < 0 and name in _LEGACY_SYSCALLS:
+                continue
             if syscall < 0:
                 raise RuntimeError("kernel syscall unavailable")
             result = native.seccomp_rule_add_array(
