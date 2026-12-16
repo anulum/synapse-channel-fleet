@@ -35,10 +35,13 @@ starts. Dates are not promised; the order is.
   14 branches sit in Windows-only branches and close with native Windows tests,
   raising the floor at each step, with real behaviour only.
 - Stateful property tests for the sync daemon, journal partitions and licence
-  state, and snapshot tests for operator reports.
-- Continuous fuzzing of the existing fuzz target and of licence parsing, and
-  mutation testing of licence verification and journal code with a recorded
-  kill-rate floor.
+  state (done: the sync daemon's peer schedule across outages and restarts, the
+  peer journal lifecycle, and licence issue, trust and time); reviewed snapshot
+  tests for the operator reports (done).
+- Continuous fuzzing of the existing fuzz target and of licence parsing (done:
+  ClusterFuzzLite with Atheris, and the Hypothesis target at fifty times its
+  examples weekly), and mutation testing of licence verification and journal
+  code with recorded kill-rate floors (done: 76 of 77 and 27 of 28 mutants).
 
 ## Wave 3: CI breadth
 

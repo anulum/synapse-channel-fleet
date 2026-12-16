@@ -14,6 +14,16 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Stateful property test of the sync daemon's peer schedule.** A Hypothesis
+  state machine drives two scripted peers through publishing, outages and
+  recoveries, time, cycles (also exactly at a peer's due time) and restarts
+  through the real `run` loop, and after every step holds the daemon to a
+  model: the mirror equals the events published before each peer's last
+  success, consecutive and earlier failures follow every outcome and restart,
+  the next attempt is the poll interval or the exponential backoff, and the
+  next cycle delay is the time to the earliest due peer. Planted defects (lost
+  earlier failures, a backoff off by one second, a due check off by one, a
+  restart that keeps the failure run) are found.
 - **Stateful property test of licence issue, trust and time.** A Hypothesis
   state machine issues licences with any of four keys, trusts and revokes keys,
   lets time pass, sets the clock at the exact 300 s skew edges of issue and

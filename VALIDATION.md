@@ -16,9 +16,9 @@ those records.
 ## Test suite
 
 - `tests/` holds unit tests, real-runtime profiles against throwaway local Core
-  hubs, property tests, stateful property tests of the peer journal's whole
-  lifecycle and of licence issue, trust and time, reviewed snapshots of the
-  operator reports, and a fuzz target.
+  hubs, property tests, stateful property tests of the sync daemon's peer
+  schedule, the peer journal's whole lifecycle and licence issue, trust and
+  time, reviewed snapshots of the operator reports, and a fuzz target.
   Time and remote transports are
   injected where practical; cases that need external hosts or hardware are
   gated and say so.
