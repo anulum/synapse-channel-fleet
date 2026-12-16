@@ -332,6 +332,28 @@ def test_duplicate_json_fields_and_non_object_roots_are_rejected(
         )
 
 
+@pytest.mark.parametrize("target", ["licence", "trust"])
+@pytest.mark.parametrize(
+    "document",
+    [b'{"version": ' + b"9" * 5000 + b"}", b"[" * 130_000 + b"]" * 130_000],
+    ids=["integer-past-the-digit-limit", "nesting-past-the-recursion-limit"],
+)
+def test_json_past_the_decoder_limits_is_a_licence_error(
+    tmp_path: Path, target: str, document: bytes
+) -> None:
+    """Both fit the 256 KiB file limit; neither may escape as ValueError or RecursionError."""
+    material = write_licence_material(tmp_path, now=NOW)
+    path = material.licence_path if target == "licence" else material.trust_path
+    path.write_bytes(document)
+    with pytest.raises(LicenceError, match="exceeds the JSON number or nesting limits"):
+        verify_licence(
+            material.licence_path,
+            material.trust_path,
+            required_hubs=1,
+            clock=lambda: NOW,
+        )
+
+
 def test_file_modes_symlinks_size_and_availability_are_enforced(tmp_path: Path) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     trust_directory = tmp_path / "trust-directory"

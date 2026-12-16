@@ -184,6 +184,10 @@ def _decode_object(raw: bytes, label: str) -> dict[str, object]:
         raise LicenceError(f"{label} repeats field {exc.args[0]!r}") from None
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise LicenceError(f"{label} is not valid UTF-8 JSON") from None
+    except (ValueError, RecursionError):
+        # An integer past the interpreter's digit limit raises ValueError, and
+        # nesting deeper than the decoder can recurse raises RecursionError.
+        raise LicenceError(f"{label} exceeds the JSON number or nesting limits") from None
     if not isinstance(document, dict):
         raise LicenceError(f"{label} must be a JSON object")
     return cast("dict[str, object]", document)

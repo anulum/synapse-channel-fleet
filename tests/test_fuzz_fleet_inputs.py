@@ -38,7 +38,7 @@ def _signed() -> bytes:
 
 def test_the_seed_corpus_reaches_every_target_without_a_crash() -> None:
     result = TOOL.run_seed_corpus()
-    assert result == TOOL.FuzzSmokeResult(total=28, accepted=8, rejected=20, crashed=0)
+    assert result == TOOL.FuzzSmokeResult(total=30, accepted=8, rejected=22, crashed=0)
     assert {seed[0] % 4 for seed in TOOL.seed_inputs() if seed} == {0, 1, 2, 3}
 
 
@@ -155,7 +155,7 @@ def test_the_command_runs_the_seeds_and_writes_them(
     assert TOOL.main(["--smoke"]) == 0
     assert "crashed=0" in capsys.readouterr().out
     assert TOOL.main(["--write-seeds", str(tmp_path)]) == 0
-    assert "wrote 28" in capsys.readouterr().out
+    assert "wrote 30" in capsys.readouterr().out
     monkeypatch.setattr(TOOL, "run_seed_corpus", lambda: TOOL.FuzzSmokeResult(1, 0, 0, 1))
     assert TOOL.main(["--smoke"]) == 1
 

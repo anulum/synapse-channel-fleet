@@ -76,6 +76,19 @@ SYNAPSE Fleet — change history
   validator requires the step, its floor and its commit. Code that runs only on
   Windows had counted as missing in every Linux profile.
 
+### Fixed
+
+- **A licence or trust store past the JSON decoder's limits is a licence
+  error.** An integer literal longer than the interpreter's 4,300-digit limit
+  made `verify_licence` raise `ValueError`, and nesting deeper than the decoder
+  can recurse raised `RecursionError`; both fit the 256 KiB file limit and
+  escaped the documented `LicenceError` contract, so a startup gate that
+  catches `LicenceError` stopped with a traceback instead of a refusal. Both
+  are now refused as `LicenceError`. Access was never granted. Found while
+  reviewing the mutation gate's surviving mutants; on CPython 3.11 and 3.12
+  nesting of about a thousand levels was enough. The fuzz seeds now carry
+  both inputs.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added

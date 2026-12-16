@@ -265,6 +265,9 @@ def seed_inputs() -> tuple[bytes, ...]:
         at(LICENCE_FILE, valid[:-7]),
         at(LICENCE_FILE, valid.replace(b'"tier":"team"', b'"tier":"team","tier":"team"')),
         at(LICENCE_FILE, b"[" * 5000 + b"]" * 5000),
+        # Past the digit limit json raises ValueError; past the stack, RecursionError.
+        at(LICENCE_FILE, b'{"version": ' + b"9" * 5000 + b"}"),
+        at(TRUST_STORE, b"[" * 130_000 + b"]" * 130_000),
         at(LICENCE_FILE, b"\xff\xfe"),
         at(TRUST_STORE, _json(trust_store())),
         at(TRUST_STORE, _json(trust_store(revoked=True))),
