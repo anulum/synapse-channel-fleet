@@ -12,8 +12,9 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -311,3 +312,32 @@ def test_failed_parent_close_releases_opened_input_without_retrying_close(
     )
     assert outcome["refusal"] == expected
     assert read_owner_only_file_nofollow(target, label="client key") == b"private-material\n"
+
+
+@pytest.mark.parametrize(
+    ("spelling", "normal"),
+    [
+        ("\\\\?\\UNC\\server\\share\\keys\\peer.token", "\\\\server\\share\\keys\\peer.token"),
+        ("\\\\?\\C:\\fleet\\run\\..\\peer.token", "C:\\fleet\\peer.token"),
+        ("C:/fleet/peer.token", "C:\\fleet\\peer.token"),
+    ],
+    ids=["extended-unc", "extended-dos", "slashes"],
+)
+def test_windows_paths_normalise_to_one_case_preserving_spelling(
+    spelling: str, normal: str
+) -> None:
+    """Extended UNC and DOS prefixes and forward slashes reduce to the held-handle form."""
+    assert safe_input_files._normalise_windows_path(spelling) == normal
+
+
+def test_windows_owner_check_fails_closed_when_core_lacks_the_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Core without the SID/DACL proof refuses the file instead of skipping the check."""
+    # The real module exports the proof lazily; a stand-in without it is an older Core.
+    name = "synapse_channel.federation_api.security"
+    monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    with pytest.raises(UnsafeInputFileError, match="owner validation is unavailable"):
+        safe_input_files._assert_windows_owner_only_file_path(
+            tmp_path / "peer.token", label="token"
+        )
