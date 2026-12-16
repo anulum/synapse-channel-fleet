@@ -20,6 +20,7 @@ REQUIRED_NATIVE_GROUPS = {
     "tests/test_journal_lock_platforms.py",
     "tests/test_journal_retention_plan_platforms.py",
     "tests/test_licence_portable_inputs.py",
+    "tests/test_native_windows_refusals_platforms.py",
     "tests/test_maintenance_preview_platforms.py tests/test_maintenance_live_platforms.py",
     "tests/test_otel_receipt_platforms.py",
     "tests/test_otel_receipt_pressure_platforms.py",

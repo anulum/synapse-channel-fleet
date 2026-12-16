@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Native Windows refusal tests.** `tests/test_native_windows_refusals_platforms.py`
+  runs, on a real Windows kernel in the native custody job, the 28 lines and 14
+  branches that only Windows executes and no custody suite reached: a missing
+  drive, intermediate directories created with owner custody, a target that is
+  a directory, a journal past its bound, the native claim-forward status errors,
+  a lock or receipt write without progress, an unclosable process handle, and a
+  read-only flag or owner custody lost during a read. Each refusal is shown to
+  release its handles. The shard workflow validator requires the file in the
+  native selection.
 - **Tests for the native boundary's defences.** A scripted NT syscall boundary
   over real record bytes, ACL memory, descriptors and identities drives the
   refusals of `nt_file_ops`, `nt_file_security`, `nt_file_api` and the native

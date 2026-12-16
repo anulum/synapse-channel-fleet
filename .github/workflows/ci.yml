@@ -147,6 +147,7 @@ jobs:
             tests/test_otel_receipt_envelopes_platforms.py tests/test_otel_receipt_semantics_platforms.py
             tests/test_otel_refusal_cli_platforms.py
             tests/test_otel_export_logs.py
+            tests/test_native_windows_refusals_platforms.py
             tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed
         run: |
           set -euo pipefail
