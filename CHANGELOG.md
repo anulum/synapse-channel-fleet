@@ -14,6 +14,15 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Mutation floors recorded at 76/77 and 27/28.** The first hosted mutation
+  run killed 70 of 77 licence gate mutants and 25 of 28 journal codec mutants.
+  New tests kill the meaningful survivors: a licensee named in non-ASCII text
+  verifies against the issuer's UTF-8 signature, a licence issued at the epoch
+  without expiry verifies, a verified licence is immutable, unavailable and
+  unreadable files name the operating-system reason, NaN and infinity cannot
+  be signed, class metadata is never a known event kind, and the journal line
+  is pinned as sorted, compact, ASCII-escaped JSON. The two remaining
+  survivors are equivalent mutants, documented in `tools/mutation_targets.toml`.
 - **Reviewed snapshots of operator reports.** The ops report, fleet health,
   the observed view (with and without a checkpoint), the incident timeline and
   the journal recovery line are compared with exact text in `tests/snapshots/`,
@@ -37,8 +46,8 @@ SYNAPSE Fleet — change history
   unmutated copy first, and only pytest's own failing-test status counts as a
   kill, so a crash cannot pass for one. `mutation.yml` runs it weekly and on
   demand for the licence gate and the journal codec, against the floors in
-  `tools/mutation_targets.toml`, which start at 0 until the first hosted run
-  measures them. The tool is measured in the complete tools coverage gate.
+  `tools/mutation_targets.toml` (recorded at 76/77 and 27/28 below). The tool
+  is measured in the complete tools coverage gate.
 - **The workflow contract refuses unregistered workflows.** A workflow file
   that `tools/check_ci_contract.py` does not register used to run without any
   of its checks; the contract now refuses it, and registers `mutation.yml` in a

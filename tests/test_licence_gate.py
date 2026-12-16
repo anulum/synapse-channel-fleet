@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
+import errno
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -457,7 +459,14 @@ def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(
             "read",
             lambda _descriptor, _size: (_ for _ in ()).throw(OSError("denied")),
         )
-        with pytest.raises(LicenceError, match="could not be read"):
+        # Without an operating-system reason the exception's type names the failure.
+        with pytest.raises(LicenceError, match="could not be read: OSError$"):
+            licence_gate._read_document(path, "licence file", owner_only=True)
+
+    with monkeypatch.context() as patch:
+        failure = OSError(errno.EIO, "Input/output error")
+        patch.setattr(os, "read", lambda _descriptor, _size: (_ for _ in ()).throw(failure))
+        with pytest.raises(LicenceError, match="could not be read: Input/output error$"):
             licence_gate._read_document(path, "licence file", owner_only=True)
 
     chunks = [b"x" * (licence_gate.MAX_LICENCE_FILE_BYTES + 1)]
@@ -467,10 +476,51 @@ def test_low_level_licence_reader_bounds_owner_read_and_growth_failures(
             licence_gate._read_document(path, "licence file", owner_only=True)
 
 
-def test_signing_payload_refuses_noncanonical_data() -> None:
+@pytest.mark.parametrize("value", [{"set-value"}, float("nan"), float("inf")], ids=str)
+def test_signing_payload_refuses_noncanonical_data(value: object) -> None:
     signature = {"version": 1, "algorithm": "ed25519", "key_id": "key"}
     with pytest.raises(LicenceError, match="cannot be signed canonically"):
-        licence_gate._signing_bytes(
-            {"signature": signature, "unsupported": {"set-value"}},
-            signature,
+        licence_gate._signing_bytes({"signature": signature, "unsupported": value}, signature)
+
+
+def test_an_unavailable_file_names_the_operating_system_reason(tmp_path: Path) -> None:
+    material = write_licence_material(tmp_path, now=NOW)
+    material.licence_path.unlink()
+    with pytest.raises(
+        LicenceError, match="licence file is unavailable: No such file or directory$"
+    ):
+        verify_licence(
+            material.licence_path, material.trust_path, required_hubs=1, clock=lambda: NOW
         )
+
+
+def test_a_licensee_named_in_any_script_verifies_against_the_issuer_signature(
+    tmp_path: Path,
+) -> None:
+    """The issuer signs canonical UTF-8, not ASCII escapes, so non-ASCII text must verify."""
+    material = write_licence_material(tmp_path, now=NOW)
+    name = "Zürich Ωmega — 研究所"
+    _rewrite_licence(material, licence_document(material.private_key, now=NOW, licensee_id=name))
+    verified = verify_licence(
+        material.licence_path, material.trust_path, required_hubs=1, clock=lambda: NOW
+    )
+    assert verified.licensee_id == name
+
+
+def test_a_licence_issued_at_the_epoch_without_expiry_verifies(tmp_path: Path) -> None:
+    """Times are non-negative integers, so zero is a valid issue time; hub_limit is positive."""
+    material = write_licence_material(tmp_path, now=0, expires_at=None)
+    verified = verify_licence(
+        material.licence_path, material.trust_path, required_hubs=1, clock=lambda: NOW
+    )
+    assert (verified.issued_at, verified.not_before, verified.expires_at) == (0, 0, None)
+
+
+def test_a_verified_licence_cannot_change_after_verification(tmp_path: Path) -> None:
+    material = write_licence_material(tmp_path, now=NOW)
+    verified = verify_licence(
+        material.licence_path, material.trust_path, required_hubs=1, clock=lambda: NOW
+    )
+    field = "hub_limit"
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(verified, field, 10_000)

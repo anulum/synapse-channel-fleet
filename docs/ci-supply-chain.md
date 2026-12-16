@@ -688,8 +688,10 @@ pass there, no mutant is tried and the target fails. A mutant counts as killed
 only when pytest itself reports failing tests: the child adds 64 to pytest's
 status, so a child that crashes before pytest runs is invalid, never killed. A
 timeout is unknown and counts against the kill rate; an invalid mutant is left
-out. Each target must reach its recorded floor, and the JSON reports are kept
-for 30 days. The workflow contract holds it to a schedule and manual dispatch,
+out. Each target must reach its recorded floor (76 of 77 mutants for the
+licence gate, 27 of 28 for the journal codec; the two survivors are equivalent
+mutants, explained in the targets file), and the JSON reports are kept for 30
+days. The workflow contract holds it to a schedule and manual dispatch,
 never push or pull request, and refuses any workflow file it does not register.
 
 ## GitHub release

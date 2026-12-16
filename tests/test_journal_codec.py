@@ -229,6 +229,20 @@ def test_is_known_kind_separates_local_semantics_from_forward_compatibility() ->
     assert is_known_kind("mailbox_watermark") is True
     assert is_known_kind("mailbox_watermark_from_the_future") is False
     assert EventKind.TASK_UPDATE in KNOWN_EVENT_KINDS
+    # Only the upper-case kind constants count, never the class's own metadata strings.
+    assert is_known_kind(EventKind.__module__) is False
+    assert EventKind.__doc__ not in KNOWN_EVENT_KINDS
+
+
+def test_a_journal_line_is_sorted_compact_ascii_json() -> None:
+    """The persisted line is part of the journal format: key order and escapes are fixed."""
+    stored = StoredEvent(
+        seq=3, ts=1.5, kind=EventKind.TASK_UPDATE, payload={"b": 1, "a": [2, None, "é"]}
+    )
+    assert encode_event_batch("hub-b", [stored], after_seq=0) == (
+        b'{"kind":"task_update","payload":{"a":[2,null,"\\u00e9"],"b":1},"seq":3,"ts":1.5}\n',
+        3,
+    )
 
 
 def test_unknown_kinds_reports_only_the_forward_compatible_tags() -> None:

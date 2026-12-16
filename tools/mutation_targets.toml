@@ -6,19 +6,24 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — mutation gate targets: module, killing tests, kill-rate floor
 #
-# The floors are measured, then recorded here, and only ever rise. They start at
-# 0 until the first hosted run of mutation.yml measures each target.
+# The floors are measured, then recorded here, and only ever rise. Run
+# 49699826139 measured 70/77 and 25/28; tests for the meaningful survivors raised
+# them to the floors below. The two remaining survivors are equivalent mutants:
+# - licence_gate `_TrustedKey` frozen=False: the private key record is built and
+#   read inside one call and never exposed, so nothing can mutate it;
+# - journal_codec `allow_nan=True` in canonical_event_json: validate_event_batch
+#   refuses every non-finite timestamp and payload number before encoding.
 
 [[target]]
 name = "licence"
 module = "src/synapse_fleet/licence_gate.py"
 tests = ["tests/test_licence_gate.py", "tests/test_licence_startup.py"]
-floor = "0"
+floor = "76/77"
 timeout = 120
 
 [[target]]
 name = "journal-codec"
 module = "src/synapse_fleet/journal_codec.py"
 tests = ["tests/test_journal_codec.py", "tests/test_properties.py"]
-floor = "0"
+floor = "27/28"
 timeout = 120
