@@ -29,7 +29,13 @@ from tempfile import TemporaryDirectory
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from hypothesis import HealthCheck, event, settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+from hypothesis.stateful import (
+    RuleBasedStateMachine,
+    invariant,
+    precondition,
+    rule,
+    run_state_machine_as_test,
+)
 
 from licence_test_support import key_id_for, licence_document, public_key_bytes, write_json
 from synapse_fleet.licence_gate import (
@@ -190,11 +196,16 @@ class LicenceLifecycle(RuleBasedStateMachine):
             assert verified.key_id == key_id_for(_key(issued.key))
 
 
-LicenceLifecycle.TestCase.settings = settings(
-    max_examples=150,
-    stateful_step_count=25,
-    database=None,
-    deadline=None,
-    suppress_health_check=[HealthCheck.too_slow],
-)
-test_licence_lifecycle = LicenceLifecycle.TestCase
+def test_licence_lifecycle() -> None:
+    # A plain function, not the generated unittest TestCase: its JUnit record names this
+    # module, which the CI shard seal requires, rather than hypothesis/stateful.py.
+    run_state_machine_as_test(
+        LicenceLifecycle,
+        settings=settings(
+            max_examples=150,
+            stateful_step_count=25,
+            database=None,
+            deadline=None,
+            suppress_health_check=[HealthCheck.too_slow],
+        ),
+    )

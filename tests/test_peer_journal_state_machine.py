@@ -22,7 +22,13 @@ from tempfile import TemporaryDirectory
 import pytest
 from hypothesis import HealthCheck, settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+from hypothesis.stateful import (
+    RuleBasedStateMachine,
+    invariant,
+    precondition,
+    rule,
+    run_state_machine_as_test,
+)
 from synapse_channel.federation_api.models import JournalInstance, StoredEvent
 
 from synapse_fleet.journal_codec import JournalIntegrityError
@@ -125,11 +131,16 @@ class PeerJournalLifecycle(RuleBasedStateMachine):
             assert report.tail == report.cursor == self._tail(peer)
 
 
-PeerJournalLifecycle.TestCase.settings = settings(
-    max_examples=20,
-    stateful_step_count=20,
-    database=None,
-    deadline=None,
-    suppress_health_check=[HealthCheck.too_slow],
-)
-test_peer_journal_lifecycle = PeerJournalLifecycle.TestCase
+def test_peer_journal_lifecycle() -> None:
+    # A plain function, not the generated unittest TestCase: its JUnit record names this
+    # module, which the CI shard seal requires, rather than hypothesis/stateful.py.
+    run_state_machine_as_test(
+        PeerJournalLifecycle,
+        settings=settings(
+            max_examples=20,
+            stateful_step_count=20,
+            database=None,
+            deadline=None,
+            suppress_health_check=[HealthCheck.too_slow],
+        ),
+    )

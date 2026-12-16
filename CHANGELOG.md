@@ -95,6 +95,20 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- **The state machine tests seal in CI.** The peer journal and licence state
+  machines were exposed as Hypothesis's generated `TestCase`, whose JUnit
+  record names `hypothesis/stateful.py` outside the repository; the CI shard
+  seal refused every shard that ran one. They now run through
+  `run_state_machine_as_test` in plain test functions, and
+  `tests/test_test_item_locations.py` refuses a generated `TestCase` in any
+  test module.
+- **The mutation gate never judges a mutant on cached bytecode.** The child
+  interpreter wrote bytecode into the disposable copy; a later mutant with the
+  same source size, written within the same second, was then loaded as the
+  cached previous code. The child now writes no bytecode, and a regression
+  test writes a same-size mutant with the same mtime. Hosted mutation runs are
+  slower than a second per mutant, so their measured rates were not affected;
+  the next run re-measures them.
 - **A licence or trust store past the JSON decoder's limits is a licence
   error.** An integer literal longer than the interpreter's 4,300-digit limit
   made `verify_licence` raise `ValueError`, and nesting deeper than the decoder
