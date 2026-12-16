@@ -137,6 +137,23 @@ def test_a_spawned_target_run_mutates_a_copy_and_leaves_the_module(
     assert (tmp_path / "src" / "toy" / "rules.py").read_text(encoding="utf-8").count(">") == 1
 
 
+def test_a_same_size_mutant_written_in_the_same_second_is_judged_on_its_own_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bytecode cached by one run must not stand in for the next mutant's source."""
+    _project(tmp_path, "    assert positive(1) and not positive(0)\n")
+    module = tmp_path / "src" / "toy" / "rules.py"
+    stamp = module.stat().st_mtime_ns
+    monkeypatch.chdir(tmp_path)
+    assert gate.run_tests(tmp_path / "src", ["tests/test_rules.py"], 60.0) == "survived"
+    mutant = "def positive(x):\n    return x <= 0"
+    assert len(mutant) == len(module.read_text(encoding="utf-8"))
+    module.write_text(mutant, encoding="utf-8")
+    os.utime(module, ns=(stamp, stamp))
+    assert gate.run_tests(tmp_path / "src", ["tests/test_rules.py"], 60.0) == "killed"
+    assert not (tmp_path / "src" / "toy" / "__pycache__").exists()
+
+
 @pytest.mark.parametrize(
     ("exitcode", "outcome"),
     [
@@ -221,6 +238,7 @@ def test_the_child_runs_pytest_quietly_on_the_mutated_copy_first(
     redirected: list[tuple[int, int]] = []
     arguments: list[list[str]] = []
     monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
     monkeypatch.setattr(os, "open", lambda path, flags: 99 if path == os.devnull else -1)
     monkeypatch.setattr(os, "dup2", lambda source, target: redirected.append((source, target)))
 
@@ -233,6 +251,7 @@ def test_the_child_runs_pytest_quietly_on_the_mutated_copy_first(
         gate._child(str(tmp_path), str(ROOT), ["tests/test_x.py"])
     assert raised.value.code == gate.PYTEST_STATUS_OFFSET + 1
     assert sys.path[0] == str(tmp_path)
+    assert sys.dont_write_bytecode is True
     assert redirected == [(99, 1), (99, 2)]
     assert arguments[0][-1] == "tests/test_x.py"
     assert f"--rootdir={ROOT}" in arguments[0]

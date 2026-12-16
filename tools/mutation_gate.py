@@ -141,6 +141,10 @@ def mutate(source: str, mutant: Mutant) -> str:
 
 def _child(source_root: str, rootdir: str, tests: list[str]) -> None:
     """Run the tests in this fresh interpreter and exit with pytest's status plus the offset."""
+    # No bytecode is written into the copy: a cached module whose source has the
+    # same size and the same whole-second mtime as the next mutant would be loaded
+    # in its place, and that mutant would be judged on the previous code.
+    sys.dont_write_bytecode = True
     sys.path.insert(0, source_root)
     quiet = os.open(os.devnull, os.O_WRONLY)
     os.dup2(quiet, 1)
