@@ -55,9 +55,10 @@ def open_directory(path: Path, *, create: bool = False, owner_only: bool = True)
         0x02200000,
         None,
     )
-    if handle is None or handle == ctypes.c_void_p(-1).value:
-        api.raise_last_error()
-    descriptor = api.take_handle(int(handle), writable=False)
+    # ctypes returns NULL as None; a failed open is NULL or INVALID_HANDLE_VALUE.
+    value = int(handle or 0)
+    api.check_boolean(value not in (0, ctypes.c_void_p(-1).value))
+    descriptor = api.take_handle(value, writable=False)
     try:
         attributes_at_descriptor(descriptor)
         for index, component in enumerate(components):

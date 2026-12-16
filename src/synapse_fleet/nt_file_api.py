@@ -14,7 +14,7 @@ import errno
 import os
 from functools import lru_cache
 from importlib import import_module
-from typing import Any, NoReturn
+from typing import Any
 
 from synapse_fleet.nt_file_types import FileIdDescriptor, FileIdInfo, IoStatusBlock
 
@@ -166,11 +166,7 @@ class NtFileApi:
     def check_boolean(self, result: object) -> None:
         """Raise the captured Windows error when a BOOL operation failed."""
         if not result:
-            self.raise_last_error()
-
-    def raise_last_error(self) -> NoReturn:
-        """Raise the captured Windows error of the operation that just failed."""
-        raise self._native.WinError(self._native.get_last_error())
+            raise self._native.WinError(self._native.get_last_error())
 
     def check_windows_error(self, code: int) -> None:
         """Raise an explicit Win32 error code returned by a security API."""
@@ -219,9 +215,10 @@ class NtFileApi:
             None,
             0x02200000,
         )
-        if handle is None or handle == ctypes.c_void_p(-1).value:
-            self.raise_last_error()
-        return self.take_handle(int(handle), writable=writable)
+        # ctypes returns NULL as None; a failed open is NULL or INVALID_HANDLE_VALUE.
+        value = int(handle or 0)
+        self.check_boolean(value not in (0, ctypes.c_void_p(-1).value))
+        return self.take_handle(value, writable=writable)
 
     def set_information(self, descriptor: int, information: Any, kind: int) -> None:
         """Set a typed NT record on the held object without a path lookup."""
