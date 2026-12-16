@@ -319,9 +319,17 @@ from synapse_fleet.journal_lock import StateDirectoryLock
 libc = ctypes.CDLL(None, use_errno=True)
 assert libc.prctl(36, 1, 0, 0, 0) == 0, ctypes.get_errno()  # PR_SET_CHILD_SUBREAPER
 
+class SupervisorInterrupted(BaseException):
+    """Interruption that no library handler of OSError can swallow.
+
+    TimeoutError is an OSError: when the signal lands inside Popen.poll, its
+    ``except OSError`` around waitpid would discard it and the supervisor would
+    finish as if never interrupted.
+    """
+
 def interrupted(signum, frame):
     """Turn supervisor timeout or termination into bounded descendant cleanup."""
-    raise TimeoutError("owned supervisor interrupted")
+    raise SupervisorInterrupted("owned supervisor interrupted")
 
 signal.signal(signal.SIGTERM, interrupted)
 signal.signal(signal.SIGALRM, interrupted)
