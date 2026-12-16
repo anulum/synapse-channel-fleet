@@ -32,11 +32,9 @@ updates:
     open-pull-requests-limit: 10
     ignore:
       - dependency-name: "synapse-channel"
-    groups:
-      python-minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    # No group here: the locks in this directory are generated with hashes, and
+    # Dependabot could not rewrite them as one group ("Expected content to
+    # change!", 2026-12-15), while single-dependency updates always succeeded.
     labels:
       - "dependencies"
       - "python"

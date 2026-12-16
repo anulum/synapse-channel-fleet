@@ -123,6 +123,12 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Dependabot proposes the generated pip locks one dependency at a time.**
+  The monthly grouped pip update of 2026-12-15 failed ("Expected content to
+  change!"): Dependabot could not rewrite the generated, hash-locked files in
+  `.github/requirements` as one group, while single-dependency updates there
+  always succeeded. The group is removed for that directory; the monthly
+  schedule stays, and the GitHub Actions updates stay grouped.
 - **Combined coverage is gated at 100 %.** CI run 49707134579 measured the
   union of the five Linux ledgers and the native Windows ledger at 18,563 of
   18,563 statements and branches, after the Windows refusal tests joined the
