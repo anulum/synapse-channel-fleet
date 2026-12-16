@@ -147,6 +147,11 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- **`doctor` measures the daemon status age after reading it.** It took the
+  time before it read the mirror, so a snapshot the daemon wrote during the read
+  looked dated in the future and raised a false warning. The clock is still
+  checked before any state is read; the status age now uses a reading taken
+  after the snapshot.
 - **`ops` no longer reports a live daemon as failed while it writes.** The
   report took the time before it read the daemon's status snapshot, so a
   snapshot written between the two steps was dated after the evaluation time

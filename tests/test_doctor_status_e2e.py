@@ -22,7 +22,9 @@ from synapse_channel.core.multihub_follower import EventFetcher
 
 from otel_test_support import FLEET_BIN, LiveHub, running_hub, write_live_fleet_config
 from runtime_type_support import raises_for_invalid_argument
+from synapse_fleet import doctor
 from synapse_fleet.doctor import diagnose
+from synapse_fleet.journal_snapshot import read_mirror_reports
 from synapse_fleet.sync_daemon import PeerLink
 from synapse_fleet.sync_status import SyncStatus, write_status
 
@@ -217,3 +219,35 @@ async def test_empty_peer_set_does_not_report_healthy(tmp_path: Path) -> None:
     assert report.status_age_s == 0
     assert report.status_warnings == ("no peers configured for diagnosis",)
     assert report.healthy is False
+
+
+async def test_a_snapshot_written_during_the_mirror_read_is_not_in_the_future(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The daemon may write while doctor reads; the status age uses a clock read after it.
+
+    The clock moves on at every call, and a fake daemon writes its snapshot at the
+    current fake time during the mirror read. Measured on the clock read before
+    the read, that snapshot was in the future and raised a false warning.
+    """
+    clock = [100.0]
+
+    def ticking_clock() -> float:
+        clock[0] += 1.0
+        return clock[0]
+
+    def daemon_writes_during_the_read(state_dir: Path, peers: tuple[str, ...]) -> object:
+        write_status(tmp_path, SyncStatus("fleet-a", clock[0] + 0.5))
+        return read_mirror_reports(state_dir, peers)
+
+    monkeypatch.setattr(doctor, "read_mirror_reports", daemon_writes_during_the_read)
+    report = await diagnose(
+        local_id="fleet-a",
+        links=[],
+        state_dir=tmp_path,
+        fetcher_factory=_unexpected_fetch,
+        clock=ticking_clock,
+        max_status_age_seconds=60,
+    )
+    assert report.status_age_s == 0.5
+    assert "daemon status timestamp is in the future" not in report.status_warnings

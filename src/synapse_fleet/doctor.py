@@ -340,6 +340,20 @@ async def _probe_events(
     return list(await fetch(cursor)), started
 
 
+def _read_clock(clock: Callable[[], float]) -> float:
+    """Return one finite reading of the doctor's wall clock.
+
+    Raises
+    ------
+    ValueError
+        If the clock returns a boolean, a non-number or a non-finite number.
+    """
+    now = clock()
+    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        raise ValueError("doctor clock must be finite")
+    return now
+
+
 def _peering_state(record: FederationRecord | None, now: float) -> str:
     """Classify one peering record.
 
@@ -462,9 +476,7 @@ async def diagnose(
         for delay in retry_delays
     ):
         raise ValueError("name-conflict retry delays must be finite and nonnegative")
-    now = clock()
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
-        raise ValueError("doctor clock must be finite")
+    now = _read_clock(clock)
     configured_links = tuple(links)
     prober = tls_prober or default_tls_prober
     probe_label = "system-CA " if tls_prober is None else ""
@@ -476,6 +488,9 @@ async def diagnose(
     # The status and every local mirror come from one held state root, with no lease.
     mirror = read_mirror_reports(state_dir, tuple(link.peer_id for link in configured_links))
     snapshot = mirror.status
+    # The status age is measured on a clock read after the snapshot: one the daemon
+    # writes during the read is then never dated in the future.
+    status_now = _read_clock(clock)
     status_age: float | None = None
     status_warnings: list[str] = []
     if snapshot is None:
@@ -483,7 +498,7 @@ async def diagnose(
     else:
         written_at = snapshot.get("written_at")
         if isinstance(written_at, int | float):
-            status_age = now - float(written_at)
+            status_age = status_now - float(written_at)
             if status_age < 0:
                 status_warnings.append("daemon status timestamp is in the future")
             elif status_age > max_status_age_seconds:
