@@ -96,11 +96,14 @@ def test_the_citation_file_claims_no_doi_and_no_open_licence() -> None:
     assert author["orcid"] == "https://orcid.org/0009-0009-3560-0851"
 
 
-def test_the_zenodo_metadata_is_closed_access_with_no_licence_or_claimed_doi() -> None:
+def test_the_zenodo_metadata_names_the_closed_licence_entry_and_claims_no_doi() -> None:
+    # Zenodo's GitHub integration ignores "closed" access and, without a licence,
+    # applies CC BY 4.0, so the closed licence entry must be named.
     zenodo: dict[str, Any] = json.loads(_text(".zenodo.json"))
-    assert zenodo["access_right"] == "closed"
+    assert zenodo["license"] == "other-closed"
+    assert zenodo["access_right"] == "open"
     assert zenodo["upload_type"] == "software"
-    for claimed in ("license", "doi", "prereserve_doi", "related_identifiers", "communities"):
+    for claimed in ("doi", "prereserve_doi", "related_identifiers", "communities"):
         assert claimed not in zenodo, claimed
-    assert "closed access" in zenodo["description"]
     assert "LicenseRef-SYNAPSE-Enterprise" in zenodo["description"]
+    assert "no right to use, copy, modify or distribute" in zenodo["description"]

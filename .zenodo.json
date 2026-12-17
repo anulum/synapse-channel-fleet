@@ -1,7 +1,7 @@
 {
   "title": "SYNAPSE CHANNEL FLEET: multi-machine fleet fabric for SYNAPSE CHANNEL",
   "version": "0.15.1",
-  "description": "Multi-machine fleet fabric for SYNAPSE CHANNEL: a durable hub-to-hub sync daemon and fleet operations tooling. Proprietary software of ANULUM Institute, licensed only to named licensees under LicenseRef-SYNAPSE-Enterprise. The source is public to read on GitHub; the files archived here are closed access.",
+  "description": "Multi-machine fleet fabric for SYNAPSE CHANNEL: a durable hub-to-hub sync daemon and fleet operations tooling. Proprietary software of ANULUM Institute, licensed only to named licensees under LicenseRef-SYNAPSE-Enterprise. Its source is public to read, on GitHub and in this archive, and that gives no right to use, copy, modify or distribute it; Zenodo's licence entry Other (Not Open) stands for LicenseRef-SYNAPSE-Enterprise, which is not an open licence.",
   "creators": [
     {
       "name": "Šotek, Miroslav",
@@ -10,7 +10,8 @@
     }
   ],
   "upload_type": "software",
-  "access_right": "closed",
+  "access_right": "open",
+  "license": "other-closed",
   "keywords": [
     "multi-agent coordination",
     "hub federation",
