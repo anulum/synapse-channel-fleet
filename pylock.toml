@@ -327,6 +327,11 @@ wheels = [
 ]
 
 [[packages]]
+name = "click"
+version = "8.5.1"
+wheels = [{ url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", upload-time = 2026-11-06T17:36:59Z, size = 126163, hashes = { sha256 = "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37" } }]
+
+[[packages]]
 name = "colorama"
 version = "0.4.6"
 marker = "os_name == 'nt' or sys_platform == 'win32'"
@@ -524,6 +529,11 @@ wheels = [
 name = "defusedxml"
 version = "0.7.1"
 wheels = [{ url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", upload-time = 2021-03-08T10:59:24Z, size = 25604, hashes = { sha256 = "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61" } }]
+
+[[packages]]
+name = "docstring-parser-fork"
+version = "0.0.16"
+wheels = [{ url = "https://files.pythonhosted.org/packages/c1/69/427c34e61827818942b48ececd7c892b8f58ba4ce4cfc89ba9fd8dbe8a8d/docstring_parser_fork-0.0.16-py3-none-any.whl", upload-time = 2026-07-03T07:27:45Z, size = 25253, hashes = { sha256 = "c024c97af582d6acf85a14f0b332b3a2ab08626648d251c25e47191f33064386" } }]
 
 [[packages]]
 name = "googleapis-common-protos"
@@ -887,6 +897,11 @@ name = "pycparser"
 version = "3.12"
 marker = "implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'"
 wheels = [{ url = "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl", upload-time = 2026-10-22T13:40:02Z, size = 62600, hashes = { sha256 = "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e" } }]
+
+[[packages]]
+name = "pydoclint"
+version = "0.12.0"
+wheels = [{ url = "https://files.pythonhosted.org/packages/6e/45/9aea4898fcfbb3ed973eb23f6b83c677bb8bcecb59e9681fae6da82bb3be/pydoclint-0.12.0-py3-none-any.whl", upload-time = 2026-10-28T06:48:33Z, size = 99545, hashes = { sha256 = "28f5763a865cb19b54883dfe68b05b01d2c2fc2e8d59dcf424cc345bc976a689" } }]
 
 [[packages]]
 name = "pygments"
