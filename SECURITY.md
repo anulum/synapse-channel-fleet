@@ -13,7 +13,11 @@ SYNAPSE Fleet — security policy and private-delivery dispositions
 ## Supported versions
 
 The current `0.15.1` enterprise line receives security fixes. Older lines are
-not maintained; upgrade to the current release.
+not maintained; upgrade to the current release. Each release carries
+`cle.json`, a lifecycle document in the Common Lifecycle Enumeration (ECMA-428)
+that states this for machines: the release's `released` event and, from the
+same moment, `endOfSupport` for every earlier version under the
+`current-release` support definition.
 
 Python 3.11 or newer is required. CI qualifies stable CPython 3.11 through
 3.15 against the exact Core dependency (`synapse-channel==0.99.78`).
@@ -54,7 +58,8 @@ SYNAPSE Fleet is distributed to licensees as GitHub releases of signed version
 tags, and never on PyPI or any other package index. A release carries the
 wheel (`.whl`), the deterministic repacked source distribution (`.tar.gz`), the
 CycloneDX SBOM of what the release installs (`sbom.cdx.json`), its
-CycloneDX VEX document (`vex.cdx.json`), the provenance input
+CycloneDX VEX document (`vex.cdx.json`), its lifecycle document
+(`cle.json`), the provenance input
 (`provenance-input.json`), `SHA256SUMS`, and a Sigstore bundle of SLSA
 provenance signed by `sbom.yml`, whose signature is recorded in the public
 Sigstore transparency log. Verify every file before installation:

@@ -598,6 +598,12 @@ The supply-chain job uploads one private CI artifact containing:
   whose root is not the project at its version or any component without its
   own `pkg:pypi` package URL, and gives the SBOM a serial number derived from
   the release;
+- `cle.json`, the release's lifecycle document in the Common Lifecycle
+  Enumeration 1.0.0 (ECMA-428). `tools/build_release_cle.py` writes the
+  `released` event for the version and, when an earlier `vX.Y.Z` tag is
+  reachable, `endOfSupport` for every version below it, as `SECURITY.md`'s
+  support policy states; the job checks it against the CLE 1.0.0 schema,
+  downloaded and checked against its pinned SHA-256;
 - `vex.cdx.json`, the release's CycloneDX VEX document.
   `tools/build_release_vex.py` builds it from that SBOM, a pip-audit report of
   the runtime lock taken in the same job, and the reviewed analyses in

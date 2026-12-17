@@ -138,6 +138,44 @@ jobs:
             --analyses security/vex-analyses.json \
             --timestamp "$(git show -s --format=%cI HEAD)" \
             --output dist/vex.cdx.json
+      # The CLE schema is checked against its pinned SHA-256 before it is used.
+      - name: Write the release lifecycle document (ECMA-428 CLE)
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          CLE_SCHEMA_SHA256: 7023b8991005a2af6a4cc8b5eedae63d9c7646fca9dd2e225142a9e5fd6624f9
+        run: |
+          set -euo pipefail
+          version=$(build/release/bin/python -c \
+            'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          tags=()
+          while IFS= read -r tag; do
+            tags+=(--tag "$tag")
+          done < <(git tag --merged HEAD --list 'v*')
+          build/release/bin/python tools/build_release_cle.py \
+            --version "$version" "${tags[@]}" \
+            --repository "$REPOSITORY" \
+            --timestamp "$(git show -s --format=%cI HEAD)" \
+            --output dist/cle.json
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --retry 3 --connect-timeout 20 --max-time 60 \
+            --output build/cle-1.0.0.schema.json \
+            https://tc54.org/schemas/cle/cle-1.0.0.schema.json
+          printf '%s  %s\n' "$CLE_SCHEMA_SHA256" build/cle-1.0.0.schema.json \
+            | sha256sum --check --strict
+          build/release/bin/python - build/cle-1.0.0.schema.json dist/cle.json <<'PY'
+          import json
+          import sys
+          from jsonschema import Draft202012Validator, FormatChecker
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              schema = json.load(handle)
+          with open(sys.argv[2], encoding="utf-8") as handle:
+              document = json.load(handle)
+          validator = Draft202012Validator(schema, format_checker=FormatChecker())
+          problems = [error.message for error in validator.iter_errors(document)]
+          if problems:
+              sys.exit(f"cle.json is not valid CLE 1.0.0: {problems}")
+          PY
       - name: Validate the SBOM and VEX against CycloneDX 1.6
         shell: bash
         run: |
@@ -170,13 +208,15 @@ jobs:
             --artifact dist/*.tar.gz \
             --artifact dist/sbom.cdx.json \
             --artifact dist/vex.cdx.json \
+            --artifact dist/cle.json \
             --output dist/provenance-input.json
       - name: Generate artifact digests
         shell: bash
         run: |
           set -euo pipefail
           sha256sum dist/*.whl dist/*.tar.gz \
-            dist/sbom.cdx.json dist/vex.cdx.json dist/provenance-input.json > dist/SHA256SUMS
+            dist/sbom.cdx.json dist/vex.cdx.json dist/cle.json \
+            dist/provenance-input.json > dist/SHA256SUMS
       - name: Upload private build evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
