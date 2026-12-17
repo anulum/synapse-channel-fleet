@@ -17,8 +17,8 @@ job, with two named exceptions that the shard contract fixes:
   no action and no checkout. Adding a third-party action there would add, not
   remove, attack surface, so it carries no monitor.
 
-Two jobs guard the step, because Harden-Runner supports only Linux: the native
-Windows job and the platform lanes, whose macOS lane runs it nowhere.
+One job guards the step, because Harden-Runner supports only Linux: the native
+Windows job. The platform lanes all run on Linux and are monitored unguarded.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ SECOND_STEP = {("ci.yml", "quality")}
 """Jobs whose first step is an environment-only gate that the monitor follows."""
 GUARDED = {
     ("ci.yml", "native-windows-custody"): "runner.os == 'Linux'",
-    ("platforms.yml", "suite"): "runner.os == 'Linux'",
 }
 """Jobs whose monitor step runs only where the guard holds."""
 
@@ -106,7 +105,7 @@ def test_the_unmonitored_gate_keeps_no_permissions_and_no_action() -> None:
 
 
 def test_only_the_named_jobs_guard_the_monitor() -> None:
-    """Exactly the two named jobs carry a guard, each with its exact expression."""
+    """Exactly the named job carries a guard, with its exact expression."""
     found = {
         key: monitors[0][1].get("if")
         for key, job in _jobs().items()

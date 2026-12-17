@@ -716,18 +716,20 @@ comes from SYNAPSE CHANNEL and has the same rights holder:
 
 ## Platform lanes
 
-`platforms.yml` runs the whole package suite on three lanes:
+`platforms.yml` runs the whole package suite on two lanes:
 
-- macOS (`macos-latest`, CPython 3.14);
 - Linux on ARM64 (`ubuntu-24.04-arm`, CPython 3.14);
 - free-threaded CPython 3.14t on Linux.
 
 Each lane installs from the hash-locked test lock and builds the local Fleet
-wheel offline. The wheel digest is computed in Python, because macOS has no
-`sha256sum`. The free-threaded lane sets `PYTHON_GIL=0` and first proves that
-the GIL stays off once Fleet and its runtime dependencies (Core, `cryptography`,
-`websockets`) are imported.
-Harden-Runner supports only Linux, so the macOS lane runs without it.
+wheel offline, with its digest computed in Python. The free-threaded lane sets
+`PYTHON_GIL=0` and first proves that the GIL stays off once Fleet and its
+runtime dependencies (Core, `cryptography`, `websockets`) are imported. Both
+lanes run Harden-Runner first, like every other Linux job.
+
+macOS is not a supported platform yet; its support is planned (see
+[ROADMAP.md](../ROADMAP.md)). Its lane was removed after its first runs, whose
+failures came from the Linux-only parts listed there.
 
 The lanes start weekly and on manual dispatch, so a platform finding never
 turns main red unseen. Once every lane is green they join push and pull request.

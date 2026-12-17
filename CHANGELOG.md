@@ -133,6 +133,14 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **macOS support is planned, and its lane is removed.** The platform runs
+  showed that a macOS port is its own piece of work: the writer identity mutex
+  is a Linux abstract Unix socket, descriptor checks read `/proc/self/fd`,
+  durable journal writes need `F_FULLFSYNC` on macOS, and the kernel-denial
+  tests use strace and seccomp. The owner decided to treat macOS as planned.
+  `platforms.yml` keeps the Linux ARM64 and free-threaded 3.14t lanes, both
+  green, and now runs Harden-Runner on every lane; `ROADMAP.md` records what
+  the port needs.
 - **Tools follow the raised group environment.** The owner approved raising
   the group environment to the versions Dependabot proposed. Ruff 0.17.7
   (with its pre-commit hook), Hypothesis 6.173.2, pytest-asyncio 1.5.0 and

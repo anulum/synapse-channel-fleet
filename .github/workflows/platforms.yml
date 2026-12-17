@@ -32,9 +32,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: macos-3.14
-            runner: macos-latest
-            python: "3.14"
           - lane: linux-arm64-3.14
             runner: ubuntu-24.04-arm
             python: "3.14"
@@ -43,7 +40,6 @@ jobs:
             python: "3.14t"
     steps:
       - name: Harden the runner (egress audit)
-        if: runner.os == 'Linux'
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
@@ -71,12 +67,10 @@ jobs:
         shell: bash
         run: bash tools/install_ci_wheel.sh python
       - name: Install the Linux tracing tools the sandbox tests use
-        if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends --yes strace libseccomp2
       - name: Prepare the isolated foreign-owner fixture runtime
-        if: ${{ runner.os == 'Linux' }}
         # The pinned digest is a multi-architecture index: ARM64 pulls its arm64 image.
         run: |
           set -euo pipefail

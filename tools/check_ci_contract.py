@@ -246,7 +246,6 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "if-no-files-found: error",
     ),
     "platforms.yml": (
-        "macos-latest",
         "ubuntu-24.04-arm",
         'python: "3.14t"',
         "export PYTHON_GIL=0",
