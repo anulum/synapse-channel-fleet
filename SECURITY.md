@@ -12,7 +12,7 @@ SYNAPSE Fleet — security policy and private-delivery dispositions
 
 ## Supported versions
 
-The current `0.15.0` enterprise line receives security fixes. Older lines are
+The current `0.15.1` enterprise line receives security fixes. Older lines are
 not maintained; upgrade to the current release.
 
 Python 3.11 or newer is required. CI qualifies stable CPython 3.11 through
@@ -51,11 +51,11 @@ Sigstore transparency log. Verify every file before installation:
    signing workflow, the tag and a GitHub-hosted runner:
 
    ```bash
-   gh attestation verify synapse_channel_fleet-0.15.0-py3-none-any.whl \
+   gh attestation verify synapse_channel_fleet-0.15.1-py3-none-any.whl \
      --repo anulum/synapse-channel-fleet \
-     --bundle synapse-channel-fleet-v0.15.0-provenance.sigstore.json \
+     --bundle synapse-channel-fleet-v0.15.1-provenance.sigstore.json \
      --signer-workflow anulum/synapse-channel-fleet/.github/workflows/sbom.yml \
-     --source-ref refs/tags/v0.15.0 \
+     --source-ref refs/tags/v0.15.1 \
      --deny-self-hosted-runners
    ```
 
@@ -93,6 +93,6 @@ below; no row is silently omitted.
 | --- | --- | --- | --- |
 | `release-workflow` | Active (GitHub releases; no package index, owner decision 2026-12-15) | For a pushed version tag, `sbom.yml` builds and reproduces the payload, signs SLSA provenance for it, verifies every file, and creates the GitHub release. `tools/check_licence_boundary.py` forbids `pypa/gh-action-pypi-publish`, `twine upload` and `packages: write` in every workflow, allows `gh release` and `contents: write` only in `sbom.yml`, and `id-token: write` only in `sbom.yml` and `scorecard.yml`. | PyPI and registry trusted publishing stay off; the owner decided against a package index. |
 | `package-identity` | Enforced (proprietary private boundary) | `pyproject.toml` declares `license = "LicenseRef-SYNAPSE-Enterprise"`, `Private :: Do Not Upload`, and `license-files = ["LICENSE", "LICENSES/*.txt"]`, verified in CI alongside `REUSE.toml` (`version = 1`, `precedence = "closest"`). | Retained permanently for proprietary builds; revisited only if the owner authorises a separate public distribution tier. |
-| `citation` | Not applicable (no DOI or public archive) | `CITATION.cff` and the closed-access `.zenodo.json` claim no DOI. The product is licensed under signed enterprise agreements, not archived on Zenodo or published to a package index. | Explicit owner authorisation of an archival DOI workflow. |
+| `citation` | Active (Zenodo archive of each GitHub release, owner decision 2026-12-17) | Zenodo's GitHub integration archives each GitHub release under the metadata in `.zenodo.json`: public metadata, closed-access files, no licence of its own and no claimed DOI; Zenodo assigns the DOI. `CITATION.cff` names the DOI once Zenodo has minted it. The product is licensed under signed enterprise agreements and is not published to a package index. | Active since 0.15.1. |
 | `security-response` | Active (public repository, private reporting) | Private reporting via `protoscience@anulum.li` (`[SECURITY]`) and authorised repository advisories is documented here; live `/.well-known/security.txt` is not claimed published. | Owner authorisation to publish a live web `/.well-known/security.txt` endpoint. |
 | `source-distribution` | Active (regression-support sdist + fail-closed private exclusion) | `MANIFEST.in` retains `tests/*.py`, `tools/*.py`, `.github/workflows/*.yml`, `SECURITY.md`, `REUSE.toml`, and `NOTICE.md` while pruning `docs/internal`, and `tools/repack_sdist.py` fails closed on any internal, private, or secret member. | Reassessed only if the recipient verification contract stops testing unpacked source archives. |

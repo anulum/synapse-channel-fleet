@@ -65,9 +65,10 @@ starts. Dates are not promised; the order is.
 - SLSA Build L3: the signer moves into a reusable workflow once an
   Actionlint release accepts GitHub's `$/` call syntax.
 - VEX documents and conformance attestations beside the SBOM and the SLSA
-  provenance each GitHub release already carries. PyPI, download metrics and a
-  DOI do not apply: Fleet is never published to a package index (owner
-  decision 2026-12-15).
+  provenance each GitHub release already carries. PyPI and download metrics
+  do not apply: Fleet is never published to a package index (owner decision
+  2026-12-15). Zenodo archives each GitHub release with closed-access files
+  and a DOI (owner decision 2026-12-17).
 
 ## Wave 5: standards and proofs
 

@@ -6,7 +6,8 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — citation metadata for a private, proprietary product
 #
-# There is no DOI and no public deposit. The licence is stated in the abstract:
+# Zenodo archives each GitHub release with closed-access files and assigns the
+# DOI, which is added here once minted. The licence is stated in the abstract:
 # CFF 1.2.0 accepts only SPDX list identifiers in "license", and
 # LicenseRef-SYNAPSE-Enterprise is not one of them.
 cff-version: 1.2.0
@@ -18,7 +19,7 @@ authors:
     given-names: "Miroslav"
     orcid: "https://orcid.org/0009-0009-3560-0851"
     affiliation: "ANULUM Institute"
-version: 0.15.0
+version: 0.15.1
 repository-code: "https://github.com/anulum/synapse-channel-fleet"
 url: "https://www.anulum.li"
 abstract: >-

@@ -12,6 +12,8 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-17
+
 ### Added
 
 - **The documentation site is published.** After the strict build and the
@@ -31,7 +33,7 @@ SYNAPSE Fleet — change history
   `tools/check_docstring_budget.py` counts its findings over `src` per rule,
   with the options in `[tool.pydoclint]` (numpy style, short docstrings
   skipped), against the ceilings in `tools/docstring_budget.toml`: 410
-  findings in 13 rules today. A rise fails, and so does an unrecorded fall, so
+  findings in 13 rules at its start. A rise fails, and so does an unrecorded fall, so
   the ceilings only come down; there is no list of excused findings. The
   checks job and a pre-commit hook run it, the workflow contract requires it,
   and its tests reach 100 % of its lines and branches with real pydoclint runs.
@@ -61,11 +63,18 @@ SYNAPSE Fleet — change history
   coordination identifiers in the body) on every commit a push or pull request
   brings, and weekly on everything since the audit was introduced. The CI
   contract registers it.
-- **macOS, Linux ARM64 and free-threaded CPython lanes.** `platforms.yml`
-  runs the whole package suite on macOS (CPython 3.14), on Linux ARM64
-  (CPython 3.14) and on free-threaded CPython 3.14t with the GIL held off and
-  checked once Fleet and its runtime dependencies are imported, weekly and on dispatch until every lane is green. The CI wheel
-  install computes the wheel digest in Python, since macOS has no `sha256sum`.
+- **Linux ARM64 and free-threaded CPython lanes.** `platforms.yml` runs the
+  whole package suite on Linux ARM64 (CPython 3.14) and on free-threaded
+  CPython 3.14t with the GIL held off and checked once Fleet and its runtime
+  dependencies are imported, on every push to main, every pull request, weekly
+  and on dispatch, with Harden-Runner on every lane. The CI wheel install
+  computes the wheel digest in Python, so it needs no `sha256sum`. macOS
+  support is planned: a first macOS lane showed that the port is its own
+  piece of work (the writer identity mutex is a Linux abstract Unix socket,
+  descriptor checks read `/proc/self/fd`, durable journal writes need
+  `F_FULLFSYNC`, and the kernel-denial tests use strace and seccomp), so the
+  owner decided to treat macOS as planned and the lane was removed.
+  `ROADMAP.md` records what the port needs.
 - **Stateful property test of the sync daemon's peer schedule.** A Hypothesis
   state machine drives two scripted peers through publishing, outages and
   recoveries, time, cycles (also exactly at a peer's due time) and restarts
@@ -150,13 +159,20 @@ SYNAPSE Fleet — change history
   ledger of the same commit, binds each to the checked-out source (the Windows
   ledger through the CRLF form of each file), counts a line or branch covered
   when any platform executed it, and holds the union to a floor that only
-  rises, now 99.77 %. CI runs it in
+  rises, first 99.77 % and now 100 % (below). CI runs it in
   `timing-history` and retains the combined ledger; the shard workflow
   validator requires the step, its floor and its commit. Code that runs only on
   Windows had counted as missing in every Linux profile.
 
 ### Changed
 
+- **Each GitHub release is archived on Zenodo with a DOI.** The owner
+  decided on 2026-12-17 that Fleet's releases get an archival DOI. Zenodo's
+  GitHub integration archives every GitHub release under `.zenodo.json`:
+  public metadata, closed-access files, no licence of its own and no claimed
+  DOI. The metadata no longer says there is no deposit and no DOI, and
+  `SECURITY.md` and `ROADMAP.md` record the decision. `CITATION.cff` names the
+  DOI once Zenodo has minted it. PyPI and download metrics still do not apply.
 - **Tool locks raised.** uv 0.13.15 in the dependency-compatibility lock (its
   lock keeps setuptools 84.2.1 and colorama on Windows), virtualenv 21.17.5 in the
   config-lint and tools locks, and diffoscope 342 in the reproducibility lock.
@@ -180,19 +196,6 @@ SYNAPSE Fleet — change history
   pydoclint cannot see: exceptions documented where they propagate from a
   callee, raised through a variable or a factory, or raised and caught inside
   the function.
-- **The ARM64 and free-threaded lanes run on every push and pull request.**
-  Both have been green since the kernel-denial fix for aarch64, so
-  `platforms.yml` now runs on every push to main and every pull request, and
-  still weekly and on dispatch. The CI contract no longer lists it among the
-  schedule-only workflows.
-- **macOS support is planned, and its lane is removed.** The platform runs
-  showed that a macOS port is its own piece of work: the writer identity mutex
-  is a Linux abstract Unix socket, descriptor checks read `/proc/self/fd`,
-  durable journal writes need `F_FULLFSYNC` on macOS, and the kernel-denial
-  tests use strace and seccomp. The owner decided to treat macOS as planned.
-  `platforms.yml` keeps the Linux ARM64 and free-threaded 3.14t lanes, both
-  green, and now runs Harden-Runner on every lane; `ROADMAP.md` records what
-  the port needs.
 - **Tools follow the raised group environment.** The owner approved raising
   the group environment to the versions Dependabot proposed. Ruff 0.17.7
   (with its pre-commit hook), Hypothesis 6.173.2, pytest-asyncio 1.5.0 and
@@ -231,7 +234,7 @@ SYNAPSE Fleet — change history
 ### Removed
 
 - `synapse_fleet.nt_file_api.NtFileApi.raise_last_error`, added earlier in this
-  unreleased cycle so that pyright would see a failed open end there. It took
+  release cycle and never released, so that pyright would see a failed open end there. It took
   away the only route by which the Windows tests reached the raise in
   `check_boolean`, and combined coverage fell to 18,573 of 18,575. Callers use
   `NtFileApi.check_boolean`, which raises the same captured Windows error for a

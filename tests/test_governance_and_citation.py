@@ -8,7 +8,7 @@
 """Keep the governance set, the citation metadata and the licence decision citation truthful.
 
 Fleet is public to read and proprietary. Its governance files carry the enterprise
-header; its citation metadata claims no DOI, no deposit and no open licence;
+header; its citation metadata claims no DOI of its own and no open licence;
 and ``LICENSE``, ``REUSE.toml`` and ``NOTICE`` cite one owner decision record
 by the same digest, with no path into the private coordination records.
 """
@@ -96,10 +96,11 @@ def test_the_citation_file_claims_no_doi_and_no_open_licence() -> None:
     assert author["orcid"] == "https://orcid.org/0009-0009-3560-0851"
 
 
-def test_the_zenodo_metadata_is_closed_access_with_no_licence_or_doi() -> None:
+def test_the_zenodo_metadata_is_closed_access_with_no_licence_or_claimed_doi() -> None:
     zenodo: dict[str, Any] = json.loads(_text(".zenodo.json"))
     assert zenodo["access_right"] == "closed"
     assert zenodo["upload_type"] == "software"
     for claimed in ("license", "doi", "prereserve_doi", "related_identifiers", "communities"):
         assert claimed not in zenodo, claimed
-    assert "no DOI" in zenodo["description"]
+    assert "closed access" in zenodo["description"]
+    assert "LicenseRef-SYNAPSE-Enterprise" in zenodo["description"]

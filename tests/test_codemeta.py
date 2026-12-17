@@ -9,9 +9,9 @@
 
 ``CITATION.cff`` is the source for the author, the repository, the URL and the
 keywords; ``pyproject.toml`` for the version, the description and the supported
-Python. Fleet is proprietary and has no DOI, so the record names no licence and no
-identifier, as the citation file does. A field that drifts from its source fails
-here.
+Python. Fleet is proprietary, so the record names no licence, and it names no
+identifier until Zenodo has minted the release DOI, as the citation file does. A
+field that drifts from its source fails here.
 """
 
 from __future__ import annotations
