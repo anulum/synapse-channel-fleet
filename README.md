@@ -14,6 +14,21 @@ SYNAPSE Fleet — package overview
   <img src="docs/assets/synapse_channel_fleet_header.png" width="1280" alt="SYNAPSE CHANNEL FLEET — multi-machine fleet fabric for SYNAPSE CHANNEL">
 </p>
 
+<p align="center">
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/ci.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/codeql.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/clusterfuzzlite.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/clusterfuzzlite.yml/badge.svg" alt="Fuzzing"></a>
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/security-audit.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/security-audit.yml/badge.svg" alt="Security audit"></a>
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/link-check.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/link-check.yml/badge.svg" alt="Link check"></a>
+  <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/docs.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/docs.yml/badge.svg" alt="Docs build"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/anulum/synapse-channel-fleet"><img src="https://api.scorecard.dev/projects/github.com/anulum/synapse-channel-fleet/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://github.com/sponsors/anulum"><img src="https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?logo=githubsponsors" alt="Sponsor ANULUM on GitHub"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-proprietary-8a2be2" alt="Licence: proprietary"></a>
+  <a href="https://anulum.li/contact.html"><img src="https://img.shields.io/badge/commercial%20licence-contact-0a7d3c" alt="Commercial licence: contact ANULUM"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
+  <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json" alt="Ruff"></a>
+</p>
+
 Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL. **Not open
 source** — licensed to named licensees under the SYNAPSE Enterprise
 Licence Agreement (see `LICENSE`). Distributed to licensees as signed wheels

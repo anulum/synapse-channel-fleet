@@ -14,6 +14,12 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Repository status at a glance.** The README opens with badges for CI,
+  CodeQL, fuzzing, the security audit, the link check, the documentation build
+  and the published OpenSSF Scorecard result, with the licence, the commercial
+  contact, the supported Python versions and Ruff. The funding file lists the
+  same sponsorship routes as the open-source core next to the commercial
+  contact, so the repository page shows them.
 - **Docstring consistency budget.** pydoclint 0.12.0 joins the test lock, and
   `tools/check_docstring_budget.py` counts its findings over `src` per rule,
   with the options in `[tool.pydoclint]` (numpy style, short docstrings
