@@ -308,6 +308,9 @@ transitive graphs and accepted distribution hashes. CI installs external
 Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
 
 - `requirements-test.txt` binds the exact Core 0.99.78 product environment.
+- `requirements-runtime.txt` holds only what the installed package needs at
+  run time, at the test lock's versions; a test holds the two together. The
+  release workflow installs the wheel against it, and the SBOM describes it.
 - `pylock.toml` exports the same test resolutions as a PEP 751 lock. The
   Python 3.12 package workers sync it, and OSV checks the full export.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
@@ -361,6 +364,15 @@ file, uv keeps every pin that still satisfies the groups. Its graph includes
 uv pip compile pyproject.toml --python-version 3.12 --universal \
   --generate-hashes --no-header --group assurance \
   --output-file .github/requirements/requirements-tools.txt
+```
+
+Compile the runtime lock from the project's own dependencies, once under the
+test lock so it takes the same versions, and keep its SPDX header:
+
+```bash
+uv pip compile pyproject.toml --python-version 3.11 --universal \
+  --generate-hashes --no-header \
+  --output-file .github/requirements/requirements-runtime.txt
 ```
  Compile the diagnostic lock from
 `requirements-core-nminus1.in`. Review the full diff and run the lock
@@ -577,7 +589,14 @@ A second ShellCheck step covers the scripts under `tools`, beside the one for
 The supply-chain job uploads one private CI artifact containing:
 
 - the Fleet wheel and source distribution;
-- a CycloneDX JSON dependency SBOM;
+- a CycloneDX JSON SBOM of the release environment: the wheel and its runtime
+  lock, installed without pip. `cyclonedx-py environment` reads that
+  environment with Fleet as the root component, and
+  `tools/finish_release_sbom.py` names the root
+  `pkg:github/anulum/synapse-channel-fleet@v<version>`, the GitHub release that
+  ships it, with the repository as its VCS reference, after refusing an SBOM
+  whose root is not the project at its version or any component without its
+  own `pkg:pypi` package URL;
 - `SHA256SUMS` for every uploaded evidence file; and
 - `provenance-input.json`, a deterministic in-toto Statement v1 carrying a
   SLSA provenance v1 predicate.

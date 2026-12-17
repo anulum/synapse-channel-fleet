@@ -66,7 +66,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments}.py"
+            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,finish_release_sbom}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -122,6 +122,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "-r .github/requirements/requirements-core-nminus1.txt",
         "tools/record_scan.sh pip-audit-requirements-config-lint",
         "tools/record_scan.sh pip-audit-requirements-random-order",
+        "tools/record_scan.sh pip-audit-requirements-runtime",
         "-r .github/requirements/requirements-random-order.txt",
         "tools/record_scan.sh pip-audit-requirements-import-linter",
         "tools/record_scan.sh pip-audit-requirements-deptry",
@@ -171,7 +172,9 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/compare_release_payloads.sh release-artifact reproduced-dist",
         "-r .github/requirements/requirements-diffoscope.txt",
         "/reproducibility/diffoscope.txt",
-        "build/release/bin/cyclonedx-py requirements",
+        "build/release/bin/cyclonedx-py environment build/artifact-smoke/bin/python",
+        "-r .github/requirements/requirements-runtime.txt",
+        "build/release/bin/python tools/finish_release_sbom.py dist/sbom.cdx.json",
         "sha256sum",
         "build/release/bin/python tools/build_provenance_input.py",
         "actions/upload-artifact@",

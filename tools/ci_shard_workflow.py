@@ -55,6 +55,7 @@ TOOL_TESTS = [
     "ci_coverage_ledger",
     "check_docstring_budget",
     "check_changelog_fragments",
+    "finish_release_sbom",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"
 ORDER_PLUGIN_COMMAND = (

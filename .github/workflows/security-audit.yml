@@ -84,6 +84,13 @@ jobs:
           pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-test.txt
           --format json --output scan-evidence/pip-audit-requirements-test.json
+      - name: Locked runtime dependency audit
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh pip-audit-requirements-runtime
+          pip-audit --require-hashes --disable-pip --no-deps
+          -r .github/requirements/requirements-runtime.txt
+          --format json --output scan-evidence/pip-audit-requirements-runtime.json
       - name: Locked Core N-1 dependency audit
         if: ${{ !cancelled() }}
         run: >-

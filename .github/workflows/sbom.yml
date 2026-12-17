@@ -89,15 +89,17 @@ jobs:
           trap 'rm -rf -- "$unpacked"' EXIT
           build/release/bin/python -m wheel unpack --dest "$unpacked" dist/*.whl
           build/release/bin/check-wheel-contents dist/*.whl
+      # The release environment holds the wheel and its runtime lock alone, without
+      # pip, so the smoke test and the SBOM describe exactly what a release installs.
       - name: Install wheel in a fresh environment
         shell: bash
         run: |
           set -euo pipefail
-          python -m venv build/artifact-smoke
+          python -m venv --without-pip build/artifact-smoke
+          install=(build/release/bin/python -m pip --python build/artifact-smoke/bin/python)
           for attempt in 1 2 3; do
-            if build/artifact-smoke/bin/python -m pip install \
-              --disable-pip-version-check --require-hashes \
-              -r .github/requirements/requirements-test.txt; then
+            if "${install[@]}" install --disable-pip-version-check --require-hashes \
+              -r .github/requirements/requirements-runtime.txt; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -105,18 +107,22 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-          build/artifact-smoke/bin/python -m pip install \
-            --disable-pip-version-check --no-deps dist/*.whl
-          build/artifact-smoke/bin/python -m pip check
+          "${install[@]}" install --disable-pip-version-check --no-deps dist/*.whl
+          "${install[@]}" check
           build/artifact-smoke/bin/python -c "from synapse_fleet.core_compatibility_runtime import validate_installed_core_compatibility; validate_installed_core_compatibility()"
           build/artifact-smoke/bin/synapse-fleet --help
       - name: Generate dependency SBOM
+        env:
+          REPOSITORY: ${{ github.repository }}
         run: |
-          build/release/bin/cyclonedx-py requirements \
-            .github/requirements/requirements-test.txt \
+          build/release/bin/cyclonedx-py environment build/artifact-smoke/bin/python \
+            --pyproject pyproject.toml \
+            --mc-type library \
             --output-reproducible \
             --output-format JSON \
             --output-file dist/sbom.cdx.json
+          build/release/bin/python tools/finish_release_sbom.py dist/sbom.cdx.json \
+            --repository "$REPOSITORY"
       - name: Build unsigned provenance input
         shell: bash
         run: |
