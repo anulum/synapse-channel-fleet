@@ -1,0 +1,12 @@
+{#- SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise -#}
+{#- SYNAPSE Fleet — towncrier template: one bullet per fragment under its Keep a Changelog heading -#}
+{%- for section, _ in sections.items() %}
+{%- for category, val in definitions.items() if category in sections[section] %}
+### {{ definitions[category]['name'] }}
+
+{% for text, values in sections[section][category].items() -%}
+- {{ text }}
+{% endfor %}
+
+{% endfor %}
+{%- endfor %}

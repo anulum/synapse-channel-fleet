@@ -12,29 +12,11 @@ SYNAPSE Fleet — change history
 
 ## [Unreleased]
 
-### Added
+Changes not yet released are news fragments in
+[`changelog.d/`](changelog.d/README.md); at a release, `towncrier build`
+writes them here as the new version's section.
 
-- **Hadolint lints every container build recipe.** The security audit
-  installs Hadolint 2.16.1 with the other pinned scanners, checked against its
-  SHA-256 before it is made executable, and `tools/run_hadolint.sh` lints every
-  tracked Dockerfile and Containerfile, in any directory and under any case, at
-  Hadolint's strictest threshold, `style`. Its JSON report and exit status are
-  kept as scan evidence and classified as clean, findings or did-not-run like
-  the other scanners, and the workflow contract requires the step. The
-  ClusterFuzzLite build image's Dockerfile, the only one tracked, has no
-  finding.
-
-### Fixed
-
-- **Zenodo records Fleet under a closed licence.** The 0.15.1 archive was
-  published open access under CC BY 4.0, Zenodo's default, because
-  `.zenodo.json` named no licence and Zenodo's GitHub integration ignored
-  `"access_right": "closed"`. Fleet is proprietary
-  (`LicenseRef-SYNAPSE-Enterprise`). `.zenodo.json` now names Zenodo's
-  licence entry `other-closed` (Other (Not Open)), states the access Zenodo
-  gives the archive (`open`, as the source is public to read on GitHub), and
-  its description says that reading the source grants no right to use it. The
-  0.15.1 record itself is corrected in Zenodo by its owner.
+<!-- towncrier release notes start -->
 
 ## [0.15.1] - 2026-12-17
 

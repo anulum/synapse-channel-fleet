@@ -95,7 +95,8 @@ assurance = [
   "pre-commit==4.7.0",
   "reuse==6.3.0",
   "stevedore==5.9.1",
-  "virtualenv==21.15.6",
+  "towncrier==26.9.0",
+  "virtualenv==21.17.5",
 ]
 
 [tool.setuptools.packages.find]
@@ -138,6 +139,48 @@ style = "numpy"
 skip-checking-short-docstrings = true
 # Defaulted arguments are documented as "type, default=value", and checked.
 check-arg-defaults = true
+
+[tool.towncrier]
+directory = "changelog.d"
+filename = "CHANGELOG.md"
+start_string = "<!-- towncrier release notes start -->\n"
+title_format = "## [{version}] - {project_date}"
+template = "changelog.d/template.md.j2"
+orphan_prefix = "+"
+issue_format = ""
+wrap = false
+ignore = ["README.md", "template.md.j2"]
+underlines = ["", "", ""]
+
+[[tool.towncrier.type]]
+directory = "added"
+name = "Added"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "changed"
+name = "Changed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "deprecated"
+name = "Deprecated"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "removed"
+name = "Removed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "fixed"
+name = "Fixed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "security"
+name = "Security"
+showcontent = true
 
 [tool.pyright]
 # The second type checker (CI step after mypy): the package source, standard mode.

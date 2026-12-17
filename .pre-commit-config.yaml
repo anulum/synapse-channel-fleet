@@ -149,6 +149,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:pyproject\.toml|src/.*\.py|tools/docstring_budget\.toml)$
+      - id: changelog-fragments
+        name: changelog news fragments are named and written as towncrier renders them
+        entry: python tools/hook_python.py -m tools.check_changelog_fragments
+        language: system
+        pass_filenames: false
+        files: ^(?:CHANGELOG\.md|pyproject\.toml|changelog\.d/.*)$
       - id: llms-txt
         name: docs/llms.txt is current
         entry: python tools/hook_python.py tools/generate_llms_txt.py --check

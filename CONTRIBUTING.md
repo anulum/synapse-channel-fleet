@@ -117,10 +117,17 @@ Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
 environment. A new rule gets `ruleid:` and `ok:` cases in
 `tests/semgrep/fleet.py`.
 
+Every change a user or operator would notice adds one news fragment to
+`changelog.d/`, in the same commit: a file named `+<slug>.<type>.md` whose text
+is one changelog bullet without its leading dash. `changelog.d/README.md`
+explains the names and types; towncrier writes the fragments into
+`CHANGELOG.md` at a release. `python -m tools.check_changelog_fragments`
+checks them as a commit hook and in the `checks` job.
+
 A change that breaks the public Python API (a removed export, a removed or
 newly required parameter, a changed default) must name the object's dotted
-path under `## [Unreleased]` in `### Changed` or `### Removed` of
-`CHANGELOG.md`, with what a caller must change. The `checks` job runs
+path in a `changed` or `removed` fragment, with what a caller must change. The
+`checks` job runs
 `tools/check_api_breaks.py` against the push's previous tip and fails
 otherwise; run it locally with
 `python tools/check_api_breaks.py --base origin/main`.

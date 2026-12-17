@@ -352,9 +352,17 @@ uv pip compile --python-version 3.11 --universal --only-binary :all: \
   --format pylock.toml --output-file pylock.toml
 ```
 
-Compile the `assurance` group for Python 3.12 with `--universal` and
-`--generate-hashes` to refresh `requirements-tools.txt`. Its graph includes
-`pip`, which `pip-api` needs. Compile the diagnostic lock from
+Compile the `assurance` group for Python 3.12 to refresh
+`requirements-tools.txt`, keeping its SPDX header; with the lock as the output
+file, uv keeps every pin that still satisfies the groups. Its graph includes
+`pip`, which `pip-api` needs, and towncrier for the changelog.
+
+```bash
+uv pip compile pyproject.toml --python-version 3.12 --universal \
+  --generate-hashes --no-header --group assurance \
+  --output-file .github/requirements/requirements-tools.txt
+```
+ Compile the diagnostic lock from
 `requirements-core-nminus1.in`. Review the full diff and run the lock
 audits before proposing an update.
 
@@ -802,6 +810,18 @@ runner. It writes the release notes from the tag's `CHANGELOG.md` section with
 the digests appended, and creates the GitHub release with `--verify-tag`. It
 holds `contents: write` and nothing else. A branch run of `sbom.yml` is cancelled
 when superseded; a release run never is.
+
+Unreleased changes are towncrier news fragments in `changelog.d/`
+(`[tool.towncrier]` in `pyproject.toml`). `tools/check_changelog_fragments.py`
+holds every fragment to the form `+<slug>.<type>.md` with one of the six Keep
+a Changelog types and non-empty text without its own heading or bullet, and
+the start marker in `CHANGELOG.md` to one place under `## [Unreleased]`; it runs
+as a commit hook and in the `checks` job. On every push, `sbom.yml` renders the
+fragments with the locked towncrier, so a fragment it would refuse fails there.
+Before a release, `towncrier build` writes them as the version's section; for a
+tag, the same step requires that no fragment is left and that the newest
+section is the tag's version. `tools/check_api_breaks.py` reads the `changed`
+and `removed` fragments as declarations.
 
 The workflow contract holds both jobs to a version tag and to those exact
 permissions, and refuses any job that calls another workflow. The licence
