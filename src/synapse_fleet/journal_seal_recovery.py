@@ -281,6 +281,11 @@ def seal_pending_at(state_descriptor: int, peer_id: str) -> bool:
     bool
         ``True`` when a readable ``seal-plan-v1.json`` or verified owner-only
         atomic temp file awaits leased recovery.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the peer's segment directory is unreadable.
     """
     descriptors: list[int] = []
     try:

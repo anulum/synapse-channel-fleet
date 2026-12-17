@@ -264,6 +264,12 @@ def persist_checkpoint(
     -------
     JournalCheckpoint
         Persisted checkpoint after an exact read-back verification.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the checkpoint is refused for a peer, or its postcondition does not verify
+        after writing.
     """
     with journal.checkpoint_root() as state_descriptor:
         previous = _verify_checkpoint_at(journal, state_descriptor)

@@ -55,6 +55,8 @@ def open_directory(path: Path, *, create: bool = False, owner_only: bool = True)
     OSError
         If a component is a reparse object, an owned directory is unsafe, or
         the requested namespace or kernel operation cannot be established.
+    FileNotFoundError
+        If a component is missing and ``create`` is false.
     """
     absolute = Path(os.path.abspath(path))
     components = absolute.parts[1:]

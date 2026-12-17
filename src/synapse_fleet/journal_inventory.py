@@ -81,6 +81,11 @@ def retained_peers_at(state_descriptor: int) -> list[str]:
     -------
     list[str]
         Peer identifiers represented by either durable surface.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the segment root holds an unexpected or unreadable entry.
     """
     journal_descriptor = -1
     cursor_descriptor = -1

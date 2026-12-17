@@ -119,6 +119,8 @@ def preflight_export_receipt(path: str | Path) -> Path:
     ------
     OSError
         If the parent is unsafe or the target is already occupied.
+    FileExistsError
+        If the receipt target already exists.
     """
     target = Path(path)
     parent = target.parent

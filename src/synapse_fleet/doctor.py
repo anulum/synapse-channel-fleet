@@ -455,6 +455,12 @@ async def diagnose(
     -------
     DoctorReport
         Per-peer diagnosis; never raises for peer-level failures.
+
+    Raises
+    ------
+    ValueError
+        If a clock skew, backlog age, status age or name-conflict retry limit is not
+        finite and nonnegative.
     """
     if (
         isinstance(max_clock_skew_seconds, bool)

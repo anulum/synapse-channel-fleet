@@ -138,6 +138,12 @@ def run_attachment_command(args: argparse.Namespace) -> int:
     -------
     int
         See the module docstring.
+
+    Raises
+    ------
+    AttachmentCommandError
+        If the timeout is not a positive finite number, or the options ask for no action
+        or for both a discard and an import.
     """
     try:
         if isinstance(args.timeout, bool) or not math.isfinite(args.timeout) or args.timeout <= 0:

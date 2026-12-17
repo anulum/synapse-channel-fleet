@@ -55,6 +55,14 @@ class LiveTokenFetcher:
     signer : PeerRegistrationSigner | None, default=None
         Identity key signing each pull frame, for a hub that requires identity
         binding but cannot see a client certificate; ``None`` sends it unsigned.
+
+    Raises
+    ------
+    TokenSourceError
+        If a file-backed token is missing, unreadable, or unsafe.
+    RedactedPeerError
+        If building the initial transport fails while a token is in scope; the
+        original exception chain is replaced before it can reach logs.
     """
 
     def __init__(

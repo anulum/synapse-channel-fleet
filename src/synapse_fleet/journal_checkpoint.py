@@ -236,6 +236,12 @@ def checkpoint_anchors(events: Iterable[HubEvent]) -> tuple[HubEvent, ...]:
         full snapshot of that pool), and every event kind unknown to this pinned
         Core, in deterministic order. Unknown events stay opaque until an upgraded Core
         can interpret or safely compact them.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the checkpoint carries more forward-compatible events than the opaque-anchor
+        limit.
     """
     merged = merge_event_logs(events)
     board_events: dict[tuple[str, int], HubEvent] = {}
@@ -583,6 +589,12 @@ def decode_checkpoint(raw: bytes, *, legacy: bool = False) -> JournalCheckpoint:
     -------
     JournalCheckpoint
         Verified segment proofs, anchors, and Core fold.
+
+    Raises
+    ------
+    JournalIntegrityError
+        If the envelope or its fields are invalid, the checksum does not match the
+        content, or the peers or anchors are malformed.
     """
     try:
         decoded: object = json.loads(

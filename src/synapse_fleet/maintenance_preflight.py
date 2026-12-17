@@ -150,6 +150,11 @@ def build_maintenance_preview(
     -------
     MaintenanceReport
         Evidence and distinct diagnostic findings. No operational mutation occurs.
+
+    Raises
+    ------
+    ValueError
+        If the clock returns a reading that is not finite.
     """
     now = clock()
     if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):

@@ -283,6 +283,12 @@ class SegmentRecord:
         -------
         SegmentRecord
             Validated record.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If the record's fields are not exactly a segment record's, or one is
+            malformed.
         """
         if not isinstance(value, dict) or set(value) != _RECORD_FIELDS:
             raise JournalIntegrityError("segment record fields are invalid")

@@ -32,6 +32,11 @@ def run_observed_command(args: argparse.Namespace) -> int:
     int
         ``0`` after rendering, or ``1`` when journal integrity prevents a
         trustworthy view.
+
+    Raises
+    ------
+    ValueError
+        If only one of ``--export-file`` and ``--source-id`` is supplied.
     """
     try:
         if bool(args.export_file) != bool(args.source_id):

@@ -297,6 +297,11 @@ class MetricsHttpServer:
         UNIX wall-clock callable used for uptime and status age calculations.
     request_timeout : float, default=DEFAULT_REQUEST_TIMEOUT_SECONDS
         Maximum seconds waited for a client's HTTP request head.
+
+    Raises
+    ------
+    ValueError
+        If the request timeout is not positive and finite.
     """
 
     def __init__(

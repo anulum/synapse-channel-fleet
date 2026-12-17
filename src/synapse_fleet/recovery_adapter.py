@@ -259,6 +259,11 @@ def run_recovery_command(args: argparse.Namespace) -> int:
     int
         Zero when the mutation is already observed, one when it is not, and
         two when the arguments or evidence cannot be read.
+
+    Raises
+    ------
+    ValueError
+        If the recovery adapter kind is unknown.
     """
     try:
         if args.recovery_kind == DEPLOYMENT:
