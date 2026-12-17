@@ -358,7 +358,7 @@ class SegmentManifest:
 
         Parameters
         ----------
-        observed : JournalInstance or None
+        observed : JournalInstance | None
             Instance the peer reported on its latest completed fetch.
 
         Returns

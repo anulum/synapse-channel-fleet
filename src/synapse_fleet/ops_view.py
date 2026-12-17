@@ -93,7 +93,7 @@ def redact_detail(text: str | None) -> str | None:
 
     Parameters
     ----------
-    text : str or None
+    text : str | None
         A check's detail.
 
     Returns
@@ -345,9 +345,9 @@ def build_ops_report(
     ----------
     config : FleetConfig
         Validated Fleet configuration (``local_id``, state directory, peers).
-    max_status_age : float, optional
+    max_status_age : float, default=DEFAULT_MAX_STATUS_AGE_SECONDS
         Seconds after which the snapshot, or a peer's last pull, is not current.
-    clock : float or None, optional
+    clock : float | None, default=None
         The evaluation time; the wall clock when omitted.
 
     Returns
@@ -400,11 +400,11 @@ def export_ops(
     ----------
     report : OpsReport
         The report to export.
-    output : str or pathlib.Path
+    output : str | Path
         The export file.
     source_id : str
         Stable operator label, one to 64 ASCII letters, digits, dots, underscores or dashes.
-    state_dir : pathlib.Path
+    state_dir : Path
         The Fleet state directory, which the export must stay outside of.
     versions : Mapping[str, str]
         Fleet and Core versions recorded in the document.

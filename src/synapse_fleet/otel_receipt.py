@@ -261,7 +261,7 @@ def decode_export_receipt(document: Mapping[str, object]) -> OtelExportReceipt:
 
     Parameters
     ----------
-    document : collections.abc.Mapping[str, object]
+    document : Mapping[str, object]
         Strict-JSON mapping loaded by the filesystem adapter.
 
     Returns
@@ -607,7 +607,7 @@ def span_identity_sha256(
 
     Parameters
     ----------
-    rows : collections.abc.Sequence[tuple[str, str, str, str, int, int]]
+    rows : Sequence[tuple[str, str, str, str, int, int]]
         ``(trace_id, span_id, parent_span_id, name, start_ns, end_ns)`` rows.
         Ordering is ignored so collector regrouping does not change the digest.
 

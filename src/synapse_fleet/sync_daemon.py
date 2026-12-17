@@ -459,7 +459,7 @@ class SyncDaemon:
             State before the attempt; its success observations are preserved.
         reason : str
             Bounded failure reason for ``last_error``.
-        result : PeerDrainResult or None, optional
+        result : PeerDrainResult | None, default=None
             Drain result of a no-response attempt, so the cycle counters and
             the exhausted budget stay visible; ``None`` for a transport error.
         """
@@ -613,11 +613,11 @@ class SyncDaemon:
         sleeper : AsyncSleeper
             Awaited until the earliest per-peer due time between cycles
             (injected so tests drive time).
-        observed_export_file : str or None
+        observed_export_file : str | None, default=None
             Optional atomic Studio export outside the state tree, after each cycle.
-        observed_source_id : str or None
+        observed_source_id : str | None, default=None
             Stable export label. Both export options are required together.
-        metrics_bind : str or None, optional
+        metrics_bind : str | None, default=None
             Optional ``HOST:PORT`` bind address serving read-only Prometheus
             ``/metrics`` and JSON ``/health`` / ``/healthz`` endpoints.
 

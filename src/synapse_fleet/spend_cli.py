@@ -140,6 +140,16 @@ def _peer(args: argparse.Namespace) -> tuple[FleetConfig, PeerConfig]:
 def revocation_store(config: FleetConfig) -> RevocationStore:
     """Return the config's revocation store, checked against its pinned keys.
 
+    Parameters
+    ----------
+    config : FleetConfig
+        The Fleet configuration, whose ``spend`` section names the store and keys.
+
+    Returns
+    -------
+    RevocationStore
+        The store at the configured directory, verifying under the pinned keys.
+
     Raises
     ------
     SpendCommandError

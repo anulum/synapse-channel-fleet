@@ -43,10 +43,10 @@ def sd_notify(
     state : str
         Newline-separated systemd notification fields (for example
         ``"READY=1"``, ``"WATCHDOG=1"``, or ``"STOPPING=1"``).
-    notify_socket : str or None, optional
+    notify_socket : str | None, default=None
         Explicit socket address override; defaults to ``NOTIFY_SOCKET`` in
         ``env`` (or ``os.environ``).
-    env : Mapping[str, str] or None, optional
+    env : Mapping[str, str] | None, default=None
         Environment mapping consulted when ``notify_socket`` is omitted.
 
     Returns
@@ -93,9 +93,9 @@ def watchdog_interval_seconds(
 
     Parameters
     ----------
-    env : Mapping[str, str] or None, optional
+    env : Mapping[str, str] | None, default=None
         Environment mapping; defaults to ``os.environ``.
-    pid : int or None, optional
+    pid : int | None, default=None
         Process id compared against ``WATCHDOG_PID``; defaults to
         :func:`os.getpid`.
 

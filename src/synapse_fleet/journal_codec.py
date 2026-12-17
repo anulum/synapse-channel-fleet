@@ -220,7 +220,7 @@ def validate_event_batch(
         Peer whose journal or drain is validating the batch.
     events : Sequence[StoredEvent]
         Candidate events to validate before durable write or follower delivery.
-    after_seq : int, default 0
+    after_seq : int, default=0
         Exclusive lower bound required for the first sequence number.
 
     Returns

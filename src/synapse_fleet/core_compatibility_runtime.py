@@ -155,7 +155,7 @@ def validate_installed_core_compatibility(
 
     Parameters
     ----------
-    manifest : CoreCompatibility or None, optional
+    manifest : CoreCompatibility | None, default=None
         Parsed contract, or the packaged contract when omitted.
 
     Returns
@@ -196,7 +196,7 @@ def validate_diagnostic_core_compatibility(
 
     Parameters
     ----------
-    manifest : CoreCompatibility or None, optional
+    manifest : CoreCompatibility | None, default=None
         Parsed contract, or the packaged contract when omitted.
 
     Returns

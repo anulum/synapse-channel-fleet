@@ -135,16 +135,16 @@ def build_federated_otel_projection(
 
     Parameters
     ----------
-    logs : collections.abc.Mapping[str, collections.abc.Sequence[StoredEvent]]
+    logs : Mapping[str, Sequence[StoredEvent]]
         Complete verified event logs keyed by authoring hub id. Non-causality
         event kinds are excluded exactly as Core's single-hub OTel command does.
-    service_name : str, optional
+    service_name : str, default=SERVICE_NAME
         Non-empty OTel ``service.name`` stamped on every span.
-    attribute_profile : OtelAttributeProfile | str, optional
+    attribute_profile : OtelAttributeProfile | str, default=OtelAttributeProfile.STRUCTURAL
         Bounded event-span privacy profile. ``structural`` is the default;
         ``diagnostic`` explicitly includes owner, path, free-text, and
         worktree fields.
-    correlate : bool, optional
+    correlate : bool, default=False
         Also place each hub's usage notes, claim denials and operation records
         into their task traces under correlation contract v1, and stamp the
         projection with the contract and its schema. Defaults to ``False``.

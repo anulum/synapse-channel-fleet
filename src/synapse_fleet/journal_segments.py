@@ -449,7 +449,7 @@ def bind_journal_instance_at(
         Open owner-validated state root directory descriptor.
     peer_id : str
         Mirrored peer.
-    observed : JournalInstance or None
+    observed : JournalInstance | None
         Instance the peer reported on its latest completed fetch.
 
     Returns

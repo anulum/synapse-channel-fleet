@@ -35,6 +35,21 @@ def open_directory(path: Path, *, create: bool = False, owner_only: bool = True)
     Existing owned directories require case sensitivity. ``create=False``
     verifies that attribute without configuring it.
 
+    Parameters
+    ----------
+    path : Path
+        The local directory to open.
+    create : bool, default=False
+        Create missing components instead of refusing them.
+    owner_only : bool, default=True
+        Open the final directory for write and require it to be owner-only and
+        case sensitive.
+
+    Returns
+    -------
+    int
+        A descriptor that holds the final directory open.
+
     Raises
     ------
     OSError

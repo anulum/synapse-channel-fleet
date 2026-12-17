@@ -88,7 +88,7 @@ def lacks_dead_letter_flag(event: StoredEvent | HubEvent) -> bool:
 
     Parameters
     ----------
-    event : StoredEvent or HubEvent
+    event : StoredEvent | HubEvent
         One mirrored row, as stored or as fetched.
 
     Returns
@@ -108,7 +108,7 @@ def effective_view(event: StoredEvent | HubEvent) -> str:
 
     Parameters
     ----------
-    event : StoredEvent or HubEvent
+    event : StoredEvent | HubEvent
         One mirrored row, as stored or as fetched.
 
     Returns
@@ -169,7 +169,7 @@ def viewed_events(events: Iterable[StoredEvent], *, view: str = MIRROR_VIEW) -> 
     ----------
     events : Iterable[StoredEvent]
         Peer events as fetched or as stored, raw or already viewed.
-    view : str, optional
+    view : str, default=MIRROR_VIEW
         One of :data:`MIRROR_VIEWS`; :data:`MIRROR_VIEW` by default.
 
     Returns
@@ -201,7 +201,7 @@ def viewed_hub_event(event: HubEvent, *, view: str = MIRROR_VIEW) -> HubEvent:
     ----------
     event : HubEvent
         A tagged peer event, raw or already viewed.
-    view : str, optional
+    view : str, default=MIRROR_VIEW
         One of :data:`MIRROR_VIEWS`; :data:`MIRROR_VIEW` by default.
 
     Returns

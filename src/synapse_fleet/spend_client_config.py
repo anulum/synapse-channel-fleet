@@ -87,7 +87,7 @@ def spend_client_for(
         Bounded transport retries.
     timeout : float
         Seconds per attempt.
-    max_clock_skew : float, optional
+    max_clock_skew : float, default=30.0
         Seconds before expiry within which a grant is not usable.
 
     Returns

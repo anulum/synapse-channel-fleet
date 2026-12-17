@@ -221,7 +221,7 @@ def require_case_sensitive_directory(descriptor: int, *, configure: bool = False
     ----------
     descriptor : int
         Held native directory descriptor.
-    configure : bool, optional
+    configure : bool, default=False
         Permit initialising the attribute during an explicit creation operation.
 
     Raises

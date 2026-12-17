@@ -342,9 +342,9 @@ async def drain_peer(
         Peer transport returning events after the supplied cursor.
     budget : DrainBudget
         Per-cycle page, new-event, and elapsed-time limits.
-    elapsed_clock : Callable[[], float]
+    elapsed_clock : ElapsedClock, default=time.monotonic
         Monotonic elapsed-time source.
-    warned_unknown_kinds : set[str] or None, optional
+    warned_unknown_kinds : set[str] | None, default=None
         Accumulator of forward-compatible peer kinds already warned about, so a
         newer peer's kind is stored, forwarded, and logged once rather than
         every page. ``None`` warns per occurrence; the daemon passes a per-peer

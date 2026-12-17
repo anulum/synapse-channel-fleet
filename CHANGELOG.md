@@ -144,6 +144,18 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Docstrings document defaulted arguments with their defaults, and the
+  pydoclint budget falls from 410 to 292.** `[tool.pydoclint]` sets
+  `check-arg-defaults`: a defaulted argument is documented as
+  `type, default=value`, and pydoclint checks both against the signature, so
+  a documented default can no longer drift from the code. Every parameter type
+  field now carries the signature's exact annotation (187 lines), and the ten
+  functions that lacked them gain `Parameters`, `Returns` and `Raises`
+  sections. Mismatched argument types fall from 89 to 5, missing and
+  undocumented arguments from 31 to 24, mismatched return types from 30 to 21
+  and undocumented raises from 17 to 15; missing return sections and argument
+  order reach zero. Stricter default checking raises the class-attribute type
+  mismatches from 8 to 11.
 - **The ARM64 and free-threaded lanes run on every push and pull request.**
   Both have been green since the kernel-denial fix for aarch64, so
   `platforms.yml` now runs on every push to main and every pull request, and

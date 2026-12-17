@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
 
     Parameters
     ----------
-    argv : list[str] | None
+    argv : list[str] | None, default=None
         Argument vector; defaults to ``sys.argv[1:]``.
 
     Returns

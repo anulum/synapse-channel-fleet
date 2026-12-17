@@ -432,7 +432,7 @@ def read_regular_file_nofollow(
         Final path the operator configured (not a directory of secrets).
     label : str
         Bounded diagnostic name used in errors; never includes file contents.
-    max_bytes : int, optional
+    max_bytes : int, default=DEFAULT_MAX_INPUT_FILE_BYTES
         Hard size ceiling for the read (default 1 MiB).
 
     Returns

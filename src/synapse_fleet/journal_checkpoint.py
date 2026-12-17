@@ -359,8 +359,19 @@ class CheckpointPeer:
         ----------
         value : object
             Candidate decoded JSON object.
-        legacy : bool, optional
+        legacy : bool, default=False
             Decode a version-two proof, which carries no journal instance.
+
+        Returns
+        -------
+        CheckpointPeer
+            The decoded peer proof.
+
+        Raises
+        ------
+        JournalIntegrityError
+            If the mapping's fields are not exactly the proof's, or a field is
+            malformed.
         """
         fields = _PEER_FIELDS_V2 if legacy else _PEER_FIELDS_V3
         if not isinstance(value, dict) or set(value) != fields:
@@ -562,7 +573,7 @@ def decode_checkpoint(raw: bytes, *, legacy: bool = False) -> JournalCheckpoint:
     ----------
     raw : bytes
         Exact checkpoint bytes.
-    legacy : bool, optional
+    legacy : bool, default=False
         Read the version-two document of ``LEGACY_CHECKPOINT_FILE_NAME``, and
         only that version. Otherwise read the current version, or a newer one
         that declares this reader old enough
@@ -673,7 +684,7 @@ def load_checkpoint_at(
     ----------
     state_descriptor : int
         Open owner-validated state root directory descriptor.
-    max_bytes : int or None, optional
+    max_bytes : int | None, default=None
         Reviewed upper bound on checkpoint bytes. Defaults to
         ``MAX_CHECKPOINT_BYTES``.
 
@@ -715,7 +726,7 @@ def write_checkpoint_at(
         Open owner-validated state root directory descriptor.
     checkpoint : JournalCheckpoint
         Fully self-verified replacement checkpoint.
-    max_bytes : int or None, optional
+    max_bytes : int | None, default=None
         Reviewed upper bound on checkpoint bytes. Defaults to
         ``MAX_CHECKPOINT_BYTES``.
     """
@@ -751,9 +762,9 @@ def load_checkpoint(
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Fleet daemon state directory.
-    max_bytes : int or None, optional
+    max_bytes : int | None, default=None
         Reviewed upper bound on checkpoint bytes. Defaults to
         ``MAX_CHECKPOINT_BYTES``.
 
@@ -794,7 +805,7 @@ def write_checkpoint(
         Fleet daemon state directory.
     checkpoint : JournalCheckpoint
         Fully self-verified replacement checkpoint.
-    max_bytes : int or None, optional
+    max_bytes : int | None, default=None
         Reviewed upper bound on checkpoint bytes. Defaults to
         ``MAX_CHECKPOINT_BYTES``.
 

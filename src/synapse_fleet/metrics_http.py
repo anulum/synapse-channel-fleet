@@ -229,7 +229,7 @@ def render_health_document(
         UNIX timestamp when the metrics server started.
     now : float
         Current UNIX timestamp.
-    liveness_only : bool, optional
+    liveness_only : bool, default=False
         When ``True`` (``/healthz``), report ``200 OK`` whenever the daemon loop
         is serving even while peers are degraded.
 
@@ -291,11 +291,11 @@ class MetricsHttpServer:
     ----------
     bind : str
         Validated ``HOST:PORT`` or ``[IPv6]:PORT`` listen address.
-    status_provider : collections.abc.Callable[[], SyncStatus]
+    status_provider : Callable[[], SyncStatus]
         Zero-argument callable returning the latest ``SyncStatus`` snapshot.
-    clock : collections.abc.Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         UNIX wall-clock callable used for uptime and status age calculations.
-    request_timeout : float, optional
+    request_timeout : float, default=DEFAULT_REQUEST_TIMEOUT_SECONDS
         Maximum seconds waited for a client's HTTP request head.
     """
 

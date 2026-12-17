@@ -167,13 +167,13 @@ def public_view_source_root(
 
     Parameters
     ----------
-    db_path : str or pathlib.Path
+    db_path : str | Path
         Hub event-store database; it must exist, and nothing is created.
-    through_seq : int or None, optional
+    through_seq : int | None, default=None
         Inclusive sequence ceiling; ``None`` commits the whole log.
-    key_file : str or pathlib.Path or None, optional
+    key_file : str | Path | None, default=None
         Owner-only SQLCipher key file of an encrypted store.
-    view : str, optional
+    view : str, default=MIRROR_VIEW
         The mirror view to commit, :data:`MIRROR_VIEW` by default.
 
     Returns
@@ -232,9 +232,9 @@ def _mirror_commitment_view(
     ----------
     events : list[StoredEvent]
         The verified, complete mirror.
-    through : int or None
+    through : int | None
         Inclusive sequence ceiling of the commitment; ``None`` commits every row.
-    source_view : str or None
+    source_view : str | None
         The view a verified source receipt names, or ``None`` without one.
 
     Returns

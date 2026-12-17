@@ -200,7 +200,7 @@ async def build_observed_view(
     ----------
     state_dir : str | Path
         Sync-daemon state directory (mirror + status snapshot).
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         Wall-clock source.
 
     Returns

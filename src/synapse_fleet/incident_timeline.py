@@ -281,9 +281,9 @@ def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowAuthe
 
     Parameters
     ----------
-    journal : pathlib.Path
+    journal : Path
         Event-journal database.
-    key_file : pathlib.Path or None, optional
+    key_file : Path | None, default=None
         Operator-named key. Without one, the hub's own ``<journal>.rowmac.key``
         is used when it exists; a journal whose rows carry MACs and has no key
         is then refused by the reader.
@@ -501,11 +501,11 @@ def _last_tail(
 
     Parameters
     ----------
-    path : pathlib.Path
+    path : Path
         Existing event-journal database.
     task_id : str
         Task whose latest record is read.
-    row_mac : RowMacKey, RowMacRing or None
+    row_mac : RowAuthenticator | None
         Optional row-authentication key for the journal.
 
     Returns
@@ -551,9 +551,9 @@ def _confirm_second_journal(
     ----------
     verdict : TaskVerdict
         Verdict already decided from the primary journal.
-    primary : tuple[pathlib.Path, RowMacKey, RowMacRing or None]
+    primary : tuple[Path, RowAuthenticator | None]
         Primary event journal and the key that opens it.
-    second : tuple[pathlib.Path, RowMacKey, RowMacRing or None]
+    second : tuple[Path, RowAuthenticator | None]
         Second event journal and its key. It is read and not written.
 
     Returns
@@ -595,17 +595,17 @@ def build_incident_timeline(
 
     Parameters
     ----------
-    journal : pathlib.Path
+    journal : Path
         Existing event-journal database. Printed events come from this file.
-    task : str or None, optional
+    task : str | None, default=None
         Keep only events whose ``task_id`` equals this value.
-    since : int or None, optional
+    since : int | None, default=None
         Inclusive sequence floor for the rendered events. Verdicts still use
         every record of each task that remains visible.
-    state_dir : pathlib.Path or None, optional
+    state_dir : Path | None, default=None
         Peer-journal state directory. A retry is called safe only when this
         directory shows a peer cursor equal to its tail.
-    second_journal : pathlib.Path or None, optional
+    second_journal : Path | None, default=None
         Optional second event journal. When present, a verdict stands only
         when both journals show the same tail and both say they were
         connected. The same path, a symlink, or a hard link is refused. A

@@ -175,7 +175,7 @@ def live_document(
     ----------
     advice : PoolAdvice
         Ranked advice.
-    readings : Mapping
+    readings : Mapping[tuple[str, str], LiveReading]
         ``(peer_id, pool_alias)`` → reading, for every option shown.
 
     Returns

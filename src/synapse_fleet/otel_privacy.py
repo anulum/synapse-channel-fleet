@@ -81,7 +81,7 @@ def validate_projection_privacy(
 
     Parameters
     ----------
-    projection : synapse_channel.core.causality_otel.OtelProjection
+    projection : OtelProjection
         SDK-independent projection to inspect at an export or capture boundary.
     profile : OtelAttributeProfile | str
         Declared bounded attribute profile.

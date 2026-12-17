@@ -314,9 +314,9 @@ def build_fleet_health(
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Fleet daemon state directory.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         Finite epoch clock used by Core's lease-expiry assessment.
 
     Returns

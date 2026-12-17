@@ -267,7 +267,7 @@ def mirror_checks(
         The mirrored rows of every peer.
     now : float
         The evaluation time.
-    window : float, optional
+    window : float, default=DEFAULT_WINDOW_SECONDS
         Seconds of evidence that decide the current state.
 
     Returns
@@ -303,7 +303,7 @@ def with_mirror_checks(
         The status-based report.
     config : FleetConfig
         Validated Fleet configuration (state directory and peers).
-    window : float, optional
+    window : float, default=DEFAULT_WINDOW_SECONDS
         Seconds of evidence that decide the current state.
 
     Returns

@@ -138,9 +138,9 @@ def archive_target(archive_dir: str | os.PathLike[str], state_dir: str | os.Path
 
     Parameters
     ----------
-    archive_dir : str or os.PathLike
+    archive_dir : str | os.PathLike[str]
         Operator-named archive directory, which must not exist yet.
-    state_dir : str or os.PathLike
+    state_dir : str | os.PathLike[str]
         Fleet state directory the archive must stay outside of.
 
     Returns
@@ -426,14 +426,14 @@ def rebind_peer(
         Journal whose writer lease the caller holds.
     peer_id : str
         Retained peer to rebind.
-    archive_dir : str or os.PathLike
+    archive_dir : str | os.PathLike[str]
         New directory outside the state directory for the forensic copy.
-    expected_instance : str or None
+    expected_instance : str | None
         The bound instance the operator confirms, copied from the refusal that
         named it. Required when the peer is bound, refused when it is not.
-    reason : str, optional
+    reason : str, default=''
         Operator note stored in the record.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX wall clock for the record and a rebuilt checkpoint.
 
     Returns

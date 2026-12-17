@@ -135,25 +135,30 @@ class ResilientSpendClient:
     owner_hub_id : str
         The owner hub's id (the configured peer id): a grant is usable only when the
         latest verified revocation of its pool, if any, names this hub.
-    connector : Connector or None
-        A pinned TLS connector for ``wss://``; ``None`` uses the plain client.
-    signer : PeerRegistrationSigner or None
-        This hub's identity key, for an identity-key grant.
-    token : str or None
-        A connect token for a secured owner.
-    retry : RetryPolicy
-        Attempts and backoff for transport failures.
-    revocations : Callable[[], Sequence[OwnerRevocation]] or None
+    revocations : Callable[[], Sequence[OwnerRevocation]] | None
         Returns the verified revocations to fence grants with; read on every reserve.
         ``None`` disables reservations: :meth:`reserve` refuses before sending.
-    timeout : float
+    connector : Connector | None, default=None
+        A pinned TLS connector for ``wss://``; ``None`` uses the plain client.
+    signer : PeerRegistrationSigner | None, default=None
+        This hub's identity key, for an identity-key grant.
+    token : str | None, default=None
+        A connect token for a secured owner.
+    retry : RetryPolicy | None, default=None
+        Attempts and backoff for transport failures; ``None`` uses the default policy.
+    timeout : float, default=DEFAULT_SPEND_TIMEOUT
         Seconds to wait for one answer.
-    sleep : Callable[[float], Awaitable[None]]
+    sleep : Callable[[float], Awaitable[None]], default=asyncio.sleep
         The backoff sleep.
-    clock : Callable[[], datetime]
+    clock : Callable[[], datetime], default=_utc_now
         The current UTC time, read when an answer is classified.
-    max_clock_skew_seconds : float
+    max_clock_skew_seconds : float, default=DEFAULT_MAX_CLOCK_SKEW_SECONDS
         A grant closer to its expiry than this is not usable.
+
+    Raises
+    ------
+    ValueError
+        If ``max_clock_skew_seconds`` is negative or not a finite number.
     """
 
     def __init__(
@@ -203,6 +208,17 @@ class ResilientSpendClient:
 
     async def reserve(self, document: Mapping[str, Any]) -> SpendOutcome:
         """Reserve once on the owner, retrying and recovering until it answers.
+
+        Parameters
+        ----------
+        document : Mapping[str, Any]
+            The reservation request sent to the owner.
+
+        Returns
+        -------
+        SpendOutcome
+            The owner's answer, whether it was recovered, the attempts made, and
+            whether new work may start on it.
 
         Raises
         ------
@@ -297,6 +313,16 @@ class ResilientSpendClient:
         and an owner older than the action get ``{"found": False}`` or a refusal. The
         reading holds nothing: a reservation still decides alone.
 
+        Parameters
+        ----------
+        pool_id : str
+            The pool whose headroom is read.
+
+        Returns
+        -------
+        Mapping[str, object]
+            The owner's answer exactly as received.
+
         Raises
         ------
         SpendOwnerUnavailable
@@ -317,6 +343,16 @@ class ResilientSpendClient:
 
         A settlement is idempotent per usage reference, so a retry after a lost reply
         returns the owner's stored answer.
+
+        Parameters
+        ----------
+        document : Mapping[str, Any]
+            The settlement request sent to the owner.
+
+        Returns
+        -------
+        Mapping[str, object]
+            The owner's answer exactly as received, the stored one after a retry.
 
         Raises
         ------

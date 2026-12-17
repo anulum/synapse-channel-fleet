@@ -203,7 +203,7 @@ def peer_reader(
         The source peer.
     timeout : float
         Seconds for each request.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         UNIX epoch wall clock sampled for federation-policy enforcement.
 
     Returns

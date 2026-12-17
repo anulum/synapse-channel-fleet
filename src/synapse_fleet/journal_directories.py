@@ -31,7 +31,7 @@ def require_owner_directory(path: Path, *, label: str) -> int:
 
     Parameters
     ----------
-    path : pathlib.Path
+    path : Path
         Directory whose whole component chain is opened without following links.
     label : str
         Bounded object name used only in errors.

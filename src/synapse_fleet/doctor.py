@@ -343,6 +343,16 @@ async def _probe_events(
 def _read_clock(clock: Callable[[], float]) -> float:
     """Return one finite reading of the doctor's wall clock.
 
+    Parameters
+    ----------
+    clock : Callable[[], float]
+        The wall clock to read.
+
+    Returns
+    -------
+    float
+        The reading, in seconds since the epoch.
+
     Raises
     ------
     ValueError
@@ -408,34 +418,34 @@ async def diagnose(
         Daemon state directory (mirror + status snapshot).
     fetcher_factory : Callable[[PeerLink], EventFetcher]
         Builds the probe fetcher per link (probes use a bounded limit).
-    federation_store : str | Path | None
+    federation_store : str | Path | None, default=None
         Optional federation store file; enables peering-state checks.
-    peer_domain_ids : Mapping[str, str] | None
+    peer_domain_ids : Mapping[str, str] | None, default=None
         Optional validated mapping from Fleet peer aliases to federation
         domain ids. When supplied, a missing alias remains unknown instead of
         being inferred from the URI or silently treated as a domain id.
-    tls_prober : TlsProber | None
+    tls_prober : TlsProber | None, default=None
         Certificate expiry prober for ``wss://`` peers; defaults to the
         real TLS handshake against the system trust store. Findings from
         that default prober are labelled ``system-CA`` in warnings so they
         cannot be mistaken for pin/mTLS verification failures.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         Wall-clock source.
-    monotonic : Callable[[], float]
+    monotonic : Callable[[], float], default=time.monotonic
         Monotonic source for RTT measurement.
-    max_clock_skew_seconds : float
+    max_clock_skew_seconds : float, default=DEFAULT_CLOCK_SKEW_WARN_SECONDS
         Absolute skew past which a measured peer clock draws a warning.
-    backlog_probers : Mapping[str, ForwardBacklogProber] | None
+    backlog_probers : Mapping[str, ForwardBacklogProber] | None, default=None
         Health probes keyed by peer id. A peer with a probe reports its
         cross-hub forward backlog; a failed or unsupported probe is a warning.
-    max_forward_backlog_age : float
+    max_forward_backlog_age : float, default=DEFAULT_FORWARD_BACKLOG_WARN_SECONDS
         Age, in seconds, of the oldest unanswered forward past which the
         doctor warns.
 
-    max_status_age_seconds : float
+    max_status_age_seconds : float, default=DEFAULT_STATUS_AGE_WARN_SECONDS
         Finite, nonnegative maximum daemon snapshot age in seconds. Future
         timestamps are always warnings. Fresh status does not prove process liveness.
-    name_conflict_retry_delays : Sequence[float]
+    name_conflict_retry_delays : Sequence[float], default=NAME_CONFLICT_RETRY_DELAYS
         Finite, nonnegative waits between probe attempts that the hub refused
         as a name conflict (close 4009, reason ``name conflict``). No other
         failure is repeated. A conflict on every attempt is reported as

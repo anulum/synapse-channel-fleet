@@ -254,7 +254,7 @@ def fetch_health_document(
         The hub's metrics bearer token, or ``None`` for an unauthenticated endpoint.
     ssl_context : ssl.SSLContext | None
         Client TLS context for a ``wss://`` hub; ``None`` uses the system trust store.
-    timeout : float
+    timeout : float, default=DEFAULT_HEALTH_TIMEOUT
         Seconds to wait for the connection and each read.
 
     Returns
@@ -321,7 +321,7 @@ def forward_backlog_prober(
     ssl_context : ssl.SSLContext | None
         Client TLS context for a ``wss://`` hub (pinned, optionally with the
         client identity); ``None`` uses the system trust store.
-    timeout : float
+    timeout : float, default=DEFAULT_HEALTH_TIMEOUT
         Seconds to wait for the connection and each read.
 
     Returns

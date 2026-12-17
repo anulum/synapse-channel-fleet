@@ -25,7 +25,7 @@ def stat_at(directory: int, name: str, *, allow_replacement: bool = False) -> os
         Held directory descriptor retained by the caller.
     name : str
         One relative, non-special leaf without a NUL character.
-    allow_replacement : bool, optional
+    allow_replacement : bool, default=False
         Permit native snapshot metadata lookup while its filename is replaced.
 
     Returns

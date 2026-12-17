@@ -117,9 +117,9 @@ def bound_journal_instance(
 
     Parameters
     ----------
-    bound : JournalInstance or None
+    bound : JournalInstance | None
         Instance already recorded for the peer.
-    observed : JournalInstance or None
+    observed : JournalInstance | None
         Instance the peer reported on its latest completed fetch.
     peer_id : str
         Peer named in the refusal.

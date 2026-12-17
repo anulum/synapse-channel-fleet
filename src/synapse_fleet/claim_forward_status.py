@@ -462,7 +462,7 @@ def read_forward_status(state_dir: str | Path) -> dict[str, Any] | None:
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Local owner-controlled directory containing counter status.
 
     Returns
@@ -496,7 +496,7 @@ def record_forward_metrics(
         Fleet state directory shared with sync status.
     delta : Mapping[str, object]
         Exact six-counter invocation delta.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX timestamp source.
 
     Returns

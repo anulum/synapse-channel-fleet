@@ -113,7 +113,7 @@ def read_audit_receipt(path: str | Path, *, label: str) -> dict[str, object]:
 
     Parameters
     ----------
-    path : str or pathlib.Path
+    path : str | Path
         Receipt file transferred from a source or mirror machine.
     label : str
         Operator-facing role included in refusal messages.
@@ -177,7 +177,7 @@ def receipt_schema_version(receipt: Mapping[str, object], *, label: str) -> int:
 
     Parameters
     ----------
-    receipt : collections.abc.Mapping[str, object]
+    receipt : Mapping[str, object]
         Parsed Fleet source or mirror receipt.
     label : str
         Operator-facing role included in refusal messages.
@@ -216,7 +216,7 @@ def commitment_view(receipt: Mapping[str, object], *, label: str) -> str:
 
     Parameters
     ----------
-    receipt : collections.abc.Mapping[str, object]
+    receipt : Mapping[str, object]
         Parsed receipt whose commitment :func:`extract_audit_commitment` and,
         for a Fleet receipt, whose version :func:`receipt_schema_version`
         already accepted.
@@ -297,7 +297,7 @@ def extract_audit_commitment(
 
     Parameters
     ----------
-    receipt : collections.abc.Mapping[str, object]
+    receipt : Mapping[str, object]
         Parsed source or mirror receipt.
     label : str
         Operator-facing role included in refusal messages.

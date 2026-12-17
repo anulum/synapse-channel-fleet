@@ -314,17 +314,17 @@ async def commit_to_local_hub(
 
     Parameters
     ----------
-    part : pathlib.Path
+    part : Path
         The verified staging file.
     request : FetchRequest
         The object and its source.
-    metadata : dict
+    metadata : dict[str, Any]
         The source's metadata (length, media type, expiry).
     identity : str
         The committing identity, ``<scope>/<agent>``.
     upload : AttachmentUpload
         Signed request function on one local-hub connection.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         This hub's wall clock, for the expiry cap.
 
     Returns

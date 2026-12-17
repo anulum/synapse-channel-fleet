@@ -257,7 +257,7 @@ def persist_checkpoint(
     ----------
     journal : CheckpointJournal
         Strict journal storage facade.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX wall clock stamped into the checkpoint.
 
     Returns
@@ -329,7 +329,7 @@ def checkpoint_without_peer(
         Current verified checkpoint that names ``peer_id``.
     peer_id : str
         Peer whose contribution the new checkpoint drops.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX wall clock stamped into the new checkpoint.
 
     Returns

@@ -59,7 +59,7 @@ class RevocationStore:
 
     Parameters
     ----------
-    directory : str or Path
+    directory : str | Path
         An existing owner-only directory.
     keys : Mapping[str, str]
         The operator keys pinned in the Fleet configuration: key id to base64 raw
@@ -137,6 +137,11 @@ class RevocationStore:
 
     def load(self) -> tuple[OwnerRevocation, ...]:
         """Return every recorded revocation, re-verified under the pinned keys.
+
+        Returns
+        -------
+        tuple[OwnerRevocation, ...]
+            The revocations, in the order of their record file names.
 
         Raises
         ------

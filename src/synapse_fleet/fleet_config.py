@@ -408,7 +408,7 @@ def require_secure_local_hub_uri(uri: str, label: str = "local_hub uri") -> None
     ----------
     uri : str
         An absolute ``ws://`` or ``wss://`` URI.
-    label : str, optional
+    label : str, default='local_hub uri'
         Names the setting in the refusal.
 
     Raises
@@ -807,7 +807,7 @@ def parse_fleet_config(
         Exact UTF-8 JSON document.
     path : Path
         Source path used to resolve relative references.
-    credentials_directory : Path | None
+    credentials_directory : Path | None, default=None
         Optional systemd credential directory override for validation/tests.
 
     Returns
@@ -907,7 +907,7 @@ def load_fleet_config(
     ----------
     path : str | Path
         Versioned JSON document.
-    credentials_directory : str | Path | None
+    credentials_directory : str | Path | None, default=None
         Optional systemd credential-directory override.
 
     Returns

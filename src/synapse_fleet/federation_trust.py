@@ -147,9 +147,9 @@ class TrustSnapshot:
 
         Parameters
         ----------
-        clock : Callable[[], float], optional
+        clock : Callable[[], float], default=time.time
             UNIX epoch wall clock sampled when ``now`` is omitted.
-        now : float | None, optional
+        now : float | None, default=None
             Explicit finite UNIX epoch timestamp overriding ``clock``.
 
         Returns
@@ -451,9 +451,9 @@ class FederationTrust:
         ----------
         peer_id : str
             Fleet peer id selected for use.
-        clock : Callable[[], float], optional
+        clock : Callable[[], float], default=time.time
             UNIX epoch wall clock sampled when ``now`` is omitted.
-        now : float | None, optional
+        now : float | None, default=None
             Explicit finite UNIX epoch timestamp overriding ``clock``.
 
         Returns

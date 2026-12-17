@@ -60,7 +60,7 @@ class BoundedScheduler(Generic[Item]):
         ----------
         items : Sequence[Item]
             Due work in deterministic scheduling order.
-        worker : Callable[[Item], Awaitable[None]]
+        worker : Worker[Item]
             Async operation for one item.
 
         Raises

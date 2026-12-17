@@ -302,7 +302,7 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer journal key.
-        recover : bool, default True
+        recover : bool, default=True
             Reconcile an interrupted prune before reading. False leaves pending
             intent untouched and still rejects an inconsistent segment layout.
 
@@ -328,7 +328,7 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer journal key.
-        force : bool
+        force : bool, default=False
             Seal below thresholds for checkpoint creation.
 
         Returns
@@ -398,7 +398,7 @@ class PeerJournal:
 
         Parameters
         ----------
-        clock : Callable[[], float]
+        clock : Callable[[], float], default=time.time
             UNIX clock stamped into the new checkpoint.
 
         Returns
@@ -501,7 +501,7 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer identifier.
-        checkpoint : JournalCheckpoint | None
+        checkpoint : JournalCheckpoint | None, default=None
             Verified checkpoint used to derive replay and prune telemetry.
 
         Returns
@@ -519,7 +519,7 @@ class PeerJournal:
         ----------
         peer_id : str
             Peer identifier.
-        recover : bool, default True
+        recover : bool, default=True
             Reconcile an interrupted prune before inspection. False preserves
             pending intent while enforcing the same journal and cursor checks.
 
@@ -554,9 +554,9 @@ class PeerJournal:
             Peer the events came from.
         events : list[StoredEvent]
             Complete candidate batch in strictly increasing sequence order.
-        journal_instance : JournalInstance or None, optional
+        journal_instance : JournalInstance | None, default=None
             Instance the peer reported on the fetch that produced ``events``.
-        verify_journal_instance : bool, optional
+        verify_journal_instance : bool, default=False
             Apply the binding rule first, even to an empty batch: an unbound
             peer is bound to ``journal_instance`` before anything is appended,
             and a bound peer that reports another instance or none is refused

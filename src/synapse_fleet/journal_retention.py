@@ -479,7 +479,7 @@ def prune_before_checkpoint(
     ----------
     journal : RetentionJournal
         Journal facade whose checkpoint has been fully verified.
-    peer_ids : Sequence[str] | None
+    peer_ids : Sequence[str] | None, default=None
         Optional peers to prune; defaults to every checkpointed peer.
 
     Returns

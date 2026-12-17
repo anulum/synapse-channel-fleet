@@ -91,7 +91,7 @@ def configured_backlog_probers(
         Peers being diagnosed; other configured peers are not probed.
     trust_by_peer : Mapping[str, FederationTrust]
         The trust the doctor probes each peer through, with its client identity.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         UNIX epoch wall clock sampled before each trusted probe.
 
     Returns

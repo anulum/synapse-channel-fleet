@@ -153,9 +153,9 @@ def verify_source_receipt(
 
     Parameters
     ----------
-    receipt_path : str or pathlib.Path
+    receipt_path : str | Path
         Bounded source receipt transferred to the mirror host.
-    key_path : str or pathlib.Path
+    key_path : str | Path
         Explicitly trusted source-host public verification key.
 
     Returns

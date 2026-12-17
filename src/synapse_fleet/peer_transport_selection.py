@@ -50,19 +50,19 @@ def default_fetcher_factory(
     ----------
     local_id : str
         Identity presented to peers.
-    trust : FederationTrust | None
+    trust : FederationTrust | None, default=None
         When set, each link's fetcher carries the deny-by-default per-poll
         authoriser built for that peer, and a peer with a pinned
         certificate is reached only through the pinned TLS connector;
         without it the fetcher runs ungated (single-hub / trusted-LAN
         default).
-    trust_by_peer : Mapping[str, FederationTrust] | None
+    trust_by_peer : Mapping[str, FederationTrust] | None, default=None
         Preferred per-peer live trust loaders from the versioned config.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         Wall clock in UNIX epoch seconds passed to the authoriser and
         re-sampled per poll. Persisted peering expiries use the same clock
         domain; monotonic time is reserved for duration measurement.
-    signer : PeerRegistrationSigner | None
+    signer : PeerRegistrationSigner | None, default=None
         The configured identity key signing every link's pull frames, or
         ``None`` to send them unsigned.
 
@@ -147,7 +147,7 @@ def trust_dispatching_prober(
         snapshot and is probed through the certificates and client identity
         captured in that snapshot only while federation policy allows it;
         other links use the default prober.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         UNIX epoch wall clock sampled before each pinned TLS probe.
 
     Returns

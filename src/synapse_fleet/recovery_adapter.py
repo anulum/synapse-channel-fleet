@@ -60,7 +60,7 @@ def assess_deployment(root: str | Path) -> RecoveryAssessment:
 
     Parameters
     ----------
-    root : str or pathlib.Path
+    root : str | Path
         Directory that would hold the deployment. A missing directory means
         the deployment has not been created. This function does not create it.
 
@@ -119,7 +119,7 @@ def assess_published_commit(repository: str | Path, rev: str) -> RecoveryAssessm
 
     Parameters
     ----------
-    repository : str or pathlib.Path
+    repository : str | Path
         Existing Git directory. No commit, fetch, or push is performed.
     rev : str
         Commit-ish to resolve. A missing object is not a publication.
@@ -171,7 +171,7 @@ def assess_migration(database: str | Path, migration_id: str) -> RecoveryAssessm
 
     Parameters
     ----------
-    database : str or pathlib.Path
+    database : str | Path
         Existing SQLite file. It is opened read-only and is not migrated.
     migration_id : str
         Identifier expected in ``schema_migrations.id``.

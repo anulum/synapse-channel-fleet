@@ -165,23 +165,23 @@ def load_federated_journal(
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Fleet daemon state directory after a completed sync cycle.
-    max_nodes : int or None, optional
+    max_nodes : int | None, default=DEFAULT_MAX_GRAPH_NODES
         Maximum Core causality events across all logs; zero or ``None`` lifts
         the bound.
-    max_status_age : float, optional
+    max_status_age : float, default=DEFAULT_MAX_STATUS_AGE_SECONDS
         Maximum seconds since both status write and peer success.
-    max_clock_skew : float, optional
+    max_clock_skew : float, default=DEFAULT_MAX_CLOCK_SKEW_SECONDS
         Maximum absolute local-minus-peer skew for every hub.
-    clock : collections.abc.Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         Local UNIX clock sampled once.
-    allow_live_reader : bool, optional
+    allow_live_reader : bool, default=False
         When ``True``, inspect one held state root without acquiring the
         journal writer lock so export can run beside a live sync daemon.
         Refuses active/interrupted prunes and retries boundedly if the daemon
         updates status mid-read. Defaults to ``False`` (exclusive writer lock).
-    allow_pruned_window : bool, optional
+    allow_pruned_window : bool, default=False
         When ``True``, accept retained suffixes whose prefix was explicitly
         pruned via checkpoint retention and record each hub's
         ``pruned_through_seq``. Defaults to ``False`` (complete unpruned logs).

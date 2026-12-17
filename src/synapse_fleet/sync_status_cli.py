@@ -40,7 +40,7 @@ def run_sync_status(
         Daemon state directory containing ``status.json``.
     json_output : bool
         Emit the unchanged JSON snapshot instead of terminal lines.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX clock used only to derive human-readable wire observation age.
 
     Returns

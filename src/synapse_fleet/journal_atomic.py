@@ -50,7 +50,7 @@ def open_owner_directory_nofollow(
         following symbolic links.
     label : str
         Bounded object name used only in errors.
-    missing_ok : bool, optional
+    missing_ok : bool, default=False
         Return ``None`` when any component is absent.
 
     Returns
@@ -383,7 +383,7 @@ def atomic_replace_bytes(
         Complete prevalidated bytes.
     label : str
         Bounded operator-facing object name used only in errors.
-    allow_open_readers : bool, optional
+    allow_open_readers : bool, default=False
         Permit native snapshot replacement while its old generation is held.
 
     Raises
@@ -519,7 +519,7 @@ def durable_unlink(path: Path, *, label: str, missing_ok: bool = False) -> None:
         File to remove.
     label : str
         Bounded object name used only in errors.
-    missing_ok : bool
+    missing_ok : bool, default=False
         Treat an already absent path as complete.
 
     Raises
@@ -550,7 +550,7 @@ def durable_rmdir(path: Path, *, label: str, missing_ok: bool = False) -> None:
         Empty directory to remove.
     label : str
         Bounded object name used only in errors.
-    missing_ok : bool
+    missing_ok : bool, default=False
         Treat an already absent directory as complete.
 
     Raises

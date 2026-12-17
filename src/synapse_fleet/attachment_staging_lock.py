@@ -46,7 +46,7 @@ def staging_custody(lock_path: Path) -> Iterator[None]:
 
     Parameters
     ----------
-    lock_path : pathlib.Path
+    lock_path : Path
         ``<digest>.lock`` in the object's existing owner-only staging directory.
 
     Yields

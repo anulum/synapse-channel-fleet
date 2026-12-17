@@ -187,6 +187,18 @@ def validate_request(request: FetchRequest) -> None:
 def discard_staging(state_dir: Path, request: FetchRequest) -> bool:
     """Remove the staged bytes and sidecar of one object; return whether any existed.
 
+    Parameters
+    ----------
+    state_dir : Path
+        The Fleet state directory that holds the staging area.
+    request : FetchRequest
+        The object whose staging is discarded.
+
+    Returns
+    -------
+    bool
+        Whether staged bytes or a sidecar existed and were removed.
+
     Raises
     ------
     AttachmentFetchError
@@ -234,15 +246,15 @@ async def fetch_attachment(
         The object and the two hubs.
     read : AttachmentRead
         Core's peer read bound to the source's URI, credentials and TLS.
-    state_dir : pathlib.Path
+    state_dir : Path
         The Fleet state directory; staging and receipts live beneath it.
-    out : pathlib.Path | None
+    out : Path | None
         A new file for the verified bytes; an existing path is refused. ``None``
         writes no file, and then an importer is required.
-    importer : Importer | None, optional
+    importer : Importer | None, default=None
         Commits the verified staging into this hub's store before any output is
         written; its failure keeps the staging for a rerun.
-    clock : Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         Wall clock for the receipt.
 
     Returns

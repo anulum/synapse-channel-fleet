@@ -365,7 +365,7 @@ def verify_licence(
         Operator-controlled public signing-key trust store.
     required_hubs : int
         Local hub plus every configured peer that this process will operate.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         UNIX wall-clock source, injectable for deterministic verification.
 
     Returns

@@ -88,9 +88,9 @@ class LiveTrustFetcher:
             Optional just-in-time bearer source re-read before every poll.
         trust : FederationTrust
             Live loader retaining the authoritative config and store paths.
-        authorisation_clock : Callable[[], float]
+        authorisation_clock : Callable[[], float], default=time.time
             UNIX epoch clock sampled by the snapshot authoriser.
-        signer : PeerRegistrationSigner | None
+        signer : PeerRegistrationSigner | None, default=None
             Identity key signing each pull frame, or ``None``.
         """
         self._link = link

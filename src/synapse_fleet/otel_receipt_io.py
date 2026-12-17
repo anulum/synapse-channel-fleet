@@ -43,7 +43,7 @@ def write_export_receipt(path: str | Path, receipt: OtelExportReceipt) -> Path:
 
     Parameters
     ----------
-    path : str or pathlib.Path
+    path : str | Path
         New receipt path below an existing real directory.
     receipt : OtelExportReceipt
         Validated receipt.
@@ -107,7 +107,7 @@ def preflight_export_receipt(path: str | Path) -> Path:
 
     Parameters
     ----------
-    path : str or pathlib.Path
+    path : str | Path
         Intended new receipt path.
 
     Returns
@@ -146,7 +146,7 @@ def read_export_receipt(path: str | Path) -> OtelExportReceipt:
 
     Parameters
     ----------
-    path : str or pathlib.Path
+    path : str | Path
         Existing receipt path.
 
     Returns

@@ -109,9 +109,9 @@ def sign_record_keeping_export(
 
     Parameters
     ----------
-    document : collections.abc.Mapping[str, object]
+    document : Mapping[str, object]
         Unsigned record-keeping export mapping containing ``merkle``.
-    signing_key_path : str or pathlib.Path
+    signing_key_path : str | Path
         Existing owner-only Ed25519 private key from ``synapse merkle keygen``.
 
     Returns
@@ -162,9 +162,9 @@ def verify_record_keeping_export(
 
     Parameters
     ----------
-    document : collections.abc.Mapping[str, object]
+    document : Mapping[str, object]
         Signed record-keeping export JSON object.
-    verification_key_path : str or pathlib.Path
+    verification_key_path : str | Path
         Trusted ``.pub`` verification key written by ``synapse merkle keygen``.
 
     Returns
@@ -242,7 +242,7 @@ def read_record_keeping_export_file(path: str | Path) -> dict[str, object]:
 
     Parameters
     ----------
-    path : str or pathlib.Path
+    path : str | Path
         Existing non-symlink JSON export file.
 
     Returns

@@ -318,7 +318,7 @@ def mirrored_events(state_dir: str | Path) -> tuple[HubEvent, ...]:
 
     Parameters
     ----------
-    state_dir : str or Path
+    state_dir : str | Path
         Sync-daemon state directory.
 
     Returns

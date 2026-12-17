@@ -69,11 +69,11 @@ def usable_grant(
         Verified owner revocations.
     now : datetime
         The evaluation time, with a UTC offset.
-    min_remaining_seconds : float, optional
+    min_remaining_seconds : float, default=0.0
         Margin before the grant's expiry within which no work starts.
-    expected_pool_id : str or None, optional
+    expected_pool_id : str | None, default=None
         The pool the caller asked for; the grant must be for exactly that pool.
-    owner_hub_id : str or None, optional
+    owner_hub_id : str | None, default=None
         The hub that answered; it must be the owner the latest revocation names.
 
     Returns

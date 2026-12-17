@@ -54,9 +54,9 @@ def validate_observed_export_target(
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Fleet journal and status directory.
-    output : str or pathlib.Path
+    output : str | Path
         Target path for the advisory export file.
     source_id : str
         Stable operator label, one to 64 ASCII letters, digits, dots or dashes.
@@ -93,19 +93,19 @@ async def export_observed(
 
     Parameters
     ----------
-    state_dir : str or pathlib.Path
+    state_dir : str | Path
         Existing Fleet journal and status directory.
-    output : str or pathlib.Path
+    output : str | Path
         Owner-only export file outside the journal state tree.
     source_id : str
         Stable operator label, one to 64 ASCII letters, digits, dots or dashes.
-    journal : PeerJournal or None, optional
+    journal : PeerJournal | None, default=None
         Already-leased writer journal when invoked by ``SyncDaemon``.
-    max_export_bytes : int, optional
+    max_export_bytes : int, default=MAX_EXPORT_BYTES
         Reviewed upper bound on encoded JSON export size in bytes.
-    max_export_tasks : int, optional
+    max_export_tasks : int, default=MAX_EXPORT_TASKS
         Reviewed upper bound on task rows emitted in one complete export.
-    max_export_peers : int, optional
+    max_export_peers : int, default=MAX_EXPORT_PEERS
         Reviewed upper bound on peer rows emitted in one complete export.
 
     Raises

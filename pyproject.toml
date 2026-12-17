@@ -136,6 +136,8 @@ convention = "numpy"
 [tool.pydoclint]
 style = "numpy"
 skip-checking-short-docstrings = true
+# Defaulted arguments are documented as "type, default=value", and checked.
+check-arg-defaults = true
 
 [tool.pyright]
 # The second type checker (CI step after mypy): the package source, standard mode.

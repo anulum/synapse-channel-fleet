@@ -193,9 +193,9 @@ def run_otel_command(
     ----------
     args : argparse.Namespace
         Parsed OTel arguments.
-    clock : collections.abc.Callable[[], float], optional
+    clock : Callable[[], float], default=time.time
         UNIX clock used for freshness and post-push receipt time.
-    pusher : ProjectionPusher, optional
+    pusher : ProjectionPusher, default=push_projection
         Core's production exporter, injectable for focused tests.
 
     Returns
