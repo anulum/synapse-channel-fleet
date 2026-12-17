@@ -63,7 +63,7 @@ def validate_observed_export_target(
 
     Returns
     -------
-    pathlib.Path
+    Path
         Absolute destination path verified outside ``state_dir``.
 
     Raises

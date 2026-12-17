@@ -126,7 +126,7 @@ async def read_live(
 
     Returns
     -------
-    dict
+    dict[tuple[str, str], LiveReading]
         ``(peer_id, pool_alias)`` → :class:`LiveReading`.
     """
     linked = {(link.peer_id, link.alias): link.pool_id for link in links}
@@ -180,7 +180,7 @@ def live_document(
 
     Returns
     -------
-    dict
+    dict[str, object]
         The advisory document, each option carrying its ``live`` reading.
     """
     document = advice.to_dict()

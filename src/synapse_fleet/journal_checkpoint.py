@@ -690,7 +690,7 @@ def load_checkpoint_at(
 
     Returns
     -------
-    JournalCheckpoint or None
+    JournalCheckpoint | None
         Decoded checkpoint or ``None`` if no checkpoint exists yet.
     """
     limit = MAX_CHECKPOINT_BYTES if max_bytes is None else _positive_limit(max_bytes)
@@ -770,7 +770,7 @@ def load_checkpoint(
 
     Returns
     -------
-    JournalCheckpoint or None
+    JournalCheckpoint | None
         Decoded checkpoint or ``None`` if no checkpoint exists yet.
     """
     limit = MAX_CHECKPOINT_BYTES if max_bytes is None else _positive_limit(max_bytes)

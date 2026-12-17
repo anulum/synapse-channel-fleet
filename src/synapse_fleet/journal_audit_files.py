@@ -87,7 +87,7 @@ def valid_audit_identifier(value: object) -> TypeGuard[str]:
 
     Returns
     -------
-    bool
+    TypeGuard[str]
         ``True`` only for a non-empty safe identifier of at most 128 characters.
     """
     return isinstance(value, str) and _AUDIT_IDENTIFIER.fullmatch(value) is not None

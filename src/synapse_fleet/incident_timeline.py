@@ -290,7 +290,7 @@ def resolve_row_mac_key(journal: Path, key_file: Path | None = None) -> RowAuthe
 
     Returns
     -------
-    RowMacKey, RowMacRing or None
+    RowAuthenticator | None
         The loaded key, or ``None`` when no key file is named and none sits
         beside the journal.
 
@@ -510,7 +510,7 @@ def _last_tail(
 
     Returns
     -------
-    tuple[int or None, bool]
+    tuple[int | None, bool]
         The latest usable tail, and whether that record was connected.
     """
     tail: int | None = None

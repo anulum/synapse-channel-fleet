@@ -744,7 +744,7 @@ def decide(facts: OperationFacts, peer: PeerView) -> tuple[str, int | None, str]
 
     Returns
     -------
-    tuple[str, int or None, str] or None
+    tuple[str, int | None, str] | None
         The verdict, or ``None`` when the task has no operation record.
     """
     if not facts.present:

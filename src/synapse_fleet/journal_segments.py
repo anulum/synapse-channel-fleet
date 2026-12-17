@@ -454,7 +454,7 @@ def bind_journal_instance_at(
 
     Returns
     -------
-    JournalInstance or None
+    JournalInstance | None
         The instance the peer is bound to after this call.
 
     Raises

@@ -375,7 +375,7 @@ class StateDirectoryLock:
 
         Returns
         -------
-        bool
+        Literal[False]
             Always false so exceptions propagate.
         """
         with self._condition:

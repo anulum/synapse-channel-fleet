@@ -101,7 +101,7 @@ def watchdog_interval_seconds(
 
     Returns
     -------
-    float or None
+    float | None
         Heartbeat interval in seconds, or ``None`` when watchdog supervision is
         disabled, malformed, or targeted at another PID.
     """

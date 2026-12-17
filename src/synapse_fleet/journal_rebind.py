@@ -145,7 +145,7 @@ def archive_target(archive_dir: str | os.PathLike[str], state_dir: str | os.Path
 
     Returns
     -------
-    pathlib.Path
+    Path
         The archive path, unchanged by any link.
 
     Raises

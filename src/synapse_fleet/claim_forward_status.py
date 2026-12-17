@@ -467,7 +467,7 @@ def read_forward_status(state_dir: str | Path) -> dict[str, Any] | None:
 
     Returns
     -------
-    dict or None
+    dict[str, Any] | None
         Version, timestamp and six cumulative counters, or ``None`` before
         first use. Shared locking prevents a cooperating writer from replacing
         the file while the reader holds its validated descriptor.

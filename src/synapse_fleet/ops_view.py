@@ -98,7 +98,7 @@ def redact_detail(text: str | None) -> str | None:
 
     Returns
     -------
-    str or None
+    str | None
         The redacted detail, or ``None`` for no detail.
     """
     if text is None:
@@ -411,7 +411,7 @@ def export_ops(
 
     Returns
     -------
-    pathlib.Path
+    Path
         The written export.
 
     Raises

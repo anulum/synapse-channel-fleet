@@ -49,7 +49,7 @@ def checked_journal_instance(value: object, label: str) -> JournalInstance | Non
 
     Returns
     -------
-    JournalInstance or None
+    JournalInstance | None
         The same value once its identity and floor are proven exact.
 
     Raises
@@ -90,7 +90,7 @@ def journal_instance_from_json(value: object, label: str) -> JournalInstance | N
 
     Returns
     -------
-    JournalInstance or None
+    JournalInstance | None
         Validated instance, or ``None`` for an unbound peer.
 
     Raises
@@ -126,7 +126,7 @@ def bound_journal_instance(
 
     Returns
     -------
-    JournalInstance or None
+    JournalInstance | None
         ``observed`` when the peer was unbound, else the unchanged binding.
 
     Raises

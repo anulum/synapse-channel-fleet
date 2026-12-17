@@ -50,7 +50,7 @@ def write_export_receipt(path: str | Path, receipt: OtelExportReceipt) -> Path:
 
     Returns
     -------
-    pathlib.Path
+    Path
         Published path.
 
     Raises
@@ -112,7 +112,7 @@ def preflight_export_receipt(path: str | Path) -> Path:
 
     Returns
     -------
-    pathlib.Path
+    Path
         Validated target.
 
     Raises
