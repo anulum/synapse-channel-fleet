@@ -56,9 +56,9 @@ starts. Dates are not promised; the order is.
 - Commit-trailer and workflow-history audits, pyright and docstring checks
   (done: `commit-trailers.yml`, `actions-history-audit.yml`, pyright in the
   checks job, and docstrings held by Ruff pydocstyle and a pydoclint budget).
-- The pydoclint budget falls to zero: 410 findings in 13 rules on 2026-12-17,
-  fixed rule by rule, starting with undocumented and mismatched arguments and
-  exceptions.
+- The pydoclint budget (done: from 410 findings in 13 rules to 72 in two on
+  2026-12-17; the 72 are raises pydoclint cannot see, kept as a floor by the
+  owner's decision).
 
 ## Wave 4: release supply chain
 

@@ -9,7 +9,14 @@
 # The number of pydoclint findings per rule over src, measured with the options
 # in [tool.pydoclint] (tools/check_docstring_budget.py). A count may only fall,
 # and a fall lowers its ceiling in the same change; a rule reaching zero loses
-# its entry. The aim is an empty table.
+# its entry.
+#
+# The two raise rules hold at their floor by the owner's decision of
+# 2026-12-17: every finding left is an exception pydoclint cannot see, one
+# documented where it propagates from a callee (DOC502, and the extra names
+# in DOC503), raised through a variable or a factory, or raised and caught
+# inside the function. Documenting them is correct numpydoc; the ceilings still
+# fall when such code changes.
 
 [ceilings]
 DOC502 = 52
