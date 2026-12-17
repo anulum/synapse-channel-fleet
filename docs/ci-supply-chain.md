@@ -744,7 +744,7 @@ runtime dependencies (Core, `cryptography`, `websockets`) are imported. Both
 lanes run Harden-Runner first, like every other Linux job.
 
 macOS is not a supported platform yet; its support is planned (see
-[ROADMAP.md](../ROADMAP.md)). Its lane was removed after its first runs, whose
+`ROADMAP.md` at the repository root). Its lane was removed after its first runs, whose
 failures came from the Linux-only parts listed there.
 
 Both lanes run on every push to main and every pull request, weekly to catch
