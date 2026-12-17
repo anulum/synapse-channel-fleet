@@ -158,7 +158,7 @@ SYNAPSE Fleet — change history
 ### Changed
 
 - **Tool locks raised.** uv 0.13.15 in the dependency-compatibility lock (its
-  lock no longer needs colorama or setuptools), virtualenv 21.17.5 in the
+  lock keeps setuptools 84.2.1 and colorama on Windows), virtualenv 21.17.5 in the
   config-lint and tools locks, and diffoscope 342 in the reproducibility lock.
 - **Docstrings agree with their signatures, and the pydoclint budget falls
   from 410 to 72.** `[tool.pydoclint]` sets `check-arg-defaults`: a defaulted
