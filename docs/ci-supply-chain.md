@@ -596,7 +596,16 @@ The supply-chain job uploads one private CI artifact containing:
   `pkg:github/anulum/synapse-channel-fleet@v<version>`, the GitHub release that
   ships it, with the repository as its VCS reference, after refusing an SBOM
   whose root is not the project at its version or any component without its
-  own `pkg:pypi` package URL;
+  own `pkg:pypi` package URL, and gives the SBOM a serial number derived from
+  the release;
+- `vex.cdx.json`, the release's CycloneDX VEX document.
+  `tools/build_release_vex.py` builds it from that SBOM, a pip-audit report of
+  the runtime lock taken in the same job, and the reviewed analyses in
+  `security/vex-analyses.json`: a reported vulnerability of a shipped component
+  needs exactly one analysis in a state a release may ship with, an analysis no
+  report matches is refused as stale, and a report that does not cover exactly
+  the SBOM's components is refused. Both documents are validated against the
+  CycloneDX 1.6 schema before they are hashed;
 - `SHA256SUMS` for every uploaded evidence file; and
 - `provenance-input.json`, a deterministic in-toto Statement v1 carrying a
   SLSA provenance v1 predicate.

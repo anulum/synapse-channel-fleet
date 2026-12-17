@@ -348,7 +348,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,finish_release_sbom}.py"
+                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,finish_release_sbom,build_release_vex}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",

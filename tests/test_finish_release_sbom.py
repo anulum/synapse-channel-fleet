@@ -18,7 +18,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.finish_release_sbom import SbomError, finish, main, normalised, project_identity
+from tools.finish_release_sbom import (
+    SbomError,
+    finish,
+    main,
+    normalised,
+    project_identity,
+    serial_number,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCKS = ROOT / ".github" / "requirements"
@@ -85,6 +92,8 @@ def test_the_root_gets_the_release_package_url(
         {"type": "vcs", "url": "https://github.com/Anulum/Synapse-Channel-Fleet"}
     ]
     assert document["components"] == SBOM["components"]
+    assert document["serialNumber"] == serial_number(root["purl"])
+    assert re.fullmatch(r"urn:uuid:[0-9a-f-]{36}", document["serialNumber"])
     assert "synapse-channel-fleet 1.2.3: 2 component(s) identified" in capsys.readouterr().out
 
 
@@ -204,6 +213,7 @@ def test_the_project_identity_is_read_from_pyproject(tmp_path: Path) -> None:
 def test_finish_changes_only_the_root(tmp_path: Path) -> None:
     document = copy.deepcopy(SBOM)
     finished = finish(document, "synapse-channel-fleet", "1.2.3", "anulum/fleet")
-    assert {key: value for key, value in finished.items() if key != "metadata"} == {
-        key: value for key, value in SBOM.items() if key != "metadata"
+    kept = {"metadata", "serialNumber"}
+    assert {key: value for key, value in finished.items() if key not in kept} == {
+        key: value for key, value in SBOM.items() if key not in kept
     }

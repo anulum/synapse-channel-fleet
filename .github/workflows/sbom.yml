@@ -123,6 +123,36 @@ jobs:
             --output-file dist/sbom.cdx.json
           build/release/bin/python tools/finish_release_sbom.py dist/sbom.cdx.json \
             --repository "$REPOSITORY"
+      # pip-audit exits 1 when it reports a vulnerability; the VEX builder decides
+      # with the reviewed analyses, and refuses a missing or partial report.
+      - name: Write the release VEX document
+        shell: bash
+        run: |
+          set -euo pipefail
+          build/release/bin/pip-audit --require-hashes --disable-pip --no-deps \
+            -r .github/requirements/requirements-runtime.txt \
+            --format json --output build/runtime-audit.json || true
+          build/release/bin/python tools/build_release_vex.py \
+            --sbom dist/sbom.cdx.json \
+            --audit build/runtime-audit.json \
+            --analyses security/vex-analyses.json \
+            --timestamp "$(git show -s --format=%cI HEAD)" \
+            --output dist/vex.cdx.json
+      - name: Validate the SBOM and VEX against CycloneDX 1.6
+        shell: bash
+        run: |
+          set -euo pipefail
+          build/release/bin/python - dist/sbom.cdx.json dist/vex.cdx.json <<'PY'
+          import sys
+          from cyclonedx.schema import SchemaVersion
+          from cyclonedx.validation.json import JsonStrictValidator
+          validator = JsonStrictValidator(SchemaVersion.V1_6)
+          for path in sys.argv[1:]:
+              with open(path, encoding="utf-8") as handle:
+                  error = validator.validate_str(handle.read())
+              if error is not None:
+                  sys.exit(f"{path} is not valid CycloneDX 1.6: {error}")
+          PY
       - name: Build unsigned provenance input
         shell: bash
         run: |
@@ -139,13 +169,14 @@ jobs:
             --artifact dist/*.whl \
             --artifact dist/*.tar.gz \
             --artifact dist/sbom.cdx.json \
+            --artifact dist/vex.cdx.json \
             --output dist/provenance-input.json
       - name: Generate artifact digests
         shell: bash
         run: |
           set -euo pipefail
           sha256sum dist/*.whl dist/*.tar.gz \
-            dist/sbom.cdx.json dist/provenance-input.json > dist/SHA256SUMS
+            dist/sbom.cdx.json dist/vex.cdx.json dist/provenance-input.json > dist/SHA256SUMS
       - name: Upload private build evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

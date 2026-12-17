@@ -18,6 +18,9 @@ package URL, since Fleet is never published to a package index. This tool:
   identified;
 - names the root ``pkg:github/<owner>/<repository>@v<version>``, the GitHub
   release that ships it, and adds the repository as its VCS reference;
+- gives the SBOM the serial number ``serial_number`` derives from that package
+  URL, the same for every build of one release, so the release's VEX document
+  can refer to its components;
 - writes the SBOM back in place.
 """
 
@@ -28,6 +31,7 @@ import json
 import re
 import sys
 import tomllib
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -57,6 +61,30 @@ def normalised(name: str) -> str:
     'synapse-channel-fleet'
     """
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def serial_number(purl: str) -> str:
+    """Return the SBOM serial number of a release, derived from its package URL.
+
+    Parameters
+    ----------
+    purl : str
+        The release's package URL.
+
+    Returns
+    -------
+    str
+        ``urn:uuid:`` and the name-based (version 5) UUID of the package URL, the
+        same for every build of the release and distinct between releases.
+
+    Examples
+    --------
+    >>> serial_number("pkg:github/a/b@v1") == serial_number("pkg:github/a/b@v1")
+    True
+    >>> serial_number("pkg:github/a/b@v1") == serial_number("pkg:github/a/b@v2")
+    False
+    """
+    return f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, purl)}"
 
 
 def project_identity(pyproject: Path) -> tuple[str, str]:
@@ -106,7 +134,7 @@ def finish(sbom: dict[str, object], name: str, version: str, repository: str) ->
     -------
     dict[str, object]
         The same document, its root component carrying the release's package URL
-        and the repository's VCS reference.
+        and the repository's VCS reference, with the release's serial number.
 
     Raises
     ------
@@ -138,6 +166,7 @@ def finish(sbom: dict[str, object], name: str, version: str, repository: str) ->
             raise SbomError(f"component {component.get('name')!r} lacks the package URL {expected}")
     root["purl"] = f"pkg:github/{repository.lower()}@v{version}"
     root["externalReferences"] = [{"type": "vcs", "url": f"https://github.com/{repository}"}]
+    sbom["serialNumber"] = serial_number(str(root["purl"]))
     return sbom
 
 

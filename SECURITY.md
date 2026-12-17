@@ -35,12 +35,26 @@ A live `/.well-known/security.txt` endpoint is **not** claimed as published for
 this privately delivered product; public security-contact publication remains
 held for explicit owner authorisation.
 
+## Vulnerability exploitability (VEX)
+
+Each release's `vex.cdx.json` states, for every known vulnerability of a
+component the release installs, whether the release is affected. The release
+workflow audits the runtime lock with pip-audit when it builds the release; a
+reported vulnerability ships only with a reviewed analysis in
+`security/vex-analyses.json` (`not_affected` with its CycloneDX
+justification, `false_positive` or `resolved`), and the document names each
+one's aliases and refers to its component in the release SBOM. An empty
+`vulnerabilities` list means that no vulnerability was known for any shipped
+component when the release was built. The document is covered by
+`SHA256SUMS` and the release's SLSA provenance like every other file.
+
 ## Offline artefact verification
 
 SYNAPSE Fleet is distributed to licensees as GitHub releases of signed version
 tags, and never on PyPI or any other package index. A release carries the
 wheel (`.whl`), the deterministic repacked source distribution (`.tar.gz`), the
-CycloneDX dependency SBOM (`sbom.cdx.json`), the provenance input
+CycloneDX SBOM of what the release installs (`sbom.cdx.json`), its
+CycloneDX VEX document (`vex.cdx.json`), the provenance input
 (`provenance-input.json`), `SHA256SUMS`, and a Sigstore bundle of SLSA
 provenance signed by `sbom.yml`, whose signature is recorded in the public
 Sigstore transparency log. Verify every file before installation:
