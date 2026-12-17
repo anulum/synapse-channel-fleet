@@ -731,8 +731,8 @@ macOS is not a supported platform yet; its support is planned (see
 [ROADMAP.md](../ROADMAP.md)). Its lane was removed after its first runs, whose
 failures came from the Linux-only parts listed there.
 
-The lanes start weekly and on manual dispatch, so a platform finding never
-turns main red unseen. Once every lane is green they join push and pull request.
+Both lanes run on every push to main and every pull request, weekly to catch
+drift in the runner images, and on manual dispatch.
 
 ## Mutation gate
 

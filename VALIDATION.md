@@ -81,7 +81,6 @@ a gate cannot be weakened without failing CI.
 
 ## What is not validated
 
-The package's declared status is alpha. ARM64 and free-threaded CPython run
-weekly and on demand, not yet on every push. macOS is not supported yet; its
+The package's declared status is alpha. macOS is not supported yet; its
 support is planned. [ROADMAP.md](ROADMAP.md) lists the work that closes
 these gaps.

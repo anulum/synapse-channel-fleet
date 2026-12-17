@@ -7,10 +7,12 @@
 # SYNAPSE Fleet — the package suite on macOS, Linux ARM64 and free-threaded CPython
 name: platforms
 
-# Each lane runs the whole package suite. The lanes start weekly and on
-# dispatch, so a platform finding never turns main red unseen; once every lane
-# is green they join push and pull request.
+# Each lane runs the whole package suite on every push to main and every pull
+# request, and weekly, so a platform regression shows before it lands.
 on:
+  push:
+    branches: [main]
+  pull_request:
   schedule:
     - cron: "23 6 * * 1"
   workflow_dispatch:

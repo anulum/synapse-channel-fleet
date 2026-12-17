@@ -45,16 +45,14 @@ starts. Dates are not promised; the order is.
 ## Wave 3: CI breadth
 
 - ARM64 and free-threaded CPython lanes for the threaded daemon (done:
-  `platforms.yml` runs both weekly and on demand, and both are green; moving
-  them to every push waits for the owner to weigh their per-push minutes).
+  `platforms.yml` runs both on every push and pull request, and weekly).
 - macOS support (planned, owner decision 2026-12-17). The first macOS runs
   showed what a port needs: the writer identity mutex is a Linux abstract
   Unix socket, which macOS lacks, and every writer admission failed on it;
   descriptor checks read `/proc/self/fd`; durable journal writes need
   `F_FULLFSYNC`, because `fsync` on macOS does not reach the disk; and the
   kernel-denial tests use strace and seccomp. A port is a design of its own,
-  and macOS runners cost ten times the Linux minutes for this private
-  repository, so the lane returns with that design.
+  and the lane returns with that design.
 - Commit-trailer and workflow-history audits, pyright and docstring coverage,
   as in SYNAPSE CHANNEL (done: the commit-trailer and workflow-history audits,
   `commit-trailers.yml` and `actions-history-audit.yml`, and pyright in the

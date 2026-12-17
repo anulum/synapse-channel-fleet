@@ -133,6 +133,11 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **The ARM64 and free-threaded lanes run on every push and pull request.**
+  Both have been green since the kernel-denial fix for aarch64, so
+  `platforms.yml` now runs on every push to main and every pull request, and
+  still weekly and on dispatch. The CI contract no longer lists it among the
+  schedule-only workflows.
 - **macOS support is planned, and its lane is removed.** The platform runs
   showed that a macOS port is its own piece of work: the writer identity mutex
   is a Linux abstract Unix socket, descriptor checks read `/proc/self/fd`,

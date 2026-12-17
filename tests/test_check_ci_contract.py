@@ -683,11 +683,7 @@ def test_contract_holds_dependency_review_to_pull_requests_and_a_fail_closed_gat
 def test_the_three_trigger_exemptions_are_disjoint_and_named() -> None:
     assert TOOL.DEFAULT_BRANCH_WORKFLOWS == {"scorecard.yml"}
     assert TOOL.PULL_REQUEST_ONLY_WORKFLOWS == {"dependency-review.yml"}
-    assert TOOL.SCHEDULED_WORKFLOWS == {
-        "actions-history-audit.yml",
-        "mutation.yml",
-        "platforms.yml",
-    }
+    assert TOOL.SCHEDULED_WORKFLOWS == {"actions-history-audit.yml", "mutation.yml"}
     classes = (
         TOOL.DEFAULT_BRANCH_WORKFLOWS,
         TOOL.PULL_REQUEST_ONLY_WORKFLOWS,
