@@ -149,6 +149,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "\"$RUNNER_TEMP/workflow-scanners/actionlint\" -format '{{json .}}' "
         ".github/workflows/*.yml",
         '"$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection',
+        'tools/run_hadolint.sh "$RUNNER_TEMP/workflow-scanners/hadolint"',
     ),
     "licence.yml": (
         "reuse lint",

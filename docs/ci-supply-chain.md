@@ -536,11 +536,14 @@ Coverage of the locks is checked, not assumed:
 The `security` job lints every workflow with Actionlint 1.7.12, which also
 runs ShellCheck over each `run:` script, and audits them with Zizmor 1.33.1
 under its pedantic persona with the online audits enabled.
+The same job lints every tracked Dockerfile and Containerfile with Hadolint
+2.16.1 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
+and keeps Hadolint's JSON report as scan evidence.
 `tools/install_workflow_scanners.sh` downloads each Linux x86-64 release
-archive over HTTPS and checks it against the SHA-256 pinned in the script
-before anything is extracted, so a replaced archive stops the job before a
-downloaded binary runs. Any finding fails the job; no audit is switched off
-and no finding is ignored.
+file over HTTPS and checks it against the SHA-256 pinned in the script
+before anything is extracted or made executable, so a replaced download stops
+the job before a downloaded binary runs. Any finding fails the job; no audit
+is switched off and no finding is ignored.
 
 The workflows meet those audits as follows:
 
@@ -707,8 +710,9 @@ builder named by digest, and `build.sh` installs Fleet's runtime dependencies
 from the hash-locked test lock and writes the harness's seeds as the seed
 corpus. The workflow contract requires one builder image pinned by digest, no
 `RUN` or `ADD` in the image, and `--require-hashes` on every install in
-`build.sh`. `python tools/fuzz_fleet_inputs.py --smoke` runs the seeds in the
-tools coverage gate on every push.
+`build.sh`. Hadolint lints the Dockerfile in the security audit, as every
+tracked container build recipe. `python tools/fuzz_fleet_inputs.py --smoke`
+runs the seeds in the tools coverage gate on every push.
 
 ## Commit message audit
 

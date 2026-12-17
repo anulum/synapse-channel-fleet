@@ -200,6 +200,13 @@ jobs:
           tools/record_scan.sh zizmor
           "$RUNNER_TEMP/workflow-scanners/zizmor" --persona pedantic --strict-collection
           --format json .github/workflows > scan-evidence/zizmor.json
+      # Every tracked Dockerfile or Containerfile, at Hadolint's strictest threshold.
+      - name: Container build recipes
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/record_scan.sh hadolint
+          tools/run_hadolint.sh "$RUNNER_TEMP/workflow-scanners/hadolint"
+          > scan-evidence/hadolint.json
       - name: Install content-addressed Gitleaks
         if: ${{ !cancelled() }}
         shell: bash

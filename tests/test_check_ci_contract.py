@@ -1160,13 +1160,17 @@ def test_contract_refuses_a_checkout_that_keeps_the_token(
             f'          {SCANNERS}/zizmor" --persona regular\n',
         ),
         ("          scandir: ./tools\n", "          scandir: ./demos\n"),
+        (
+            f'          tools/run_hadolint.sh {SCANNERS}/hadolint"\n',
+            "          tools/run_hadolint.sh\n",
+        ),
     ],
-    ids=["no-install", "no-actionlint", "zizmor-regular", "no-tools-shellcheck"],
+    ids=["no-install", "no-actionlint", "zizmor-regular", "no-tools-shellcheck", "no-hadolint"],
 )
 def test_contract_requires_the_workflow_and_shell_scanners(
     tmp_path: Path, old: str, new: str
 ) -> None:
-    """Actionlint, pedantic Zizmor and ShellCheck over tools always run in security-audit.yml."""
+    """Actionlint, pedantic Zizmor, ShellCheck over tools and Hadolint run in security-audit.yml."""
     root = _workflow_copy(tmp_path)
     _replace(root, "security-audit.yml", old, new)
 

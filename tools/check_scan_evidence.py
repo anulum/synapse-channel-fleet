@@ -52,6 +52,7 @@ OSV_EXEMPT_LOCK = "requirements-semgrep.txt"
 LIST_SCANNERS: Mapping[str, frozenset[int]] = {
     "actionlint": frozenset({1}),
     "gitleaks": frozenset({1}),
+    "hadolint": frozenset({1}),
     "zizmor": frozenset({11, 12, 13, 14}),
 }
 _PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(?:;([^\\]*))?\\?\s*")

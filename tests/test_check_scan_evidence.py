@@ -74,6 +74,7 @@ def _checkout(tmp_path: Path) -> tuple[Path, Path]:
     _write(evidence, "actionlint", 0, None)
     _write(evidence, "zizmor", 0, [])
     _write(evidence, "gitleaks", 0, [])
+    _write(evidence, "hadolint", 0, [])
     _write(evidence, "pip-audit-requirements-tools", 0, _audit(APPLIED))
     _write(evidence, "pip-audit-requirements-semgrep", 0, _audit([("delta", "4.0")]))
     _write(evidence, "osv-scanner", 0, {"results": [], "experimental_config": {}})
@@ -101,6 +102,7 @@ def test_complete_clean_evidence_passes(tmp_path: Path, capsys: pytest.CaptureFi
             "actionlint",
             "bandit",
             "gitleaks",
+            "hadolint",
             "osv-scanner",
             "pip-audit-requirements-semgrep",
             "pip-audit-requirements-tools",
@@ -155,6 +157,9 @@ def test_complete_clean_evidence_passes(tmp_path: Path, capsys: pytest.CaptureFi
         ("zizmor", 0, [1], "did-not-run"),
         ("gitleaks", 1, [{"RuleID": "x"}], "findings"),
         ("gitleaks", 0, {}, "did-not-run"),
+        ("hadolint", 1, [{"code": "DL3008", "level": "warning"}], "findings"),
+        ("hadolint", 1, [], "did-not-run"),
+        ("hadolint", 0, None, "did-not-run"),
     ],
 )
 def test_a_source_scan_is_classified_from_its_status_and_report(
