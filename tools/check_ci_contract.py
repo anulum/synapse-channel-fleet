@@ -217,7 +217,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "publish_results: true",
         "\"${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}\" | jq -r '.private'",
         "::error::Scorecard runs only while the repository is public (no GitHub Advanced Security)",
-        "if: ${{ steps.visibility.outputs.private == 'false' }}",
+        "if: ${{ needs.visibility.outputs.private == 'false' }}",
+        "fail_on_publish_error: true",
         "if-no-files-found: error",
     ),
     "clusterfuzzlite.yml": (
@@ -440,6 +441,28 @@ def _validate_scans_always_run(workflow: Mapping[str, object]) -> None:
         raise CIContractError("security-audit.yml must classify and keep the evidence always")
 
 
+def _validate_scorecard_job(workflow: Mapping[str, object]) -> None:
+    """Keep the Scorecard job to action steps, so scorecard.dev accepts its result.
+
+    The Scorecard API refuses a published result from a job with any run step.
+    """
+    jobs = _mapping(workflow.get("jobs"), "scorecard.yml.jobs")
+    scoring: list[str] = []
+    for job_name, value in jobs.items():
+        # The action pin check has already held every job's steps to a list of mappings.
+        steps = cast(list[Mapping[str, object]], _mapping(value, "job")["steps"])
+        actions = [str(step.get("uses", "")) for step in steps]
+        if not any(action.startswith("ossf/scorecard-action@") for action in actions):
+            continue
+        scoring.append(job_name)
+        if not all(actions) or any("run" in step for step in steps):
+            raise CIContractError(
+                f"scorecard.yml.jobs.{job_name} must use only actions, never a run step"
+            )
+    if len(scoring) != 1:
+        raise CIContractError("scorecard.yml must run the Scorecard action in exactly one job")
+
+
 def _validate_jobs(workflow: Mapping[str, object], name: str) -> None:
     """Refuse a call to another workflow, and hold the release jobs to a version tag."""
     jobs = _mapping(workflow.get("jobs"), f"{name}.jobs")
@@ -476,7 +499,7 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
         if permissions.get("contents") != "read":
             raise CIContractError(f"{name}.jobs.{job_name} must grant only explicit read access")
         allowed = {"contents"}
-        if name == "scorecard.yml":
+        if (name, job_name) == ("scorecard.yml", "analysis"):
             # The results go to code scanning, and the signed score to api.scorecard.dev.
             allowed |= {"security-events", "id-token"}
             if permissions.get("security-events") != "write":
@@ -622,6 +645,8 @@ def validate_ci_contract(root: Path) -> None:
         _validate_checkout_credentials(workflow, filename)
         if filename == "security-audit.yml":
             _validate_scans_always_run(workflow)
+        if filename == "scorecard.yml":
+            _validate_scorecard_job(workflow)
         _validate_permissions(workflow, filename)
         _validate_runners(workflow, filename)
         _validate_dependency_installs(workflow, filename)

@@ -582,9 +582,31 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
             "missing required command",
         ),
         (
-            "        if: ${{ steps.visibility.outputs.private == 'false' }}\n",
+            "    if: ${{ needs.visibility.outputs.private == 'false' }}\n",
             "",
             "missing required command",
+        ),
+        (
+            "          fail_on_publish_error: true\n",
+            "          fail_on_publish_error: false\n",
+            "missing required command",
+        ),
+        (
+            "          persist-credentials: false\n      # The signed score",
+            "          persist-credentials: false\n"
+            "      - run: echo scored\n"
+            "      # The signed score",
+            "must use only actions, never a run step",
+        ),
+        (
+            "      - uses: actions/checkout@",
+            "      - name: unnamed\n        with:\n          x: y\n      - uses: actions/checkout@",
+            "must use only actions, never a run step",
+        ),
+        (
+            "    permissions:\n      contents: read\n    outputs:",
+            "    permissions:\n      contents: read\n      id-token: write\n    outputs:",
+            "unexpected permissions",
         ),
         (
             SCORECARD_EVENTS,
@@ -611,7 +633,11 @@ def test_live_codeql_job_runs_on_a_hosted_runner() -> None:
     ids=[
         "unpublished",
         "no-gate",
-        "upload-ungated",
+        "analysis-ungated",
+        "publish-error-ignored",
+        "run-step-in-scoring-job",
+        "step-without-action",
+        "visibility-signs",
         "no-events",
         "actions",
         "pr",
@@ -627,6 +653,27 @@ def test_contract_holds_scorecard_to_the_default_branch_and_a_published_score(
     _replace(root, "scorecard.yml", old, new)
 
     with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_contract_holds_the_scorecard_action_to_one_job(tmp_path: Path) -> None:
+    """Refuse a second job that runs the Scorecard action."""
+    root = _workflow_copy(tmp_path)
+    path = root / ".github" / "workflows" / "scorecard.yml"
+    text = path.read_text(encoding="utf-8")
+    action = next(line for line in text.splitlines() if "ossf/scorecard-action@" in line)
+    path.write_text(
+        text
+        + "\n  again:\n    name: again\n    needs: visibility\n"
+        + "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        + "    permissions:\n      contents: read\n    steps:\n"
+        + "      - uses: "
+        + action.split("uses: ", 1)[1]
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CIContractError, match="exactly one job"):
         validate_ci_contract(root)
 
 

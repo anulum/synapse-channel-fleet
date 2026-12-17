@@ -223,6 +223,12 @@ SYNAPSE Fleet — change history
 
 ### Fixed
 
+- **The OpenSSF Scorecard result is published.** scorecard.dev refused every
+  result with "scorecard job must only have steps with `uses`", because the
+  public-repository check ran as a step of the scoring job; the action only
+  warned, so the runs passed and no score existed for the badge. The check now
+  runs in a job of its own, a refused publication fails the run, and the CI
+  contract keeps the scoring job to action steps.
 - **`doctor` measures the daemon status age after reading it.** It took the
   time before it read the mirror, so a snapshot the daemon wrote during the read
   looked dated in the future and raised a false warning. The clock is still

@@ -664,16 +664,22 @@ third party. Such a request is aborted in the browser before it is sent.
 `scorecard.yml` runs the OpenSSF Scorecard action on pushes to main, weekly,
 on a branch protection change and on manual dispatch, on a GitHub-hosted runner.
 The action supports a private repository only with GitHub Advanced Security,
-which Fleet does not have, so the job first reads the repository's visibility
+which Fleet does not have, so a first job reads the repository's visibility
 from the API and fails, rather than report success without an analysis, should
-the repository turn private. It analyses the default branch with
-`publish_results: true`: the signed result goes to `api.scorecard.dev`, which
-the README badge reads, and the SARIF results are kept as an artifact for 30
-days and uploaded to code scanning. The job holds `contents: read`,
-`security-events: write` and `id-token: write`. It, the release and the weekly
-mutation gate are the workflows without a `pull_request` trigger. The workflow contract allows that
-exemption for Scorecard and requires the visibility gate and
-`publish_results: true`.
+the repository turn private. The analysis runs in a second job, only after a
+public answer: `api.scorecard.dev` accepts a published result only from a job
+whose every step uses an approved action, so the visibility check cannot be one
+of its steps. That job analyses the default branch with `publish_results: true`
+and `fail_on_publish_error: true`: the signed result goes to
+`api.scorecard.dev`, which the README badge reads, a refused publication fails
+the run, and the SARIF results are kept as an artifact for 30 days and uploaded
+to code scanning. The analysis job holds `contents: read`,
+`security-events: write` and `id-token: write`; the visibility job holds
+`contents: read`. It, the release and the weekly mutation gate are the
+workflows without a `pull_request` trigger. The workflow contract allows that
+exemption for Scorecard and requires the visibility gate,
+`publish_results: true`, `fail_on_publish_error: true` and a scoring job made
+of action steps only.
 
 ## Continuous fuzzing
 
