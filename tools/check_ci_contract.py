@@ -211,6 +211,9 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict',
         '--tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"',
         "python tools/check_docs_accessibility.py audit",
+        "actions/upload-pages-artifact@",
+        "actions/deploy-pages@",
+        "name: github-pages",
     ),
     "scorecard.yml": (
         "ossf/scorecard-action@",
@@ -312,7 +315,7 @@ FORBIDDEN_TEXT: Final = (
     "packages: write",
     "contents: write",
     "gitleaks/gitleaks-action@",
-    # Nothing is deployed: the documentation site is private and built only to be checked.
+    # Only docs.yml publishes, and only the audited site of main to GitHub Pages.
     "actions/deploy-pages@",
     "actions/upload-pages-artifact@",
     # The accessibility audit drives the runner's own Chrome; no browser is downloaded.
@@ -323,11 +326,19 @@ FORBIDDEN_TEXT: Final = (
 FORBIDDEN_TEXT_EXCEPTIONS: Final[dict[str, frozenset[str]]] = {
     "scorecard.yml": frozenset({"id-token: write"}),
     "sbom.yml": frozenset({"id-token: write", "contents: write"}),
+    "docs.yml": frozenset(
+        {"id-token: write", "actions/deploy-pages@", "actions/upload-pages-artifact@"}
+    ),
 }
-"""Forbidden text two workflows need: the published score, and the signed GitHub release.
+"""Forbidden text three workflows need: the published score, the signed GitHub
+release, and the documentation site published to GitHub Pages.
 
 The licence boundary check holds the same three workflows to the same capabilities.
 """
+PAGES_PERMISSIONS: Final = {"pages": "write", "id-token": "write"}
+"""The only permissions of the job that publishes the documentation site."""
+PAGES_CONDITION: Final = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+"""The documentation site is published from a push to main and from nothing else."""
 SIGNING_PERMISSIONS: Final = {
     "actions": "read",
     "artifact-metadata": "write",
@@ -489,6 +500,17 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
             if dict(permissions) != SIGNING_PERMISSIONS:
                 raise CIContractError(
                     "sbom.yml attest job must grant exactly the signing permissions"
+                )
+            continue
+        if (name, job_name) == ("docs.yml", "deploy"):
+            # Publishing to GitHub Pages needs an OIDC token and the Pages write permission.
+            if dict(permissions) != PAGES_PERMISSIONS:
+                raise CIContractError(
+                    "docs.yml deploy job must grant exactly the Pages permissions"
+                )
+            if job.get("if") != PAGES_CONDITION or job.get("needs") != "site":
+                raise CIContractError(
+                    "docs.yml deploy job must publish only the audited site of a push to main"
                 )
             continue
         if (name, job_name) == ("sbom.yml", "release"):

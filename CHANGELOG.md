@@ -14,6 +14,13 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **The documentation site is published.** After the strict build and the
+  WCAG 2.2 AA audit pass on a push to main, `docs.yml` keeps the site as a
+  GitHub Pages artifact and a `deploy` job publishes it, holding only
+  `pages: write` and `id-token: write`. Pull requests still build and audit the
+  site and publish nothing. The CI contract and the licence boundary allow the
+  Pages actions and the OIDC token in `docs.yml` alone and hold the deploy job
+  to the audited site of main.
 - **Repository status at a glance.** The README opens with badges for CI,
   CodeQL, fuzzing, the security audit, the link check, the documentation build
   and the published OpenSSF Scorecard result, with the licence, the commercial

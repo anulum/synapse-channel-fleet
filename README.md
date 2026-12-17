@@ -182,7 +182,8 @@ Twelve least-privilege workflows independently own Python quality, the exact
 Core current/N−1 wheel matrix, the declared dependency floors, security,
 proprietary licence enforcement, build evidence with the GitHub release of a
 signed version tag, CodeQL, the documentation link check, the strict
-documentation site build with its WCAG 2.2 AA audit, the published OpenSSF
+documentation site build with its WCAG 2.2 AA audit, published from main to
+GitHub Pages, the published OpenSSF
 Scorecard analysis of the default branch, the format and prose hooks, and the
 dependency review of pull requests. External Python dependencies are fully
 hash locked, and every committed lock is checked against OSV: by a pinned

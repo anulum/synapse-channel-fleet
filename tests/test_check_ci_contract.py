@@ -999,18 +999,53 @@ def test_every_other_workflow_still_needs_pull_request(tmp_path: Path, filename:
     ],
     ids=["deploy-pages", "upload-pages-artifact"],
 )
-def test_contract_refuses_a_pages_deployment(tmp_path: Path, action: str) -> None:
-    """The private documentation site is built to be checked and never deployed."""
+def test_contract_refuses_a_pages_deployment_outside_the_docs_workflow(
+    tmp_path: Path, action: str
+) -> None:
+    """Only docs.yml publishes the documentation site; any other workflow is refused."""
     root = _workflow_copy(tmp_path)
-    _replace(
-        root,
-        "docs.yml",
-        '        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"\n',
-        '        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"\n'
-        f"      - uses: {action}\n",
-    )
+    _replace(root, "ci.yml", "\njobs:\n", f"\n# uses: {action}\njobs:\n")
 
     with pytest.raises(CIContractError, match="forbidden text"):
+        validate_ci_contract(root)
+
+
+_PAGES_JOB = (
+    "    needs: site\n"
+    "    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "      pages: write\n      id-token: write\n",
+            "      pages: write\n      id-token: write\n      actions: read\n",
+            "exactly the Pages permissions",
+        ),
+        (
+            _PAGES_JOB,
+            "    needs: site\n    if: ${{ github.event_name != 'pull_request' }}\n",
+            "only the audited site of a push to main",
+        ),
+        (
+            _PAGES_JOB,
+            "    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n",
+            "only the audited site of a push to main",
+        ),
+        ("      name: github-pages\n", "      name: pages\n", "missing required command"),
+    ],
+    ids=["extra-permission", "pull-request-deploy", "unaudited-deploy", "no-environment"],
+)
+def test_contract_publishes_only_the_audited_site_of_main(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """The deploy job holds only the Pages permissions and publishes main's audited site."""
+    root = _workflow_copy(tmp_path)
+    _replace(root, "docs.yml", old, new)
+
+    with pytest.raises(CIContractError, match=message):
         validate_ci_contract(root)
 
 

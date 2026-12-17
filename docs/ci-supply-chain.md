@@ -626,7 +626,12 @@ requests that change a page, the configuration, the workflow or the
 documentation lock, and on manual dispatch. It installs only
 `requirements-docs.txt`, hash locked with the same MkDocs and Material pins as
 SYNAPSE CHANNEL, and writes the site to the runner's temporary directory.
-Nothing is deployed yet. The configuration names no
+Only a push to main publishes it: after the accessibility audit below has
+passed, the job keeps the site as a GitHub Pages artifact, and a separate
+`deploy` job, which needs it, publishes it with `actions/deploy-pages` to the
+`github-pages` environment. That job holds only `pages: write` and
+`id-token: write`; a pull request builds and audits the site and publishes
+nothing. The configuration names no
 `site_url`, `repo_url`, `repo_name` or `edit_uri` and loads no web fonts, so
 the pages make no request to a third party. A strict build fails on a page
 left out of the navigation, a broken link or a link that leaves `docs/`;
@@ -642,9 +647,10 @@ refused. A pre-commit hook and the `checks` job run
 that command.
 
 `security-audit.yml` audits `requirements-docs.txt` with
-`pip-audit` beside the other locks, and the workflow contract forbids the
+`pip-audit` beside the other locks. The workflow contract forbids the
 `actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
-workflow.
+workflow but `docs.yml`, and there it holds the deploy job to exactly the Pages
+permissions, to the audited `site` job and to a push to main.
 
 After the build, the same job audits every page of the built site for WCAG
 2.2 AA. It downloads the axe-core 4.14.1 tarball from the npm registry, checks

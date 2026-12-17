@@ -35,14 +35,16 @@ SCOPED_WORKFLOW_PATTERNS: Final = (
     (re.compile(r"\bcontents\s*:\s*write\b", re.IGNORECASE), frozenset({RELEASE_WORKFLOW})),
     (
         re.compile(r"\bid-token\s*:\s*write\b", re.IGNORECASE),
-        frozenset({RELEASE_WORKFLOW, "scorecard.yml"}),
+        frozenset({RELEASE_WORKFLOW, "scorecard.yml", "docs.yml"}),
     ),
 )
 """Capabilities only the named workflows may hold.
 
 Only the tag-gated release job of ``sbom.yml`` creates the GitHub release and
 writes repository contents. An OIDC token signs release provenance in
-``sbom.yml`` and the published OpenSSF Scorecard result in ``scorecard.yml``.
+``sbom.yml`` and the published OpenSSF Scorecard result in ``scorecard.yml``, and
+deploys the documentation site to GitHub Pages in ``docs.yml``; none of these
+publishes a package.
 """
 
 

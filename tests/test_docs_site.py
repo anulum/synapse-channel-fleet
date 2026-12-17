@@ -127,12 +127,21 @@ def test_the_workflow_rebuilds_on_every_build_input_and_installs_only_the_lock()
     for event in ("push", "pull_request"):
         assert tuple(triggers[event]["paths"]) == BUILD_INPUTS, event
     assert triggers["push"]["branches"] == ["main"]
-    (job,) = workflow["jobs"].values()
+    assert set(workflow["jobs"]) == {"site", "deploy"}
+    job = workflow["jobs"]["site"]
     runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert "--require-hashes -r .github/requirements/requirements-docs.txt" in runs
     assert 'mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"' in runs
     assert "python tools/check_docs_accessibility.py audit" in runs
     assert "gh-deploy" not in runs and "playwright install" not in runs
+    # Only the audited site is kept for Pages: the upload is the last step of the build.
+    assert str(job["steps"][-1]["uses"]).startswith("actions/upload-pages-artifact@")
+    deploy = workflow["jobs"]["deploy"]
+    assert deploy["needs"] == "site"
+    assert [str(step["uses"]).split("@")[0] for step in deploy["steps"]] == [
+        "step-security/harden-runner",
+        "actions/deploy-pages",
+    ]
 
 
 def test_the_lock_pins_the_inputs_of_the_build() -> None:

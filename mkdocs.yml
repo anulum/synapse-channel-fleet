@@ -4,7 +4,7 @@
 # © Code 2020–2026 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
-# SYNAPSE Fleet — documentation site, built strictly in CI and never deployed
+# SYNAPSE Fleet — documentation site, built strictly in CI and published from main to GitHub Pages
 #
 # The site names no public or repository URL (no site_url, repo_url,
 # repo_name or edit_uri) and loads no web fonts, so the built pages make no
