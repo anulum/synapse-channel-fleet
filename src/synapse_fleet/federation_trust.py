@@ -69,7 +69,7 @@ def _finite_authorisation_now(value: object) -> float:
 class TrustSnapshot:
     """One immutable policy, credential, and certificate generation.
 
-    Parameters
+    Attributes
     ----------
     generation : str
         SHA-256 digest over the exact config, store, and certificate bytes.
@@ -83,9 +83,9 @@ class TrustSnapshot:
         Normalised PEM certificates used to build the matching TLS context.
     signing_key_id : str
         Deterministic accepted key used by the pre-connect policy gate.
-    client_certificate_pem : bytes | None
+    client_certificate_pem : bytes | None, default=field(default=None, repr=False)
         Exact client-certificate chain captured for this generation.
-    client_key_pem : bytes | None
+    client_key_pem : bytes | None, default=field(default=None, repr=False)
         Exact private key captured for this generation and hidden from repr.
     """
 

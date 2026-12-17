@@ -39,20 +39,20 @@ DEFAULT_MAX_GRANT_TTL = 15.0
 class ObservedGrantInvalidation:
     """One cache/in-flight invalidation directive derived from a peer event.
 
-    Parameters
+    Attributes
     ----------
     owner_hub_id : str
         Owning peer hub that authored the event.
     task_id : str
         Task affected by the observed release, handoff, or superseding claim.
-    namespace : str | None
+    namespace : str | None, default=None
         Explicit namespace if carried by the event payload, or ``None`` to
         match any namespace owned by ``owner_hub_id`` for ``task_id``.
-    exclude_claimant : str | None
+    exclude_claimant : str | None, default=None
         When set (for a superseding claim or task update), preserve entries
         held by that same claimant unless ``max_lease_expires_at`` shortened
         their lease.
-    max_lease_expires_at : float | None
+    max_lease_expires_at : float | None, default=None
         Optional observed lease expiry bound; entries whose cached lease
         exceeds this bound are evicted so shortened leases are not served stale.
     """
@@ -143,15 +143,15 @@ class _GrantEntry:
 class LeaseGrantCache:
     """Bounded LRU of exact requests with still-live verified leases.
 
-    Parameters
+    Attributes
     ----------
-    max_entries : int
+    max_entries : int, default=1024
         Maximum retained grants.
-    max_ttl : float
+    max_ttl : float, default=DEFAULT_MAX_GRANT_TTL
         Local upper bound even when the remote lease is longer. Defaults to
         :data:`DEFAULT_MAX_GRANT_TTL` (15 seconds) to bound stale reuse during
         an unnotified network partition.
-    clock : Clock
+    clock : Clock, default=time.time
         UNIX clock used for expiry and deterministic tests.
     """
 

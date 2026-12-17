@@ -41,7 +41,7 @@ class ClaimForwardProtocolError(RuntimeError):
 class FingerprintedRequest:
     """Immutable JSON snapshot and SHA-256 identity of one exact request.
 
-    Parameters
+    Attributes
     ----------
     digest : bytes
         SHA-256 of canonical request JSON.

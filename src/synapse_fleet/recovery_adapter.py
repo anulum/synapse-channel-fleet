@@ -32,10 +32,16 @@ class RecoveryAssessment:
 
     Attributes
     ----------
-    kind, question, evidence_source, continuation : str
-        What was asked, where the answer came from, and what may happen next.
+    kind : str
+        The recovery adapter that answered.
+    question : str
+        What was asked about the interrupted mutation.
+    evidence_source : str
+        Where the answer came from.
     observed : bool
         True when the mutation is already present in that evidence.
+    continuation : str
+        What may happen next.
     """
 
     kind: str

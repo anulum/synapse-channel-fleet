@@ -74,7 +74,7 @@ class FederatedOtelBatch:
 
     Attributes
     ----------
-    projection : synapse_channel.core.causality_otel.OtelProjection
+    projection : OtelProjection
         SDK-independent span records accepted by Core's shipped exporter.
     hubs : tuple[str, ...]
         Authoring hub ids represented by the input logs, sorted.
@@ -84,7 +84,7 @@ class FederatedOtelBatch:
         Span links whose endpoints different hubs authored.
     attribute_profile : OtelAttributeProfile
         Bounded privacy profile applied to every event span.
-    correlation_span_count : int
+    correlation_span_count : int, default=0
         Correlation contract spans in the projection; ``0`` when not correlated.
     """
 

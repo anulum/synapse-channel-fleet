@@ -55,14 +55,18 @@ class AuthorityDecision:
 
     Attributes
     ----------
-    operation, deciding_node : str
-        The profile that was applied.
+    operation : str
+        The written profile name that was applied.
+    deciding_node : str
+        The node the applied profile names as the decider.
     may_decide : bool
         Whether this snapshot may act as authority for the operation.
     reason : str
         Machine-readable cause.
-    snapshot_epoch, fence_epoch : int
-        The epochs that were compared.
+    snapshot_epoch : int
+        The epoch stored in the snapshot.
+    fence_epoch : int
+        The fence epoch kept outside the snapshot, compared with it.
     """
 
     operation: str

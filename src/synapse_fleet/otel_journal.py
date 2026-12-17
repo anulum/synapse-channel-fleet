@@ -86,7 +86,7 @@ class HubJournalSnapshot:
         Daemon status snapshot timestamp.
     last_success_at : float
         Last successful completed peer drain timestamp.
-    pruned_through_seq : int, optional
+    pruned_through_seq : int, default=0
         Highest sequence removed by explicit retention pruning, or ``0`` when
         complete history from sequence 1 is retained.
     """

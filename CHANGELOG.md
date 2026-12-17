@@ -145,7 +145,7 @@ SYNAPSE Fleet — change history
 ### Changed
 
 - **Docstrings agree with their signatures, and the pydoclint budget falls
-  from 410 to 175.** `[tool.pydoclint]` sets `check-arg-defaults`: a defaulted
+  from 410 to 72.** `[tool.pydoclint]` sets `check-arg-defaults`: a defaulted
   argument is documented as `type, default=value`, and pydoclint checks both
   against the signature, so a documented default can no longer drift from the
   code. Every parameter and single-entry return type now carries the
@@ -158,8 +158,12 @@ SYNAPSE Fleet — change history
   constructor-docstring findings reach zero. Every exception a function raises
   directly and lets escape is now documented, so undocumented raises reach zero
   and mismatched raises fall from 37 to 20; exceptions raised and caught inside
-  a function are not documented as escaping. The stricter default check raised the
-  class-attribute type mismatches from 8 to 11.
+  a function are not documented as escaping. Every dataclass documents its
+  fields under `Attributes`, with each field's annotation and default, so the
+  class-attribute findings reach zero. The 72 findings left are raises that
+  pydoclint cannot see: exceptions documented where they propagate from a
+  callee, raised through a variable or a factory, or raised and caught inside
+  the function.
 - **The ARM64 and free-threaded lanes run on every push and pull request.**
   Both have been green since the kernel-denial fix for aarch64, so
   `platforms.yml` now runs on every push to main and every pull request, and

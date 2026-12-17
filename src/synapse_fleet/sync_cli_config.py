@@ -46,7 +46,7 @@ DEFAULT_POLL_INTERVAL = 5.0
 class ResolvedSyncConfig:
     """Runtime wiring resolved from one strict or deprecated config path.
 
-    Parameters
+    Attributes
     ----------
     local_id : str
         Identity presented to peer hubs.
@@ -64,7 +64,7 @@ class ResolvedSyncConfig:
         Immutable-segment rotation limits.
     once : bool
         Whether the daemon exits after its first cycle.
-    signer : PeerRegistrationSigner | None
+    signer : PeerRegistrationSigner | None, default=None
         The configured identity key signing every pull frame, or ``None``.
     """
 

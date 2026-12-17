@@ -25,12 +25,12 @@ MAX_SEGMENT_MAX_BYTES = 64 * 1024 * 1024
 class JournalPolicy:
     """Rotation limits for one Fleet state directory.
 
-    Parameters
+    Attributes
     ----------
-    segment_max_bytes : int
+    segment_max_bytes : int, default=DEFAULT_SEGMENT_MAX_BYTES
         Seal an active segment after its durable byte count reaches this
         value.
-    segment_max_events : int
+    segment_max_events : int, default=DEFAULT_SEGMENT_MAX_EVENTS
         Seal an active segment after its decoded event count reaches this
         value.
 

@@ -81,7 +81,7 @@ class _DuplicateField(ValueError):
 class VerifiedLicence:
     """Verified commercial scope admitted for one Fleet process.
 
-    Parameters
+    Attributes
     ----------
     licence_id : str
         Opaque licence identifier assigned by the issuer.

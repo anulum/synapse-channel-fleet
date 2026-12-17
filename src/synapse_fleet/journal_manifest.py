@@ -121,14 +121,16 @@ def _record_chain_body(
 class SegmentRecord:
     """One immutable peer-journal segment and its checksum-chain link.
 
-    Parameters
+    Attributes
     ----------
     ordinal : int
         Monotonic segment number, starting at one and never reused.
     filename : str
         Canonical basename derived from ordinal, range, and content digest.
-    first_seq, last_seq : int
-        Inclusive event sequence range.
+    first_seq : int
+        First event sequence number of the inclusive range.
+    last_seq : int
+        Last event sequence number of the inclusive range.
     event_count : int
         Strictly decoded events in the file.
     byte_count : int

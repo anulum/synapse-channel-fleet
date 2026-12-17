@@ -147,16 +147,16 @@ class AttemptState:
         Identity that opened the attempt.
     seq : int
         Journal sequence at which the attempt was opened.
-    ended : bool
+    ended : bool, default=False
         Whether a terminal outcome from its executor, a seal, or a recomputed
         ``applied`` stop read-back ended it.
-    sealed : bool
+    sealed : bool, default=False
         Whether ``operation_sealed`` or a verified ``sealed`` stop read-back
         sealed the attempt.
-    applied : bool
+    applied : bool, default=False
         Whether a listed stop read-back whose marker recomputes to ``applied``
         ended the attempt. Never set together with ``sealed``.
-    reconciled : bool
+    reconciled : bool, default=False
         Whether the attempt has ended and been reconciled by an unscoped
         independent observation after its end or by an independent observation
         whose marker recomputes to this attempt in either order.
@@ -250,9 +250,9 @@ class PeerView:
 
     Attributes
     ----------
-    cursors : tuple[tuple[int, int], ...]
+    cursors : tuple[tuple[int, int], ...], default=()
         ``(cursor, tail)`` pairs read from the peer journal.
-    problem : str or None
+    problem : str | None, default=None
         Why the peer journal could not be read, if it could not.
     """
 

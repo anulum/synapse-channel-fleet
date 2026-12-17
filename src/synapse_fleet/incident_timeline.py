@@ -83,9 +83,9 @@ class TimelineEvent:
         Peer hub named by the event, or empty when the event names none.
     task_id : str
         Task named by the event, or empty when the event names none.
-    owner : str
+    owner : str, default=""
         Claim owner recorded on a sidecar ``release`` row, or empty otherwise.
-    via : str
+    via : str, default=""
         Release connection recorded on a sidecar ``release`` row, or empty otherwise.
     """
 
@@ -108,7 +108,7 @@ class TaskVerdict:
         Task the verdict covers.
     verdict : str
         One of the four fixed verdict names.
-    evidence_seq : int or None
+    evidence_seq : int | None
         Sequence of the evidence event, when the journal has one.
     evidence : str
         What was read. This text does not include the event payload.

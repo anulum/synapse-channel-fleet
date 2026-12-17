@@ -69,15 +69,15 @@ class ClaimForwardExhausted(RuntimeError):
 class RetryPolicy:
     """Bounded retry with exponential backoff for transport failures.
 
-    Parameters
+    Attributes
     ----------
-    attempts : int
+    attempts : int, default=3
         Total attempts including the first (>= 1).
-    initial_backoff : float
+    initial_backoff : float, default=0.5
         Delay before the second attempt, in seconds (> 0).
-    factor : float
+    factor : float, default=2.0
         Multiplier applied per further retry (>= 1).
-    max_backoff : float
+    max_backoff : float, default=10.0
         Upper bound on the delay (>= initial_backoff).
     """
 
@@ -164,19 +164,19 @@ class ClaimForwardMetrics:
 
     Attributes
     ----------
-    forwarded : int
+    forwarded : int, default=0
         Distinct forward operations begun (cache hits excluded).
-    granted : int
+    granted : int, default=0
         Forwards the owner granted.
-    denied : int
+    denied : int, default=0
         Forwards the owner authoritatively denied.
-    failed : int
+    failed : int, default=0
         Forwards that failed on transport exhaustion, invalid protocol data,
         invalidation before delivery, or an unexpected internal exception.
         Counted once per invalidated operation, not per waiting caller.
-    retries : int
+    retries : int, default=0
         Individual retry attempts made across all forwards.
-    deduplicated : int
+    deduplicated : int, default=0
         Requests served from the live cache or joined to an in-flight request.
     """
 
@@ -212,19 +212,21 @@ class _ForwardFlight:
 class ResilientClaimForwarder:
     """Retry plus exact in-flight/lease dedupe over the Core forward.
 
-    Parameters
+    Attributes
     ----------
-    forward : ForwardFn
+    forward : ForwardFn, default=field(repr=False)
         The bound core forward (``forward_claim`` with its uri/token
         applied); injected so the transport and tests share one seam.
-    policy : RetryPolicy
+    policy : RetryPolicy, default=field(default_factory=RetryPolicy)
         Retry/backoff policy for transport failures.
-    sleeper : AsyncSleeper
+    sleeper : AsyncSleeper, default=field(default=asyncio.sleep, repr=False)
         Awaited between retries; injected so tests drive time.
-    expected_owner_hub_id : str | None
+    expected_owner_hub_id : str | None, default=None
         Configured authoritative owner used to reject mismatched results.
-    cache : LeaseGrantCache
+    cache : LeaseGrantCache, default=field(default_factory=LeaseGrantCache, repr=False)
         Bounded LRU of exact requests with verified live leases.
+    metrics : ClaimForwardMetrics, default=field(default_factory=ClaimForwardMetrics)
+        Counters of forwarded, retried and failed claims.
     """
 
     forward: ForwardFn = field(repr=False)

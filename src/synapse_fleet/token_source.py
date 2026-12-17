@@ -41,9 +41,9 @@ class RedactedPeerError(PeerProbeError):
 class TokenMaterial:
     """One token value and its non-reversible refresh fingerprint.
 
-    Parameters
+    Attributes
     ----------
-    value : str | None
+    value : str | None, default=field(repr=False)
         Bearer token, hidden from the representation.
     fingerprint : bytes
         SHA-256 refresh identity used only for equality comparisons.
@@ -82,9 +82,9 @@ def no_token_material() -> TokenMaterial:
 class StaticTokenSource:
     """Compatibility source for the deprecated inline ``--token`` flag.
 
-    Parameters
+    Attributes
     ----------
-    value : str
+    value : str, default=field(repr=False)
         Non-empty inline token, excluded from dataclass representations.
 
     Raises
@@ -115,7 +115,7 @@ class StaticTokenSource:
 class TokenFileSource:
     """Read and revalidate one owner-only regular file on every poll.
 
-    Parameters
+    Attributes
     ----------
     path : Path
         Token file resolved from the versioned fleet configuration.

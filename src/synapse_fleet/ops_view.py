@@ -121,15 +121,15 @@ class Check:
         ``ok``, ``failed``, ``unknown`` or ``not_applicable``.
     evidence : str
         Where the state comes from.
-    peer_id : str or None
+    peer_id : str | None, default=None
         The configured peer, for per-peer checks.
-    evidence_at : float or None
+    evidence_at : float | None, default=None
         Time of the newest evidence.
-    detail : str or None
+    detail : str | None, default=None
         A short operator reason; never a secret or a payload.
-    history : int
+    history : int, default=0
         Earlier failures that no longer decide the state.
-    subject : str or None
+    subject : str | None, default=None
         The resource the check is about within its peer, such as a spend pool id;
         part of the alert key.
     """

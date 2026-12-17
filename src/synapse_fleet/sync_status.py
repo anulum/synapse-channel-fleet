@@ -152,57 +152,57 @@ def _validate_status_document(document: object) -> dict[str, object]:
 class PeerSyncStatus:
     """Sync state of one peer link.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer identifier.
     cursor : int
         Highest mirrored ``seq``.
-    last_success_at : float | None
+    last_success_at : float | None, default=None
         Wall-clock time of the last successful poll, meaning a drain that
         completed at least one page (an empty page included); ``None`` before
         the first success. A drain whose wall-time budget expired before any
         page completed is a failure and leaves this value untouched.
-    consecutive_failures : int
+    consecutive_failures : int, default=0
         Failed polls since the last success, counting transport errors and
         no-response drains alike.
-    earlier_failures : int
+    earlier_failures : int, default=0
         Failed polls before the current run of failures: those a later success
         ended, and those a daemon restart ended. Never cleared, so an outage
         stays visible as history after the peer recovers. A snapshot written
         before this field existed reads as zero.
-    last_error : str | None
+    last_error : str | None, default=None
         Bounded reason of the most recent failure, cleared on success. A
         no-response drain reads ``no peer response within <budget>s
         (wall_time)``.
-    next_attempt_at : float | None
+    next_attempt_at : float | None, default=None
         Earliest wall-clock time of the next poll after either success or
         failure. ``None`` only before the first attempt.
-    clock_skew_seconds : float | None
+    clock_skew_seconds : float | None, default=None
         Local-minus-peer clock skew in seconds, measured from the peer's
         welcome timestamp at the most recent successful poll (positive
         means the local clock is ahead). ``None`` before the first
         measurement or when the peer advertises no usable timestamp; a
         failed poll keeps the last measured value, like
         ``last_success_at``.
-    wire_compatibility : WireCompatibility | None
+    wire_compatibility : WireCompatibility | None, default=None
         Core's last successful wire negotiation with this peer, including
         its observation time. A failed poll preserves the prior observation.
-    caught_up : bool | None
+    caught_up : bool | None, default=None
         Whether the last completed drain saw a short page. ``False`` includes
         budget-limited partial success and failed attempts; ``None`` means no
         attempt has completed.
-    budget_exhausted_reason : str | None
+    budget_exhausted_reason : str | None, default=None
         ``pages``, ``events``, or ``wall_time`` when the last attempt stopped
         as a resumable partial success, or ``wall_time`` when it failed
         without completing a page; ``None`` after a caught-up drain or a
         transport error.
-    last_cycle_pages : int
+    last_cycle_pages : int, default=0
         Completed pages in the last drain; zero after a no-response failure.
-    last_cycle_events : int
+    last_cycle_events : int, default=0
         Newly journalled events in the last drain; zero after a no-response
         failure.
-    last_cycle_elapsed_seconds : float | None
+    last_cycle_elapsed_seconds : float | None, default=None
         Elapsed duration of the last drain, including a no-response drain;
         ``None`` after a transport error or before the first attempt.
     """
@@ -227,14 +227,20 @@ class PeerSyncStatus:
 class SyncStatus:
     """Snapshot of the whole daemon.
 
-    Parameters
+    Attributes
     ----------
     local_id : str
         Identity the daemon presents to peers.
     written_at : float
         Wall-clock time of the snapshot.
-    peers : list[PeerSyncStatus]
+    peers : list[PeerSyncStatus], default=field(default_factory=list)
         Per-peer states, peer order.
+    writer_generation : tuple[int, int, str] | None, default=None
+        The active writer's state-root device, inode and correlation marker,
+        or ``None`` when no writer lease is held.
+    export_error : str | None, default=None
+        The bounded advisory error of the latest observed-state export, or
+        ``None`` when it succeeded or none ran.
     """
 
     local_id: str

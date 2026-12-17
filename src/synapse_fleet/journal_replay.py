@@ -186,7 +186,7 @@ def _same_under_pair_view(accepted: HubEvent, offered: HubEvent) -> bool:
 class JournalReplayPlan:
     """Verified checkpoint and per-peer raw suffixes needed at startup.
 
-    Parameters
+    Attributes
     ----------
     checkpoint : JournalCheckpoint | None
         Self-verifying fold basis, absent before first checkpoint.

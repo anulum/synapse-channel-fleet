@@ -31,7 +31,7 @@ class FleetTrustError(RuntimeError):
 class PeerTrust:
     """Configured trust material for one followed peer.
 
-    Parameters
+    Attributes
     ----------
     domain_id : str
         Peer trust-domain id used by the federation and mTLS policies.
@@ -41,7 +41,7 @@ class PeerTrust:
         Signing-key ids accepted during the current rotation overlap.
     certfiles : tuple[str, ...]
         Absolute certificate paths accepted during the current rotation overlap.
-    revoked : bool
+    revoked : bool, default=False
         Operator kill switch; a revoked entry refuses every poll.
     """
 

@@ -64,11 +64,11 @@ class LiveReading:
     ----------
     state : str
         ``found``, ``not_found``, ``unavailable`` or ``not_linked``.
-    pool_id : str or None
+    pool_id : str | None, default=None
         The linked spend pool id; ``None`` when not linked.
-    status : Mapping or None
+    status : Mapping[str, object] | None, default=None
         The owner's reading when found.
-    reason : str or None
+    reason : str | None, default=None
         Why the owner could not be read, when unavailable.
     """
 

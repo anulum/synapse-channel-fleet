@@ -131,11 +131,11 @@ class FetchOutcome:
         Chunk reads this run made.
     resumed_from : int
         Bytes already staged when this run started.
-    out_path : pathlib.Path | None
+    out_path : Path | None
         The verified output file, or ``None`` when only an import was asked for.
-    receipt_path : pathlib.Path
+    receipt_path : Path
         The transfer receipt.
-    local_commit : dict | None
+    local_commit : dict[str, Any] | None, default=None
         The importer's record of the local commit, or ``None`` without an import.
     """
 

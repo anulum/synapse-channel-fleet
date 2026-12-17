@@ -88,19 +88,19 @@ CheckpointAction = Literal["none", "removed", "rebuilt"]
 class RebindReport:
     """Outcome of one completed rebind.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer whose mirror was cleared.
     archive_dir : str
         Absolute archive directory holding the copied files.
-    previous_journal_instance : JournalInstance or None
+    previous_journal_instance : JournalInstance | None
         Instance the peer was bound to, or ``None`` when it was unbound.
     previous_cursor : int
         Durable cursor before the rebind.
     previous_segment_count : int
         Sealed segments the manifest listed before the rebind.
-    checkpoint_action : str
+    checkpoint_action : CheckpointAction
         ``none``, ``removed`` or ``rebuilt``.
     """
 

@@ -19,7 +19,7 @@ from synapse_fleet.journal_segments import SegmentState
 class JournalReport:
     """One peer mirror's verified recovery state.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer journal key.
@@ -35,19 +35,19 @@ class JournalReport:
         Whether cursor-back-to-tail repair is permitted.
     detail : str
         Bounded operator-facing explanation.
-    sealed_segment_count : int | None
+    sealed_segment_count : int | None, default=None
         Retained immutable segment count when storage decoded.
-    retained_bytes : int | None
+    retained_bytes : int | None, default=None
         Per-peer manifest, segment, and active-suffix bytes when decoded.
-    oldest_segment_at : float | None
+    oldest_segment_at : float | None, default=None
         Timestamp of the first event in the oldest retained sealed segment.
-    base_last_seq : int | None
+    base_last_seq : int | None, default=None
         Highest raw sequence compacted into the checkpoint-proven base.
-    checkpoint_cursor : int | None
+    checkpoint_cursor : int | None, default=None
         Current checkpoint cursor for this peer.
-    replay_suffix_events : int | None
+    replay_suffix_events : int | None, default=None
         Retained raw events startup must replay past the checkpoint.
-    prunable_segments : int | None
+    prunable_segments : int | None, default=None
         Retained segments covered by the current checkpoint.
     """
 

@@ -91,7 +91,7 @@ class _DuplicateJsonField(ValueError):
 class SchedulerConfig:
     """Global bounded-scheduler settings.
 
-    Parameters
+    Attributes
     ----------
     max_concurrency : int
         Shared simultaneous-peer ceiling.
@@ -113,7 +113,7 @@ class SchedulerConfig:
 class HealthProbeConfig:
     """Optional probe of a peer hub's Core ``/health`` endpoint.
 
-    Parameters
+    Attributes
     ----------
     token_file : Path | None
         Owner-only file holding the hub's metrics bearer token (Core
@@ -127,7 +127,7 @@ class HealthProbeConfig:
 class IdentityKeyConfig:
     """The follower's own identity key, enrolled on peer hubs for ``local_id``.
 
-    Parameters
+    Attributes
     ----------
     key_file : Path
         Owner-only Ed25519 PKCS#8 PEM private key.
@@ -143,7 +143,7 @@ class IdentityKeyConfig:
 class LocalHubConfig:
     """The Core endpoint of this hub, where fetched attachments are committed.
 
-    Parameters
+    Attributes
     ----------
     uri : str
         The local hub's WebSocket URI. A ``wss://`` hub must present a
@@ -155,9 +155,9 @@ class LocalHubConfig:
     message_auth_key_file : Path
         Owner-only file holding one ``KEY_ID:SECRET`` line, the per-message key
         the local hub enrolled for the importing identities.
-    token_file : Path | None
+    token_file : Path | None, default=None
         Owner-only bearer token file, or ``None`` for a hub without tokens.
-    identity : IdentityKeyConfig | None
+    identity : IdentityKeyConfig | None, default=None
         Identity key for a hub that requires connection-identity binding.
     """
 
@@ -176,7 +176,7 @@ class LocalHubConfig:
 class PoolLinkConfig:
     """An operator's link from one peer's advertised pool alias to its spend pool id.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         The configured peer that owns the pool and advertises the alias.
@@ -195,7 +195,7 @@ class PoolLinkConfig:
 class SpendConfig:
     """Where this follower keeps owner revocations, and the keys that may sign them.
 
-    Parameters
+    Attributes
     ----------
     revocation_store : Path
         Owner-only directory of verified owner revocations.
@@ -212,7 +212,7 @@ class SpendConfig:
 class PeerConfig:
     """Strict configuration for one followed peer.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Unique peer identifier and journal key.
@@ -232,7 +232,7 @@ class PeerConfig:
         Optional strict trust configuration reference.
     federation_store : Path | None
         Optional federation-store reference paired with ``trust_config``.
-    health : HealthProbeConfig | None
+    health : HealthProbeConfig | None, default=None
         Optional ``/health`` probe the doctor uses to read the peer hub's
         cross-hub forward backlog.
     """
@@ -253,7 +253,7 @@ class PeerConfig:
 class FleetConfig:
     """Validated runtime configuration for one Fleet daemon.
 
-    Parameters
+    Attributes
     ----------
     path : Path
         Source document path.
@@ -271,16 +271,16 @@ class FleetConfig:
         Immutable-segment rotation limits.
     peers : tuple[PeerConfig, ...]
         Non-empty, unique peer entries in operator order.
-    identity : IdentityKeyConfig | None
+    identity : IdentityKeyConfig | None, default=None
         Optional identity key signing every peer's pull frames.
-    local_hub : LocalHubConfig | None
+    local_hub : LocalHubConfig | None, default=None
         Optional local Core endpoint for committing fetched attachments.
-    pool_links : tuple[PoolLinkConfig, ...]
+    pool_links : tuple[PoolLinkConfig, ...], default=()
         Operator links from advertised pool aliases to spend pool ids.
-    spend : SpendConfig | None
+    spend : SpendConfig | None, default=None
         The revocation store and its pinned keys, or ``None`` when spend is
         disabled. Without it no reservation is sent.
-    version : int
+    version : int, default=FLEET_CONFIG_VERSION
         The document's schema version.
     """
 

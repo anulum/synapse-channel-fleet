@@ -43,7 +43,7 @@ ADVISORY_NOTICE = "observed views are advisory; they never grant claims or local
 class ObservedTaskRow:
     """One task as observed across peer hubs.
 
-    Parameters
+    Attributes
     ----------
     task_id : str
         Task identifier.
@@ -52,14 +52,14 @@ class ObservedTaskRow:
         separately and is not resolved by displaying this value.
     title : str
         Latest declared title, empty when never set.
-    claimed_by : str | None
+    claimed_by : str | None, default=None
         Claimant of the latest observed claim, when one is live.
-    claim_hub : str | None
+    claim_hub : str | None, default=None
         Hub the live claim was observed at (the ``observed@<hub>`` tag).
-    board_provenance : ObservedBoardProvenance | None
+    board_provenance : ObservedBoardProvenance | None, default=None
         Core's display-winner evidence, not an authority grant. None for a
         claim-only row with no observed board declaration.
-    board_conflict : ObservedBoardConflict | None
+    board_conflict : ObservedBoardConflict | None, default=None
         Unresolved divergent board heads retained by Core, including their
         payload-free fingerprints. None means no conflict in this mirror,
         not proof that absent peers agree.
@@ -78,7 +78,7 @@ class ObservedTaskRow:
 class PeerMirrorRow:
     """Mirror/sync summary of one peer.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer identifier.
@@ -86,20 +86,20 @@ class PeerMirrorRow:
         Highest mirrored ``seq``.
     events : int
         Events held in the local mirror.
-    last_success_at : float | None
+    last_success_at : float | None, default=None
         Last successful poll recorded in the daemon's status snapshot.
         None means no success time is available, not proof of no past sync.
-    consecutive_failures : int | None
+    consecutive_failures : int | None, default=None
         Failure streak per the snapshot; None when the peer has no status.
         Zero is a recorded count, not a current health assertion.
-    status_written_at : float | None
+    status_written_at : float | None, default=None
         Snapshot wall-clock time in UNIX seconds, or None without peer status.
         Rendering and checkpoint replay never refresh this observation time.
-    caught_up : bool | None
+    caught_up : bool | None, default=None
         Whether the recorded drain reached a short page. False includes
         partial success and failure; None means no usable observation.
         True describes that drain, not the peer's current state.
-    budget_exhausted_reason : str | None
+    budget_exhausted_reason : str | None, default=None
         Recorded drain limit (pages, events, or wall_time), if any.
         None does not imply completion; consult caught_up separately.
     """
@@ -118,16 +118,19 @@ class PeerMirrorRow:
 class ObservedFleetView:
     """The rendered observed view of the whole mirrored fleet.
 
-    Parameters
+    Attributes
     ----------
     generated_at : float
         Wall-clock time of the rendering.
-    peers : list[PeerMirrorRow]
+    peers : list[PeerMirrorRow], default=field(default_factory=list)
         Mirror summaries in peer order.
-    tasks : list[ObservedTaskRow]
+    tasks : list[ObservedTaskRow], default=field(default_factory=list)
         Observed board rows in task order.
-    progress_notes : int
+    progress_notes : int, default=0
         Size of the merged grow-only progress ledger.
+    writer_generation : tuple[int, int, str] | None, default=None
+        The active writer's state-root device, inode and correlation marker,
+        or ``None`` when no writer lease is held.
     """
 
     generated_at: float

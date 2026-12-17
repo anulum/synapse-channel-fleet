@@ -64,8 +64,12 @@ class AuditCommitment:
         RFC 6962 root in lowercase hexadecimal.
     tree_size : int
         Number of committed events.
-    first_seq, last_seq : int
-        Inclusive event-sequence bounds, or zero for an empty tree.
+    first_seq : int
+        First event sequence number of the inclusive range, or zero for an
+        empty tree.
+    last_seq : int
+        Last event sequence number of the inclusive range, or zero for an
+        empty tree.
     through_seq : int
         Requested prefix boundary; zero denotes the complete current log.
     """

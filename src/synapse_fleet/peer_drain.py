@@ -70,13 +70,13 @@ class PeerDrainProtocolError(RuntimeError):
 class DrainBudget:
     """Per-peer work limits for one scheduler cycle.
 
-    Parameters
+    Attributes
     ----------
-    max_pages : int
+    max_pages : int, default=DEFAULT_MAX_DRAIN_PAGES
         Maximum completed fetch pages per cycle.
-    max_events : int
+    max_events : int, default=DEFAULT_MAX_DRAIN_EVENTS
         Maximum newly journalled events per cycle.
-    max_seconds : float
+    max_seconds : float, default=DEFAULT_MAX_DRAIN_SECONDS
         Maximum elapsed seconds spent on the peer per cycle, including a
         blocked fetch.
 
@@ -109,7 +109,7 @@ class DrainBudget:
 class PeerDrainResult:
     """Outcome of one bounded peer drain.
 
-    Parameters
+    Attributes
     ----------
     pages : int
         Completed peer pages.

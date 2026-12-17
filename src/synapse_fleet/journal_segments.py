@@ -71,7 +71,7 @@ MAX_SEALED_SEGMENT_BYTES = MAX_ACTIVE_JOURNAL_BYTES
 class SegmentState:
     """Verified retained segment chain and mutable active suffix.
 
-    Parameters
+    Attributes
     ----------
     manifest : SegmentManifest
         Ordered sealed-segment metadata and pruned-prefix anchor.

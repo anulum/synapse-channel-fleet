@@ -37,7 +37,7 @@ MIN_READER_VERSION_FIELD = "min_reader_version"
 class SchemaTable:
     """The versions one persisted document kind can be read at.
 
-    Parameters
+    Attributes
     ----------
     label : str
         Document name used in bounded errors, such as ``"segment manifest"``.

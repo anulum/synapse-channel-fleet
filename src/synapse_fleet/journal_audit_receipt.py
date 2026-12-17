@@ -46,14 +46,22 @@ class AuditEquality:
         Shared RFC 6962 root in lowercase hexadecimal.
     tree_size : int
         Number of events committed by both receipts.
-    first_seq, last_seq : int
-        Shared source sequence bounds.
-    source_through_seq, mirror_through_seq : int
-        Query boundaries recorded by each signer. Zero means the signer used
-        its complete current log; these values need not be equal when the
+    first_seq : int
+        First sequence number of the shared source range.
+    last_seq : int
+        Last sequence number of the shared source range.
+    source_through_seq : int
+        Query boundary the source signer recorded; zero means it used its
+        complete current log.
+    mirror_through_seq : int
+        Query boundary the mirror signer recorded; zero means it used its
+        complete current log. It need not equal ``source_through_seq`` when the
         mirror explicitly commits the source receipt's ``last_seq`` prefix.
-    source_key_id, mirror_key_id : str
-        Distinct trusted receipt-signing key fingerprints.
+    source_key_id : str
+        Fingerprint of the trusted key that signed the source receipt.
+    mirror_key_id : str
+        Fingerprint of the trusted key that signed the mirror receipt; it
+        differs from ``source_key_id``.
     view : str
         The view both signed commitments name: Fleet's mirror view, or
         ``"raw"`` for two commitments that name none.
@@ -124,7 +132,7 @@ class VerifiedAuditCommitment:
         Validated Core-compatible log state.
     key_id : str
         Trusted public-key fingerprint that verified the receipt signature.
-    source_id : str or None
+    source_id : str | None
         Fleet source label when the receipt uses the Fleet schema; ``None``
         for a compatible Core release receipt.
     view : str

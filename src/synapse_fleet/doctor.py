@@ -93,42 +93,42 @@ TlsProber = Callable[[str, int], Awaitable[float | None]]
 class PeerDiagnosis:
     """Diagnosis of one peer link.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer identifier.
     reachable : bool
         Whether a bounded probe fetch succeeded.
-    rtt_ms : float | None
+    rtt_ms : float | None, default=None
         Round-trip time of the probe fetch, when reachable.
-    cursor : int
+    cursor : int, default=0
         Local mirrored position.
-    pending_events : int | None
+    pending_events : int | None, default=None
         Events the peer holds past our cursor, bounded by the probe
         limit (``100`` reported as ``100`` means "at least 100").
-    journal_ok : bool
+    journal_ok : bool, default=True
         Local mirror readable and monotonic.
-    tls_not_after : float | None
+    tls_not_after : float | None, default=None
         Peer certificate expiry (UNIX seconds) for ``wss://`` peers.
-    clock_skew_seconds : float | None
+    clock_skew_seconds : float | None, default=None
         Local-minus-peer clock skew measured from the probe connection's
         welcome timestamp; ``None`` when unmeasured.
-    wire_compatibility : WireCompatibility | None
+    wire_compatibility : WireCompatibility | None, default=None
         Current probe negotiation or the last successful daemon observation.
-    peering_state : str | None
+    peering_state : str | None, default=None
         ``active`` / ``revoked`` / ``expired`` / ``unknown-peer`` when a
         federation store was supplied.
-    forward_backlog : tuple[ForwardBacklog, ...] | None
+    forward_backlog : tuple[ForwardBacklog, ...] | None, default=None
         The peer hub's unanswered cross-hub forwards per destination hub,
         when its health probe reported them.
-    forward_backlog_state : str | None
+    forward_backlog_state : str | None, default=None
         ``reported``, ``not-reported`` (a Core older than 0.99.30) or
         ``failed`` for a peer with a health probe; ``None`` without one.
-    warnings : tuple[str, ...]
+    warnings : tuple[str, ...], default=()
         Human-readable findings that need operator attention.
-    error : str | None
+    error : str | None, default=None
         Bounded failure reason when the peer probe failed.
-    failure_kind : ProbeFailureKind | None
+    failure_kind : ProbeFailureKind | None, default=None
         Transport-metadata classification independent of the safe error text;
         None when the peer probe succeeded.
     """
@@ -154,7 +154,7 @@ class PeerDiagnosis:
 class DoctorReport:
     """Whole-deployment diagnosis.
 
-    Parameters
+    Attributes
     ----------
     local_id : str
         Fleet identity diagnosed.
@@ -162,9 +162,9 @@ class DoctorReport:
         Wall-clock time of the pass.
     status_age_s : float | None
         Age of the daemon's status snapshot; ``None`` when absent.
-    peers : list[PeerDiagnosis]
+    peers : list[PeerDiagnosis], default=field(default_factory=list)
         Per-peer results in link order.
-    status_warnings : tuple[str, ...]
+    status_warnings : tuple[str, ...], default=()
         Missing, stale, future-dated, or incorrectly scoped daemon status findings.
     """
 

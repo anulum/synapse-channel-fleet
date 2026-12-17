@@ -35,7 +35,7 @@ def _version(value: object, label: str, *, optional: bool = False) -> int | None
 class WireCompatibility:
     """One successful Core wire negotiation with observation time.
 
-    Parameters
+    Attributes
     ----------
     local_version : int
         Wire version spoken by the local Core process.

@@ -58,7 +58,7 @@ class ForwardBacklogError(RuntimeError):
 class ForwardBacklog:
     """Unanswered forwarded chats from the probed hub to one of its peer hubs.
 
-    Parameters
+    Attributes
     ----------
     peer_hub : str
         The peer hub the forwarded chats are addressed to.

@@ -47,7 +47,7 @@ class CertLifecycleError(RuntimeError):
 class RotationState:
     """The rotation-relevant state of one peering.
 
-    Parameters
+    Attributes
     ----------
     domain_id : str
         Peer trust-domain id.

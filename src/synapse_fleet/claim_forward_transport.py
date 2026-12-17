@@ -58,7 +58,7 @@ def _contains_secret(value: object, secret: str) -> bool:
 class PeerClaimTransport:
     """Forward to one owner using its current file-backed bearer.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Configured owner hub id used only in bounded diagnostics.
@@ -66,11 +66,11 @@ class PeerClaimTransport:
         Owner WebSocket URI.
     local_id : str
         Fleet/edge identity presented to the owner.
-    token_source : TokenSource | None
+    token_source : TokenSource | None, default=field(default=None, repr=False, compare=False)
         Just-in-time owner credential; ``None`` for an open owner.
-    timeout : float
+    timeout : float, default=DEFAULT_FORWARD_TIMEOUT
         Per-attempt Core transport timeout.
-    core_forward : CoreForward
+    core_forward : CoreForward, default=field(default=forward_claim, repr=False, compare=False)
         Core wire transport, injected for focused tests.
     """
 

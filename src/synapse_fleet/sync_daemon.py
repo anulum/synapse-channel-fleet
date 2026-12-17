@@ -68,13 +68,13 @@ AsyncSleeper = Callable[[float], Awaitable[None]]
 class BackoffPolicy:
     """Exponential backoff between failed polls of one peer.
 
-    Parameters
+    Attributes
     ----------
-    initial : float
+    initial : float, default=1.0
         Delay in seconds after the first failure.
-    factor : float
+    factor : float, default=2.0
         Multiplier per further consecutive failure.
-    maximum : float
+    maximum : float, default=60.0
         Upper bound on the delay.
     """
 
@@ -165,20 +165,20 @@ class BackoffPolicy:
 class PeerLink:
     """One peer hub the daemon follows.
 
-    Parameters
+    Attributes
     ----------
     peer_id : str
         Peer identifier (also the journal key).
     uri : str
         Peer hub WebSocket URI (``ws://`` or ``wss://``).
-    token : str | None
+    token : str | None, default=field(default=None, repr=False)
         Deprecated inline bearer token, hidden from representations.
-    token_source : TokenSource | None
+    token_source : TokenSource | None, default=field(default=None, repr=False, compare=False)
         Preferred just-in-time file-backed bearer source, hidden from
         representations.
-    batch_limit : int
+    batch_limit : int, default=500
         Maximum events fetched per poll page (1–10000).
-    poll_interval : float
+    poll_interval : float, default=5.0
         Seconds between successful poll cycles of this peer.
     """
 
