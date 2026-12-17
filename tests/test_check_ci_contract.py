@@ -1020,8 +1020,9 @@ _PAGES_JOB = (
     ("old", "new", "message"),
     [
         (
-            "      pages: write\n      id-token: write\n",
-            "      pages: write\n      id-token: write\n      actions: read\n",
+            "      id-token: write  # the OIDC token the Pages deployment is authorised with\n",
+            "      id-token: write  # the OIDC token the Pages deployment is authorised with\n"
+            "      actions: read\n",
             "exactly the Pages permissions",
         ),
         (
