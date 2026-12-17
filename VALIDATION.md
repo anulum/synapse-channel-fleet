@@ -43,7 +43,7 @@ Every workflow and its sole responsibility is listed in the
 
 | Gate | Workflow |
 | --- | --- |
-| Ruff, strict mypy, pyright, the workflow contract, the API break gate, Semgrep, the package suite and the coverage floor | `ci.yml` |
+| Ruff, strict mypy, pyright, the docstring consistency budget (pydoclint), the workflow contract, the API break gate, Semgrep, the package suite and the coverage floor | `ci.yml` |
 | The exact Core release and the diagnostic Core matrix | `compatibility.yml` |
 | Declared dependency floors | `dependency-compatibility.yml` |
 | Bandit, lock audits, OSV-Scanner, Gitleaks, Actionlint, Zizmor, ShellCheck, typos and the action-pin check | `security-audit.yml` |

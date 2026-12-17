@@ -50,6 +50,22 @@ the exact version in `.github/pyright/package-lock.json`: `npm ci` verifies
 every integrity hash and runs no install scripts. Dependabot proposes its
 updates monthly.
 
+Docstrings are checked twice. Ruff's pydocstyle rules (`D`, numpy convention)
+fail any public module, class, function or method without a docstring, so
+public docstring coverage is 100 % on every commit. pydoclint 0.12.0, pinned in
+the test lock, checks that each docstring agrees with its signature: arguments
+and their types, returns, yields, raised exceptions and class attributes.
+`tools/check_docstring_budget.py` runs pydoclint's checker in process over
+`src` with the options in `[tool.pydoclint]`, counts the findings per rule and
+compares each count with its ceiling in `tools/docstring_budget.toml`. A count
+above its ceiling fails, and so does one below it, so a fix lowers the ceiling
+in the same change; there is no list of excused findings. The checks job runs
+it once, on Python 3.12, and the workflow contract requires the command. The
+ceilings started at 410 findings in 13 rules on 2026-12-17 and fall to zero.
+This replaces interrogate, which the Tier 0 standard named until the owner
+amended row C23 on 2026-12-17: interrogate has had no release since 2024 and
+depends on the deprecated `py` package.
+
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct
 script entry points and namespace imports resolve to the same module. The

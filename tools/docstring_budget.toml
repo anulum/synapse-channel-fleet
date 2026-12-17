@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — recorded pydoclint ceilings
+#
+# The number of pydoclint findings per rule over src, measured with the options
+# in [tool.pydoclint] (tools/check_docstring_budget.py). A count may only fall,
+# and a fall lowers its ceiling in the same change; a rule reaching zero loses
+# its entry. The aim is an empty table.
+
+[ceilings]
+DOC101 = 31
+DOC103 = 31
+DOC104 = 1
+DOC105 = 89
+DOC201 = 9
+DOC203 = 30
+DOC301 = 13
+DOC501 = 17
+DOC502 = 52
+DOC503 = 37
+DOC601 = 46
+DOC603 = 46
+DOC605 = 8

@@ -92,6 +92,7 @@ repos:
           tools/check_complexity_budget.py tools/complexity_revision.py
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
           tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py tools/preflight.py
+          tools/check_docstring_budget.py tests/test_check_docstring_budget.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
           tests/test_complexity_budget.py
@@ -142,6 +143,12 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
+      - id: docstring-budget
+        name: pydoclint findings equal their recorded ceilings
+        entry: python tools/hook_python.py -m tools.check_docstring_budget
+        language: system
+        pass_filenames: false
+        files: ^(?:pyproject\.toml|src/.*\.py|tools/docstring_budget\.toml)$
       - id: llms-txt
         name: docs/llms.txt is current
         entry: python tools/hook_python.py tools/generate_llms_txt.py --check

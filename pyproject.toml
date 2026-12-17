@@ -131,6 +131,12 @@ convention = "numpy"
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
 
+# pydoclint checks that each numpy docstring agrees with its signature;
+# tools/check_docstring_budget.py holds its findings to tools/docstring_budget.toml.
+[tool.pydoclint]
+style = "numpy"
+skip-checking-short-docstrings = true
+
 [tool.pyright]
 # The second type checker (CI step after mypy): the package source, standard mode.
 include = ["src"]

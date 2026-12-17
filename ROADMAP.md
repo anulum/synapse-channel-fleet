@@ -53,11 +53,12 @@ starts. Dates are not promised; the order is.
   `F_FULLFSYNC`, because `fsync` on macOS does not reach the disk; and the
   kernel-denial tests use strace and seccomp. A port is a design of its own,
   and the lane returns with that design.
-- Commit-trailer and workflow-history audits, pyright and docstring coverage,
-  as in SYNAPSE CHANNEL (done: the commit-trailer and workflow-history audits,
-  `commit-trailers.yml` and `actions-history-audit.yml`, and pyright in the
-  checks job; docstring coverage with interrogate waits for an owner decision on
-  its `py` dependency).
+- Commit-trailer and workflow-history audits, pyright and docstring checks
+  (done: `commit-trailers.yml`, `actions-history-audit.yml`, pyright in the
+  checks job, and docstrings held by Ruff pydocstyle and a pydoclint budget).
+- The pydoclint budget falls to zero: 410 findings in 13 rules on 2026-12-17,
+  fixed rule by rule, starting with undocumented and mismatched arguments and
+  exceptions.
 
 ## Wave 4: release supply chain
 

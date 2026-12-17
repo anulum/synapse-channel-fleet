@@ -37,6 +37,7 @@ describes. The hooks then run, among others:
 - `ruff` and `ruff format`, `typos` and `gitleaks`;
 - strict `mypy` over the package, the repository tooling and their tests, and
   `pyright` in standard mode over the package;
+- the docstring consistency budget, `python -m tools.check_docstring_budget`;
 - the CI workflow contract, the private-access ledger, the licence boundary
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
@@ -86,6 +87,17 @@ The complexity hook runs `python -m tools.check_complexity_budget --baseline HEA
 It checks Ruff C901 against `tools/complexity_budget.toml`. When a function's
 score drops, use `python -m tools.check_complexity_budget --report` to measure
 the new ceiling. Remove its entry once the score reaches 10 or lower.
+
+Every public module, class, function and method needs a numpy-convention
+docstring; Ruff's pydocstyle rules (`D`) refuse one without. The docstring
+hook runs `python -m tools.check_docstring_budget`, which counts pydoclint's
+findings per rule over `src` with the options in `[tool.pydoclint]` and
+compares each count with `tools/docstring_budget.toml`. pydoclint checks that
+a docstring agrees with its signature: the documented arguments and their
+types, returns, yields, raised exceptions and class attributes. A new finding
+fails. When you fix findings, lower the rule's ceiling to the new count in the
+same commit, and remove the entry when it reaches zero; the check fails until
+you do.
 
 Install the Vulture lock to generate the same report as CI.
 

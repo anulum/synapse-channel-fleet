@@ -14,6 +14,17 @@ SYNAPSE Fleet — change history
 
 ### Added
 
+- **Docstring consistency budget.** pydoclint 0.12.0 joins the test lock, and
+  `tools/check_docstring_budget.py` counts its findings over `src` per rule,
+  with the options in `[tool.pydoclint]` (numpy style, short docstrings
+  skipped), against the ceilings in `tools/docstring_budget.toml`: 410
+  findings in 13 rules today. A rise fails, and so does an unrecorded fall, so
+  the ceilings only come down; there is no list of excused findings. The
+  checks job and a pre-commit hook run it, the workflow contract requires it,
+  and its tests reach 100 % of its lines and branches with real pydoclint runs.
+  Ruff's pydocstyle rules keep public docstring coverage at 100 %. Together
+  they meet the amended Tier 0 row C23, which no longer names interrogate.
+
 - **pyright as a second type checker.** The checks job runs pyright 1.1.414 in
   standard mode over the package, installed by `npm ci` from the integrity-hashed
   lock in `.github/pyright/`, with no install scripts; Dependabot proposes its

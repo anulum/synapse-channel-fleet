@@ -53,6 +53,7 @@ TOOL_TESTS = [
     "fuzz_fleet_inputs",
     "github_actions_history_audit",
     "ci_coverage_ledger",
+    "check_docstring_budget",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"
 ORDER_PLUGIN_COMMAND = (
