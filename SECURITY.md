@@ -39,6 +39,29 @@ A live `/.well-known/security.txt` endpoint is **not** claimed as published for
 this privately delivered product; public security-contact publication remains
 held for explicit owner authorisation.
 
+## Security advisories
+
+A confirmed vulnerability in Fleet itself is published as a GitHub repository
+security advisory when its fix is released. Each advisory carries:
+
+- **Severity in CVSS v4.0:** the full vector and the base score (CVSS-B), and
+  the threat-adjusted score (CVSS-BT) when exploitation is known.
+- **An SSVC decision** on CISA's tree, with the four decision points it rests
+  on: exploitation, automatable, technical impact, and mission and well-being,
+  and the outcome Track, Track\*, Attend or Act.
+- **The affected and fixed versions** as package URL version ranges for
+  `pkg:github/anulum/synapse-channel-fleet`, the same component the release
+  SBOM, VEX and lifecycle documents name.
+
+The fixing release also carries the advisory as a CSAF document beside its
+VEX document, covered by `SHA256SUMS` and the release's provenance. CSAF 2.0 is
+the ratified OASIS Standard and has no CVSS v4.0 or SSVC fields, so until CSAF
+2.1 is approved the document carries the CVSS v4.0 vector and the SSVC decision
+in its notes, beside the CVSS v3.1 score CSAF 2.0 can hold; it moves to CSAF
+2.1's own fields once that version is an OASIS Standard. The VEX document
+covers the shipped dependencies, so a vulnerability in Fleet itself is stated
+by its advisory and CSAF document. No advisory has been published so far.
+
 ## Vulnerability exploitability (VEX)
 
 Each release's `vex.cdx.json` states, for every known vulnerability of a
