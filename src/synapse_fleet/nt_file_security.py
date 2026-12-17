@@ -86,6 +86,11 @@ def assert_owner_only_descriptor(descriptor: int) -> None:
     allow/deny ACEs are accepted; unrecognised grant forms fail closed rather
     than being silently omitted from the Core policy input.
 
+    Parameters
+    ----------
+    descriptor : int
+        A descriptor whose NT handle holds the object.
+
     Raises
     ------
     OSError

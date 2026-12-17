@@ -204,13 +204,14 @@ class JournalReplayFollower:
     As Core's own follower does, it fingerprints and folds only the public view
     of every event, its anchors included. A raw row from an owner that predates
     the view and the viewed row a newer owner serves for it are the same event
-    here, so an owner's upgrade raises no false equivocation.
+    here, so an owner's upgrade raises no false equivocation. Construction
+    validates and retains one replay seed without filesystem access.
 
     Parameters
     ----------
-    cursors : Mapping[str, int]
+    cursors : Mapping[str, int] | None, default=None
         Verified per-peer checkpoint cursors.
-    anchors : Iterable[HubEvent]
+    anchors : Iterable[HubEvent], default=()
         Minimal order-preserving checkpoint fold basis.
 
     Raises
@@ -225,7 +226,6 @@ class JournalReplayFollower:
         cursors: Mapping[str, int] | None = None,
         anchors: Iterable[HubEvent] = (),
     ) -> None:
-        """Validate and retain one replay seed without filesystem access."""
         raw_cursors = dict(cursors or {})
         if any(
             not isinstance(peer_id, str)

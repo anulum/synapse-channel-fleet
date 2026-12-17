@@ -373,13 +373,15 @@ def seal_active_segment(
 
     Parameters
     ----------
-    active_path, segment_dir : Path
-        Mutable JSONL path and immutable peer segment directory.
+    active_path : Path
+        Mutable JSONL path of the active segment.
+    segment_dir : Path
+        Immutable segment directory of the peer.
     peer_id : str
         Peer journal key.
     policy : JournalPolicy
         Byte/event thresholds for ordinary rotation.
-    force : bool
+    force : bool, default=False
         Seal a non-empty suffix regardless of thresholds, used by checkpoint
         creation so every covered raw file is immutable.
 

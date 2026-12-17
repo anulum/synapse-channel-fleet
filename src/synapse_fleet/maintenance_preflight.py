@@ -118,23 +118,32 @@ def build_maintenance_preview(
 
     Parameters
     ----------
-    config_path, replacement_path : str | Path
-        Existing and proposed strict Fleet configuration documents.
+    config_path : str | Path
+        Existing strict Fleet configuration document.
+    replacement_path : str | Path
+        Proposed strict Fleet configuration document.
     rollback_dir : str | Path
         Separate, already captured retained state mirror for rollback.
     report : DoctorReport | None
         Current live authenticated peer diagnosis, or ``None`` when unavailable.
-    replacement_report : DoctorReport | None
+    replacement_report : DoctorReport | None, default=None
         Live authenticated diagnosis using the proposed credentials and trust.
-    service_pid, tunnel_pid : int | None
-        Exact local process ids used for service-equivalent local checks.
-    service_unit, tunnel_unit : str | None
-        Exact systemd unit names for read-only production checks.
-    unit_scope : {"user", "system"}
+    service_pid : int | None, default=None
+        Exact local process id of the Fleet service, for service-equivalent
+        local checks.
+    service_unit : str | None, default=None
+        Exact systemd unit name of the Fleet service, for read-only production
+        checks.
+    tunnel_pid : int | None, default=None
+        Exact local process id of the tunnel, for service-equivalent local
+        checks.
+    tunnel_unit : str | None, default=None
+        Exact systemd unit name of the tunnel, for read-only production checks.
+    unit_scope : Literal["user", "system"], default="system"
         Scope of any supplied systemd units.
-    capped_until : float | None
+    capped_until : float | None, default=None
         Operator-declared end of a bounded test; an inactive service remains blocked.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         Finite UNIX epoch clock sampled once for the review.
 
     Returns

@@ -18,10 +18,9 @@ _EXPORT_LOGGER = "opentelemetry.exporter.otlp.proto.http.trace_exporter"
 
 
 class _CallerFilter(logging.Filter):
-    """Replace SDK diagnostics from one export thread with authored text."""
+    """Replace SDK diagnostics from the constructing thread with authored text."""
 
     def __init__(self) -> None:
-        """Bind the filter to the synchronous caller's thread."""
         super().__init__()
         self.thread_id = threading.get_ident()
 

@@ -236,6 +236,16 @@ class LeaseGrantCache:
     def invalidate(self, namespace: str, task_id: str, claimant: str | None = None) -> int:
         """Drop grants after an observed release or explicit operator action.
 
+        Parameters
+        ----------
+        namespace : str
+            Exact namespace of the released task.
+        task_id : str
+            Exact id of the released task.
+        claimant : str | None, default=None
+            Exact claimant whose grants are dropped; ``None`` drops every
+            claimant's.
+
         Returns
         -------
         int

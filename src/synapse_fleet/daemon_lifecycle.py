@@ -76,9 +76,11 @@ async def run_daemon(
         Status snapshot location.
     once : bool
         Stop after a single replay and cycle.
-    export_file, source_id : str or None
-        Optional paired observed-state export destination and stable label.
-    metrics_bind : str or None, optional
+    export_file : str | None, default=None
+        Destination of the observed-state export, paired with ``source_id``.
+    source_id : str | None, default=None
+        Stable label of the observed-state export, paired with ``export_file``.
+    metrics_bind : str | None, default=None
         Optional ``HOST:PORT`` bind address for read-only ``/metrics`` and
         ``/health`` HTTP endpoints.
 

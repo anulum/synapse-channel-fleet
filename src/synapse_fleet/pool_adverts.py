@@ -223,9 +223,15 @@ def advise_pools(
         Folded mirror advertisements.
     now : float
         POSIX evaluation time.
-    project, capability, resource_kind, unit : str or None
-        Optional requirements; a window whose pool does not meet one is excluded.
-    max_age_seconds : float
+    project : str | None, default=None
+        Required project; a window whose pool does not serve it is excluded.
+    capability : str | None, default=None
+        Required capability; a window whose pool does not offer it is excluded.
+    resource_kind : str | None, default=None
+        Required resource kind; a window whose pool has another is excluded.
+    unit : str | None, default=None
+        Required unit; a window whose pool counts in another is excluded.
+    max_age_seconds : float, default=DEFAULT_MAX_AGE_SECONDS
         An advertisement older than this is stale and excluded.
 
     Returns

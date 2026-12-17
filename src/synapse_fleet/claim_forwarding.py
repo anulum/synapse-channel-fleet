@@ -47,10 +47,17 @@ AsyncSleeper = Callable[[float], Awaitable[None]]
 
 
 class ClaimForwardExhausted(RuntimeError):
-    """Every forward attempt failed on transport; the claim was not granted."""
+    """Every forward attempt failed on transport; the claim was not granted.
+
+    Parameters
+    ----------
+    attempts : int
+        How many forward attempts ran.
+    last_error : str
+        The final transport reason.
+    """
 
     def __init__(self, attempts: int, last_error: str) -> None:
-        """Record how many attempts ran and the final transport reason."""
         self.attempts = attempts
         self.last_error = last_error
         super().__init__(
@@ -369,9 +376,11 @@ class ResilientClaimForwarder:
 
         Parameters
         ----------
-        namespace, task_id : str
-            Exact namespace and released task.
-        claimant : str or None
+        namespace : str
+            Exact namespace of the released task.
+        task_id : str
+            Exact id of the released task.
+        claimant : str | None, default=None
             Exact claimant, or all claimants when omitted.
 
         Returns

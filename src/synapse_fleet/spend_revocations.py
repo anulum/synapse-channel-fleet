@@ -92,6 +92,11 @@ class RevocationStore:
     def add(self, document: object) -> OwnerRevocation:
         """Verify ``document`` under the pinned keys and record it.
 
+        Parameters
+        ----------
+        document : object
+            The decoded owner revocation document to verify and record.
+
         Returns
         -------
         OwnerRevocation

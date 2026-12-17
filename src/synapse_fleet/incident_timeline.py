@@ -611,11 +611,13 @@ def build_incident_timeline(
         connected. The same path, a symlink, or a hard link is refused. A
         separate copy of the bytes is a different file and does not prove a
         second host. The second file is not printed and is not written.
-    row_mac_key, second_row_mac_key : pathlib.Path or None, optional
-        Row-authentication keys of the two journals. Without one, the hub's
+    row_mac_key : Path | None, default=None
+        Row-authentication key of the first journal. Without it, that hub's
         own ``<journal>.rowmac.key`` is used when it exists (see
         :func:`resolve_row_mac_key`).
-    peer_id : str or None, optional
+    second_row_mac_key : Path | None, default=None
+        Row-authentication key of the second journal, resolved the same way.
+    peer_id : str | None, default=None
         The hub's peer id in ``state_dir``. A Core hub's rows do not name their
         hub, so its freshness is read only when the peer is named here.
 

@@ -129,8 +129,10 @@ def pair_view(first: StoredEvent | HubEvent, second: StoredEvent | HubEvent) -> 
 
     Parameters
     ----------
-    first, second : StoredEvent or HubEvent
-        The two copies, in any order.
+    first : StoredEvent | HubEvent
+        One copy of the event, in either order.
+    second : StoredEvent | HubEvent
+        The other copy of the event.
 
     Returns
     -------

@@ -72,6 +72,11 @@ def peer_leaf_names(
 def retained_peers_at(state_descriptor: int) -> list[str]:
     """Return every peer beneath one held owner state root.
 
+    Parameters
+    ----------
+    state_descriptor : int
+        A descriptor that holds the owner state root open.
+
     Returns
     -------
     list[str]

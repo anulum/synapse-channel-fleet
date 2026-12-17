@@ -24,7 +24,13 @@ class NtFileApi:
 
     This boundary uses ``Any`` only for ctypes foreign functions. Callers own
     every returned descriptor; a failed CRT conversion always closes the raw
-    kernel handle. Linux imports do not load a Windows library.
+    kernel handle. Linux imports do not load a Windows library. Construction
+    loads and prototypes the native APIs, refusing unsupported platforms.
+
+    Raises
+    ------
+    OSError
+        If native Windows APIs are unavailable.
     """
 
     _native: Any
@@ -32,13 +38,6 @@ class NtFileApi:
     _libraries: dict[str, Any]
 
     def __init__(self) -> None:
-        """Load and prototype native APIs, refusing unsupported platforms.
-
-        Raises
-        ------
-        OSError
-            If native Windows APIs are unavailable.
-        """
         if os.name != "nt":
             raise OSError(errno.ENOTSUP, "native Windows filesystem is unavailable")
         native: Any = ctypes

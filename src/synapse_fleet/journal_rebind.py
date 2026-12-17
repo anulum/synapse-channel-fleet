@@ -431,7 +431,7 @@ def rebind_peer(
     expected_instance : str | None
         The bound instance the operator confirms, copied from the refusal that
         named it. Required when the peer is bound, refused when it is not.
-    reason : str, default=''
+    reason : str, default=""
         Operator note stored in the record.
     clock : Callable[[], float], default=time.time
         UNIX wall clock for the record and a rebuilt checkpoint.

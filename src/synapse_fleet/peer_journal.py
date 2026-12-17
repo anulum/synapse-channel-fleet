@@ -81,6 +81,10 @@ class PeerJournal:
     state_dir : str | Path
         Daemon state directory. Journal and cursor subdirectories are created
         beneath it.
+    policy : JournalPolicy | None, default=None
+        Segment rotation and retention policy; ``None`` uses the defaults.
+    create : bool, default=True
+        Create the journal layout; ``False`` only binds the paths.
 
     Raises
     ------
@@ -95,18 +99,6 @@ class PeerJournal:
         policy: JournalPolicy | None = None,
         create: bool = True,
     ) -> None:
-        """Create the journal layout under the retained state directory.
-
-        Parameters
-        ----------
-        state_dir : str | Path
-            Daemon state directory.
-
-        Raises
-        ------
-        JournalIntegrityError
-            If required directories cannot be created.
-        """
         self._root = Path(state_dir)
         self._journal_dir = self._root / "journal"
         self._segment_root = self._journal_dir / "segments"
@@ -271,6 +263,11 @@ class PeerJournal:
 
     def peers_at(self, state_descriptor: int) -> list[str]:
         """Return every peer beneath one held owner state root.
+
+        Parameters
+        ----------
+        state_descriptor : int
+            A descriptor that holds the owner state root open.
 
         Returns
         -------
@@ -722,10 +719,9 @@ class _WriterLeaseSlot:
 
 
 class _JournalWriterLock(StateDirectoryLock):
-    """Bind one acquired writer lease to its journal facade."""
+    """Bind one acquired writer lease to its journal facade until context entry."""
 
     def __init__(self, state_dir: Path, owner: str, lease_slot: _WriterLeaseSlot) -> None:
-        """Keep the lease slot reference until context entry."""
         super().__init__(state_dir, owner)
         self._lease_slot = lease_slot
 

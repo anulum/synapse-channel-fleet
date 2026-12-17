@@ -176,12 +176,26 @@ class TrustSnapshot:
 class FederationTrust:
     """Load live trust from retained authoritative paths.
 
+    Construction retains the paths and starts with an empty per-peer snapshot
+    cache.
+
     Parameters
     ----------
     federation_store : str | Path
         Versioned federation policy file.
     trust_config : str | Path
         Versioned operator trust configuration.
+    client_certificate_file : str | Path | None, default=None
+        PEM client certificate presented for mutual TLS; configured together
+        with ``client_key_file``, or neither.
+    client_key_file : str | Path | None, default=None
+        PEM private key of the client certificate; configured together with
+        ``client_certificate_file``, or neither.
+
+    Raises
+    ------
+    FleetTrustError
+        If only one of the client certificate and key files is configured.
     """
 
     def __init__(
@@ -192,15 +206,6 @@ class FederationTrust:
         client_certificate_file: str | Path | None = None,
         client_key_file: str | Path | None = None,
     ) -> None:
-        """Retain paths and initialise an empty per-peer snapshot cache.
-
-        Parameters
-        ----------
-        federation_store : str | Path
-            Versioned federation policy file.
-        trust_config : str | Path
-            Versioned operator trust configuration.
-        """
         self._federation_store = Path(federation_store).expanduser()
         self._trust_config = Path(trust_config).expanduser()
         if (client_certificate_file is None) != (client_key_file is None):
@@ -274,6 +279,12 @@ class FederationTrust:
             Versioned federation policy file.
         trust_config : str | Path
             Versioned operator trust configuration.
+        client_certificate_file : str | Path | None, default=None
+            PEM client certificate presented for mutual TLS; configured together
+            with ``client_key_file``, or neither.
+        client_key_file : str | Path | None, default=None
+            PEM private key of the client certificate; configured together with
+            ``client_certificate_file``, or neither.
 
         Returns
         -------

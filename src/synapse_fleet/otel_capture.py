@@ -68,9 +68,12 @@ def decode_captured_projection(
         Exact service committed by the export receipt.
     skipped_events : int
         Receipt count not carried by the OTLP wire model.
-    uncorrelated_events, unreadable_events : int, optional
-        Receipt correlation counts not carried by the OTLP wire model; only a
-        correlated capture may have them non-zero.
+    uncorrelated_events : int, default=0
+        Receipt events that matched no span, a count the OTLP wire model does
+        not carry; only a correlated capture may have it non-zero.
+    unreadable_events : int, default=0
+        Receipt events that could not be read, a count the OTLP wire model does
+        not carry; only a correlated capture may have it non-zero.
 
     Returns
     -------

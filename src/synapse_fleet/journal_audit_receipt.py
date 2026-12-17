@@ -208,11 +208,16 @@ def verify_audit_equality(
 
     Parameters
     ----------
-    source_receipt_path, mirror_receipt_path : str or pathlib.Path
-        Signed source-hub receipt and signed Fleet peer-mirror receipt.
-    source_key_path, mirror_key_path : str or pathlib.Path
-        Explicitly trusted public verification-key documents for the source
-        and mirror machines.
+    source_receipt_path : str | Path
+        Signed receipt of the source hub.
+    mirror_receipt_path : str | Path
+        Signed receipt of the Fleet peer mirror.
+    source_key_path : str | Path
+        Explicitly trusted public verification-key document of the source
+        machine.
+    mirror_key_path : str | Path
+        Explicitly trusted public verification-key document of the mirror
+        machine.
 
     Returns
     -------

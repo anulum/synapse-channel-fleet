@@ -48,31 +48,24 @@ class StateDirectoryLock:
 
     The persistent file contains diagnostic metadata only. Kernel flock state
     is authoritative and disappears automatically on process exit or SIGKILL,
-    so stale metadata can never strand the directory.
+    so stale metadata can never strand the directory. Construction retains the
+    lock path and owner without acquiring the lock.
 
     Parameters
     ----------
     state_dir : str | Path
         Fleet state directory.
     owner : str
-        Operator-facing daemon or maintenance identity.
+        Operator-facing daemon or maintenance identity, written to diagnostic
+        metadata; it must not be empty.
+
+    Raises
+    ------
+    ValueError
+        If ``owner`` is empty.
     """
 
     def __init__(self, state_dir: str | Path, owner: str) -> None:
-        """Retain the lock path and owner without acquiring it.
-
-        Parameters
-        ----------
-        state_dir : str | Path
-            Fleet state directory.
-        owner : str
-            Non-empty identity written to diagnostic metadata.
-
-        Raises
-        ------
-        ValueError
-            If owner is empty.
-        """
         if not owner.strip():
             raise ValueError("journal lock owner must not be empty")
         self._root = Path(os.path.abspath(state_dir))

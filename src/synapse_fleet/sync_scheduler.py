@@ -20,6 +20,8 @@ Worker = Callable[[Item], Awaitable[None]]
 class BoundedScheduler(Generic[Item]):
     """Share one concurrency ceiling across scheduler invocations.
 
+    Construction creates the shared semaphore.
+
     Parameters
     ----------
     max_concurrency : int
@@ -32,7 +34,6 @@ class BoundedScheduler(Generic[Item]):
     """
 
     def __init__(self, max_concurrency: int) -> None:
-        """Create the shared semaphore."""
         if (
             isinstance(max_concurrency, bool)
             or not isinstance(max_concurrency, int)

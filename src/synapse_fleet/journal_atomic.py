@@ -436,8 +436,10 @@ def durable_rename(source: Path, destination: Path, *, label: str) -> None:
 
     Parameters
     ----------
-    source, destination : Path
-        Existing source and final path on the same filesystem.
+    source : Path
+        Existing path to rename, on the same filesystem as ``destination``.
+    destination : Path
+        Final path the source takes.
     label : str
         Bounded object name used only in errors.
 

@@ -172,6 +172,11 @@ class _Staging:
 def validate_request(request: FetchRequest) -> None:
     """Refuse a scope or digest that Core would refuse, before any path is built.
 
+    Parameters
+    ----------
+    request : FetchRequest
+        The fetch request whose scope and digest are checked.
+
     Raises
     ------
     AttachmentFetchError

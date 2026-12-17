@@ -223,6 +223,8 @@ class PeerLink:
 class SyncDaemon:
     """Durable sync of one local observer against many peer hubs.
 
+    Construction only wires the daemon; no I/O happens until replay or poll.
+
     Parameters
     ----------
     local_id : str
@@ -234,19 +236,19 @@ class SyncDaemon:
     fetcher_factory : FetcherFactory
         Builds the network fetcher for one link (injected; production
         wiring lives in the CLI, tests inject fakes).
-    backoff : BackoffPolicy
+    backoff : BackoffPolicy | None, default=None
         Failure backoff policy.
-    drain_budget : DrainBudget
+    drain_budget : DrainBudget | None, default=None
         Page, event, and wall-time limits for each due peer in one cycle.
-    max_concurrency : int
+    max_concurrency : int, default=4
         Maximum due peers synchronised simultaneously.
-    clock : Callable[[], float]
+    clock : Callable[[], float], default=time.time
         Wall-clock source (UNIX seconds).
-    elapsed_clock : Callable[[], float]
+    elapsed_clock : Callable[[], float], default=time.monotonic
         Monotonic source for due scheduling and per-peer elapsed-time budgets.
-    claim_forwarders : Sequence[ResilientClaimForwarder], optional
-        Optional long-lived claim forwarders notified immediately on observed
-        peer release/claim events and evicted per owner when a peer link fails.
+    claim_forwarders : Sequence[ResilientClaimForwarder], default=()
+        Long-lived claim forwarders notified immediately on observed peer
+        release/claim events and evicted per owner when a peer link fails.
 
     Raises
     ------
@@ -269,7 +271,6 @@ class SyncDaemon:
         elapsed_clock: Callable[[], float] = time.monotonic,
         claim_forwarders: Sequence[ResilientClaimForwarder] = (),
     ) -> None:
-        """Wire the daemon; no I/O happens until replay/poll."""
         if not links:
             raise ValueError("links must not be empty")
         ids = [link.peer_id for link in links]

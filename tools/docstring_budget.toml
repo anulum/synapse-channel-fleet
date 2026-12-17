@@ -12,13 +12,9 @@
 # its entry. The aim is an empty table.
 
 [ceilings]
-DOC101 = 24
-DOC103 = 24
-DOC105 = 5
-DOC301 = 13
-DOC501 = 15
+DOC501 = 13
 DOC502 = 52
-DOC503 = 35
+DOC503 = 33
 DOC601 = 46
 DOC603 = 46
 DOC605 = 11

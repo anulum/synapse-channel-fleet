@@ -19,13 +19,16 @@ ProbeFailureKind = Literal["authentication", "transport"]
 class PeerProbeError(RuntimeError):
     """Retain a failure category when the original exception chain is discarded.
 
+    The failure kind and the name-conflict flag are stored apart from the wrapper
+    message.
+
     Parameters
     ----------
     message : str
         Wrapper diagnostic text; callers still emit their fixed safe messages.
-    failure_kind : ProbeFailureKind
+    failure_kind : ProbeFailureKind, default="transport"
         Category observed before credential-bearing causes were removed.
-    name_conflict : bool
+    name_conflict : bool, default=False
         Whether the removed chain held the hub's name-conflict refusal (see
         :func:`is_name_conflict`).
     """
@@ -37,7 +40,6 @@ class PeerProbeError(RuntimeError):
         failure_kind: ProbeFailureKind = "transport",
         name_conflict: bool = False,
     ) -> None:
-        """Store transport metadata independently of any wrapper message."""
         super().__init__(message)
         self.failure_kind: ProbeFailureKind = failure_kind
         self.name_conflict = name_conflict

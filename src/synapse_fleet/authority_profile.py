@@ -113,10 +113,15 @@ def decide_authority(
     ----------
     operation : str
         A written profile name.
-    snapshot_epoch, fence_epoch : int
-        Epoch stored in the snapshot, and the fence kept outside it.
-    partitioned, offline : bool, optional
-        Current network observations. They are ignored when the epochs disagree.
+    snapshot_epoch : int
+        Epoch stored in the snapshot.
+    fence_epoch : int
+        Fence epoch kept outside the snapshot.
+    partitioned : bool, default=False
+        Whether the hub currently observes a network partition. Ignored when the
+        epochs disagree.
+    offline : bool, default=False
+        Whether the hub is currently offline. Ignored when the epochs disagree.
 
     Returns
     -------

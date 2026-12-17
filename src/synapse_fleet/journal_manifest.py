@@ -212,8 +212,14 @@ class SegmentRecord:
 
         Parameters
         ----------
-        ordinal, first_seq, last_seq, event_count : int
-            Verified segment identity and range metadata.
+        ordinal : int
+            Verified segment number.
+        first_seq : int
+            Verified first event sequence number of the inclusive range.
+        last_seq : int
+            Verified last event sequence number of the inclusive range.
+        event_count : int
+            Verified number of events in the segment.
         data : bytes
             Exact JSONL bytes to seal.
         previous_chain_sha256 : str | None

@@ -40,6 +40,8 @@ FetcherBuilder = Callable[..., EventFetcher]
 class LiveTokenFetcher:
     """Cache a transport only for the current token-file generation.
 
+    Construction retains the peer wiring and eagerly builds the initial transport.
+
     Parameters
     ----------
     link : PeerLink
@@ -48,9 +50,9 @@ class LiveTokenFetcher:
         Identity presented to the peer.
     token_source : TokenSource | None
         Just-in-time credential source. ``None`` means an open peer.
-    fetcher_builder : Callable[..., EventFetcher]
+    fetcher_builder : FetcherBuilder
         Core transport constructor, injected for focused tests.
-    signer : PeerRegistrationSigner | None
+    signer : PeerRegistrationSigner | None, default=None
         Identity key signing each pull frame, for a hub that requires identity
         binding but cannot see a client certificate; ``None`` sends it unsigned.
     """
@@ -64,7 +66,6 @@ class LiveTokenFetcher:
         fetcher_builder: FetcherBuilder,
         signer: PeerRegistrationSigner | None = None,
     ) -> None:
-        """Retain peer wiring and eagerly build the initial transport."""
         self._link = link
         self._local_id = local_id
         self._token_source = token_source

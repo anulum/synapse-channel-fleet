@@ -43,6 +43,9 @@ from synapse_fleet.token_source import (
 class LiveTrustFetcher:
     """A cached network fetcher rebuilt from the latest valid trust snapshot.
 
+    Construction retains the wiring without loading trust material or opening a
+    socket.
+
     Parameters
     ----------
     link : PeerLink
@@ -53,9 +56,9 @@ class LiveTrustFetcher:
         Optional just-in-time bearer source re-read before every poll.
     trust : FederationTrust
         Live loader retaining the config and store paths.
-    authorisation_clock : Callable[[], float]
+    authorisation_clock : Callable[[], float], default=time.time
         UNIX epoch clock sampled by the authoriser.
-    signer : PeerRegistrationSigner | None
+    signer : PeerRegistrationSigner | None, default=None
         Identity key signing each pull frame, for a hub that requires identity
         binding but cannot see a client certificate; ``None`` sends it unsigned.
 
@@ -76,23 +79,6 @@ class LiveTrustFetcher:
         authorisation_clock: Callable[[], float] = time.time,
         signer: PeerRegistrationSigner | None = None,
     ) -> None:
-        """Retain wiring without loading trust material or opening a socket.
-
-        Parameters
-        ----------
-        link : PeerLink
-            Peer URI, id, and page limit.
-        local_id : str
-            Identity presented to the peer hub.
-        token_source : TokenSource | None
-            Optional just-in-time bearer source re-read before every poll.
-        trust : FederationTrust
-            Live loader retaining the authoritative config and store paths.
-        authorisation_clock : Callable[[], float], default=time.time
-            UNIX epoch clock sampled by the snapshot authoriser.
-        signer : PeerRegistrationSigner | None, default=None
-            Identity key signing each pull frame, or ``None``.
-        """
         self._link = link
         self._local_id = local_id
         self._token_source = token_source

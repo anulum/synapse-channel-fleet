@@ -162,6 +162,12 @@ def pinned_ssl_context_from_pem(
         authorisation policy.
     source : str
         Operator-facing certificate source shown in failures.
+    client_certificate_pem : bytes | None, default=None
+        Captured PEM client certificate presented for mutual TLS; given together
+        with ``client_key_pem``, or neither.
+    client_key_pem : bytes | None, default=None
+        Captured PEM private key of the client certificate; given together with
+        ``client_certificate_pem``, or neither.
 
     Returns
     -------
@@ -253,6 +259,12 @@ def pinned_connector_from_pem(
         Normalised PEM certificate captured with the policy generation.
     source : str
         Operator-facing certificate source shown in failures.
+    client_certificate_pem : bytes | None, default=None
+        Captured PEM client certificate presented for mutual TLS; given together
+        with ``client_key_pem``, or neither.
+    client_key_pem : bytes | None, default=None
+        Captured PEM private key of the client certificate; given together with
+        ``client_certificate_pem``, or neither.
 
     Returns
     -------
@@ -319,6 +331,12 @@ def pinned_tls_prober_from_pem(
         One or more normalised PEM certificates accepted by the generation.
     source : str
         Operator-facing certificate sources shown in failures.
+    client_certificate_pem : bytes | None, default=None
+        Captured PEM client certificate presented for mutual TLS; given together
+        with ``client_key_pem``, or neither.
+    client_key_pem : bytes | None, default=None
+        Captured PEM private key of the client certificate; given together with
+        ``client_certificate_pem``, or neither.
 
     Returns
     -------

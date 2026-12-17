@@ -408,7 +408,7 @@ def require_secure_local_hub_uri(uri: str, label: str = "local_hub uri") -> None
     ----------
     uri : str
         An absolute ``ws://`` or ``wss://`` URI.
-    label : str, default='local_hub uri'
+    label : str, default="local_hub uri"
         Names the setting in the refusal.
 
     Raises
