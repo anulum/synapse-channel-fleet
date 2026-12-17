@@ -133,6 +133,18 @@ SYNAPSE Fleet — change history
 
 ### Changed
 
+- **Tools follow the raised group environment.** The owner approved raising
+  the group environment to the versions Dependabot proposed. Ruff 0.17.7
+  (with its pre-commit hook), Hypothesis 6.173.2, pytest-asyncio 1.5.0 and
+  types-PyYAML 6.0.12.20261206 move in `pyproject.toml`, the test, tools and
+  dependency-compatibility locks and `pylock.toml`; pip 26.3.1, idna 3.22 and
+  platformdirs 4.14.10 move wherever the tools, docs, config-lint and
+  release-validation locks carry them. Each lock was recompiled with its
+  documented command under exact constraints, and nothing else changed. Ruff
+  0.17.7 passes on the whole tree. The diagnostic Core 0.99.5 lock keeps its
+  own versions. cryptography (50.0.2) and python-dateutil (2.9.0.post0) stay
+  where the group holds them: another repository of the group declares
+  cryptography below 51, and botocore requires python-dateutil below 3.
 - **Semgrep 1.189.0.** The isolated Semgrep lock is regenerated for the
   newest release with the command in its header. Its graph moves pywin32 to
   312, sse-starlette to 4.0.1, uvicorn to 0.58.0, protobuf to 7.37.0, urllib3
