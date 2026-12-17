@@ -64,11 +64,24 @@ starts. Dates are not promised; the order is.
 
 - SLSA Build L3: the signer moves into a reusable workflow once an
   Actionlint release accepts GitHub's `$/` call syntax.
-- Conformance attestations beside the SBOM, the VEX document and the SLSA
-  provenance each GitHub release already carries (VEX done). PyPI and download metrics
-  do not apply: Fleet is never published to a package index (owner decision
-  2026-12-15). Zenodo archives each GitHub release with a DOI under the
-  licence entry Other (Not Open) (owner decisions 2026-12-17).
+- Release documents beside the SLSA provenance (done): the SBOM describes the
+  installed release with a package URL on every component and on the root, a
+  CycloneDX VEX document states every known vulnerability of a shipped
+  component, and an ECMA-428 lifecycle document states the support policy.
+- The security advisory format: CVSS v4.0, an SSVC decision and a CSAF document
+  beside the VEX (format fixed in `SECURITY.md`; no advisory yet).
+- Changelog news fragments with towncrier, and Hadolint over every tracked
+  container build recipe (done).
+- Conformance attestations beside those documents.
+- Not applicable, with the reason: a container image scan, since Fleet
+  publishes no image (its only Dockerfile builds the CI fuzzing image, which
+  Hadolint lints); operational CRA vulnerability handling, until the owner sets
+  the deployable-and-sellable trigger for Fleet (owner decision of 2026-12-06
+  for repositories in development). PyPI and download metrics do not apply:
+  Fleet is never published
+  to a package index (owner decision 2026-12-15). Zenodo archives each GitHub
+  release with a DOI under the licence entry Other (Not Open) (owner decisions
+  2026-12-17).
 
 ## Wave 5: standards and proofs
 
