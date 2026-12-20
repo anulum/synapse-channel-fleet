@@ -15,7 +15,7 @@ starts. Dates are not promised; the order is.
 
 ## Wave 1: currency and truth (in progress)
 
-- Admit the current Core release (done: Core 0.99.78).
+- Admit the current Core release (done: Core 0.99.80).
 - Describe the repository as public to read and proprietary (done).
 - The governance, development and architecture files the profile requires
   (done in this wave: issue and pull request templates, `.gitattributes`,

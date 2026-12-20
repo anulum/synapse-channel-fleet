@@ -108,7 +108,7 @@ prints the same verified span, trace and link counts with the receipt path.
   pruned hub's `pruned_through_seq` alongside `first_seq = pruned_through_seq
   - 1` and `last_seq = cursor` so offline verification distinguishes retained
   windows from complete sequence-1 histories.
-- On pinned Core `0.99.78`, OTLP push emits federated trace spans only; live
+- On pinned Core `0.99.80`, OTLP push emits federated trace spans only; live
   daemon and per-peer operational metrics are exposed via
   `synapse-fleet sync run --metrics-bind HOST:PORT` (`/metrics`, `/health`,
   `/healthz`).

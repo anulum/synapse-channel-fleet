@@ -1886,9 +1886,9 @@ stevedore==5.9.1 \
     # via
     #   synapse-channel-fleet (pyproject.toml:assurance)
     #   bandit
-synapse-channel==0.99.78 \
-    --hash=sha256:1f0473b61beb4dbe33c9ee7b7abf4a42de1b9e34b91f70d4448d4504f2367ebb \
-    --hash=sha256:9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed
+synapse-channel==0.99.80 \
+    --hash=sha256:4818c9b7372e751bc144be9d3a7dae447fc66556f288b0972b0a0755f4415420 \
+    --hash=sha256:fb6d3d7e6243bc6938078b17e820ae0a1cd14c327122903f5c5d510a971feb77
     # via
     #   synapse-channel-fleet (pyproject.toml)
     #   synapse-channel-fleet (pyproject.toml:assurance)

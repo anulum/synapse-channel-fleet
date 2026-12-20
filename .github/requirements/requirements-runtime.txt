@@ -172,9 +172,9 @@ pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementati
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
     # via cffi
-synapse-channel==0.99.78 \
-    --hash=sha256:1f0473b61beb4dbe33c9ee7b7abf4a42de1b9e34b91f70d4448d4504f2367ebb \
-    --hash=sha256:9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed
+synapse-channel==0.99.80 \
+    --hash=sha256:4818c9b7372e751bc144be9d3a7dae447fc66556f288b0972b0a0755f4415420 \
+    --hash=sha256:fb6d3d7e6243bc6938078b17e820ae0a1cd14c327122903f5c5d510a971feb77
     # via synapse-channel-fleet (pyproject.toml)
 websockets==17.4 \
     --hash=sha256:00ad98e4bb0df7a6711c645eec16d5a9fdf99f0692bd4f5b6cb85a68677ba8df \
