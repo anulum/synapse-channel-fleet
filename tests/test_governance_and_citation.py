@@ -8,7 +8,7 @@
 """Keep the governance set, the citation metadata and the licence decision citation truthful.
 
 Fleet is public to read and proprietary. Its governance files carry the enterprise
-header; its citation metadata claims no DOI of its own and no open licence;
+header; its citation metadata names the Zenodo concept DOI and no open licence;
 and ``LICENSE``, ``REUSE.toml`` and ``NOTICE`` cite one owner decision record
 by the same digest, with no path into the private coordination records.
 """
@@ -84,12 +84,16 @@ def test_licence_reuse_and_notice_cite_the_same_decision_record() -> None:
         assert ".coordination" not in _text(name), name
 
 
-def test_the_citation_file_claims_no_doi_and_no_open_licence() -> None:
+def test_the_citation_file_names_the_concept_doi_and_no_open_licence() -> None:
     citation: dict[str, Any] = yaml.safe_load(_text("CITATION.cff"))
     assert citation["cff-version"] == "1.2.0"
     assert citation["type"] == "software"
+    # The concept DOI resolves to the newest release, which Zenodo archives under its
+    # licence entry Other (Not Open); the README badge links the same DOI.
+    assert citation["doi"] == "10.5281/zenodo.25324835"
+    assert f"https://doi.org/{citation['doi']}" in _text("README.md")
     # CFF 1.2.0 takes only SPDX list identifiers in "license"; the abstract names the licence.
-    assert "license" not in citation and "doi" not in citation and "identifiers" not in citation
+    assert "license" not in citation and "identifiers" not in citation
     assert "LicenseRef-SYNAPSE-Enterprise" in citation["abstract"]
     assert "not open" in citation["abstract"]
     (author,) = citation["authors"]

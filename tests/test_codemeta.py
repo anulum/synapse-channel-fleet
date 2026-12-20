@@ -9,9 +9,9 @@
 
 ``CITATION.cff`` is the source for the author, the repository, the URL and the
 keywords; ``pyproject.toml`` for the version, the description and the supported
-Python. Fleet is proprietary, so the record names no licence, and it names no
-identifier until Zenodo has minted the release DOI, as the citation file does. A
-field that drifts from its source fails here.
+Python. Fleet is proprietary, so the record names no licence; its identifier is the
+Zenodo concept DOI the citation file names. A field that drifts from its source
+fails here.
 """
 
 from __future__ import annotations
@@ -51,10 +51,11 @@ def test_the_record_is_a_codemeta_2_software_record_of_python_code() -> None:
     assert record["programmingLanguage"] == ["Python"]
 
 
-def test_the_record_claims_no_licence_and_no_identifier() -> None:
+def test_the_record_claims_no_licence_and_names_the_citation_doi() -> None:
     record = _codemeta()
-    for claimed in ("license", "identifier", "sameAs", "readme", "downloadUrl"):
+    for claimed in ("license", "sameAs", "readme", "downloadUrl"):
         assert claimed not in record, claimed
+    assert record["identifier"] == "https://doi.org/" + _citation()["doi"]
 
 
 def test_the_record_agrees_with_the_citation() -> None:

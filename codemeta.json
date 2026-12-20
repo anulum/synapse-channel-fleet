@@ -14,6 +14,7 @@
     }
   ],
   "codeRepository": "https://github.com/anulum/synapse-channel-fleet",
+  "identifier": "https://doi.org/10.5281/zenodo.25324835",
   "description": "Multi-machine fleet fabric for SYNAPSE CHANNEL: durable hub-to-hub sync daemon, fleet operations tooling (commercial tier)",
   "keywords": [
     "multi-agent coordination",
