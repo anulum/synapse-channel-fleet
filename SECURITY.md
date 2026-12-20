@@ -12,7 +12,7 @@ SYNAPSE Fleet — security policy and private-delivery dispositions
 
 ## Supported versions
 
-The current `0.15.1` enterprise line receives security fixes. Older lines are
+The current `0.15.2` enterprise line receives security fixes. Older lines are
 not maintained; upgrade to the current release. Each release carries
 `cle.json`, a lifecycle document in the Common Lifecycle Enumeration (ECMA-428)
 that states this for machines: the release's `released` event and, from the
@@ -93,11 +93,11 @@ Sigstore transparency log. Verify every file before installation:
    signing workflow, the tag and a GitHub-hosted runner:
 
    ```bash
-   gh attestation verify synapse_channel_fleet-0.15.1-py3-none-any.whl \
+   gh attestation verify synapse_channel_fleet-0.15.2-py3-none-any.whl \
      --repo anulum/synapse-channel-fleet \
-     --bundle synapse-channel-fleet-v0.15.1-provenance.sigstore.json \
+     --bundle synapse-channel-fleet-v0.15.2-provenance.sigstore.json \
      --signer-workflow anulum/synapse-channel-fleet/.github/workflows/sbom.yml \
-     --source-ref refs/tags/v0.15.1 \
+     --source-ref refs/tags/v0.15.2 \
      --deny-self-hosted-runners
    ```
 

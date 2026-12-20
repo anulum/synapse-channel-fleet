@@ -18,6 +18,86 @@ writes them here as the new version's section.
 
 <!-- towncrier release notes start -->
 
+## [0.15.2] - 2026-12-20
+
+### Added
+
+- **Changelog news fragments with towncrier.** Unreleased changes are now news
+  fragments in `changelog.d/`, one file per change named `+<slug>.<type>.md`
+  with one of the Keep a Changelog types, and towncrier 26.9.0, added to the
+  tools lock, writes them into this file at a release under the start marker,
+  through `changelog.d/template.md.j2`, in the style of the earlier sections.
+  `tools/check_changelog_fragments.py` checks every fragment's name and text and
+  the start marker as a commit hook and in the `checks` job, and with
+  `--release` that a release has built them; `sbom.yml` renders them on every
+  push and runs the release check for a tag. `tools/check_api_breaks.py` also
+  reads `changed` and `removed` fragments as declarations of a public API
+  break, and refuses a fragment that is not UTF-8. The `assurance` group's
+  virtualenv pin now matches the 21.17.5 the tools lock already held.
+- **Every release carries a CycloneDX VEX document.** `vex.cdx.json` sits
+  beside `sbom.cdx.json` in the release, covered by `SHA256SUMS` and the SLSA
+  provenance. The release workflow audits the runtime lock with pip-audit, and
+  `tools/build_release_vex.py` states every reported vulnerability of a shipped
+  component with its reviewed analysis from `security/vex-analyses.json`, its
+  aliases and a BOM-Link to the component in the SBOM, which now has a serial
+  number derived from the release. A vulnerability without exactly one analysis,
+  an analysis in a state a release may not ship with, a stale analysis, or an
+  audit that does not cover exactly the SBOM's components stops the release;
+  both documents are validated against the CycloneDX 1.6 schema. `SECURITY.md`
+  explains how to read the document.
+- **Every release carries a lifecycle document (ECMA-428).** `cle.json`, in the
+  Common Lifecycle Enumeration 1.0.0, states the support policy of `SECURITY.md`
+  for machines: a `released` event for the version and, from the same moment,
+  `endOfSupport` for every earlier version under the `current-release` support
+  definition. `tools/build_release_cle.py` writes it from the version, the
+  release tags reachable from the commit and the commit's time; the release
+  workflow validates it against the CLE 1.0.0 schema, downloaded and checked
+  against its pinned SHA-256, and covers it with `SHA256SUMS` and the SLSA
+  provenance like every release file.
+- **Hadolint lints every container build recipe.** The security audit
+  installs Hadolint 2.16.1 with the other pinned scanners, checked against its
+  SHA-256 before it is made executable, and `tools/run_hadolint.sh` lints every
+  tracked Dockerfile and Containerfile, in any directory and under any case, at
+  Hadolint's strictest threshold, `style`. Its JSON report and exit status are
+  kept as scan evidence and classified as clean, findings or did-not-run like
+  the other scanners, and the workflow contract requires the step. The
+  ClusterFuzzLite build image's Dockerfile, the only one tracked, has no
+  finding.
+- **The security advisory format is fixed.** `SECURITY.md` now says what every
+  Fleet security advisory carries: the CVSS v4.0 vector with the base and, where
+  exploitation is known, the threat-adjusted score; an SSVC decision on CISA's
+  tree with its four decision points; and the affected and fixed versions as
+  ranges of `pkg:github/anulum/synapse-channel-fleet`, the component the release
+  SBOM, VEX and lifecycle documents name. The fixing release carries the
+  advisory as a CSAF document beside its VEX; CSAF 2.0 holds the CVSS v4.0 vector
+  and the SSVC decision in its notes until CSAF 2.1, which has fields for both,
+  is an OASIS Standard.
+
+### Fixed
+
+- **The release SBOM describes what a release installs.** It was generated from
+  the test lock, so it listed the test and lint tools (bandit, build, mypy and
+  others) as if Fleet shipped them, and it had no root component. The release
+  workflow now installs the wheel into an environment without pip against
+  `.github/requirements/requirements-runtime.txt`, a new hash lock of the
+  package's runtime dependencies at the test lock's versions, which the
+  security audit checks with pip-audit like every lock. `cyclonedx-py
+  environment` describes that environment with Fleet as the root, and
+  `tools/finish_release_sbom.py` names the root
+  `pkg:github/anulum/synapse-channel-fleet@v<version>`, adds the repository as
+  its VCS reference, and refuses an SBOM whose root is not the release or whose
+  components lack their own `pkg:pypi` package URLs. The smoke test runs in the
+  same environment, so it proves the runtime lock is enough.
+- **Zenodo records Fleet under a closed licence.** The 0.15.1 archive was
+  published open access under CC BY 4.0, Zenodo's default, because
+  `.zenodo.json` named no licence and Zenodo's GitHub integration ignored
+  `"access_right": "closed"`. Fleet is proprietary
+  (`LicenseRef-SYNAPSE-Enterprise`). `.zenodo.json` now names Zenodo's
+  licence entry `other-closed` (Other (Not Open)), states the access Zenodo
+  gives the archive (`open`, as the source is public to read on GitHub), and
+  its description says that reading the source grants no right to use it. The
+  0.15.1 record itself is corrected in Zenodo by its owner.
+
 ## [0.15.1] - 2026-12-17
 
 ### Added
