@@ -23,6 +23,12 @@ _DISKS = (
     "@(Get-Disk | Sort-Object Number | Select-Object "
     "Number,Size,BusType,PartitionStyle,IsBoot,IsSystem)"
 )
+# Provisioning deadline for the storage commands. The first storage cmdlet on a
+# fresh runner loads the storage management provider, and the first Get-Disk has
+# taken longer than 10 s on hosted Windows runners; diskpart likewise waits for the
+# virtual disk service. The deadline only bounds a hang and is independent of the
+# receipt's storage-failure assertions.
+_PROVISIONING_DEADLINE = 60.0
 
 
 def _command(root: Path, label: str, argv: list[str], *, timeout: float = 10.0) -> str:
@@ -91,7 +97,12 @@ def bounded_ntfs_volume(root: Path) -> Iterator[Path]:
     image = root / "bounded.vhd"
     assert not any(character in str(image) for character in ('"', "\r", "\n"))
     literal = str(image).replace("'", "''")
-    before = _powershell(root, "before", "ConvertTo-Json -InputObject " + _DISKS + " -Compress")
+    before = _powershell(
+        root,
+        "before",
+        "ConvertTo-Json -InputObject " + _DISKS + " -Compress",
+        timeout=_PROVISIONING_DEADLINE,
+    )
     assert isinstance(before, list) and before
     numbers: list[int] = []
     for row in before:
@@ -103,7 +114,9 @@ def bounded_ntfs_volume(root: Path) -> Iterator[Path]:
         handle.write(f'create vdisk file="{image}" maximum=64 type=expandable\n')
         handle.write("attach vdisk\nexit\n")
     try:
-        _command(root, "create", ["diskpart.exe", "/s", str(commands)])
+        _command(
+            root, "create", ["diskpart.exe", "/s", str(commands)], timeout=_PROVISIONING_DEADLINE
+        )
         formatted = _powershell(
             root,
             "formatted",
@@ -125,10 +138,9 @@ def bounded_ntfs_volume(root: Path) -> Iterator[Path]:
             "{throw 'formatted VHD mapping refused'};"
             "[ordered]@{number=$d.Number;size=$d.Size;drive=[string]$p[0].DriveLetter;"
             "filesystem=$v[0].FileSystem;label=$v[0].FileSystemLabel}|ConvertTo-Json -Compress",
-            # Storage cmdlets initialize the partition, assign its letter and
-            # format NTFS before returning. This is a provisioning deadline,
-            # independent of the receipt's actual storage-failure assertions.
-            timeout=60.0,
+            # The storage cmdlets also initialise the partition, assign its letter and
+            # format NTFS before returning.
+            timeout=_PROVISIONING_DEADLINE,
         )
         assert isinstance(formatted, dict)
         disk_number = formatted["number"]
@@ -148,5 +160,6 @@ def bounded_ntfs_volume(root: Path) -> Iterator[Path]:
             + "ConvertTo-Json -InputObject "
             + _DISKS
             + " -Compress",
+            timeout=_PROVISIONING_DEADLINE,
         )
         assert after == before, "physical disk inventory changed during pressure fixture"

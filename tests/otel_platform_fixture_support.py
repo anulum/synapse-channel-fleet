@@ -62,6 +62,12 @@ def edit_status_acl(path: Path, operation: str, principal: str) -> None:
     assert result.returncode == 0, (result.stdout, result.stderr)
 
 
+# A cold Windows PowerShell start, with the first import of the module behind
+# Get-Acl, has taken longer than 8 s on hosted runners. The deadline only bounds a
+# hang; the read must still succeed.
+POWERSHELL_DEADLINE_SECONDS = 60.0
+
+
 def status_acl(path: Path) -> str:
     """Read the real status security descriptor for exact restoration verification."""
     script = "(Get-Acl -LiteralPath '" + str(path).replace("'", "''") + "').Sddl"
@@ -75,7 +81,7 @@ def status_acl(path: Path) -> str:
         ],
         capture_output=True,
         text=True,
-        timeout=8,
+        timeout=POWERSHELL_DEADLINE_SECONDS,
         check=False,
     )
     assert result.returncode == 0 and result.stdout.strip(), result.stderr

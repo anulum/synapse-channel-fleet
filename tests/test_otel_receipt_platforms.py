@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import base64
 import errno
 import json
 import os
@@ -19,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from cli_offline_runtime_support import object_map
+from otel_platform_fixture_support import status_acl
 from otel_test_support import sample_receipt
 from receipt_sharing_support import held_parent_reader
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
@@ -224,17 +224,7 @@ def test_public_receipt_refuses_actual_parent_write_denial_then_recovers(tmp_pat
             check=False,
         )
         assert prepared.returncode == 0, (prepared.stdout, prepared.stderr)
-        script = "(Get-Acl -LiteralPath '" + str(root).replace("'", "''") + "').Sddl"
-        acl_command = [
-            "powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-EncodedCommand",
-            base64.b64encode(script.encode("utf-16-le")).decode("ascii"),
-        ]
-        before = subprocess.run(acl_command, capture_output=True, text=True, timeout=8, check=False)
-        assert before.returncode == 0 and before.stdout.strip(), before.stderr
-        original_acl = before.stdout.strip()
+        original_acl = status_acl(root)
     try:
         if os.name == "nt":
             changed = subprocess.run(
@@ -266,12 +256,7 @@ def test_public_receipt_refuses_actual_parent_write_denial_then_recovers(tmp_pat
         else:
             root.chmod(original_mode)
     if os.name == "nt":
-        after = subprocess.run(acl_command, capture_output=True, text=True, timeout=8, check=False)
-        assert after.returncode == 0 and after.stdout.strip() == original_acl, (
-            original_acl,
-            after.stdout,
-            after.stderr,
-        )
+        assert status_acl(root) == original_acl
     else:
         assert root.stat().st_mode & 0o777 == original_mode
     assert read_export_receipt(accepted) == receipt
