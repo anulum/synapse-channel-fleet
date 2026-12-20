@@ -228,6 +228,14 @@ restore history and produce ordinary run artifacts. The Actions timing cache is
 written only by main. Hosted elapsed-time comparisons are needed to quantify a
 speedup against the previous workflow.
 
+Shard plans, shard artifacts and coverage certification belong to one run
+attempt. The plan's identity records the attempt, artifact names carry it,
+and both `tools/ci_shard_native.py` and `tools/ci_shard_artifacts.py verify`
+refuse evidence from another attempt. Re-running only the failed jobs cannot
+pass: the timing job does not run again, so the new attempt has no plan and
+fails with `Artifact not found for name: fleet-shard-plan-<sha>-<attempt>`.
+A certified union would also mix attempts. Re-run all jobs instead.
+
 The package suite treats resource leaks and unraisable exceptions as failures.
 A Python 3.13 SQLite warning may surface during a later test when garbage is
 collected; allocation provenance determines the owning fixture. Proxy fixtures
