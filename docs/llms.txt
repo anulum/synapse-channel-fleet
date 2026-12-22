@@ -34,6 +34,7 @@
 
 - [Journal integrity and recovery](journal-recovery/): The Fleet daemon retains one bounded active JSONL suffix, an ordered chain of immutable JSONL segments, and one decimal cursor per peer.
 - [Bounded journal segments and explicit retention](journal-retention/): Fleet bounds each mutable peer journal by rotating it into immutable, owner-read-only JSONL segments.
+- [Formal verification](formal-verification/): The rules by which Fleet replays the journal of a peer are proved in Lean 4.
 
 ## Compatibility and API
 

@@ -55,6 +55,7 @@ Every workflow and its sole responsibility is listed in the
 | Links in tracked Markdown | `link-check.yml` |
 | Published OpenSSF Scorecard of the default branch | `scorecard.yml` |
 | Weekly mutation kill rates of the licence gate (floor 76/77) and journal codec (27/28) | `mutation.yml` |
+| Lean proofs of the journal replay, their axioms and the conformance table | `formal.yml` |
 | The package suite on Linux ARM64 and free-threaded CPython 3.14t | `platforms.yml` |
 | The commit message policy on every pushed commit, forward from its introduction | `commit-trailers.yml` |
 | Every failed or cancelled run of main repaired by a later run of the same workflow, branch and event | `actions-history-audit.yml` |

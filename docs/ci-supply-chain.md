@@ -817,6 +817,15 @@ failures came from the Linux-only parts listed there.
 Both lanes run on every push to main and every pull request, weekly to catch
 drift in the runner images, and on manual dispatch.
 
+## Proofs of the journal replay
+
+`formal.yml` builds the Lean package in `formal/lean` on every push to main and
+every pull request, and replays its modules through Lean's kernel checker. It
+then checks that every claimed theorem rests on Lean's standard axioms only
+(`tools/check_lean_axioms.py`), and that the committed conformance table is what
+the model computes. [Formal verification](formal-verification.md) says what is
+proved and how the model is tied to the Python code.
+
 ## Mutation gate
 
 `mutation.yml` runs `tools/mutation_gate.py` weekly and on manual dispatch, on

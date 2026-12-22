@@ -55,6 +55,7 @@ TOOL_TESTS = [
     "ci_coverage_ledger",
     "check_docstring_budget",
     "check_changelog_fragments",
+    "check_lean_axioms",
     "finish_release_sbom",
     "build_release_vex",
     "build_release_cle",

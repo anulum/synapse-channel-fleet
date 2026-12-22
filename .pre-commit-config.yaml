@@ -93,6 +93,7 @@ repos:
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
           tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py tools/preflight.py
           tools/check_docstring_budget.py tests/test_check_docstring_budget.py
+          tools/check_lean_axioms.py tests/test_check_lean_axioms.py tests/test_lean_conformance.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
           tests/test_complexity_budget.py

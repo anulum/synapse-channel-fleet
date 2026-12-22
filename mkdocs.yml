@@ -61,6 +61,7 @@ nav:
   - Journals:
       - journal-recovery.md
       - journal-retention.md
+      - formal-verification.md
   - Compatibility and API:
       - public-api.md
       - core-compatibility.md
