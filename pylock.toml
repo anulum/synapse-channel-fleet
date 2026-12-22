@@ -1063,8 +1063,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/bf/2d/8a4b5ba1d732b8b
 
 [[packages]]
 name = "types-pyyaml"
-version = "6.0.12.20261206"
-wheels = [{ url = "https://files.pythonhosted.org/packages/fe/99/a59d343930592abb2e520c22d5c4538e71f62772cfe0f94b8d9061ffed9d/types_pyyaml-6.0.12.20261206-py3-none-any.whl", upload-time = 2026-12-06T09:35:26Z, size = 21375, hashes = { sha256 = "ff9edf01ca2e513a10bfee745e6be045dc4e835491ecb4b2c55b583bfc6675a6" } }]
+version = "6.0.12.20261215"
+wheels = [{ url = "https://files.pythonhosted.org/packages/f9/c8/ec5d9d0413c203a52fcfc165cc34a6fed54260d2d7ac9c03d3f9462985f4/types_pyyaml-6.0.12.20261215-py3-none-any.whl", upload-time = 2026-12-15T20:56:30Z, size = 21372, hashes = { sha256 = "164b8caaa810f5381929361f8ae81d8b90324ae42582bd8caa7319a8d5896c3d" } }]
 
 [[packages]]
 name = "typing-extensions"
