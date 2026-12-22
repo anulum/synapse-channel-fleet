@@ -15,10 +15,9 @@ listed under ``## Documentation``.
 - **Titles** come from ``nav``. A page listed without a title takes its H1, as
   MkDocs does.
 - **URLs** are the page's directory URL: ``index.md`` becomes the site root and
-  ``a/b.md`` becomes ``a/b/``. The private site names no ``site_url``, so the
-  URLs are relative to the site root, where MkDocs serves this file: ``./`` and
-  ``a/b/``. Should ``mkdocs.yml`` name a ``site_url``, it is normalised to one
-  trailing slash and the URLs become absolute.
+  ``a/b.md`` becomes ``a/b/``. They start with the ``site_url`` of ``mkdocs.yml``,
+  normalised to one trailing slash. Without a ``site_url`` they are relative to
+  the site root, where MkDocs serves this file: ``./`` and ``a/b/``.
 - **Descriptions** take the first prose paragraph after the page's H1, with its
   Markdown removed, cut at the first sentence end and capped at
   :data:`MAX_DESCRIPTION` characters. Prose here means not a heading, list, quote,
@@ -27,8 +26,7 @@ listed under ``## Documentation``.
 
 **Refused:** a ``nav`` page that does not exist, a page under an excluded
 directory, a page without an H1 or without a prose paragraph, and, while no
-``site_url`` is named, a ``nav`` link to another site, which the private site
-would otherwise list.
+``site_url`` is named, a ``nav`` link to another site.
 
 ``mkdocs.yml`` is read with ``yaml.safe_load``, so no tag is ever constructed. A
 configuration that needs a Python tag fails here, and says so.

@@ -65,10 +65,11 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-      # The site is built into the runner's temporary directory. Only a push to main
-      # publishes it, and only after the accessibility audit below has passed.
+      # The site is built into the runner's temporary directory, under the path it has on
+      # GitHub Pages, so the audit follows every link and asset as a reader does. Only a
+      # push to main publishes it, and only after the accessibility audit below has passed.
       - name: Build the site strictly
-        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"
+        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/pages/synapse-channel-fleet"
       # axe-core (MPL-2.0) is fetched by digest at run time and never enters the
       # repository. Only package/axe.min.js is read, and it has its own pinned digest.
       - name: Fetch axe-core by digest
@@ -89,12 +90,12 @@ jobs:
       - name: Audit every page for WCAG 2.2 AA
         run: >-
           python tools/check_docs_accessibility.py audit
-          --site "${RUNNER_TEMP}/fleet-site" --axe "${RUNNER_TEMP}/axe.min.js"
+          --site "${RUNNER_TEMP}/pages" --axe "${RUNNER_TEMP}/axe.min.js"
       - name: Keep the audited site for GitHub Pages
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: ${{ runner.temp }}/fleet-site
+          path: ${{ runner.temp }}/pages/synapse-channel-fleet
 
   # The audited site of main is published to GitHub Pages; a pull request only
   # builds and audits it. Deployment needs an OIDC token and the Pages write

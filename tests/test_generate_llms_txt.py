@@ -288,6 +288,7 @@ def test_the_committed_file_lists_every_nav_page_by_a_link_inside_the_site() -> 
     text = (ROOT / "docs" / "llms.txt").read_text(encoding="utf-8")
     assert text.startswith("# SYNAPSE CHANNEL Fleet\n\n> ")
     config = yaml.safe_load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
+    site = config["site_url"]
     pages = [entry.page for entry in nav_entries(config["nav"], refuse_links=True)]
     sections = [line for line in text.splitlines() if line.startswith("## ")]
     links = [line.split("](", 1)[1].split(")", 1)[0] for line in text.splitlines() if "](" in line]
@@ -297,11 +298,12 @@ def test_the_committed_file_lists_every_nav_page_by_a_link_inside_the_site() -> 
         if isinstance(item, dict) and isinstance(next(iter(item.values())), list)
     ]
     assert sections == ["## Documentation", *(f"## {group}" for group in groups)]
-    assert links == [page_url(None, page) for page in pages]
+    assert links == [page_url(site, page) for page in pages]
     for link in links:
-        assert "://" not in link and not link.startswith("/")
-        target = ROOT / "docs" / ("index.md" if link == "./" else link.rstrip("/") + ".md")
-        assert target.is_file() or (ROOT / "docs" / link / "index.md").is_file(), link
+        assert link.startswith(site)
+        page = link.removeprefix(site)
+        target = ROOT / "docs" / (page.rstrip("/") + ".md" if page else "index.md")
+        assert target.is_file() or (ROOT / "docs" / page / "index.md").is_file(), link
 
 
 @pytest.mark.parametrize(

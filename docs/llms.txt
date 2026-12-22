@@ -4,47 +4,47 @@
 
 ## Documentation
 
-- [Home](./): SYNAPSE CHANNEL Fleet runs the open-source core's federation primitives as durable, operated services across machines.
+- [Home](https://anulum.github.io/synapse-channel-fleet/): SYNAPSE CHANNEL Fleet runs the open-source core's federation primitives as durable, operated services across machines.
 
 ## Architecture
 
-- [Fleet module map](ARCHITECTURE/): This page places every module of the synapse_fleet package in one subsystem and gives the first line of its docstring.
-- [ADR 0001: Repository boundary between Fleet and Core](adr/0001-repository-boundary/): SYNAPSE CHANNEL is an open-source coordination bus under AGPL-3.0-or-later.
+- [Fleet module map](https://anulum.github.io/synapse-channel-fleet/ARCHITECTURE/): This page places every module of the synapse_fleet package in one subsystem and gives the first line of its docstring.
+- [ADR 0001: Repository boundary between Fleet and Core](https://anulum.github.io/synapse-channel-fleet/adr/0001-repository-boundary/): SYNAPSE CHANNEL is an open-source coordination bus under AGPL-3.0-or-later.
 
 ## Operating a fleet
 
-- [Versioned Fleet configuration and peer credentials](fleet-configuration/): This page describes the versioned JSON configuration of a Fleet daemon, and how its peer credentials are supplied without a secret in that document.
-- [Fair scheduling and bounded drains](sync-scheduling/): The Fleet daemon schedules work per peer.
-- [Maintenance preview and recovery](maintenance/): synapse-fleet maintenance preview reads the current and proposed Fleet configurations, signed licences, credential sources, pinned certificates, retained health, a separate rollback copy, a service…
-- [NAT/proxy deployment — hub behind a TLS-terminating reverse proxy](nat-proxy-deployment/): A hub that must be reachable across a NAT boundary or from the WAN does not terminate TLS itself.
-- [Incident timeline](incident-timeline/): synapse-fleet incident timeline answers a recovery question from durable records.
-- [Find the record that blocks a retry](tutorials/incident-timeline/): Use two local journals to see why the same visible events can lead to different explanations for a blocked retry.
+- [Versioned Fleet configuration and peer credentials](https://anulum.github.io/synapse-channel-fleet/fleet-configuration/): This page describes the versioned JSON configuration of a Fleet daemon, and how its peer credentials are supplied without a secret in that document.
+- [Fair scheduling and bounded drains](https://anulum.github.io/synapse-channel-fleet/sync-scheduling/): The Fleet daemon schedules work per peer.
+- [Maintenance preview and recovery](https://anulum.github.io/synapse-channel-fleet/maintenance/): synapse-fleet maintenance preview reads the current and proposed Fleet configurations, signed licences, credential sources, pinned certificates, retained health, a separate rollback copy, a service…
+- [NAT/proxy deployment — hub behind a TLS-terminating reverse proxy](https://anulum.github.io/synapse-channel-fleet/nat-proxy-deployment/): A hub that must be reachable across a NAT boundary or from the WAN does not terminate TLS itself.
+- [Incident timeline](https://anulum.github.io/synapse-channel-fleet/incident-timeline/): synapse-fleet incident timeline answers a recovery question from durable records.
+- [Find the record that blocks a retry](https://anulum.github.io/synapse-channel-fleet/tutorials/incident-timeline/): Use two local journals to see why the same visible events can lead to different explanations for a blocked retry.
 
 ## Work across hubs
 
-- [Lease-correct claim forwarding](claim-forwarding/): Fleet asks the configured owning hub to decide a claim.
-- [Attachment transfer between hubs](attachment-transfer/): synapse-fleet attachment fetch brings one object that the owner of a peer hub granted to this hub into a verified local file, this hub's own attachment store, or both, and records the transfer.
-- [Cross-hub validation](cross-hub-validation/): This page records the physical Linux qualification of cross-hub federation: what it exercised, its network and recovery prerequisites, and its scope.
-- [Cross-hub signed audit-equality demonstration](cross-hub-demo-evidence/): This scenario proves one bounded statement: the public view of a source hub database and a complete Fleet mirror commit to the same RFC 6962 log state, and two distinct deployment keys attest those…
-- [Cross-hub dependency unblock](cross-hub-dependency-unblock/): This ceremony records a producer on hub B, then a dependent consumer on hub A, and verifies their relationship from copies of both durable event stores.
-- [Cross-hub federated OpenTelemetry trace](cross-hub-otel-federated-trace/): This ceremony drains at least two dedicated hubs into one Fleet state directory, projects their verified journals as one federated causal trace, and pushes the result through Core's OTLP/HTTP…
-- [Cross-hub fail-closed partition drill](cross-hub-partition-drill/): This ceremony proves that an edge hub retains an already observed namespace contest while its link to the peer is down, Fleet freezes the semantic observed view at its last verified cursor, and both…
+- [Lease-correct claim forwarding](https://anulum.github.io/synapse-channel-fleet/claim-forwarding/): Fleet asks the configured owning hub to decide a claim.
+- [Attachment transfer between hubs](https://anulum.github.io/synapse-channel-fleet/attachment-transfer/): synapse-fleet attachment fetch brings one object that the owner of a peer hub granted to this hub into a verified local file, this hub's own attachment store, or both, and records the transfer.
+- [Cross-hub validation](https://anulum.github.io/synapse-channel-fleet/cross-hub-validation/): This page records the physical Linux qualification of cross-hub federation: what it exercised, its network and recovery prerequisites, and its scope.
+- [Cross-hub signed audit-equality demonstration](https://anulum.github.io/synapse-channel-fleet/cross-hub-demo-evidence/): This scenario proves one bounded statement: the public view of a source hub database and a complete Fleet mirror commit to the same RFC 6962 log state, and two distinct deployment keys attest those…
+- [Cross-hub dependency unblock](https://anulum.github.io/synapse-channel-fleet/cross-hub-dependency-unblock/): This ceremony records a producer on hub B, then a dependent consumer on hub A, and verifies their relationship from copies of both durable event stores.
+- [Cross-hub federated OpenTelemetry trace](https://anulum.github.io/synapse-channel-fleet/cross-hub-otel-federated-trace/): This ceremony drains at least two dedicated hubs into one Fleet state directory, projects their verified journals as one federated causal trace, and pushes the result through Core's OTLP/HTTP…
+- [Cross-hub fail-closed partition drill](https://anulum.github.io/synapse-channel-fleet/cross-hub-partition-drill/): This ceremony proves that an edge hub retains an already observed namespace contest while its link to the peer is down, Fleet freezes the semantic observed view at its last verified cursor, and both…
 
 ## Journals
 
-- [Journal integrity and recovery](journal-recovery/): The Fleet daemon retains one bounded active JSONL suffix, an ordered chain of immutable JSONL segments, and one decimal cursor per peer.
-- [Bounded journal segments and explicit retention](journal-retention/): Fleet bounds each mutable peer journal by rotating it into immutable, owner-read-only JSONL segments.
-- [Formal verification](formal-verification/): The rules by which Fleet replays the journal of a peer are proved in Lean 4.
+- [Journal integrity and recovery](https://anulum.github.io/synapse-channel-fleet/journal-recovery/): The Fleet daemon retains one bounded active JSONL suffix, an ordered chain of immutable JSONL segments, and one decimal cursor per peer.
+- [Bounded journal segments and explicit retention](https://anulum.github.io/synapse-channel-fleet/journal-retention/): Fleet bounds each mutable peer journal by rotating it into immutable, owner-read-only JSONL segments.
+- [Formal verification](https://anulum.github.io/synapse-channel-fleet/formal-verification/): The rules by which Fleet replays the journal of a peer are proved in Lean 4.
 
 ## Compatibility and API
 
-- [Public Python API](public-api/): Fleet keeps its supported package-root API deliberately small.
-- [Core compatibility contract](core-compatibility/): Fleet carries one packaged, machine-readable contract at synapse_fleet/core_compatibility.json.
-- [Per-peer wire compatibility](wire-compatibility/): The Core transport negotiates the wire version during each successful peer connection.
+- [Public Python API](https://anulum.github.io/synapse-channel-fleet/public-api/): Fleet keeps its supported package-root API deliberately small.
+- [Core compatibility contract](https://anulum.github.io/synapse-channel-fleet/core-compatibility/): Fleet carries one packaged, machine-readable contract at synapse_fleet/core_compatibility.json.
+- [Per-peer wire compatibility](https://anulum.github.io/synapse-channel-fleet/wire-compatibility/): The Core transport negotiates the wire version during each successful peer connection.
 
 ## Licence, access and supply chain
 
-- [Offline Fleet licence verification](licence-verification/): Fleet verifies a named-licensee licence locally before a configured daemon or claim-forward process can use peer credentials or open a peer connection.
-- [Private-access ledger](private-access-ledger/): A module that reads or writes another object's private member depends on that object's internals.
-- [Fleet threat model](THREAT_MODEL/): Fleet follows configured Core hubs, retains their public journal views, and forwards requests to the hubs that own claims and resource pools.
-- [CI and private supply-chain contract](ci-supply-chain/): Fleet separates independent release responsibilities instead of hiding them inside one privileged workflow.
+- [Offline Fleet licence verification](https://anulum.github.io/synapse-channel-fleet/licence-verification/): Fleet verifies a named-licensee licence locally before a configured daemon or claim-forward process can use peer credentials or open a peer connection.
+- [Private-access ledger](https://anulum.github.io/synapse-channel-fleet/private-access-ledger/): A module that reads or writes another object's private member depends on that object's internals.
+- [Fleet threat model](https://anulum.github.io/synapse-channel-fleet/THREAT_MODEL/): Fleet follows configured Core hubs, retains their public journal views, and forwards requests to the hubs that own claims and resource pools.
+- [CI and private supply-chain contract](https://anulum.github.io/synapse-channel-fleet/ci-supply-chain/): Fleet separates independent release responsibilities instead of hiding them inside one privileged workflow.

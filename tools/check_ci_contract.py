@@ -223,7 +223,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "docs.yml": (
         "--require-hashes -r .github/requirements/requirements-docs.txt",
-        'mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"',
+        'mkdocs build --strict --site-dir "${RUNNER_TEMP}/pages/synapse-channel-fleet"',
+        '--site "${RUNNER_TEMP}/pages" --axe',
         'echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict',
         '--tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"',
         "python tools/check_docs_accessibility.py audit",

@@ -5,11 +5,11 @@
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — the documentation site lists every page and names no URL
-"""Hold ``mkdocs.yml`` and ``docs.yml`` to the private, strict documentation site.
+"""Hold ``mkdocs.yml`` and ``docs.yml`` to the strict documentation site.
 
 Every page under ``docs/`` (``internal/`` aside) is in the navigation and every
-navigation entry exists. The configuration names no public or repository URL,
-loads no web fonts and builds strictly. The workflow rebuilds on every input of
+navigation entry exists. The configuration names the site's own address and no
+repository, loads no web fonts and builds strictly. The workflow rebuilds on every input of
 the build and installs only the hash-locked documentation profile. The checks
 are applied to small synthetic inputs as well, so each refusal is shown to fire.
 """
@@ -24,7 +24,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-FORBIDDEN_KEYS = ("site_url", "repo_url", "repo_name", "edit_uri")
+SITE_URL = "https://anulum.github.io/synapse-channel-fleet/"
+FORBIDDEN_KEYS = ("repo_url", "repo_name", "edit_uri")
 BUILD_INPUTS = (
     "docs/**",
     "mkdocs.yml",
@@ -66,8 +67,10 @@ def _nav_problems(config: dict[str, Any], docs: Path) -> list[str]:
 
 
 def _privacy_problems(config: dict[str, Any]) -> list[str]:
-    """Return the settings that would leak a URL, load fonts or relax the build."""
+    """Return the settings that name a wrong address, load fonts or relax the build."""
     problems = [f"forbidden key: {key}" for key in FORBIDDEN_KEYS if key in config]
+    if config.get("site_url") != SITE_URL:
+        problems.append(f"site_url must be {SITE_URL}")
     if config.get("theme", {}).get("font") is not False:
         problems.append("theme.font must be false")
     if config.get("strict") is not True:
@@ -83,7 +86,7 @@ def test_every_page_is_in_the_navigation_and_every_entry_exists() -> None:
     assert _nav_problems(_load(ROOT / "mkdocs.yml"), DOCS) == []
 
 
-def test_the_site_names_no_url_loads_no_fonts_and_builds_strictly() -> None:
+def test_the_site_names_its_address_loads_no_fonts_and_builds_strictly() -> None:
     assert _privacy_problems(_load(ROOT / "mkdocs.yml")) == []
 
 
@@ -102,6 +105,7 @@ def test_a_page_left_out_of_the_navigation_is_reported(tmp_path: Path) -> None:
 @pytest.mark.parametrize("key", FORBIDDEN_KEYS)
 def test_a_url_key_is_refused(key: str) -> None:
     config = {
+        "site_url": SITE_URL,
         key: "https://example.invalid/",
         "theme": {"name": "material", "font": False},
         "strict": True,
@@ -110,8 +114,9 @@ def test_a_url_key_is_refused(key: str) -> None:
     assert _privacy_problems(config) == [f"forbidden key: {key}"]
 
 
-def test_fonts_a_relaxed_build_and_missing_exclusions_are_refused() -> None:
+def test_a_missing_address_fonts_a_relaxed_build_and_missing_exclusions_are_refused() -> None:
     assert _privacy_problems({"theme": {"name": "material"}}) == [
+        f"site_url must be {SITE_URL}",
         "theme.font must be false",
         "strict must be true",
         "exclude_docs lacks internal/",
@@ -131,11 +136,15 @@ def test_the_workflow_rebuilds_on_every_build_input_and_installs_only_the_lock()
     job = workflow["jobs"]["site"]
     runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert "--require-hashes -r .github/requirements/requirements-docs.txt" in runs
-    assert 'mkdocs build --strict --site-dir "${RUNNER_TEMP}/fleet-site"' in runs
-    assert "python tools/check_docs_accessibility.py audit" in runs
+    # The build has the path of the published site, so the audit sees its links as readers do.
+    path = SITE_URL.removeprefix("https://anulum.github.io/").rstrip("/")
+    assert f'mkdocs build --strict --site-dir "${{RUNNER_TEMP}}/pages/{path}"' in runs
+    assert 'check_docs_accessibility.py audit --site "${RUNNER_TEMP}/pages" --axe' in runs
     assert "gh-deploy" not in runs and "playwright install" not in runs
     # Only the audited site is kept for Pages: the upload is the last step of the build.
-    assert str(job["steps"][-1]["uses"]).startswith("actions/upload-pages-artifact@")
+    upload = job["steps"][-1]
+    assert str(upload["uses"]).startswith("actions/upload-pages-artifact@")
+    assert upload["with"] == {"path": f"${{{{ runner.temp }}}}/pages/{path}"}
     deploy = workflow["jobs"]["deploy"]
     assert deploy["needs"] == "site"
     assert [str(step["uses"]).split("@")[0] for step in deploy["steps"]] == [
