@@ -33,8 +33,6 @@ from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_dire
 
 LOCAL_ID = "fleet-doctor-live"
 PEER_ID = "doctor-live-peer"
-STARTUP_HANG_GUARD_SECONDS = 60.0
-EXCHANGE_DEADLINE_SECONDS = 12.0
 
 
 def executable_for_prefix(prefix: Path, os_name: str) -> Path:
@@ -85,7 +83,7 @@ async def await_hub_ready(
     hub: SynapseHub,
     serve_task: asyncio.Task[None],
     *,
-    startup_timeout: float = STARTUP_HANG_GUARD_SECONDS,
+    startup_timeout: float = HANG_GUARD_SECONDS,
 ) -> tuple[str, int]:
     """Wait on the hub's own serving signal or expose an early server stop.
 
@@ -160,8 +158,8 @@ class LiveDiagnostic:
         expected: int,
         *,
         command: Sequence[str] | None = None,
-        startup_timeout: float = STARTUP_HANG_GUARD_SECONDS,
-        exchange_deadline: float = EXCHANGE_DEADLINE_SECONDS,
+        startup_timeout: float = HANG_GUARD_SECONDS,
+        exchange_deadline: float = HANG_GUARD_SECONDS,
     ) -> dict[str, object]:
         """Run one CLI child and measure its exchange deadline from first hub contact.
 

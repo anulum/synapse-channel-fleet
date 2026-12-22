@@ -21,8 +21,8 @@ from synapse_channel.core.spend_ledger import SpendLedger
 from synapse_channel.federation_api.spend import SpendTransportError, SpendTransportTimeoutError
 from websockets.asyncio.server import ServerConnection, serve
 
+from hang_guard import HANG_GUARD_SECONDS
 from spend_owner_support import (
-    ANSWER_TIMEOUT,
     OPERATOR_KEY,
     OPERATOR_KEYS,
     OWNER,
@@ -60,7 +60,12 @@ def _client(uri: str, signer: PeerRegistrationSigner, **options: Any) -> Resilie
     options.setdefault("revocations", tuple)
     options.setdefault("owner_hub_id", OWNER)
     return ResilientSpendClient(
-        uri=uri, local_id="fleet-a", signer=signer, retry=FAST, timeout=ANSWER_TIMEOUT, **options
+        uri=uri,
+        local_id="fleet-a",
+        signer=signer,
+        retry=FAST,
+        timeout=HANG_GUARD_SECONDS,
+        **options,
     )
 
 
@@ -471,7 +476,7 @@ async def test_the_proxy_holds_answers_and_reports_only_a_lost_spend_result() ->
             async with connect(proxy.uri) as client:
                 await client.send("request")
                 # The owner's earlier frame is not held: it arrives before any release.
-                first = await asyncio.wait_for(client.recv(), ANSWER_TIMEOUT)
+                first = await asyncio.wait_for(client.recv(), HANG_GUARD_SECONDS)
                 assert json.loads(first)["type"] == "system"
                 await proxy.replies_held.wait()
                 pending = asyncio.ensure_future(client.recv())

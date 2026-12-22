@@ -88,7 +88,7 @@ def _client(
     local_id: str,
     *,
     retry: RetryPolicy = PATIENT,
-    timeout: float = 5.0,
+    timeout: float = HANG_GUARD_SECONDS,
     revocations: Callable[[], Sequence[OwnerRevocation]] = tuple,
 ) -> ResilientSpendClient:
     connector = spend_connector(
@@ -181,7 +181,7 @@ async def test_a_killed_owner_loses_no_committed_answer_and_restarts_consistent(
     ledger_path = _ledger(tmp_path)
     seen: dict[int, Mapping[str, object] | None] = {}
     with _owner(tmp_path, ledger_path, "first") as hub:
-        client = _client(hub, "fleet-a", retry=RetryPolicy(attempts=1), timeout=2.0)
+        client = _client(hub, "fleet-a", retry=RetryPolicy(attempts=1), timeout=HANG_GUARD_SECONDS)
 
         async def one(index: int) -> None:
             try:

@@ -39,15 +39,12 @@ ACTIVITY_CLIENT = Path(__file__).with_name("ops_activity_client.py")
 LOCAL_ID = "fleet-ops-acceptance"
 """The Fleet daemon's identity towards both hubs."""
 
-WAIT_SECONDS = 30.0
-"""Bound on every wait for a hub, the daemon or a snapshot."""
-
 
 def wait_until(condition: Callable[[], bool], what: str) -> None:
-    """Return once ``condition`` holds; fail after :data:`WAIT_SECONDS`."""
-    deadline = time.monotonic() + WAIT_SECONDS
+    """Return once ``condition`` holds; fail after :data:`HANG_GUARD_SECONDS`."""
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while not condition():
-        assert time.monotonic() < deadline, f"{what} did not happen within {WAIT_SECONDS:g} s"
+        assert time.monotonic() < deadline, f"{what} did not happen within {HANG_GUARD_SECONDS:g} s"
         time.sleep(0.05)
 
 

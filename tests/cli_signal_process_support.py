@@ -103,7 +103,7 @@ def peer_row(snapshot: dict[str, object]) -> dict[str, object]:
 def wait_cycles(child: subprocess.Popen[str], state: Path) -> list[dict[str, object]]:
     """Observe four advancing actual failures while the same writer remains alive."""
     started = time.monotonic()
-    deadline = started + 10
+    deadline = started + HANG_GUARD_SECONDS
     observing = False
     snapshots: list[dict[str, object]] = []
     seen: set[int] = set()
@@ -113,13 +113,13 @@ def wait_cycles(child: subprocess.Popen[str], state: Path) -> list[dict[str, obj
         if snapshot is not None:
             if not observing:
                 observing = True
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + HANG_GUARD_SECONDS
                 receipt(
                     state.parent / "first-cycle-observation.json",
                     {
                         "startup_elapsed_seconds": time.monotonic() - started,
-                        "startup_cap_seconds": 10,
-                        "cycle_window_seconds": 12,
+                        "startup_cap_seconds": HANG_GUARD_SECONDS,
+                        "cycle_window_seconds": HANG_GUARD_SECONDS,
                     },
                 )
             row = peer_row(snapshot)
@@ -144,9 +144,9 @@ def wait_cycles(child: subprocess.Popen[str], state: Path) -> list[dict[str, obj
                 return snapshots
         time.sleep(0.04)
     raise AssertionError(
-        "four actual failure cycles were not observed within their twelve-second window"
+        "four actual failure cycles were not observed within their window"
         if observing
-        else "daemon did not publish its first cycle within ten seconds"
+        else "daemon did not publish its first cycle in time"
     )
 
 

@@ -89,7 +89,7 @@ async def test_daemon_export_and_cli_preserve_partial_checkpoint(tmp_path: Path)
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert result.returncode == 0, result.stderr
         after = json.loads(output.read_text())

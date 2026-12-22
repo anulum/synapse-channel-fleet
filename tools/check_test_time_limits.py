@@ -15,13 +15,23 @@ compares their count with the ceiling in ``tools/test_time_limits.toml``, for
 each kind:
 
 - ``process``: ``subprocess.run`` and its relatives, and ``communicate``;
-- ``wait``: ``asyncio.wait_for`` and the methods ``wait``, ``join`` and ``result``.
+- ``wait``: ``asyncio.wait_for`` and the methods ``wait``, ``join``, ``result`` and
+  ``wait_until_ready``;
+- ``loop``: a loop that looks again until ``deadline = clock() + seconds``, or while
+  ``clock() - started < seconds``;
+- ``helper``: a number that a function of the tests has as the default of a parameter
+  that ends in one of the waits above, or that a test hands to such a parameter;
+- ``keyword``: a number that any other call takes as ``timeout``, ``timeout_seconds`` or
+  a name that ends with one of them, such as the limit of an HTTP client, a socket or a
+  function of the package.
 
 A count above its ceiling fails, and so does a count below it, so a repair
 lowers the ceiling in the same change. Not counted are a limit of a minute or
 more, a limit under a second, which is a poll, and a wait that is expected to
 expire: one inside ``pytest.raises`` or ``suppress``, one whose ``try`` handles
-a timeout, and one whose result is compared with false or none.
+a timeout, and one whose result is compared with false or none, unless an ``if``
+then raises an error. A loop that only its deadline ends watches for that long,
+and a deadline of the wall clock is data for the program; neither counts.
 
 Usage::
 
@@ -33,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 import tomllib
 from collections import Counter
@@ -43,17 +54,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = "tools/test_time_limits.toml"
 SOURCE = "tests"
-KINDS = ("process", "wait")
+KINDS = ("process", "wait", "loop", "helper", "keyword")
 LONG_ENOUGH = 60.0
 """A limit from here on is a guard against a hang, whoever states it."""
 POLL = 1.0
 """A limit below this looks again soon or shows that something does not happen."""
 
 _RUNS = frozenset({"run", "call", "check_call", "check_output"})
-_WAITS = frozenset({"wait", "join", "result"})
+_WAITS = frozenset({"wait", "join", "result", "wait_until_ready"})
 _EXPIRY = ("raises", "suppress")
+_LIMIT_NAMES = ("timeout", "timeout_seconds")
+_CLOCK = re.compile(r"^(?!time\.time\(\)$).*(?:monotonic|perf_counter|\.time)\(\)$")
 
 _Parents = Mapping[ast.AST, ast.AST]
+_Function = ast.FunctionDef | ast.AsyncFunctionDef
+_Helpers = Mapping[str, Mapping[str, int | None]]
+"""The functions that wait: for each one its limits, with the position of those that have one."""
 
 
 class TimeLimitError(Exception):
@@ -123,6 +139,11 @@ def _number(node: ast.expr | None) -> float | None:
     return float(value)
 
 
+def _seconds(node: ast.expr | None, constants: Mapping[str, float]) -> float | None:
+    """Return the number that is written there or that a module constant names."""
+    return constants.get(node.id) if isinstance(node, ast.Name) else _number(node)
+
+
 def _constants(tree: ast.Module) -> dict[str, float]:
     """Return the module's names that are bound to a plain number."""
     found: dict[str, float] = {}
@@ -150,14 +171,107 @@ def _waits(call: ast.Call) -> tuple[str, int | None] | None:
     return ("wait", 0) if name in _WAITS else None
 
 
-def _stated(call: ast.Call, position: int | None, constants: Mapping[str, float]) -> float | None:
-    """Return the number of seconds the call states, or ``None`` when it states none."""
-    limit = next((word.value for word in call.keywords if word.arg == "timeout"), None)
+def _argument(call: ast.Call, name: str, position: int | None) -> ast.expr | None:
+    """Return what the call hands to one parameter, or ``None`` when it hands nothing."""
+    limit = next((word.value for word in call.keywords if word.arg == name), None)
     if limit is None and position is not None and len(call.args) > position:
         limit = call.args[position]
-    if isinstance(limit, ast.Name):
-        return constants.get(limit.id)
-    return _number(limit)
+    return limit
+
+
+def _names_a_limit(word: ast.keyword) -> bool:
+    """Return whether a call takes this argument as ``timeout`` or under a name such as that."""
+    return word.arg is not None and word.arg.endswith(_LIMIT_NAMES)
+
+
+def _limit_names(function: _Function) -> set[str]:
+    """Return the names whose value ends as the limit of a wait inside ``function``."""
+    limits: list[ast.expr | None] = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call):
+            _, position = _waits(node) or ("", None)
+            limits.append(_argument(node, "timeout", position))
+            limits += [word.value for word in node.keywords if _names_a_limit(word)]
+        elif isinstance(node, ast.BinOp) and _CLOCK.match(ast.unparse(node.left)):
+            limits.append(node.right)
+    return {limit.id for limit in limits if isinstance(limit, ast.Name)}
+
+
+def _waiting_helpers(tree: ast.Module) -> dict[str, dict[str, int | None]]:
+    """Return the functions at the top of a file that take the limit of a wait."""
+    helpers: dict[str, dict[str, int | None]] = {}
+    for function in tree.body:
+        if not isinstance(function, _Function) or function.name.startswith("test_"):
+            continue
+        names, given = _limit_names(function), function.args
+        places: dict[str, int | None] = {
+            one.arg: place for place, one in enumerate([*given.posonlyargs, *given.args])
+        }
+        places.update({one.arg: None for one in given.kwonlyargs})
+        if limits := {name: place for name, place in places.items() if name in names}:
+            helpers[function.name] = limits
+    return helpers
+
+
+def _defaults(function: _Function) -> Iterator[tuple[str, ast.expr]]:
+    """Yield the name and the default of every parameter that has one."""
+    given = function.args
+    placed = reversed([*given.posonlyargs, *given.args])
+    for one, value in zip(placed, reversed(given.defaults), strict=False):
+        yield one.arg, value
+    for one, default in zip(given.kwonlyargs, given.kw_defaults, strict=True):
+        if default is not None:
+            yield one.arg, default
+
+
+def _known_helpers(tree: ast.Module, shared: Mapping[str, _Helpers]) -> _Helpers:
+    """Return the waiting functions a file can call by name: its own and the imported ones."""
+    known: dict[str, Mapping[str, int | None]] = dict(_waiting_helpers(tree))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            helpers = shared.get(node.module.rpartition(".")[2], {})
+            for one in (one for one in node.names if one.name in helpers):
+                known[one.asname or one.name] = helpers[one.name]
+    return known
+
+
+def _default_limits(
+    tree: ast.Module, constants: Mapping[str, float]
+) -> Iterator[tuple[int, float]]:
+    """Yield the line and the seconds of every limit that a function has as a default."""
+    for function in (node for node in ast.walk(tree) if isinstance(node, _Function)):
+        stated = {name: _seconds(value, constants) for name, value in _defaults(function)}
+        names = _limit_names(function) if any(stated.values()) else set()
+        for name, seconds in stated.items():
+            if seconds is not None and name in names:
+                yield function.lineno, seconds
+
+
+def _handed_limits(
+    tree: ast.Module, constants: Mapping[str, float], parents: _Parents, known: _Helpers
+) -> Iterator[tuple[int, float]]:
+    """Yield the line and the seconds of every limit that is handed to a waiting function."""
+    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+        limits = known.get(call.func.id, {}) if isinstance(call.func, ast.Name) else {}
+        for name, place in limits.items():
+            seconds = _seconds(_argument(call, name, place), constants)
+            if seconds is not None and not _may_expire(call, parents):
+                yield call.lineno, seconds
+
+
+def _named_limits(
+    tree: ast.Module, constants: Mapping[str, float], parents: _Parents, known: _Helpers
+) -> Iterator[tuple[int, float]]:
+    """Yield the line and the seconds of every limit that another call takes by its name."""
+    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+        words = [word.value for word in call.keywords if _names_a_limit(word)]
+        found = [(value.lineno, _seconds(value, constants)) for value in words]
+        name = ast.unparse(call.func).rpartition(".")[2] if found else ""
+        if not found or name in known or name == "TimeoutExpired" or _waits(call):
+            continue
+        for line, seconds in found:
+            if seconds is not None and not _may_expire(call, parents):
+                yield line, seconds
 
 
 def _denied(node: ast.AST) -> bool:
@@ -185,40 +299,112 @@ def _allows_expiry(block: ast.AST, inner: ast.AST) -> bool:
     )
 
 
+def _refuses(statement: ast.AST) -> bool:
+    """Return whether an ``if`` ends the test with an error of its own."""
+    return isinstance(statement, ast.If) and any(
+        isinstance(one, ast.Raise) for one in statement.body
+    )
+
+
 def _may_expire(call: ast.Call, parents: _Parents) -> bool:
     """Return whether the test expects the wait to end without what it waits for."""
     inner: ast.AST = call
-    in_statement = True
+    denied = False
     while (outer := parents.get(inner)) is not None:
-        in_statement = in_statement and not isinstance(inner, ast.stmt)
-        if (in_statement and _denied(outer)) or _allows_expiry(outer, inner):
+        in_statement = not isinstance(inner, ast.stmt)
+        denied = in_statement and (denied or _denied(outer))
+        if denied and isinstance(outer, ast.stmt) and not _refuses(outer):
+            return True
+        if _allows_expiry(outer, inner):
             return True
         inner = outer
     return False
 
 
-def limits_in(path: Path) -> Iterator[Limit]:
+def _deadline(node: ast.AST, constants: Mapping[str, float]) -> tuple[str, float] | None:
+    """Return the name and the seconds of ``name = clock() + seconds``, or ``None``."""
+    if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.BinOp):
+        return None
+    target, seconds = node.targets[0], _seconds(node.value.right, constants)
+    if seconds is None or not isinstance(target, ast.Name):
+        return None
+    started = isinstance(node.value.op, ast.Add) and _CLOCK.match(ast.unparse(node.value.left))
+    return (target.id, seconds) if started else None
+
+
+def _ends_early(loop: ast.While, name: str) -> bool:
+    """Return whether something else than the deadline ``name`` can end a loop that uses it."""
+    parts = list(ast.walk(loop))
+    if not any(isinstance(part, ast.Name) and part.id == name for part in parts):
+        return False
+    leaves = any(isinstance(part, (ast.Break, ast.Return, ast.Raise)) for part in parts)
+    window = isinstance(loop.test, ast.Compare) and name in ast.unparse(loop.test)
+    return leaves or not window
+
+
+def _looks_again(node: ast.AST, name: str, parents: _Parents) -> bool:
+    """Return whether a loop in the function of ``node`` waits for something until ``name``."""
+    scope = node
+    while scope in parents and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        scope = parents[scope]
+    return any(isinstance(one, ast.While) and _ends_early(one, name) for one in ast.walk(scope))
+
+
+def _elapsed(loop: ast.While, constants: Mapping[str, float]) -> float | None:
+    """Return the seconds of ``while clock() - started < seconds``, or ``None``."""
+    test = loop.test
+    if not isinstance(test, ast.Compare) or not isinstance(test.left, ast.BinOp):
+        return None
+    spent, before = test.left, isinstance(test.ops[0], (ast.Lt, ast.LtE))
+    counts = isinstance(spent.op, ast.Sub) and _CLOCK.match(ast.unparse(spent.left))
+    return _seconds(test.comparators[0], constants) if before and counts else None
+
+
+def _loops(
+    tree: ast.Module, constants: Mapping[str, float], parents: _Parents
+) -> Iterator[tuple[int, float]]:
+    """Yield the line and the seconds of every deadline that a waiting loop uses."""
+    for loop in (node for node in ast.walk(tree) if isinstance(node, ast.While)):
+        seconds = _elapsed(loop, constants)
+        leaves = any(isinstance(one, (ast.Break, ast.Return, ast.Raise)) for one in ast.walk(loop))
+        if seconds is not None and leaves:
+            yield loop.lineno, seconds
+    for node in ast.walk(tree):
+        found = _deadline(node, constants)
+        if isinstance(node, ast.stmt) and found and _looks_again(node, found[0], parents):
+            yield node.lineno, found[1]
+
+
+def _parsed(path: Path) -> ast.Module:
+    """Return the syntax tree of a test file; raise ``TimeLimitError`` when it has none."""
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, UnicodeDecodeError, SyntaxError) as error:
+        raise TimeLimitError(f"cannot parse {path}: {error}") from error
+
+
+def limits_in(path: Path, shared: Mapping[str, _Helpers] | None = None) -> Iterator[Limit]:
     """Yield every wait in one test file that states its own number of seconds.
 
     Parameters
     ----------
     path : Path
         The Python file to read.
+    shared : Mapping[str, Mapping[str, Mapping[str, int | None]]] | None
+        The waiting functions of the modules that a test can import, by the name of
+        the module; ``None`` when only the file itself is known.
 
     Yields
     ------
     Limit
-        One counted wait, in the order of the syntax tree.
+        One counted wait, in the order of the syntax tree, loops and helpers last.
 
     Raises
     ------
     TimeLimitError
         When the file cannot be read or parsed.
     """
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, UnicodeDecodeError, SyntaxError) as error:
-        raise TimeLimitError(f"cannot parse {path}: {error}") from error
+    tree = _parsed(path)
     constants = _constants(tree)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
@@ -226,10 +412,44 @@ def limits_in(path: Path) -> Iterator[Limit]:
         if found is None:
             continue
         kind, position = found
-        seconds = _stated(call, position, constants)
+        seconds = _seconds(_argument(call, "timeout", position), constants)
         if seconds is None or not POLL <= seconds < LONG_ENOUGH or _may_expire(call, parents):
             continue
         yield Limit(path, call.lineno, kind, seconds)
+    known = _known_helpers(tree, shared or {})
+    others = [
+        *(("loop", *found) for found in _loops(tree, constants, parents)),
+        *(("helper", *found) for found in _default_limits(tree, constants)),
+        *(("helper", *found) for found in _handed_limits(tree, constants, parents, known)),
+        *(("keyword", *found) for found in _named_limits(tree, constants, parents, known)),
+    ]
+    for kind, line, seconds in others:
+        if POLL <= seconds < LONG_ENOUGH:
+            yield Limit(path, line, kind, seconds)
+
+
+def limits_of(root: Path) -> list[Limit]:
+    """Return every counted wait in the tests of a repository.
+
+    Parameters
+    ----------
+    root : Path
+        The repository root.
+
+    Returns
+    -------
+    list[Limit]
+        The waits, file by file in the order of the paths.
+
+    Raises
+    ------
+    TimeLimitError
+        When a test file cannot be read or parsed.
+    """
+    tests = sorted((root / SOURCE).rglob("*.py"))
+    modules = [path for path in tests if not path.name.startswith("test_")]
+    shared = {path.stem: _waiting_helpers(_parsed(path)) for path in modules}
+    return [limit for path in tests for limit in limits_in(path, shared)]
 
 
 def judge(counts: Mapping[str, int], budget: Mapping[str, int]) -> list[str]:
@@ -281,8 +501,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     root: Path = arguments.root
     try:
-        files = sorted((root / SOURCE).rglob("*.py"))
-        limits = [limit for path in files for limit in limits_in(path)]
+        limits = limits_of(root)
         budget = read_budget(root / BUDGET)
     except TimeLimitError as error:
         print(f"test time limits: {error}", file=sys.stderr)

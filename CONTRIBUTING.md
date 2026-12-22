@@ -104,8 +104,12 @@ you do.
 A test that waits for something that must happen takes `HANG_GUARD_SECONDS`
 from `tests/hang_guard.py`, which grows with the load of the host. A number of
 your own passes on an idle machine and fails sound code on a busy one, so
-`python -m tools.check_test_time_limits` refuses it. State one only where the
-time is what you test, or where the wait has to expire.
+`python -m tools.check_test_time_limits` refuses it. This holds for a wait, for a
+loop with its own `deadline = time.monotonic() + …` or `clock() - started < …`, for
+the default of a waiting function of the tests, and for `timeout=` or
+`…_timeout_seconds=` of any other call. State a number only where the time is what
+you test, or where the wait has to expire. The guard ends at four minutes, because
+the commands refuse a limit above five.
 
 Install the Vulture lock to generate the same report as CI.
 

@@ -42,6 +42,7 @@ from synapse_channel.core.role_grants import RoleGrants
 from synapse_channel.core.tls import MTLSPeerTrustBundle
 
 from claim_forward_test_support import running_hub
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from synapse_fleet import attachment_cli, cli
 from synapse_fleet.attachment_fetch import FetchRequest
@@ -555,6 +556,6 @@ async def test_the_import_helpers_refuse_a_plaintext_remote_hub_built_in_code(
             dataclasses.replace(loaded, local_hub=remote), request, timeout=1.0
         )
     credentials = read_local_hub_credentials(loaded.local_hub)
-    session = local_hub_session(remote, credentials, IMPORTER, timeout=1.0)
+    session = local_hub_session(remote, credentials, IMPORTER, timeout=HANG_GUARD_SECONDS)
     with pytest.raises(FleetConfigError, match="must use wss:// outside loopback"):
         await session.__aenter__()  # refused before any connection is opened

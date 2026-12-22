@@ -17,6 +17,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import segment_paths
 from multihub_serving_test_support import (
     injected_serving_policy,
@@ -36,7 +37,7 @@ def _free_port():
 
 
 async def _wait_for_listener(port):
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)

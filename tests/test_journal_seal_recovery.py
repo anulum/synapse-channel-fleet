@@ -799,7 +799,7 @@ def test_seal_refuses_an_independent_change_before_commit(
         stderr=subprocess.PIPE,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not trace.exists() or len(trace.read_text().splitlines()) < boundary:
             assert process.poll() is None and time.monotonic() < deadline
             time.sleep(0.005)

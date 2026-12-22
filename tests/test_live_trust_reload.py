@@ -29,6 +29,7 @@ from synapse_channel.core.tls import certificate_sha256_pin
 from websockets.asyncio.client import connect as ws_connect
 from websockets.asyncio.server import serve as ws_serve
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import (
     injected_serving_policy,
     write_multihub_test_material,
@@ -77,7 +78,7 @@ def _free_port():
 
 
 async def _await_listening(port):
-    deadline = asyncio.get_running_loop().time() + 5.0
+    deadline = asyncio.get_running_loop().time() + HANG_GUARD_SECONDS
     while asyncio.get_running_loop().time() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -92,7 +93,7 @@ async def _await_listening(port):
 
 async def _await_name_released(hub, name):
     """Wait for the disposable proxy's upstream socket to leave the hub."""
-    deadline = asyncio.get_running_loop().time() + 5.0
+    deadline = asyncio.get_running_loop().time() + HANG_GUARD_SECONDS
     while asyncio.get_running_loop().time() < deadline:
         if hub.clients.agent_sockets.get(name) is None:
             return

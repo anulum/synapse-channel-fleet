@@ -21,6 +21,7 @@ from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.multihub_merge import HubEvent, merge_event_logs
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from snapshot_support import assert_matches_snapshot
 from synapse_fleet import journal_snapshot
 from synapse_fleet.journal_policy import JournalPolicy
@@ -106,7 +107,7 @@ async def test_observed_drain_completion_from_real_store(
                     [executable, "observed", "--state-dir", str(state), *flags],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=HANG_GUARD_SECONDS,
                 )
                 assert result.returncode == 0, result.stderr
                 if flags:
@@ -178,7 +179,7 @@ async def test_peer_status_unknown_and_observation_time(
             [executable, "observed", "--state-dir", str(state), *flags],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert result.returncode == 0, result.stderr
         if flags:
@@ -224,7 +225,7 @@ async def test_board_conflict_and_provenance_survive_projection(
     argv = [executable, "observed", "--state-dir", str(state)]
     for flags in ([], ["--json"]):
         result = await asyncio.to_thread(
-            subprocess.run, argv + flags, capture_output=True, text=True, timeout=10
+            subprocess.run, argv + flags, capture_output=True, text=True, timeout=HANG_GUARD_SECONDS
         )
         assert result.returncode == 0, result.stderr
         if flags:
@@ -360,7 +361,7 @@ async def test_lease_claim_without_declared_task_surfaces(state: Path) -> None:
     argv = [executable, "observed", "--state-dir", str(state)]
     for flags in ([], ["--json"]):
         result = await asyncio.to_thread(
-            subprocess.run, argv + flags, capture_output=True, text=True, timeout=10
+            subprocess.run, argv + flags, capture_output=True, text=True, timeout=HANG_GUARD_SECONDS
         )
         assert result.returncode == 0, result.stderr
         if flags:

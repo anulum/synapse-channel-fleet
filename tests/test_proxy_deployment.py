@@ -43,6 +43,7 @@ from websockets.asyncio.server import Server, ServerConnection
 from websockets.asyncio.server import serve as ws_serve
 from websockets.exceptions import ConnectionClosed
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import (
     injected_serving_policy,
     write_multihub_test_material,
@@ -92,7 +93,7 @@ def _free_port() -> int:
 
 async def _await_listening(port: int) -> None:
     """Wait until the actual hub accepts a loopback connection."""
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)

@@ -34,7 +34,7 @@ def _free_port():
 
 
 async def _wait_for_listener(port):
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -48,7 +48,7 @@ async def _wait_for_listener(port):
 
 
 async def _wait_for_two_cursors(status_path):
-    deadline = time.monotonic() + 8.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
             status = json.loads(status_path.read_text(encoding="utf-8"))

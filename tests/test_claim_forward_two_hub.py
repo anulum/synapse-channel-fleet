@@ -200,7 +200,7 @@ async def test_live_two_hub_forwarding_is_lease_correct_and_bounded(tmp_path: Pa
             uri=owner_uri,
             local_id=_EDGE,
             token_source=TokenFileSource(token_path, _OWNER),
-            timeout=3.0,
+            timeout=HANG_GUARD_SECONDS,
             core_forward=fail_first_network_attempt,
         )
         forwarder = ResilientClaimForwarder(
@@ -330,7 +330,7 @@ async def test_live_owner_release_fences_delayed_transport_result(
             uri=owner_uri,
             local_id=_EDGE,
             token_source=TokenFileSource(token_path, _OWNER),
-            timeout=3.0,
+            timeout=HANG_GUARD_SECONDS,
         )
 
         async def delayed_transport(request: ClaimForwardRequest) -> ClaimForwardResult:

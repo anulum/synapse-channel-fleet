@@ -345,7 +345,7 @@ finally:
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             observed = trace.read_text() if trace.exists() else ""
             opened = re.search(r"read\((\d+),", observed)

@@ -102,7 +102,7 @@ else:
         assert child.stdout is not None
         ready = json.loads(child.stdout.readline())
         assert child.pid in {ready["pid"], ready["parent_pid"]}
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             calls = trace.read_text() if trace.exists() else ""
             if any('"state"' in line and "ENOENT" in line for line in calls.splitlines()):
@@ -195,7 +195,7 @@ finally:
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not path.is_dir():
             if child.poll() is not None:
                 stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)

@@ -30,6 +30,8 @@ from typing import Any
 import pytest
 from tools import check_docs_accessibility as TOOL
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = b"window.axe = {};\n"
 SCRIPT_SHA256 = hashlib.sha256(SCRIPT).hexdigest()
@@ -126,7 +128,9 @@ def test_every_html_page_is_found_and_an_empty_site_is_refused(tmp_path: Path) -
 def test_the_site_is_served_on_loopback_only_while_in_use(tmp_path: Path) -> None:
     with TOOL.serve(_site(tmp_path)) as origin:
         assert origin.startswith("http://127.0.0.1:")
-        with urllib.request.urlopen(origin + "/maintenance/", timeout=5) as response:
+        with urllib.request.urlopen(
+            origin + "/maintenance/", timeout=HANG_GUARD_SECONDS
+        ) as response:
             assert response.status == 200
     with pytest.raises(OSError):
         urllib.request.urlopen(origin + "/", timeout=5)

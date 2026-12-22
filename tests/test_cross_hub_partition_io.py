@@ -116,7 +116,7 @@ def test_concurrent_publish_has_one_winner_without_replacement(tmp_path: Path) -
     first.join(timeout=HANG_GUARD_SECONDS)
     second.join(timeout=HANG_GUARD_SECONDS)
     assert first.exitcode == second.exitcode == 0
-    outcomes = {queue.get(timeout=2), queue.get(timeout=2)}
+    outcomes = {queue.get(timeout=HANG_GUARD_SECONDS), queue.get(timeout=HANG_GUARD_SECONDS)}
     assert len([item for item in outcomes if item.startswith("published:")]) == 1
     assert len([item for item in outcomes if item.startswith("refused:")]) == 1
     winner = read_json(raced)

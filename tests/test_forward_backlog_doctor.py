@@ -54,7 +54,7 @@ def _free_port() -> int:
 
 
 async def _await_listening(port: int) -> None:
-    deadline = asyncio.get_running_loop().time() + 5.0
+    deadline = asyncio.get_running_loop().time() + HANG_GUARD_SECONDS
     while asyncio.get_running_loop().time() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -221,7 +221,9 @@ async def test_a_hub_older_than_the_backlog_field_is_named(tmp_path: Path) -> No
             local_id="fleet-a",
             links=[PeerLink(peer_id="old", uri=uri)],
             state_dir=tmp_path / "state",
-            fetcher_factory=lambda link: network_fetcher(link.uri, local_id="fleet-a", timeout=2),
+            fetcher_factory=lambda link: network_fetcher(
+                link.uri, local_id="fleet-a", timeout=HANG_GUARD_SECONDS
+            ),
             backlog_probers={
                 "old": forward_backlog_prober(uri, token_source=None, ssl_context=None)
             },

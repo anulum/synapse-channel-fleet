@@ -130,7 +130,7 @@ def run_input_owner_race_profile(root: Path) -> dict[str, object]:
                 json.dump(
                     {"kind": "owner_race_launch", "owned_pid": child.pid, "argv": args}, stream
                 )
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         readiness: dict[str, object] | None = None
         while readiness is None:
             assert child.poll() is None, "owned reader exited before real read"

@@ -55,7 +55,7 @@ def _free_port() -> int:
 
 async def _await_listening(port: int) -> None:
     """Wait until a hub accepts loopback connections."""
-    deadline = asyncio.get_running_loop().time() + 3.0
+    deadline = asyncio.get_running_loop().time() + HANG_GUARD_SECONDS
     while asyncio.get_running_loop().time() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)

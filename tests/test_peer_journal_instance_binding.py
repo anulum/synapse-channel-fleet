@@ -28,6 +28,7 @@ from synapse_channel.federation_api.models import (
     JournalInstance,
 )
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import manifest_path
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
 from synapse_fleet import live_trust_fetcher
@@ -330,7 +331,7 @@ def _free_port() -> int:
 
 
 async def _wait_for_listener(port: int) -> None:
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
             _reader, writer = await asyncio.open_connection("127.0.0.1", port)

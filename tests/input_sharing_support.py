@@ -190,7 +190,7 @@ def run_input_sharing_profile(root: Path) -> dict[str, object]:
                     json.dump(
                         {"kind": "sharing_launch", "owned_pid": child.pid, "argv": arguments}, f
                     )
-            readiness_deadline = time.monotonic() + 5
+            readiness_deadline = time.monotonic() + HANG_GUARD_SECONDS
             while not ready.exists():
                 assert child.poll() is None, "owned reader exited before readiness"
                 assert time.monotonic() < readiness_deadline, "reader readiness timed out"
@@ -201,7 +201,7 @@ def run_input_sharing_profile(root: Path) -> dict[str, object]:
             assert isinstance(reader_pid, int) and isinstance(parent_pid, int)
             assert child.pid in {reader_pid, parent_pid}
             observation["readiness"] = readiness
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_GUARD_SECONDS
             while child.poll() is None and time.monotonic() < deadline:
                 if os.name == "nt":
                     try:

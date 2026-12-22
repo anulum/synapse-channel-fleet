@@ -288,7 +288,7 @@ finally:
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             observed = trace.read_text() if trace.is_file() else ""
             if pid_path.is_file() and "read(" in observed:
@@ -419,7 +419,7 @@ with journal.writer_lock("maintenance"):
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not quarantine.is_dir() or len(list(quarantine.iterdir())) != len(segment_bytes):
             assert process.poll() is None, "prune exited before quarantine was complete"
             assert time.monotonic() < deadline, "prune did not quarantine the segments"
@@ -617,7 +617,7 @@ with journal.writer_lock("maintenance"):
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             observed = trace.read_text().splitlines() if trace.is_file() else []
             closed = [
@@ -848,7 +848,7 @@ with journal.writer_lock("prune"):
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not quarantine.is_dir() or len(list(quarantine.iterdir())) != 2:
             assert process.poll() is None, "prune exited before its manifest write"
             assert time.monotonic() < deadline, "prune did not quarantine both segments"
@@ -1597,7 +1597,7 @@ else:
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             assert process.poll() is None, "prune exited before the selected read"
             observed = (

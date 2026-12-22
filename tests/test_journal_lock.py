@@ -106,7 +106,7 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> 
         text=True,
     )
     try:
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.01)
         if not marker.exists():
@@ -220,7 +220,7 @@ except StateRootDetached as exc:
     )
     try:
         lock_path = state / ".synapse-fleet.writer.lock"
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             assert process.poll() is None, "admission child exited before metadata was written"
             try:
@@ -416,7 +416,7 @@ finally:
     try:
         if interrupt_during_spawn:
             children = Path(f"/proc/{supervisor.pid}/task/{supervisor.pid}/children")
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + HANG_GUARD_SECONDS
             while not children.exists() or not children.read_text().strip():
                 assert supervisor.poll() is None, "supervisor exited before parent creation"
                 assert time.monotonic() < deadline, "supervisor did not create its parent"
@@ -549,7 +549,7 @@ def test_lease_exit_waits_for_borrower_and_refuses_new_work(tmp_path: Path) -> N
         with lock.borrow_root() as descriptor:
             closer = threading.Thread(target=close_lease)
             closer.start()
-            deadline = time.monotonic() + 5.0
+            deadline = time.monotonic() + HANG_GUARD_SECONDS
             while time.monotonic() < deadline:
                 try:
                     lock.check_attached()

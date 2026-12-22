@@ -32,7 +32,9 @@ _DISKS = (
 _PROVISIONING_DEADLINE = 60.0
 
 
-def _command(root: Path, label: str, argv: list[str], *, timeout: float = 10.0) -> str:
+def _command(
+    root: Path, label: str, argv: list[str], *, timeout: float = HANG_GUARD_SECONDS
+) -> str:
     """Capture one exact owned native child and join it on success or timeout."""
     started = time.monotonic()
     child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -60,7 +62,9 @@ def _command(root: Path, label: str, argv: list[str], *, timeout: float = 10.0) 
     return stdout
 
 
-def _powershell(root: Path, label: str, script: str, *, timeout: float = 10.0) -> object:
+def _powershell(
+    root: Path, label: str, script: str, *, timeout: float = HANG_GUARD_SECONDS
+) -> object:
     """Run literal encoded PowerShell without interpolating a shell command line."""
     prefix = "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
     encoded = base64.b64encode((prefix + script).encode("utf-16-le")).decode("ascii")

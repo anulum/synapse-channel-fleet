@@ -24,6 +24,7 @@ from synapse_channel.core.multihub_claim_transport import ClaimForwardError
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from synapse_fleet import (
     attachment_cli,
@@ -420,7 +421,7 @@ async def test_attachment_peer_reader_rechecks_live_policy_and_rotation_per_chun
         return {"ok": True, "action": action}
 
     monkeypatch.setattr(attachment_cli, "request_attachment", fake_request_attachment)
-    reader = attachment_cli.peer_reader(config, peer, timeout=5.0, clock=lambda: NOW)
+    reader = attachment_cli.peer_reader(config, peer, timeout=HANG_GUARD_SECONDS, clock=lambda: NOW)
 
     await reader("head", scope=NAMESPACE, digest="a" * 64, offset=None)
     _rotate_pinned_cert(tmp_path, store, trust_cfg)

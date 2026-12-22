@@ -126,7 +126,7 @@ def _drain_borrow(journal: PeerJournal) -> dict[str, object]:
     try:
         assert borrowed.wait(HANG_GUARD_SECONDS), errors
         closer_thread.start()
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while True:
             assert time.monotonic() < deadline, "writer did not enter closing state"
             try:

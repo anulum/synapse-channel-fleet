@@ -125,7 +125,7 @@ async def test_preview_validates_live_tls_and_rejects_expired_replacement_withou
     hub_task = asyncio.create_task(hub.serve("127.0.0.1", 0, ssl_context=context))
     service: asyncio.subprocess.Process | None = None
     try:
-        _host, port = await hub.wait_until_serving(timeout=5)
+        _host, port = await hub.wait_until_serving(timeout=HANG_GUARD_SECONDS)
         config = _configuration(tmp_path, material, licence, port)
         code, output, error = await _fleet_cli("sync", "run", "--config", str(config), "--once")
         assert (code, error) == (0, ""), output

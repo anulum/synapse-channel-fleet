@@ -443,7 +443,7 @@ PeerJournal(state).append_events(
         text=True,
     )
     try:
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.01)
         if not marker.exists():

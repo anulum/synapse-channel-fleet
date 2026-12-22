@@ -52,7 +52,7 @@ def _wait_for_port(
     label: str,
     log_path: Path | None = None,
 ) -> None:
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         alive = (
             process.poll() is None if isinstance(process, subprocess.Popen) else process.is_alive()
@@ -202,7 +202,9 @@ class _RelayHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         server = cast("_RelayServer", self.server)
         try:
-            upstream = socket.create_connection(("127.0.0.1", server.target_port), timeout=2.0)
+            upstream = socket.create_connection(
+                ("127.0.0.1", server.target_port), timeout=HANG_GUARD_SECONDS
+            )
         except OSError:
             return
         with upstream:

@@ -8,6 +8,7 @@
 #
 # The number of waits in tests that state their own number of seconds instead of
 # the shared guard of tests/hang_guard.py (tools/check_test_time_limits.py). The
-# table is empty: no test may state one.
+# one left is a sample that the Semgrep rules read; it never runs.
 
 [ceilings]
+keyword = 1

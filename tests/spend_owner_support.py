@@ -39,6 +39,7 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet import spend_client
 
@@ -136,7 +137,7 @@ async def served(hub: SynapseHub) -> AsyncIterator[str]:
         port = probe.getsockname()[1]
     task = asyncio.create_task(hub.serve("127.0.0.1", port))
     try:
-        deadline = asyncio.get_running_loop().time() + 5.0
+        deadline = asyncio.get_running_loop().time() + HANG_GUARD_SECONDS
         while True:
             try:
                 _reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -155,10 +156,6 @@ async def served(hub: SynapseHub) -> AsyncIterator[str]:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-
-
-ANSWER_TIMEOUT = 30.0
-"""Seconds a test client waits for an answer that does come; a loss never waits for it."""
 
 
 @dataclass
@@ -261,16 +258,16 @@ async def _released(owner: SynapseHub, name: str) -> None:
     on a loaded host for a while; this waits for the owner's own registry, not a time.
     """
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + ANSWER_TIMEOUT
+    deadline = loop.time() + HANG_GUARD_SECONDS
     while name in owner.online_agents():
-        assert loop.time() < deadline, f"the owner kept {name!r} bound for {ANSWER_TIMEOUT}s"
+        assert loop.time() < deadline, f"the owner kept {name!r} bound for {HANG_GUARD_SECONDS}s"
         await asyncio.sleep(0.005)
 
 
 def one_name_at_a_time(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy | None = None) -> None:
     """Make every spend request independent of how fast a loaded host answers.
 
-    Each request waits for its answer up to :data:`ANSWER_TIMEOUT`, and then until the
+    Each request waits for its answer up to :data:`HANG_GUARD_SECONDS`, and then until the
     in-process owner (:func:`served`) lets go of the caller's name, so the next request
     never meets the previous connection's name. With ``proxy``, the ``n``-th request to
     its URI raises the transport's timeout error once the proxy has dropped that
@@ -297,7 +294,7 @@ def one_name_at_a_time(monkeypatch: pytest.MonkeyPatch, proxy: LossyProxy | None
         raise SpendTransportTimeoutError(f"the proxy lost request {index}; query by key")
 
     async def request(action: str, document: Any, **options: Any) -> dict[str, Any]:
-        options = {**options, "timeout": ANSWER_TIMEOUT}
+        options = {**options, "timeout": HANG_GUARD_SECONDS}
         via_proxy = proxy is not None and options.get("uri") == proxy.uri
         owner = _SERVED.get(proxy.backend if via_proxy and proxy else str(options.get("uri")))
         try:

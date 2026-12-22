@@ -50,7 +50,7 @@ def test_console_identities_use_actual_host_processes(tmp_path: Path) -> None:
     try:
         import time
 
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not marker.exists():
             assert child.poll() is None
             assert time.monotonic() < deadline, "owned child did not become ready"

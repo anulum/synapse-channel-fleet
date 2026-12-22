@@ -82,7 +82,7 @@ def run_delayed_operation(
     try:
         assert child.stdout is not None
         pipe = child.stdout.fileno()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         readiness = b""
         while not readiness.endswith(b"\n"):
             assert time.monotonic() < deadline, "child did not announce its actual process"

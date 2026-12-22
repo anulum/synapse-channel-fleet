@@ -21,6 +21,7 @@ from pathlib import Path
 
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import isolated_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +54,9 @@ def wait_for_hub_ready(
         time.sleep(0.02)
 
 
-def stop_hub_process(process: subprocess.Popen[str], *, wait_timeout: float = 5.0) -> None:
+def stop_hub_process(
+    process: subprocess.Popen[str], *, wait_timeout: float = HANG_GUARD_SECONDS
+) -> None:
     """Terminate one hub subprocess and escalate to ``kill`` if it ignores SIGTERM."""
     if process.poll() is not None:
         return

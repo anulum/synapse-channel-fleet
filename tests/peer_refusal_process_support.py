@@ -52,7 +52,12 @@ async def refusal_peer(
         )
 
     server = await serve(
-        handler, "127.0.0.1", 0, process_request=handshake, close_timeout=2, open_timeout=5
+        handler,
+        "127.0.0.1",
+        0,
+        process_request=handshake,
+        close_timeout=HANG_GUARD_SECONDS,
+        open_timeout=HANG_GUARD_SECONDS,
     )
     try:
         assert len(server.sockets) == 1

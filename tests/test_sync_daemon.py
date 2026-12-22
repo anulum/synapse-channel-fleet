@@ -700,7 +700,7 @@ async def test_real_hub_poll_measures_the_injected_clock_offset(tmp_path):
     hub = SynapseHub(hub_id="syn-peer", journal=store)
     serve = asyncio.create_task(hub.serve("127.0.0.1", port))
     try:
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while time.monotonic() < deadline:
             try:
                 reader, writer = await asyncio.open_connection("127.0.0.1", port)

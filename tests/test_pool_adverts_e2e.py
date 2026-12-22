@@ -86,7 +86,7 @@ async def _advertise(uri, signing, adverts):
     )
     task = asyncio.create_task(agent.connect())
     try:
-        assert await agent.wait_until_ready(timeout=5.0)
+        assert await agent.wait_until_ready(timeout=HANG_GUARD_SECONDS)
         results = []
         for body in adverts:
             await agent.send_message(MessageType.ENTITLEMENT_ADVERT, target="System", advert=body)

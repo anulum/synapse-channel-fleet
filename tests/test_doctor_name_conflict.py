@@ -22,6 +22,7 @@ from synapse_channel.core.persistence import EventStore, StoredEvent
 from websockets.asyncio.client import connect
 
 from claim_forward_test_support import running_hub
+from hang_guard import HANG_GUARD_SECONDS
 from peer_refusal_process_support import refusal_peer
 from synapse_fleet.doctor import LOCAL_IDENTITY_IN_USE, NAME_CONFLICT_RETRY_DELAYS, diagnose
 from synapse_fleet.peer_probe_failure import PeerProbeError, is_name_conflict
@@ -64,7 +65,7 @@ async def _held_name(uri: str) -> AsyncIterator[Callable[[], Awaitable[None]]]:
 
 async def _refusal(uri: str) -> Exception:
     """Return the actual failure of one pull the hub refused."""
-    fetch = network_fetcher(uri, local_id=LOCAL_ID, timeout=3)
+    fetch = network_fetcher(uri, local_id=LOCAL_ID, timeout=HANG_GUARD_SECONDS)
     with pytest.raises(Exception) as caught:
         await fetch(0)
     assert isinstance(caught.value, Exception)
@@ -91,7 +92,7 @@ async def test_a_held_name_is_retried_then_reported_as_identity_in_use(tmp_path:
                 links=[PeerLink(peer_id="hub-b", uri=uri)],
                 state_dir=tmp_path / "state",
                 fetcher_factory=_counting(
-                    network_fetcher(uri, local_id=LOCAL_ID, timeout=3), calls
+                    network_fetcher(uri, local_id=LOCAL_ID, timeout=HANG_GUARD_SECONDS), calls
                 ),
                 name_conflict_retry_delays=(0.01, 0.01),
             )
@@ -109,7 +110,7 @@ async def test_a_name_released_between_attempts_is_reachable(tmp_path: Path) -> 
     """The probe that meets a daemon pull succeeds once the pull ends."""
     async with _open_hub() as uri:
         async with _held_name(uri) as release:
-            real = network_fetcher(uri, local_id=LOCAL_ID, timeout=3)
+            real = network_fetcher(uri, local_id=LOCAL_ID, timeout=HANG_GUARD_SECONDS)
             calls: list[int] = []
 
             async def first_refused(after_seq: int) -> list[StoredEvent]:

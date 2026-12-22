@@ -20,6 +20,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 
 from cli_offline_runtime_support import object_map, receipt
 from doctor_live_process_support import LOCAL_ID, PEER_ID, live_diagnostic, peer_finding
+from hang_guard import HANG_GUARD_SECONDS
 from peer_refusal_process_support import refusal_peer
 from synapse_fleet.doctor import diagnose
 from synapse_fleet.federation_trust import FederationTrust
@@ -182,7 +183,9 @@ async def test_actual_closed_transport_does_not_invent_authentication(
 
         def fetcher(link: PeerLink) -> EventFetcher:
             """Use the actual unwrapped Core exception cause for an open controlled peer."""
-            return network_fetcher(link.uri, local_id="owned-close-probe", timeout=2)
+            return network_fetcher(
+                link.uri, local_id="owned-close-probe", timeout=HANG_GUARD_SECONDS
+            )
 
         report = await diagnose(
             local_id="owned-close-probe",

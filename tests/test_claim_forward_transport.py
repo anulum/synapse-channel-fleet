@@ -11,6 +11,7 @@ import pytest
 from synapse_channel.core.multihub_claim_transport import ClaimForwardError
 from synapse_channel.core.multihub_claim_wire import ClaimForwardRequest, ClaimForwardResult
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.claim_forward_transport import PeerClaimTransport
 from synapse_fleet.token_source import TokenFileSource, TokenSourceError
 
@@ -55,7 +56,7 @@ async def test_transport_reads_the_current_token_on_every_attempt(tmp_path):
         uri="ws://owner:8876",
         local_id="edge",
         token_source=source,
-        timeout=3.0,
+        timeout=HANG_GUARD_SECONDS,
         core_forward=core,
     )
     await transport(_request())
@@ -68,7 +69,7 @@ async def test_transport_reads_the_current_token_on_every_attempt(tmp_path):
         "uri": "ws://owner:8876",
         "local_id": "edge",
         "token": "token-one",
-        "timeout": 3.0,
+        "timeout": HANG_GUARD_SECONDS,
     }
     assert "token-one" not in repr(transport)
     assert "owner.token" not in repr(transport)
