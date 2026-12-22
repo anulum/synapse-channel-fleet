@@ -18,6 +18,7 @@ from typing import Literal
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     atomic_replace_bytes_at,
@@ -175,7 +176,7 @@ def test_public_directory_reader_and_writer_refuse_a_real_redirect_without_targe
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(target)],
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
     else:
         alias.symlink_to(target, target_is_directory=True)

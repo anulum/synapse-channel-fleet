@@ -20,6 +20,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
 from cli_offline_runtime_support import document, output, prepare_root
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import HUB_A, HUB_B, write_federated_state
 from synapse_fleet.journal_atomic import atomic_replace_bytes
 from synapse_fleet.otel_receipt_io import read_export_receipt
@@ -132,7 +133,7 @@ def test_registered_otel_export_binds_collector_bytes_and_new_only_receipt(tmp_p
     finally:
         server.shutdown()
         server.server_close()
-        worker.join(timeout=3)
+        worker.join(timeout=HANG_GUARD_SECONDS)
         assert not worker.is_alive()
         runtime.close()
 
@@ -228,7 +229,7 @@ def test_registered_otel_export_preserves_refused_input_then_recovers(
     finally:
         server.shutdown()
         server.server_close()
-        worker.join(timeout=3)
+        worker.join(timeout=HANG_GUARD_SECONDS)
         assert not worker.is_alive()
         runtime.close()
 
@@ -314,6 +315,6 @@ def test_registered_otel_export_refuses_missing_edge_before_http_then_exports(
     finally:
         server.shutdown()
         server.server_close()
-        worker.join(timeout=3)
+        worker.join(timeout=HANG_GUARD_SECONDS)
         assert not worker.is_alive()
         runtime.close()

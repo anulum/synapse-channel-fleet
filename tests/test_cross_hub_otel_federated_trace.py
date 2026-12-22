@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import (
     FLEET_BIN,
     HUB_A,
@@ -108,7 +109,7 @@ def test_shipped_export_and_offline_phases_bind_real_collector_capture(tmp_path:
         check=False,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=HANG_GUARD_SECONDS,
     )
 
     assert offline.returncode == 0, offline.stdout + offline.stderr

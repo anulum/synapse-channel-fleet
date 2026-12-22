@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import isolated_environment
 
 SENTINELS = {
@@ -39,7 +40,7 @@ def _child_view(environment: dict[str, str]) -> dict[str, str | None]:
         check=True,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
     view: dict[str, str | None] = json.loads(completed.stdout)
     return view

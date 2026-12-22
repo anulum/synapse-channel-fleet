@@ -32,6 +32,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.protocol import MessageType
 from websockets.asyncio.client import ClientConnection, connect
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import LiveHub, running_hub, write_live_fleet_config
 from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet import cli
@@ -76,7 +77,8 @@ def _token_file(tmp_path: Path) -> Path:
 async def _read_until(websocket: ClientConnection, message_type: str) -> dict[str, object]:
     for _ in range(50):
         frame = cast(
-            dict[str, object], json.loads(await asyncio.wait_for(websocket.recv(), timeout=5.0))
+            dict[str, object],
+            json.loads(await asyncio.wait_for(websocket.recv(), timeout=HANG_GUARD_SECONDS)),
         )
         if frame.get("type") == message_type:
             return frame
@@ -227,7 +229,7 @@ async def test_a_hub_older_than_the_backlog_field_is_named(tmp_path: Path) -> No
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=2)
+        thread.join(timeout=HANG_GUARD_SECONDS)
     peer = report.peers[0]
     assert peer.forward_backlog_state == "not-reported"
     assert "forward backlog not reported: peer Core predates 0.99.30" in peer.warnings

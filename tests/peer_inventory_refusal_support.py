@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 from types import FrameType
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_filesystem import names_at
 from synapse_fleet.peer_journal import JournalIntegrityError, PeerJournal
 
@@ -78,7 +79,7 @@ def run_inventory_scan_refusal(state: Path, surface: str) -> dict[str, object]:
         start_new_session=os.name == "posix",
     )
     try:
-        stdout, stderr = child.communicate(timeout=20)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if child.poll() is None:
             if os.name == "posix":
@@ -88,9 +89,9 @@ def run_inventory_scan_refusal(state: Path, surface: str) -> dict[str, object]:
                     ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                     capture_output=True,
                     check=False,
-                    timeout=5,
+                    timeout=HANG_GUARD_SECONDS,
                 )
-            child.wait(timeout=5)
+            child.wait(timeout=HANG_GUARD_SECONDS)
     result = {
         "kind": "inventory_refusal",
         "owned_pid": child.pid,

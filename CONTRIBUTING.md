@@ -38,6 +38,8 @@ describes. The hooks then run, among others:
 - strict `mypy` over the package, the repository tooling and their tests, and
   `pyright` in standard mode over the package;
 - the docstring consistency budget, `python -m tools.check_docstring_budget`;
+- the check for fixed time limits in tests,
+  `python -m tools.check_test_time_limits`;
 - the CI workflow contract, the private-access ledger, the licence boundary
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.
@@ -98,6 +100,12 @@ types, returns, yields, raised exceptions and class attributes. A new finding
 fails. When you fix findings, lower the rule's ceiling to the new count in the
 same commit, and remove the entry when it reaches zero; the check fails until
 you do.
+
+A test that waits for something that must happen takes `HANG_GUARD_SECONDS`
+from `tests/hang_guard.py`, which grows with the load of the host. A number of
+your own passes on an idle machine and fails sound code on a busy one, so
+`python -m tools.check_test_time_limits` refuses it. State one only where the
+time is what you test, or where the wait has to expire.
 
 Install the Vulture lock to generate the same report as CI.
 

@@ -18,6 +18,7 @@ import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from cross_hub_otel_validator_test_support import ValidEvidence, run_validator
+from hang_guard import HANG_GUARD_SECONDS
 from otel_correlation_test_support import correlated_logs
 from otel_test_support import FLEET_BIN, ROOT, capturing_collector, write_federated_state
 
@@ -48,7 +49,7 @@ def _correlated_evidence(root: Path) -> ValidEvidence:
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
     assert result.returncode == 0, result.stdout + result.stderr
     return ValidEvidence(receipt=receipt, capture=capture)

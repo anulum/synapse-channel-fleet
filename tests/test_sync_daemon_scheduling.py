@@ -11,6 +11,7 @@ import asyncio
 
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import BackoffPolicy, PeerLink, SyncDaemon
 
@@ -163,7 +164,7 @@ async def test_concurrent_cycles_preserve_single_flight_per_peer(tmp_path):
     )
 
     first = asyncio.create_task(daemon.run_cycle())
-    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
     second = asyncio.create_task(daemon.run_cycle())
     await asyncio.sleep(0)
     release.set()

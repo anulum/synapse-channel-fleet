@@ -93,6 +93,7 @@ repos:
           tools/repack_sdist.py tools/ci_shard_schedule.py tools/ci_shard_plan.py tools/ci_shard_native.py tools/pytest_shard.py
           tools/ci_coverage_ledger.py tools/ci_shard_artifacts.py tools/ci_shard_workflow.py tools/check_private_access.py tools/preflight.py
           tools/check_docstring_budget.py tests/test_check_docstring_budget.py
+          tools/check_test_time_limits.py tests/test_check_test_time_limits.py
           tools/check_lean_axioms.py tests/test_check_lean_axioms.py tests/test_lean_conformance.py
           tests/test_build_provenance_input.py tests/test_check_action_pins.py
           tests/test_check_ci_contract.py tests/test_check_licence_boundary.py
@@ -150,6 +151,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:pyproject\.toml|src/.*\.py|tools/docstring_budget\.toml)$
+      - id: test-time-limits
+        name: no test states its own limit for something that must happen
+        entry: python tools/hook_python.py -m tools.check_test_time_limits
+        language: system
+        pass_filenames: false
+        files: ^(?:tests/.*\.py|tools/(?:check_)?test_time_limits\.(?:py|toml))$
       - id: changelog-fragments
         name: changelog news fragments are named and written as towncrier renders them
         entry: python tools/hook_python.py -m tools.check_changelog_fragments

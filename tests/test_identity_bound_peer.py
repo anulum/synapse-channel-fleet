@@ -36,6 +36,7 @@ from synapse_channel.core.identity_keys import (
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import (
     injected_serving_policy,
     write_multihub_test_material,
@@ -164,7 +165,7 @@ def test_a_multi_seat_hub_refuses_to_start_without_provisioned_identity(tmp_path
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert started.returncode != 0
     assert "declares a multi-seat profile without provisioned identity" in (
@@ -191,7 +192,7 @@ def test_fleet_syncs_a_multi_seat_identity_bound_hub_over_mutual_tls(tmp_path):
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
     assert synced.returncode == 0, synced.stdout + synced.stderr
     assert PeerJournal(state_dir).cursor(hub_id) == 1
@@ -252,7 +253,7 @@ def test_fleet_syncs_with_its_config_identity_key_and_no_client_certificate(tmp_
                     check=False,
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=HANG_GUARD_SECONDS,
                 )
             )
     keyed, bare = results

@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import (
     COLLECTOR_BASE,
     NOW,
@@ -124,11 +125,11 @@ def linux_pressure(root: Path) -> dict[str, object]:
         text=True,
     )
     try:
-        stdout, stderr = child.communicate(timeout=15)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if child.poll() is None:
             child.kill()
-            child.communicate(timeout=5)
+            child.communicate(timeout=HANG_GUARD_SECONDS)
     record = {
         "owned_pid": child.pid,
         "joined": child.poll() is not None,

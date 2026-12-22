@@ -19,6 +19,7 @@ from synapse_channel.core.auth import TokenAuthenticator
 from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import (
     injected_serving_policy,
@@ -143,7 +144,7 @@ async def test_real_process_uses_distinct_tokens_without_argv_status_or_log_leak
         config_bytes = config_path.read_bytes()
 
         process.terminate()
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=3.0)
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=HANG_GUARD_SECONDS)
         process = None
 
         combined = command_line + status_bytes + config_bytes + stdout + stderr

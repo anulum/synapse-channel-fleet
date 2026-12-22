@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from native_console_process_support import hold_process_identities
 
 
@@ -67,4 +68,4 @@ def test_console_identities_use_actual_host_processes(tmp_path: Path) -> None:
     finally:
         if child.poll() is None:
             child.terminate()
-        child.wait(timeout=5)
+        child.wait(timeout=HANG_GUARD_SECONDS)

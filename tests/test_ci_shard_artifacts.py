@@ -24,6 +24,8 @@ import pytest
 from tools.ci_coverage_ledger import write_ledger
 from tools.ci_shard_artifacts import _counterpart, pack, verify
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).parents[1]
 SOURCE = "a" * 40
 VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -100,7 +102,7 @@ def _execute(
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert discovery.returncode == 0, discovery.stdout + discovery.stderr
     for index in (0, 1):
@@ -131,7 +133,7 @@ def _execute(
             capture_output=True,
             text=True,
             check=False,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         pack(
@@ -353,7 +355,7 @@ def test_actual_branch_data_is_mandatory(executed: Path, tmp_path: Path, case: s
             capture_output=True,
             text=True,
             check=False,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert result.returncode == 0, result.stderr
     with pytest.raises(ValueError):

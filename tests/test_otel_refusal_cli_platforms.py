@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from cli_offline_runtime_support import output, prepare_root
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import HUB_A, sample_receipt, write_federated_state
 from synapse_fleet.fleet_cli_parser import build_parser
 from synapse_fleet.otel_cli import run_otel_command
@@ -208,6 +209,6 @@ def test_registered_otel_collector_refusal_hides_actual_sdk_reason(tmp_path: Pat
     finally:
         server.shutdown()
         server.server_close()
-        worker.join(timeout=3)
+        worker.join(timeout=HANG_GUARD_SECONDS)
         assert not worker.is_alive()
         runtime.close()

@@ -19,6 +19,7 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     durable_rename,
@@ -161,7 +162,7 @@ def kernel_refusal(path: Path, operation: str) -> dict[str, object]:
         ],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert result.returncode == 0, result.stderr

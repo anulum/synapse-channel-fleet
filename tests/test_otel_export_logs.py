@@ -14,6 +14,7 @@ import threading
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.otel_export_logs import safe_export_logs
 
 
@@ -32,7 +33,7 @@ def test_export_log_scope_preserves_other_threads_and_logger_settings(
             logger.error("PRIVATE_REASON %s", "PRIVATE_ARGUMENT", exc_info=True, stack_info=True)
         worker = threading.Thread(target=logger.error, args=("other caller diagnostic",))
         worker.start()
-        worker.join(timeout=2)
+        worker.join(timeout=HANG_GUARD_SECONDS)
         assert not worker.is_alive()
     logger.error("ordinary diagnostic after export")
     assert [record.getMessage() for record in caplog.records] == [

@@ -17,6 +17,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosedOK
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.pinned_transport import pinned_connector, pinned_connector_from_pem
 
 
@@ -93,7 +94,7 @@ async def test_pinned_session_closes_owned_transport(
                     await asyncio.Event().wait()
 
         task = asyncio.create_task(session())
-        await asyncio.wait_for(entered.wait(), timeout=5)
+        await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
         if exit_kind == "cancel":
             task.cancel()
             with pytest.raises(asyncio.CancelledError):

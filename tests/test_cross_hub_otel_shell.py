@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).resolve().parents[1]
 BASH = Path("/usr/bin/bash")
 SCRIPT = ROOT / "demos" / "cross-hub" / "otel_federated_trace.sh"
@@ -28,7 +30,7 @@ def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
         check=False,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 
@@ -51,7 +53,7 @@ def test_common_library_refuses_direct_execution() -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 2
     assert "must be sourced" in result.stderr
@@ -66,7 +68,7 @@ def test_script_refuses_the_former_validator_override_name(value: str) -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         env={"PATH": "/usr/bin:/bin", "OTEL_D3_VALIDATOR": value},
     )
     assert result.returncode == 2

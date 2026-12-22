@@ -20,6 +20,7 @@ from typing import cast
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import cursor_path, event, journal_path
 from synapse_fleet import journal_storage
 from synapse_fleet.journal_storage import (
@@ -447,14 +448,14 @@ PeerJournal(state).append_events(
             time.sleep(0.01)
         if not marker.exists():
             process.kill()
-            _stdout, stderr = process.communicate(timeout=5.0)
+            _stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
             pytest.fail(f"child did not reach replace boundary: {stderr}")
         process.kill()
-        process.wait(timeout=5.0)
+        process.wait(timeout=HANG_GUARD_SECONDS)
     finally:
         if process.poll() is None:
             process.kill()
-        process.communicate(timeout=5.0)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
     reopened = PeerJournal(state)
     report = reopened.inspect("hub-b")

@@ -34,6 +34,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from synapse_channel.core.persistence import EventStore
 from synapse_channel.core.protocol import MessageType
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
 from otel_test_support import FLEET_BIN, ROOT
 from pool_advert_support import advert
@@ -89,7 +90,7 @@ async def _advertise(uri, signing, adverts):
         results = []
         for body in adverts:
             await agent.send_message(MessageType.ENTITLEMENT_ADVERT, target="System", advert=body)
-            results.append(await asyncio.wait_for(verdicts.get(), timeout=5.0))
+            results.append(await asyncio.wait_for(verdicts.get(), timeout=HANG_GUARD_SECONDS))
         return results
     finally:
         agent.running = False
@@ -105,7 +106,7 @@ def _fleet(*arguments):
         check=False,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 

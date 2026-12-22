@@ -25,6 +25,7 @@ import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import journal_path, segment_dir, segment_paths
 from synapse_fleet import journal_seal_recovery
 from synapse_fleet.journal_atomic import open_owner_directory_nofollow
@@ -214,7 +215,7 @@ else:
         [sys.executable, "-c", child, str(state), "leased" if leased else "unleased", crash_point],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert proc.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), proc.stderr
@@ -766,7 +767,11 @@ def test_seal_refuses_an_independent_change_before_commit(
     assert active == journal_path(census).read_bytes()
     baseline = tmp_path / "baseline.trace"
     result = subprocess.run(
-        _traced_seal(census, baseline, api), text=True, capture_output=True, check=True, timeout=15
+        _traced_seal(census, baseline, api),
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert not result.stdout
     destination = segment_dir(state) / segment_paths(census)[0].name
@@ -804,14 +809,14 @@ def test_seal_refuses_an_independent_change_before_commit(
             prepared.rename(destination)
         else:
             (prepared / "manifest.json").replace(directory / "manifest.json")
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert expected in stdout, stdout
         assert "DELAYED" in trace.read_text().splitlines()[boundary]
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
         directory.chmod(0o700)
     assert journal_path(state).read_bytes() == active
     assert not seal_plan_path(directory).exists()

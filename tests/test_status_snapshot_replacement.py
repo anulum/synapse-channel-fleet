@@ -20,6 +20,7 @@ from types import FrameType
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import claim_forward_status, sync_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
@@ -85,7 +86,7 @@ def _start_writer(path: Path) -> tuple[subprocess.Popen[bytes], Path]:
 def _stop_writer(process: subprocess.Popen[bytes], stop: Path) -> None:
     """Ask the writer to leave and wait until it does."""
     stop.write_text("stop\n", encoding="utf-8")
-    process.wait(timeout=5)
+    process.wait(timeout=HANG_GUARD_SECONDS)
 
 
 def _fleet(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -101,7 +102,7 @@ def _fleet(*arguments: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         env=_environment(),
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 

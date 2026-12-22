@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
+
 _NO_POSIX_LOCKS = """
 import importlib.abc
 import sys
@@ -41,7 +43,7 @@ def test_public_help_without_posix_locks(command: list[str]) -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     assert "usage:" in result.stdout
@@ -98,7 +100,7 @@ def test_writer_admission_without_posix_locks(tmp_path: Path, writer: str) -> No
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
@@ -137,7 +139,7 @@ def test_reader_refuses_locked_snapshot_without_posix_locks(tmp_path: Path) -> N
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
     MAX_FORWARD_STATUS_BYTES,
@@ -112,7 +113,7 @@ def _fixture_foreign_owner(path: Path) -> Iterator[None]:
             ["icacls.exe", str(path), "/setowner", "*S-1-5-18"],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert changed.returncode == 0, (changed.stdout, changed.stderr)
         assert _fixture_owner_record(path) == ("S-1-5-18", original[1])
@@ -123,7 +124,7 @@ def _fixture_foreign_owner(path: Path) -> Iterator[None]:
                 ["icacls.exe", str(path), "/setowner", "*" + original[0]],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         assert _fixture_owner_record(path) == original
 
@@ -345,7 +346,7 @@ def _set_other_reader(path: Path, *, enabled: bool) -> None:
             ["icacls.exe", str(path), *arguments],
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
     else:
         path.chmod(

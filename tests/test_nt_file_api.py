@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.nt_file_api import NtFileApi, native_file_api
 from synapse_fleet.nt_file_types import FileAttributeTagInfo, IoStatusBlock
 
@@ -106,7 +107,7 @@ def test_public_counter_refuses_descriptor_exhaustion_and_recovers_after_pressur
         start_new_session=os.name == "posix",
     )
     try:
-        stdout, stderr = child.communicate(timeout=12)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         assert child.returncode == 0, stderr
         result = json.loads(stdout)
         assert result["quota_errno"] == errno.EMFILE
@@ -122,11 +123,11 @@ def test_public_counter_refuses_descriptor_exhaustion_and_recovers_after_pressur
                     ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                     check=True,
                     capture_output=True,
-                    timeout=5,
+                    timeout=HANG_GUARD_SECONDS,
                 )
             else:
                 child.kill()
-            child.wait(timeout=5)
+            child.wait(timeout=HANG_GUARD_SECONDS)
         if child.stdout is not None:
             child.stdout.close()
         if child.stderr is not None:

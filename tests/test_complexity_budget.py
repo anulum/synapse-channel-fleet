@@ -19,6 +19,8 @@ import pytest
 from tools.check_complexity_budget import read_diagnostics
 from tools.complexity_revision import ComplexityError, parse_blob_batch
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "src/example.py"
 LEDGER = "tools/complexity_budget.toml"
@@ -48,7 +50,7 @@ def _run(project: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 

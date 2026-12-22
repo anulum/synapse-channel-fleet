@@ -19,6 +19,7 @@ from typing import NoReturn
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import (
     event,
     journal_path,
@@ -366,13 +367,13 @@ finally:
         else:
             directory.rename(tmp_path / "retired")
             segment_dir(tmp_path / "replacement").rename(directory)
-        _, stderr = process.communicate(timeout=15)
+        _, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert "DELAYED" in trace.read_text()
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
 
 @pytest.mark.parametrize("operation", ["manifest", "segments"])

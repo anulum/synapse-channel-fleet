@@ -34,6 +34,7 @@ from cross_hub_dependency_test_support import (
     stop_hub_process,
     wait_for_hub_ready,
 )
+from hang_guard import HANG_GUARD_SECONDS
 
 
 def test_three_phase_replay_proves_exact_dependency_and_new_only_output(tmp_path: Path) -> None:
@@ -235,7 +236,7 @@ def test_usage_token_clock_and_existing_output_guards_fail_before_query(tmp_path
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert help_result.returncode == 0
     for phase in ("producer", "consumer", "offline"):

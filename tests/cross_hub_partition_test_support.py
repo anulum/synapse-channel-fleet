@@ -24,6 +24,7 @@ from typing import cast
 
 from synapse_channel.core.tls import certificate_sha256_pin
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import MultiHubTestMaterial
 
@@ -75,7 +76,7 @@ def _terminate(process: subprocess.Popen[str]) -> None:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         process.kill()
-        process.wait(timeout=5)
+        process.wait(timeout=HANG_GUARD_SECONDS)
 
 
 @contextmanager
@@ -263,10 +264,10 @@ class TcpRelay:
             return
         if process.is_alive():
             process.terminate()
-            process.join(timeout=5)
+            process.join(timeout=HANG_GUARD_SECONDS)
         if process.is_alive():
             process.kill()
-            process.join(timeout=5)
+            process.join(timeout=HANG_GUARD_SECONDS)
         self._process = None
 
     def __enter__(self) -> TcpRelay:

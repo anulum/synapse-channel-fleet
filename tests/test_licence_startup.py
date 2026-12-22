@@ -18,6 +18,7 @@ import pytest
 from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import sign_document, trust_document, write_json, write_licence_material
 from multihub_serving_test_support import (
     injected_serving_policy,
@@ -84,7 +85,7 @@ async def _run_fleet(config_path):
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=8.0)
+    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=HANG_GUARD_SECONDS)
     return process.returncode, stdout, stderr
 
 

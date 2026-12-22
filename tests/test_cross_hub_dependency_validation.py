@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
+
 _ROOT = Path(__file__).resolve().parents[1]
 _VALIDATOR = _ROOT / "demos" / "cross-hub" / "dependency_unblock_validate.py"
 
@@ -30,7 +32,7 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 

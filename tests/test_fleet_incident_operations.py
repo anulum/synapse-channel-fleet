@@ -54,6 +54,7 @@ from synapse_channel.core.verdict_records import (
 )
 
 from claim_forward_test_support import claim, connect_client, read_until, running_hub, send
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import cursor_path, event
 from synapse_fleet.cli import main
 from synapse_fleet.operation_evidence import (
@@ -597,7 +598,7 @@ async def test_a_declarers_self_verification_in_a_real_core_journal_counts_for_n
 async def _read_reply(sock: Any, message_type: str) -> dict[str, Any]:
     """Read frames on ``sock`` until one carries ``message_type``."""
     while True:
-        raw = await asyncio.wait_for(sock.recv(), timeout=5.0)
+        raw = await asyncio.wait_for(sock.recv(), timeout=HANG_GUARD_SECONDS)
         msg = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         if isinstance(msg, dict) and msg.get("type") == message_type:
             return msg
@@ -614,7 +615,7 @@ async def _post_note(sock: Any, sender: str, task_id: str, kind: str, text: str)
         text=text,
     )
     while True:
-        raw = await asyncio.wait_for(sock.recv(), timeout=5.0)
+        raw = await asyncio.wait_for(sock.recv(), timeout=HANG_GUARD_SECONDS)
         msg = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         note = msg.get("note") if isinstance(msg, dict) else None
         if (

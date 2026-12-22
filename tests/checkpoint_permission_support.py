@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_filesystem import stat_at
 
 
@@ -53,7 +54,7 @@ def deny_checkpoint_metadata(leaf: Path) -> Iterator[list[int]]:
             ["icacls.exe", str(leaf), *arguments],
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
 
     def profile(frame: FrameType, kind: str, argument: object) -> None:

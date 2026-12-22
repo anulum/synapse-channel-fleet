@@ -19,6 +19,7 @@ from typing import Literal, cast
 import pytest
 
 from cli_offline_runtime_support import document, object_map, receipt
+from hang_guard import HANG_GUARD_SECONDS
 from maintenance_process_support import maintenance_fixture, owned_worker, preview, service_finding
 from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
@@ -58,7 +59,7 @@ async def test_public_maintenance_observes_owned_process_without_signalling(tmp_
             assert child.stdin is not None
             child.stdin.write(b"finish\n")
             await child.stdin.drain()
-            stdout, stderr = await asyncio.wait_for(child.communicate(), timeout=5)
+            stdout, stderr = await asyncio.wait_for(child.communicate(), timeout=HANG_GUARD_SECONDS)
             assert child.returncode == 0 and stdout.splitlines() == [b"DONE"] and stderr == b""
             assert service_finding(preview(config, child.pid)) == ("blocked", "service_inactive")
             stopped = document(runtime.invoke(args, 1))

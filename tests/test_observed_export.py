@@ -18,6 +18,7 @@ from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.fleet_mirror_contract import parse_mirror
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import observed_export as observed_export_module
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import StateRootDetached
@@ -218,7 +219,7 @@ def test_cli_rejects_unpaired_export(tmp_path: Path, flags: list[str]) -> None:
         ],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 1
     assert "together" in result.stderr

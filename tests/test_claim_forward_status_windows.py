@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
     MAX_FORWARD_COUNTER,
@@ -355,13 +356,13 @@ def test_public_snapshot_waits_for_a_creator_without_preparing_its_directory(
 
     with ThreadPoolExecutor(max_workers=1) as readers:
         snapshot = readers.submit(read_snapshot)
-        assert entered.wait(timeout=2)
+        assert entered.wait(timeout=HANG_GUARD_SECONDS)
         if os.name == "nt":
             time.sleep(0.05)
             assert not snapshot.done()
         if finish_creation:
             expected = record_forward_metrics(state, {**_ZERO, "forwarded": 3})
-            assert snapshot.result(timeout=3) in (None, expected)
+            assert snapshot.result(timeout=HANG_GUARD_SECONDS) in (None, expected)
             assert read_forward_status(state) == expected
         else:
             with pytest.raises(ForwardStatusError):
@@ -518,7 +519,7 @@ def test_public_counter_readers_do_not_interrupt_independent_writers(
             assert child.pid in {ready["pid"], ready["parent_pid"]}
         barrier.write_text("start", encoding="utf-8")
         for role, child in children:
-            stdout, stderr = child.communicate(timeout=20)
+            stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
             assert child.returncode == 0, stderr
             assert stderr == ""
             assert json.loads(stdout) == {
@@ -533,11 +534,11 @@ def test_public_counter_readers_do_not_interrupt_independent_writers(
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                         capture_output=True,
                         check=False,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                     )
                 else:
                     child.kill()
-                child.wait(timeout=5)
+                child.wait(timeout=HANG_GUARD_SECONDS)
             if child.stdout is not None:
                 child.stdout.close()
             if child.stderr is not None:

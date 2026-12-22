@@ -20,6 +20,7 @@ from pathlib import Path
 from types import FrameType
 
 from forward_read_support import stable_snapshot_metadata
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
@@ -59,7 +60,7 @@ def counter_precommit_proof(state: Path, phase: str) -> dict[str, object]:
         [sys.executable, str(Path(__file__)), str(state), phase],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     receipts = os.environ.get("FLEET_FORWARD_RECEIPT_DIR")
@@ -258,7 +259,7 @@ def _first_writer(state: Path) -> dict[str, object]:
             [sys.executable, "-c", _WRITER, str(state)],
             capture_output=True,
             text=True,
-            timeout=8,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert child.returncode == 0, child.stderr

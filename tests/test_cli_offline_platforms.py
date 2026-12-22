@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from cli_offline_runtime_support import object_map
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 
 
@@ -45,7 +46,7 @@ def test_cli_offline_workflow_preserves_operator_contract(
         ],
         capture_output=True,
         text=True,
-        timeout=40,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert child.returncode == 0, (child.stdout, child.stderr)

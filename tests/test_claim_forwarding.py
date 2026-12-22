@@ -16,6 +16,7 @@ from synapse_channel.core.multihub_claim_transport import (
     ClaimForwardResult,
 )
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.claim_forward_cache import LeaseGrantCache
 from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
 from synapse_fleet.claim_forwarding import (
@@ -285,10 +286,10 @@ async def test_invalidation_refuses_old_waiters_without_joining_new_request(
     old = asyncio.create_task(fwd.forward_claim(_request()))
     joined = asyncio.create_task(fwd.forward_claim(_request()))
     try:
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
         assert fwd.invalidate("PROJ", "t1", claimant) == 0
         assert fwd.invalidate("PROJ", "t1", claimant) == 0
-        fresh = await asyncio.wait_for(fwd.forward_claim(_request()), 1)
+        fresh = await asyncio.wait_for(fwd.forward_claim(_request()), HANG_GUARD_SECONDS)
         assert fresh.grant["lease_expires_at"] == 1200.0
         release.set()
         for waiter in (old, joined):
@@ -319,7 +320,7 @@ async def test_concurrent_exact_requests_share_one_inflight_transport():
         cache=LeaseGrantCache(clock=lambda: 1000.0),
     )
     first = asyncio.create_task(fwd.forward_claim(_request()))
-    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
     second = asyncio.create_task(fwd.forward_claim(_request()))
     await asyncio.sleep(0)
     assert fwd.inflight_size == 1
@@ -348,7 +349,7 @@ async def test_cancelling_one_waiter_does_not_cancel_shared_forward():
         cache=LeaseGrantCache(clock=lambda: 1000.0),
     )
     cancelled = asyncio.create_task(fwd.forward_claim(_request()))
-    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
     survivor = asyncio.create_task(fwd.forward_claim(_request()))
     cancelled.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -387,11 +388,11 @@ async def test_stale_completion_callback_does_not_remove_replacement_task() -> N
     old = asyncio.create_task(fwd.forward_claim(_request()))
     tasks = [old]
     try:
-        await asyncio.wait_for(entered[0].wait(), 1)
+        await asyncio.wait_for(entered[0].wait(), HANG_GUARD_SECONDS)
         fwd.invalidate("PROJ", "t1")
         fresh = asyncio.create_task(fwd.forward_claim(_request()))
         tasks.append(fresh)
-        await asyncio.wait_for(entered[1].wait(), 1)
+        await asyncio.wait_for(entered[1].wait(), HANG_GUARD_SECONDS)
         release[0].set()
         with pytest.raises(ClaimForwardProtocolError, match="invalidated"):
             await old
@@ -522,7 +523,7 @@ async def test_invalidation_stops_old_retries_and_verdicts(boundary: str) -> Non
     )
     old = asyncio.create_task(fwd.forward_claim(_request()))
     try:
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
         fwd.invalidate("PROJ", "t1")
         release.set()
         with pytest.raises(ClaimForwardProtocolError, match="invalidated"):
@@ -565,13 +566,13 @@ async def test_cancelled_only_waiter_does_not_forget_pending_invalidation() -> N
     fwd = ResilientClaimForwarder(forward=forward, cache=LeaseGrantCache(clock=lambda: 1000.0))
     waiter = asyncio.create_task(fwd.forward_claim(_request()))
     try:
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
         waiter.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waiter
         assert fwd.invalidate("PROJ", "t1") == 0
         release.set()
-        await asyncio.wait_for(finished.wait(), 1)
+        await asyncio.wait_for(finished.wait(), HANG_GUARD_SECONDS)
         await asyncio.sleep(0)
         assert fwd.cache_size == 0
         assert fwd.metrics.failed == 1
@@ -609,10 +610,12 @@ async def test_invalidation_matches_all_bodies_and_selected_claimants(
     fwd = ResilientClaimForwarder(forward=forward, cache=LeaseGrantCache(clock=lambda: 1000.0))
     tasks = [asyncio.create_task(fwd.forward_claim(request)) for request in requests]
     try:
-        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
         fwd.invalidate("PROJ", "t1", claimant)
         release.set()
-        outcomes = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 1)
+        outcomes = await asyncio.wait_for(
+            asyncio.gather(*tasks, return_exceptions=True), HANG_GUARD_SECONDS
+        )
         refused = 3 if claimant is None else 2
         assert all(isinstance(outcome, ClaimForwardProtocolError) for outcome in outcomes[:refused])
         assert all(isinstance(outcome, ClaimForwardResult) for outcome in outcomes[refused:])

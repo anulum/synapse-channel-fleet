@@ -35,6 +35,7 @@ from synapse_channel.core.identity_keys import write_signing_key
 from synapse_channel.core.spend_epoch import OwnerRevocation
 from synapse_channel.core.spend_ledger import SpendLedger
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import ROOT, SYNAPSE_BIN, LiveHub, running_hub
 from spend_owner_support import OPERATOR_KEY, OPERATOR_KEYS, pool, reservation, write_json
 from synapse_fleet.claim_forwarding import RetryPolicy
@@ -116,7 +117,7 @@ def _operator(*arguments: str) -> subprocess.CompletedProcess[str]:
         check=False,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
     )
     return result
 

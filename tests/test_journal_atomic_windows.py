@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_kernel_support import kernel_refusal
 from synapse_fleet import journal_atomic
 
@@ -115,7 +116,7 @@ else:
             state.symlink_to(target, target_is_directory=True)
         else:
             state.write_bytes(b"competing file must remain untouched")
-        stdout, stderr = child.communicate(timeout=10)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         assert child.returncode == 0, stderr
         assert stderr == ""
         assert stdout.strip() == ("prepared" if publication == "directory" else "refused")
@@ -144,7 +145,7 @@ else:
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
-        child.communicate(timeout=5)
+        child.communicate(timeout=HANG_GUARD_SECONDS)
 
 
 def test_child_moved_after_creation_is_refused_before_return(tmp_path: Path) -> None:
@@ -197,19 +198,19 @@ finally:
         deadline = time.monotonic() + 15
         while not path.is_dir():
             if child.poll() is not None:
-                stdout, stderr = child.communicate(timeout=5)
+                stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
                 pytest.fail(f"creator exited before creating the child: {stdout} {stderr}")
             assert time.monotonic() < deadline, "creator did not create the child"
             time.sleep(0.005)
         path.rename(moved)
-        stdout, stderr = child.communicate(timeout=20)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         assert child.returncode == 0, stderr
         assert stdout.strip() == "cannot open journal child: path is missing"
         assert "DELAYED" in trace.read_text()
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
-        child.communicate(timeout=5)
+        child.communicate(timeout=HANG_GUARD_SECONDS)
     assert not path.exists() and not list(moved.iterdir())
     descriptor = journal_atomic.open_owner_directory_nofollow(parent, label="state")
     assert descriptor is not None

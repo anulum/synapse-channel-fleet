@@ -22,6 +22,7 @@ import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import manifest_path, segment_dir, segment_paths
 from synapse_fleet.journal_atomic import durable_rename_at, durable_unlink_at
 from synapse_fleet.journal_checkpoint import JournalCheckpoint, checkpoint_path
@@ -135,11 +136,11 @@ prune_before_checkpoint(PeerJournal(sys.argv[1]))
         start_new_session=True,
     )
     try:
-        _stdout, stderr = process.communicate(timeout=15)
+        _stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
     assert process.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), stderr
     assert "SIGKILL" in stderr
     assert manifest_path(state).read_bytes() == source
@@ -190,11 +191,11 @@ else:
         start_new_session=True,
     )
     try:
-        _stdout, stderr = process.communicate(timeout=15)
+        _stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
     assert process.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL), stderr
     assert "SIGKILL" in stderr
     assert manifest_path(state).read_bytes() == target.to_bytes()
@@ -311,7 +312,7 @@ finally:
             assert time.monotonic() < deadline, "selected descriptor remained open"
             time.sleep(0.005)
         mutate(producer_pid)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert not stderr, stderr
         assert expected in stdout
@@ -319,7 +320,7 @@ finally:
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
 
 def test_prune_requires_a_verified_checkpoint(tmp_path: Path) -> None:
@@ -425,7 +426,7 @@ with journal.writer_lock("maintenance"):
             time.sleep(0.005)
         assert manifest_path(state).read_bytes() == source
         peer_segments.chmod(0o500)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert not stderr, stderr
         assert "cannot persist segment manifest" in stdout
@@ -435,7 +436,7 @@ with journal.writer_lock("maintenance"):
         peer_segments.chmod(0o700)
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
     assert manifest_path(state).read_bytes() == source
     assert prune_plan_path(peer_segments).is_file()
     assert {path.name: path.read_bytes() for path in quarantine.iterdir()} == segment_bytes
@@ -559,11 +560,11 @@ with journal.writer_lock("maintenance"):
         start_new_session=True,
     )
     try:
-        _stdout, stderr = census.communicate(timeout=15)
+        _stdout, stderr = census.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if census.poll() is None:
             os.killpg(census.pid, signal.SIGKILL)
-        census.communicate(timeout=5)
+        census.communicate(timeout=HANG_GUARD_SECONDS)
     assert census.returncode == 0, stderr
     assert not stderr, stderr
     calls = census_trace.read_text().splitlines()
@@ -635,7 +636,7 @@ with journal.writer_lock("maintenance"):
             assert time.monotonic() < deadline, "prune did not close its validated segment root"
             time.sleep(0.005)
         segment_root.rename(moved)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert not stderr, stderr
         assert "path is missing" in stdout
@@ -643,7 +644,7 @@ with journal.writer_lock("maintenance"):
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
         if moved.exists():
             moved.rename(segment_root)
     assert manifest_path(state).read_bytes() == source
@@ -855,14 +856,14 @@ with journal.writer_lock("prune"):
         assert manifest_path(state).read_bytes() == source
         state.rename(retired)
         replacement.rename(state)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert "detached" in stdout
         assert "DELAYED" in stderr
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
     assert (state / "journal" / "replacement-other.jsonl").read_bytes() == before
     assert not prune_plan_path(segment_dir(state)).exists()
@@ -1277,7 +1278,7 @@ finally:
         [sys.executable, "-c", child, str(state), "leased" if leased else "unleased"],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert denied.returncode == 0, denied.stderr
@@ -1536,11 +1537,11 @@ else:
         start_new_session=True,
     )
     try:
-        _stdout, stderr = census.communicate(timeout=15)
+        _stdout, stderr = census.communicate(timeout=HANG_GUARD_SECONDS)
     finally:
         if census.poll() is None:
             os.killpg(census.pid, signal.SIGKILL)
-        census.communicate(timeout=5)
+        census.communicate(timeout=HANG_GUARD_SECONDS)
     assert census.returncode == 0, stderr
     assert not stderr, stderr
     calls = census_trace.read_text().splitlines()
@@ -1611,7 +1612,7 @@ else:
             time.sleep(0.005)
         assert manifest_path(state).read_bytes() == unchanged.to_bytes()
         manifest_path(state).write_bytes(changed)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert not stderr, stderr
         assert expected in stdout
@@ -1619,7 +1620,7 @@ else:
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
     assert manifest_path(state).read_bytes() == changed
     assert not prune_plan_path(segment_dir(state)).exists()
     assert not prune_quarantine_path(segment_dir(state)).exists()

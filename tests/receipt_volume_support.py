@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import ensure_owner_directory
 
 _DISKS = (
@@ -41,7 +42,7 @@ def _command(root: Path, label: str, argv: list[str], *, timeout: float = 10.0) 
     except subprocess.TimeoutExpired:
         timed_out = True
         child.kill()
-        stdout, stderr = child.communicate(timeout=5)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
     record = {
         "argv": argv,
         "owned_pid": child.pid,

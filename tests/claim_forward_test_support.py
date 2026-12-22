@@ -32,6 +32,8 @@ from synapse_channel.core.tls import (
 )
 from websockets.asyncio.client import ClientConnection, connect
 
+from hang_guard import HANG_GUARD_SECONDS
+
 NAMESPACE = "OWNED"
 OWNER = "syn-owner"
 EDGE = "syn-edge"
@@ -83,7 +85,7 @@ async def running_hub(hub: SynapseHub) -> AsyncIterator[str]:
 
 async def _read_message(websocket: ClientConnection) -> dict[str, Any]:
     """Read and decode one bounded JSON frame."""
-    raw = await asyncio.wait_for(websocket.recv(), timeout=3.0)
+    raw = await asyncio.wait_for(websocket.recv(), timeout=HANG_GUARD_SECONDS)
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8")
     return cast("dict[str, Any]", json.loads(raw))

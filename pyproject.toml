@@ -192,6 +192,7 @@ typeCheckingMode = "standard"
 strict = true
 python_version = "3.11"
 files = ["src"]
+mypy_path = "tests"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

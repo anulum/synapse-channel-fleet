@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import MultiHubTestMaterial, write_multihub_test_material
 from ops_activity_client import NAMESPACE
 from otel_test_support import FLEET_BIN, ROOT, SYNAPSE_BIN, LiveHub, free_port, isolated_environment
@@ -63,7 +64,7 @@ def _stop(process: subprocess.Popen[str], stop: signal.Signals) -> int:
     """Send ``stop`` to an owned process, wait for it, and kill it if it lingers."""
     try:
         process.send_signal(stop)
-        return process.wait(timeout=10)
+        return process.wait(timeout=HANG_GUARD_SECONDS)
     finally:
         process.kill()  # a no-op once the process has been reaped
         process.wait()

@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).parents[1]
 SOURCE = "a" * 40
 
@@ -46,7 +48,7 @@ def _run(
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 

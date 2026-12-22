@@ -18,6 +18,8 @@ import pytest
 import yaml
 from tools.ci_shard_workflow import validate_shard_workflow
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).parents[1]
 
 
@@ -214,7 +216,7 @@ def test_actual_aggregate_shell_accepts_only_all_success(tests: str, checks: str
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert (result.returncode == 0) == (tests == checks == "success")
 

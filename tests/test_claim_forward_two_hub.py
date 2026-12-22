@@ -69,6 +69,7 @@ from claim_forward_test_support import (
 from claim_forward_test_support import (
     write_peer_certificate as _write_peer_certificate,
 )
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from synapse_fleet.claim_forward_cache import LeaseGrantCache
 from synapse_fleet.claim_forward_protocol import ClaimForwardProtocolError
@@ -87,7 +88,7 @@ async def _run_fleet(*arguments: str) -> tuple[int, str, str]:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=10.0)
+    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=HANG_GUARD_SECONDS)
     return process.returncode or 0, stdout.decode("utf-8"), stderr.decode("utf-8")
 
 
@@ -349,7 +350,7 @@ async def test_live_owner_release_fences_delayed_transport_result(
         )
         old = asyncio.create_task(forwarder.forward_claim(request))
         try:
-            await asyncio.wait_for(received.wait(), 3)
+            await asyncio.wait_for(received.wait(), HANG_GUARD_SECONDS)
             assert results[0].granted
             async with await _connect(owner_uri, _ALICE, token=_TOKEN) as alice:
                 await _send(alice, sender=_ALICE, type=MessageType.RELEASE, task_id="delayed")
@@ -357,7 +358,7 @@ async def test_live_owner_release_fences_delayed_transport_result(
             assert forwarder.invalidate(_NAMESPACE, "delayed", claimant) == 0
             async with await _connect(owner_uri, _BOB, token=_TOKEN) as bob:
                 await _claim(bob, _BOB, "delayed", "new owner", MessageType.CLAIM_GRANTED)
-                fresh = await asyncio.wait_for(forwarder.forward_claim(request), 3)
+                fresh = await asyncio.wait_for(forwarder.forward_claim(request), HANG_GUARD_SECONDS)
                 assert not fresh.granted
                 deliver.set()
                 with pytest.raises(ClaimForwardProtocolError, match="invalidated"):
@@ -367,7 +368,7 @@ async def test_live_owner_release_fences_delayed_transport_result(
                 await _send(bob, sender=_BOB, type=MessageType.RELEASE, task_id="delayed")
                 await _read_until(bob, MessageType.RELEASE_GRANTED)
             forwarder.invalidate(_NAMESPACE, "delayed")
-            reclaimed = await asyncio.wait_for(forwarder.forward_claim(request), 3)
+            reclaimed = await asyncio.wait_for(forwarder.forward_claim(request), HANG_GUARD_SECONDS)
             assert reclaimed.granted
             assert reclaimed.grant is not None and results[0].grant is not None
             assert int(reclaimed.grant["epoch"]) > int(results[0].grant["epoch"])

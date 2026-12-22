@@ -24,6 +24,7 @@ from cross_hub_partition_imports import (
     sha256_file,
 )
 from cross_hub_partition_test_support import read_json
+from hang_guard import HANG_GUARD_SECONDS
 
 
 def _publish_result(path: str, marker: str) -> str:
@@ -112,8 +113,8 @@ def test_concurrent_publish_has_one_winner_without_replacement(tmp_path: Path) -
     second = multiprocessing.Process(target=_publish_worker, args=(str(raced), "second", queue))
     first.start()
     second.start()
-    first.join(timeout=10)
-    second.join(timeout=10)
+    first.join(timeout=HANG_GUARD_SECONDS)
+    second.join(timeout=HANG_GUARD_SECONDS)
     assert first.exitcode == second.exitcode == 0
     outcomes = {queue.get(timeout=2), queue.get(timeout=2)}
     assert len([item for item in outcomes if item.startswith("published:")]) == 1

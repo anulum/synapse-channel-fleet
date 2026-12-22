@@ -54,6 +54,7 @@ TOOL_TESTS = [
     "github_actions_history_audit",
     "ci_coverage_ledger",
     "check_docstring_budget",
+    "check_test_time_limits",
     "check_changelog_fragments",
     "check_lean_axioms",
     "finish_release_sbom",

@@ -23,6 +23,7 @@ import pytest
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import ensure_owner_directory
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_lock import JournalLockError
@@ -81,11 +82,11 @@ def _kill_owned_worker(child: subprocess.Popen[str]) -> None:
             ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
     else:
         child.kill()
-    child.wait(timeout=5)
+    child.wait(timeout=HANG_GUARD_SECONDS)
 
 
 def test_native_directory_namespace_refusal_preserves_existing_journal_state(
@@ -180,7 +181,7 @@ def test_public_directory_creators_share_a_usable_owned_journal(tmp_path: Path) 
             assert child.pid in {ready["pid"], ready["parent_pid"]}
         barrier.write_text("start", encoding="utf-8")
         for child in children:
-            stdout, stderr = child.communicate(timeout=15)
+            stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
             assert child.returncode == 0, stderr
             assert stderr == ""
             assert stdout.strip() == "prepared"
@@ -221,7 +222,7 @@ def test_public_writer_process_death_releases_lease_and_preserves_durable_replay
             with contender.writer_lock("competing-owner"):
                 raise AssertionError("live writer exclusion failed")
         _kill_owned_worker(child)
-        stdout, stderr = child.communicate(timeout=5)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         assert stdout == ""
         assert stderr == ""
         assert child.returncode is not None
@@ -284,7 +285,7 @@ def test_public_journal_refuses_redirected_state_without_mutating_target(tmp_pat
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(redirected), str(target)],
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
     else:
         redirected.symlink_to(target, target_is_directory=True)

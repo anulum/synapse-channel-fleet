@@ -21,6 +21,7 @@ import pytest
 from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.fleet_cli_parser import build_parser
 from synapse_fleet.metrics_http import (
     MAX_REQUEST_HEAD_BYTES,
@@ -41,7 +42,7 @@ async def _raw_http(host: str, port: int, payload: bytes) -> bytes:
         if payload:
             writer.write(payload)
             await writer.drain()
-        return await asyncio.wait_for(reader.read(), timeout=2.0)
+        return await asyncio.wait_for(reader.read(), timeout=HANG_GUARD_SECONDS)
     finally:
         writer.close()
         await writer.wait_closed()
@@ -266,7 +267,7 @@ async def test_metrics_http_server_routes_defensive_errors_and_timeouts() -> Non
         # Empty EOF closes cleanly
         reader, writer = await asyncio.open_connection(host, port)
         writer.write_eof()
-        assert await asyncio.wait_for(reader.read(), timeout=1.0) == b""
+        assert await asyncio.wait_for(reader.read(), timeout=HANG_GUARD_SECONDS) == b""
         writer.close()
         await writer.wait_closed()
 
@@ -275,7 +276,7 @@ async def test_metrics_http_server_routes_defensive_errors_and_timeouts() -> Non
         try:
             t_writer.write(b"GET /metrics HTTP/1.1\r\n")
             await t_writer.drain()
-            raw_timeout = await asyncio.wait_for(t_reader.read(), timeout=1.5)
+            raw_timeout = await asyncio.wait_for(t_reader.read(), timeout=HANG_GUARD_SECONDS)
             t_code, _, _ = _parse_response(raw_timeout)
             assert t_code == 408
         finally:
@@ -380,7 +381,7 @@ async def test_close_retires_partial_requests_before_restart() -> None:
         polls += 1
         return SyncStatus(local_id="fleet", written_at=1.0)
 
-    server = MetricsHttpServer("127.0.0.1:0", status, request_timeout=60)
+    server = MetricsHttpServer("127.0.0.1:0", status, request_timeout=10 * HANG_GUARD_SECONDS)
     address = await server.start()
     reader, writer = await asyncio.open_connection(*address)
     try:
@@ -389,9 +390,9 @@ async def test_close_retires_partial_requests_before_restart() -> None:
         # A full request on a second connection lets the first reach the server.
         response = await _raw_http(*address, b"GET /health HTTP/1.1\r\n\r\n")
         assert _parse_response(response)[0] == 200
-        await asyncio.wait_for(server.close(), timeout=2.0)
+        await asyncio.wait_for(server.close(), timeout=HANG_GUARD_SECONDS)
         async with server:
-            assert await asyncio.wait_for(reader.read(), timeout=2.0) == b""
+            assert await asyncio.wait_for(reader.read(), timeout=HANG_GUARD_SECONDS) == b""
             assert polls == 1
             assert server.bound_address is not None
             response = await _raw_http(*server.bound_address, b"GET /healthz HTTP/1.1\r\n\r\n")
@@ -439,16 +440,21 @@ async def test_close_during_accept_does_not_wait_for_a_request() -> None:
     """A connection queued when the listener stops must not hold up daemon shutdown."""
     loop = asyncio.get_running_loop()
     server = MetricsHttpServer(
-        "127.0.0.1:0", lambda: SyncStatus(local_id="fleet", written_at=1.0), request_timeout=60
+        "127.0.0.1:0",
+        lambda: SyncStatus(local_id="fleet", written_at=1.0),
+        request_timeout=10 * HANG_GUARD_SECONDS,
     )
     with socket.socket() as client:
         client.setblocking(False)
         address = await server.start()
         try:
             await loop.sock_connect(client, address)
-            await asyncio.wait_for(server.close(), timeout=2.0)
+            await asyncio.wait_for(server.close(), timeout=HANG_GUARD_SECONDS)
             try:
-                assert await asyncio.wait_for(loop.sock_recv(client, 1), timeout=2.0) == b""
+                assert (
+                    await asyncio.wait_for(loop.sock_recv(client, 1), timeout=HANG_GUARD_SECONDS)
+                    == b""
+                )
             except ConnectionResetError:
                 # Closing a listener with a connection still in its queue resets that connection.
                 pass

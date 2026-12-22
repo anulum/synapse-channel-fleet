@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from cross_hub_partition_test_support import BASH_BIN, ROOT, run_phase
+from hang_guard import HANG_GUARD_SECONDS
 
 
 def test_script_refuses_secret_and_network_command_injection(tmp_path: Path) -> None:
@@ -33,7 +34,7 @@ def test_common_library_refuses_direct_execution() -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 2
     assert "must be sourced" in result.stderr

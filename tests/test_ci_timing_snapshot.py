@@ -19,6 +19,8 @@ import pytest
 import yaml
 from tools.ci_shard_schedule import load_snapshot
 
+from hang_guard import HANG_GUARD_SECONDS
+
 ROOT = Path(__file__).parents[1]
 
 
@@ -44,7 +46,7 @@ def _run_timing_step(
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 
@@ -52,10 +54,12 @@ def _run_timing_step(
 def timing_dispatch() -> dict[str, str]:
     """Name the exact checked-out source and the inputs supplied by the runner."""
     git = ["git", "-C", str(ROOT)]
-    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True, timeout=10).strip()
+    head = subprocess.check_output(
+        [*git, "rev-parse", "HEAD"], text=True, timeout=HANG_GUARD_SECONDS
+    ).strip()
     return {
         "GIT_DIR": subprocess.check_output(
-            [*git, "rev-parse", "--absolute-git-dir"], text=True, timeout=10
+            [*git, "rev-parse", "--absolute-git-dir"], text=True, timeout=HANG_GUARD_SECONDS
         ).strip(),
         "GITHUB_SHA": head,
         "MEASUREMENT_SHA": head,

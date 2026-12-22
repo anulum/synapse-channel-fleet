@@ -19,6 +19,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
+
 
 def run_delayed_operation(
     directory: Path,
@@ -102,7 +104,7 @@ def run_delayed_operation(
             time.sleep(0.005)
         assert child.poll() is None
         compete()
-        stdout, stderr = child.communicate(timeout=12)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         calls = trace.read_text()
         receipts = os.environ.get("FLEET_PROCESS_RECEIPT_DIR")
         if receipts is not None:
@@ -125,4 +127,4 @@ def run_delayed_operation(
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
-        child.communicate(timeout=5)
+        child.communicate(timeout=HANG_GUARD_SECONDS)

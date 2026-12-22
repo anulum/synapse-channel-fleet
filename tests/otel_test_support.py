@@ -28,6 +28,7 @@ from typing import Any
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.federated_otel import FederatedOtelBatch, build_federated_otel_projection
@@ -101,7 +102,7 @@ def capturing_collector(capture_path: Path | None = None) -> Iterator[CollectorC
     finally:
         receiver.shutdown()
         receiver.server_close()
-        thread.join(timeout=2)
+        thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def stored(seq: int, ts: float, kind: str, **payload: object) -> StoredEvent:
@@ -348,7 +349,7 @@ def running_hub(
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    process.wait(timeout=5)
+                    process.wait(timeout=HANG_GUARD_SECONDS)
 
 
 def run_synapse(hub: LiveHub, name: str, *arguments: str) -> subprocess.CompletedProcess[str]:

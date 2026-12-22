@@ -26,6 +26,7 @@ from synapse_channel.core.multihub_serving_config import load_multihub_serving_c
 from synapse_channel.core.persistence import EventStore
 
 from cli_offline_runtime_support import object_map, receipt
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import MultiHubTestMaterial, write_multihub_test_material
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
@@ -72,7 +73,7 @@ def terminate_expired_child(child: asyncio.subprocess.Process, *, os_name: str =
             ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert killed.returncode == 0
@@ -230,7 +231,7 @@ class LiveDiagnostic:
                     await contact_task
         if expired:
             terminate_expired_child(child)
-            stdout, stderr = await asyncio.wait_for(communicate_task, timeout=5)
+            stdout, stderr = await asyncio.wait_for(communicate_task, timeout=HANG_GUARD_SECONDS)
         result: dict[str, object] = {
             "argv": argv,
             "owned_pid": child.pid,

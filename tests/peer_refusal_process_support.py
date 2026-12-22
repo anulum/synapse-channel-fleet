@@ -16,6 +16,8 @@ from collections.abc import AsyncIterator
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
+from hang_guard import HANG_GUARD_SECONDS
+
 
 @contextlib.asynccontextmanager
 async def refusal_peer(
@@ -35,7 +37,7 @@ async def refusal_peer(
 
     async def handler(connection: ServerConnection) -> None:
         """Read the real pull frame, then refuse through the actual protocol transport."""
-        await asyncio.wait_for(connection.recv(), timeout=5)
+        await asyncio.wait_for(connection.recv(), timeout=HANG_GUARD_SECONDS)
         if close_code is None:
             connection.transport.abort()
         else:
@@ -57,4 +59,4 @@ async def refusal_peer(
         yield f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
     finally:
         server.close()
-        await asyncio.wait_for(server.wait_closed(), timeout=5)
+        await asyncio.wait_for(server.wait_closed(), timeout=HANG_GUARD_SECONDS)

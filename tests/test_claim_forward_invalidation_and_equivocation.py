@@ -26,6 +26,7 @@ from synapse_channel.federation_api.peers import (
     EventFetcher,
 )
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.claim_forward_cache import (
     DEFAULT_MAX_GRANT_TTL,
     LeaseGrantCache,
@@ -203,7 +204,7 @@ async def test_forwarder_invalidate_owner_and_observe_events_fence_pending_fligh
 
     # 1. invalidate_owner for unrelated owner does NOT fence hub-b flight; repeat call is idempotent
     task_a = asyncio.create_task(fwd.forward_claim(_request(task_id="t1")))
-    await asyncio.wait_for(entered.wait(), 1.0)
+    await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
     assert fwd.invalidate_owner("hub-other") == 0
     assert fwd.invalidate_owner("hub-b") == 0
     assert fwd.invalidate_owner("hub-b") == 0
@@ -216,7 +217,7 @@ async def test_forwarder_invalidate_owner_and_observe_events_fence_pending_fligh
     entered.clear()
     release.clear()
     task_b = asyncio.create_task(fwd.forward_claim(_request(task_id="t2", namespace="PROJ")))
-    await asyncio.wait_for(entered.wait(), 1.0)
+    await asyncio.wait_for(entered.wait(), HANG_GUARD_SECONDS)
 
     unrelated_events = (
         HubEvent("hub-other", 1, 1001.0, EventKind.RELEASE, {"task_id": "t2"}),

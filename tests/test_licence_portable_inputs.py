@@ -20,6 +20,7 @@ import pytest
 from synapse_channel.core.secure_path import apply_owner_only_file
 
 import synapse_fleet.licence_gate as licence_gate
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import LicenceMaterial, write_licence_material
 from synapse_fleet.licence_gate import LicenceError, verify_licence
 
@@ -83,7 +84,7 @@ def _validate(config: Path) -> subprocess.CompletedProcess[str]:
         ],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
 
@@ -122,7 +123,7 @@ def test_loose_permissions_refuse_before_peer_credentials(
         subprocess.run(
             ["icacls", str(path), "/grant", "*S-1-1-0:(R)"],
             capture_output=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
             check=True,
         )
     else:

@@ -18,6 +18,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from cli_offline_runtime_support import Runtime, config_fixture, prepare_root
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
 from synapse_fleet.maintenance_report import MaintenanceReport
@@ -64,7 +65,7 @@ async def owned_worker() -> AsyncIterator[asyncio.subprocess.Process]:
     )
     try:
         assert child.stdout is not None
-        ready = await asyncio.wait_for(child.stdout.readline(), timeout=5)
+        ready = await asyncio.wait_for(child.stdout.readline(), timeout=HANG_GUARD_SECONDS)
         assert ready.splitlines() == [b"READY"]
         yield child
     finally:
@@ -80,11 +81,11 @@ async def owned_worker() -> AsyncIterator[asyncio.subprocess.Process]:
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                         text=True,
                         capture_output=True,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                         check=False,
                     )
                     assert result.returncode == 0
                 else:
                     child.kill()
-                await asyncio.wait_for(child.communicate(), timeout=5)
+                await asyncio.wait_for(child.communicate(), timeout=HANG_GUARD_SECONDS)
         assert child.returncode is not None

@@ -20,6 +20,7 @@ from typing import Protocol, cast
 import pytest
 
 import synapse_fleet.safe_input_files as safe_input_files
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     ensure_owner_directory,
@@ -395,7 +396,7 @@ def test_windows_owner_validator_maps_core_rejection(
                 ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             path.chmod(0o640)
@@ -413,7 +414,7 @@ def test_windows_owner_validator_maps_core_rejection(
                 ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             path.chmod(0o600)
@@ -610,7 +611,7 @@ def test_windows_held_handle_path_refuses_leaf_reparse_and_resolved_parent(tmp_p
         argv = ["cmd.exe", "/d", "/c", "mklink", "/J", str(parent), str(root)]
         child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
-            stdout, stderr = child.communicate(timeout=5)
+            stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
             creation = {
                 "kind": "nt_junction",
                 "argv": argv,
@@ -623,7 +624,7 @@ def test_windows_held_handle_path_refuses_leaf_reparse_and_resolved_parent(tmp_p
         finally:
             if child.poll() is None:
                 child.kill()
-            child.communicate(timeout=5)
+            child.communicate(timeout=HANG_GUARD_SECONDS)
     else:
         parent.symlink_to(root, target_is_directory=True)
     wrong_case = root.with_name("identityparent") / path.name
@@ -895,7 +896,7 @@ def test_windows_owner_proof_failure_is_refused_before_read(tmp_path: Path) -> N
                 ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             path.chmod(0o640)
@@ -913,7 +914,7 @@ def test_windows_owner_proof_failure_is_refused_before_read(tmp_path: Path) -> N
                 ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             path.chmod(0o600)

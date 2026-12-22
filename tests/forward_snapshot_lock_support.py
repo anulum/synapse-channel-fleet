@@ -20,6 +20,7 @@ from pathlib import Path
 from types import FrameType, ModuleType
 
 from forward_read_support import stable_snapshot_metadata
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
@@ -48,7 +49,7 @@ def counter_snapshot_lock_proof(state: Path) -> dict[str, object]:
         [sys.executable, str(Path(__file__)), str(state)],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     receipts = os.environ.get("FLEET_FORWARD_RECEIPT_DIR")

@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cli_offline_runtime_support import object_map
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import atomic_replace_bytes
 
 
@@ -56,7 +57,7 @@ def edit_status_acl(path: Path, operation: str, principal: str) -> None:
         ["icacls.exe", str(path), operation, principal],
         capture_output=True,
         text=True,
-        timeout=8,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)

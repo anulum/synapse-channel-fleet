@@ -22,6 +22,7 @@ from typing import cast
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.peer_journal import PeerJournal
 
@@ -80,13 +81,13 @@ class Runtime:
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                         capture_output=True,
                         text=True,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                         check=False,
                     )
                     assert terminated.returncode == 0
                 else:
                     child.kill()
-            stdout, stderr = child.communicate(timeout=5)
+            stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         result: dict[str, object] = {
             "argv": [str(executable), *args],
             "owned_pid": child.pid,

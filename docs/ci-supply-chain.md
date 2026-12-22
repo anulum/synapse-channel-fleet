@@ -66,6 +66,13 @@ This replaces interrogate, which the Tier 0 standard named until the owner
 amended row C23 on 2026-12-17: interrogate has had no release since 2024 and
 depends on the deprecated `py` package.
 
+Tests do not depend on the speed of the host that runs them.
+`tools/check_test_time_limits.py` reads every file under `tests/` and fails when
+a wait for something that must happen states its own number of seconds; such a
+wait takes the guard of `tests/hang_guard.py`, a minute or more in proportion to
+the load of the host. The checks job runs it once, on Python 3.12, and the
+workflow contract requires the command.
+
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct
 script entry points and namespace imports resolve to the same module. The

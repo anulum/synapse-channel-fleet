@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.forward_backlog import (
     DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
@@ -179,7 +180,7 @@ def _endpoint(answer, *, tls_context=None) -> Iterator[str]:
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=2)
+        thread.join(timeout=HANG_GUARD_SECONDS)
 
 
 def test_the_probe_sends_the_bearer_and_decodes_the_document():

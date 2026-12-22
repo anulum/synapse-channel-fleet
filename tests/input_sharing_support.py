@@ -21,6 +21,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import safe_input_files
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.safe_input_files import read_regular_file_nofollow
@@ -226,7 +227,7 @@ def run_input_sharing_profile(root: Path) -> dict[str, object]:
                     qualified = True
                     break
             ready.with_suffix(".release").write_text("sharing observed")
-            stdout, stderr = child.communicate(timeout=10)
+            stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
             result: dict[str, object] = json.loads(stdout)
             observation.update(
                 argv=arguments,
@@ -256,11 +257,11 @@ def run_input_sharing_profile(root: Path) -> dict[str, object]:
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                         check=True,
                         capture_output=True,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                     )
                 else:
                     os.killpg(child.pid, signal.SIGKILL)
-            child.communicate(timeout=5)
+            child.communicate(timeout=HANG_GUARD_SECONDS)
     assert qualified, attempts
     assert hashlib.sha256(installed.read_bytes()).hexdigest() == source_hash
     assert not moved.exists() and path.read_bytes() == payload

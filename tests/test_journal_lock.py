@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 from coverage import Coverage, CoverageData
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_lock import JournalLockError, StateDirectoryLock, StateRootDetached
 from synapse_fleet.peer_journal import PeerJournal
 
@@ -78,7 +79,7 @@ def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> 
             check=False,
             capture_output=True,
             text=True,
-            timeout=10.0,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert denied.returncode == 3
         assert "live writer" in denied.stderr
@@ -88,7 +89,7 @@ def test_real_competing_process_cannot_acquire_until_release(tmp_path: Path) -> 
         check=False,
         capture_output=True,
         text=True,
-        timeout=10.0,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert acquired.returncode == 0
 
@@ -110,14 +111,14 @@ def test_sigkill_releases_kernel_lock_despite_stale_metadata(tmp_path: Path) -> 
             time.sleep(0.01)
         if not marker.exists():
             process.kill()
-            _stdout, stderr = process.communicate(timeout=5.0)
+            _stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
             pytest.fail(f"child did not acquire lock: {stderr}")
         process.kill()
-        process.wait(timeout=5.0)
+        process.wait(timeout=HANG_GUARD_SECONDS)
     finally:
         if process.poll() is None:
             process.kill()
-        process.communicate(timeout=5.0)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
     with StateDirectoryLock(state, "replacement") as replacement:
         assert json.loads(replacement.path.read_text())["owner"] == "replacement"
@@ -238,7 +239,7 @@ except StateRootDetached as exc:
             state.rename(retired)
             replacement.rename(state)
             original_state = retired
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=HANG_GUARD_SECONDS)
         assert process.returncode == 0, stderr
         assert "state root changed during writer admission" in stdout
         assert "DELAYED" in trace.read_text()
@@ -251,7 +252,7 @@ except StateRootDetached as exc:
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-        process.communicate(timeout=5)
+        process.communicate(timeout=HANG_GUARD_SECONDS)
 
 
 def test_distinct_state_roots_under_one_parent_can_write_together(tmp_path: Path) -> None:
@@ -294,7 +295,7 @@ def test_exec_child_does_not_keep_identity_mutex_after_parent_release(tmp_path: 
             pass
     finally:
         child.terminate()
-        child.wait(timeout=5.0)
+        child.wait(timeout=HANG_GUARD_SECONDS)
 
 
 @pytest.mark.parametrize("interrupt_during_spawn", [False, True])
@@ -421,7 +422,7 @@ finally:
                 assert time.monotonic() < deadline, "supervisor did not create its parent"
                 time.sleep(0.0001)
             supervisor.terminate()
-        stdout, stderr = supervisor.communicate(timeout=25)
+        stdout, stderr = supervisor.communicate(timeout=HANG_GUARD_SECONDS)
         results = [json.loads(line) for line in stdout.splitlines()]
         assert results[-1] == {"cleanup_complete": True}
         if interrupt_during_spawn:
@@ -439,7 +440,7 @@ finally:
                 supervisor.communicate(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(supervisor.pid, signal.SIGKILL)
-                supervisor.communicate(timeout=5)
+                supervisor.communicate(timeout=HANG_GUARD_SECONDS)
 
 
 def test_old_root_local_flock_refuses_new_binary_admission(tmp_path: Path) -> None:
@@ -563,7 +564,7 @@ def test_lease_exit_waits_for_borrower_and_refuses_new_work(tmp_path: Path) -> N
             with pytest.raises(JournalLockError, match="closing"):
                 with lock.borrow_root():
                     pytest.fail("closing lease admitted a borrower")
-        closer.join(timeout=5.0)
+        closer.join(timeout=HANG_GUARD_SECONDS)
         assert closed.is_set()
         with StateDirectoryLock(state, "replacement"):
             pass
@@ -618,7 +619,7 @@ with StateDirectoryLock(sys.argv[1], "replacement"):
         check=False,
         capture_output=True,
         text=True,
-        timeout=10.0,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert failed.returncode == 0, failed.stderr
     assert failed.stdout.strip() == "cannot acquire state-directory writer lock"
@@ -704,7 +705,7 @@ finally:
         check=False,
         capture_output=True,
         text=True,
-        timeout=10.0,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert denied.returncode == 0, denied.stderr
     with StateDirectoryLock(state, "parent-replacement"):
@@ -910,10 +911,10 @@ print(json.dumps({"result": "FOREIGN_OWNER_PUBLIC_PASS", "euid": uid,
                 ["docker", "rm", "--force", name],
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=HANG_GUARD_SECONDS,
             )
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
-            process.communicate(timeout=5)
+            process.communicate(timeout=HANG_GUARD_SECONDS)
         assert cleanup.returncode == 0 or "No such container" in cleanup.stderr, cleanup.stderr

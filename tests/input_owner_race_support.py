@@ -19,6 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import safe_input_files
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
@@ -150,7 +151,7 @@ def run_input_owner_race_profile(root: Path) -> dict[str, object]:
                 ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             path.chmod(0o640)
@@ -165,7 +166,9 @@ def run_input_owner_race_profile(root: Path) -> dict[str, object]:
             record["broad_permission_refusal"] = refusal
         else:
             raise AssertionError("broad fixture permissions accepted before resume")
-        stdout, stderr = child.communicate(input="permissions_broadened\n", timeout=15)
+        stdout, stderr = child.communicate(
+            input="permissions_broadened\n", timeout=HANG_GUARD_SECONDS
+        )
         record["release_channel"] = "owned stdin after permission mutation and public refusal"
         record.update(exit_code=child.returncode, stdout=stdout, stderr=stderr)
         if receipts is not None:
@@ -189,11 +192,11 @@ def run_input_owner_race_profile(root: Path) -> dict[str, object]:
                         ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                         check=True,
                         capture_output=True,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                     )
                 else:
                     os.killpg(child.pid, signal.SIGKILL)
-            child.communicate(timeout=5)
+            child.communicate(timeout=HANG_GUARD_SECONDS)
         finally:
             if permission_changed:
                 if os.name == "nt":
@@ -201,7 +204,7 @@ def run_input_owner_race_profile(root: Path) -> dict[str, object]:
                         ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
                         check=True,
                         capture_output=True,
-                        timeout=5,
+                        timeout=HANG_GUARD_SECONDS,
                     )
                 else:
                     path.chmod(0o600)

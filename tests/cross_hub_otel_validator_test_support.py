@@ -21,6 +21,7 @@ from typing import cast
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import (
     FLEET_BIN,
     HUB_A,
@@ -81,7 +82,7 @@ def valid_evidence(tmp_path_factory: pytest.TempPathFactory) -> ValidEvidence:
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
     assert result.returncode == 0, result.stdout + result.stderr
     assert receipt.is_file() and capture.is_file()

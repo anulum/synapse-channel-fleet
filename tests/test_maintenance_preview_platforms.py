@@ -19,6 +19,7 @@ from typing import Literal, cast
 import pytest
 
 from cli_offline_runtime_support import document, object_map, receipt
+from hang_guard import HANG_GUARD_SECONDS
 from maintenance_live_support import preview_args
 from maintenance_process_support import maintenance_fixture, owned_worker, service_finding
 from runtime_type_support import raises_for_invalid_argument
@@ -241,7 +242,7 @@ async def test_preview_distinguishes_actual_live_and_exited_tunnel(tmp_path: Pat
             assert child.returncode is None and child.stdin is not None
             child.stdin.write(b"finish\n")
             await child.stdin.drain()
-            await asyncio.wait_for(child.communicate(), timeout=5)
+            await asyncio.wait_for(child.communicate(), timeout=HANG_GUARD_SECONDS)
             assert child.returncode == 0
             report = build_maintenance_preview(
                 config,

@@ -11,6 +11,7 @@ import asyncio
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.sync_scheduler import BoundedScheduler
 
 
@@ -57,7 +58,7 @@ async def test_cancelling_a_run_cleans_up_active_workers():
             active.remove(item)
 
     task = asyncio.create_task(scheduler.run([1, 2, 3, 4], worker))
-    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

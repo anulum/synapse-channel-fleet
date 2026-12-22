@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import event
 from synapse_fleet import journal_lock
 from synapse_fleet.journal_lock import JournalLockError
@@ -59,11 +60,11 @@ def qualify_writer_shutdown(state: Path, profile: str) -> dict[str, object]:
                 ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                 capture_output=True,
                 check=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             os.killpg(child.pid, signal.SIGKILL)
-        stdout, stderr = child.communicate(timeout=5)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
     record = {
         "argv": child.args,
         "owned_pid": child.pid,
@@ -99,7 +100,7 @@ def _drain_borrow(journal: PeerJournal) -> dict[str, object]:
                 metadata = os.fstat(descriptor)
                 assert (metadata.st_dev, metadata.st_ino) == writer.root_identity
                 borrowed.set()
-                assert release.wait(8), "owned reader release timed out"
+                assert release.wait(HANG_GUARD_SECONDS), "owned reader release timed out"
             try:
                 os.fstat(descriptor)
             except OSError as error:
@@ -123,7 +124,7 @@ def _drain_borrow(journal: PeerJournal) -> dict[str, object]:
     closer_thread = threading.Thread(target=closer, daemon=True)
     reader_thread.start()
     try:
-        assert borrowed.wait(3), errors
+        assert borrowed.wait(HANG_GUARD_SECONDS), errors
         closer_thread.start()
         deadline = time.monotonic() + 3
         while True:
@@ -148,9 +149,9 @@ def _drain_borrow(journal: PeerJournal) -> dict[str, object]:
         proof["new_operation_refused_while_draining"] = True
     finally:
         release.set()
-        reader_thread.join(timeout=3)
+        reader_thread.join(timeout=HANG_GUARD_SECONDS)
         if closer_thread.ident is not None:
-            closer_thread.join(timeout=3)
+            closer_thread.join(timeout=HANG_GUARD_SECONDS)
         else:
             writer.__exit__(None, None, None)
     assert not reader_thread.is_alive() and not closer_thread.is_alive() and not errors, errors

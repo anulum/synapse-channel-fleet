@@ -400,6 +400,9 @@ jobs:
       - name: Docstring consistency budget (pydoclint)
         if: matrix.python-version == '3.12'
         run: python -m tools.check_docstring_budget
+      - name: No fixed time limit in a test
+        if: matrix.python-version == '3.12'
+        run: python -m tools.check_test_time_limits
       - name: Changelog news fragments
         if: matrix.python-version == '3.12'
         run: python -m tools.check_changelog_fragments
@@ -446,7 +449,7 @@ jobs:
           mypy --strict tests/test_cli_without_posix_locks.py
           mypy --strict tests/test_journal_durability.py tests/test_forward_backlog_doctor.py tests/test_pinned_transport_lifecycle.py
           mypy --strict tests/spend_owner_support.py tests/test_spend_client.py tests/test_spend_cli.py tests/test_spend_two_hub_evidence.py
-          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,check_lean_axioms,finish_release_sbom,build_release_vex,build_release_cle}.py tests/semgrep/fleet.py
+          mypy --strict --explicit-package-bases tools/*.py tests/test_{build_provenance_input,check_action_pins,check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_test_time_limits,check_changelog_fragments,check_lean_axioms,finish_release_sbom,build_release_vex,build_release_cle}.py tests/semgrep/fleet.py
       - name: Workflow contract
         run: python tools/check_ci_contract.py .
       - name: Public API breaks are declared in the changelog
@@ -583,6 +586,7 @@ jobs:
             tests/test_github_actions_history_audit.py \
             tests/test_ci_coverage_ledger.py \
             tests/test_check_docstring_budget.py \
+            tests/test_check_test_time_limits.py \
             tests/test_check_changelog_fragments.py \
             tests/test_check_lean_axioms.py \
             tests/test_finish_release_sbom.py \

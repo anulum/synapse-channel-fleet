@@ -23,6 +23,7 @@ from synapse_channel.core.hub import SynapseHub
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from multihub_serving_test_support import injected_serving_policy, write_multihub_test_material
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
@@ -35,7 +36,7 @@ async def _fleet_cli(*args: str) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         str(executable), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=12)
+    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=HANG_GUARD_SECONDS)
     return process.returncode or 0, stdout.decode(), stderr.decode()
 
 

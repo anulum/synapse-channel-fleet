@@ -25,6 +25,7 @@ from synapse_channel.core.multihub_transport import network_fetcher
 from websockets.asyncio.client import ClientConnection
 
 from doctor_live_process_support import LOCAL_ID, PEER_ID, live_diagnostic
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.doctor import default_tls_prober, diagnose, not_after_from_cert
 from synapse_fleet.federation_trust import FederationTrust
@@ -51,7 +52,9 @@ async def test_default_tls_probe_reads_actual_trusted_certificate(
     server = await asyncio.start_server(accept, "127.0.0.1", 0, ssl=context)
     port = server.sockets[0].getsockname()[1]
     try:
-        expiry = await asyncio.wait_for(default_tls_prober("127.0.0.1", port), timeout=5)
+        expiry = await asyncio.wait_for(
+            default_tls_prober("127.0.0.1", port), timeout=HANG_GUARD_SECONDS
+        )
         assert expiry == expected
         incomplete: list[dict[str, object] | None] = [
             None,
@@ -66,7 +69,7 @@ async def test_default_tls_probe_reads_actual_trusted_certificate(
         await server.wait_closed()
         for writer in writers:
             writer.close()
-            await asyncio.wait_for(writer.wait_closed(), timeout=5)
+            await asyncio.wait_for(writer.wait_closed(), timeout=HANG_GUARD_SECONDS)
 
 
 async def test_diagnostic_controls_refuse_invalid_values_before_state_creation(

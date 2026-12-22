@@ -19,6 +19,7 @@ from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import EventStore
 from synapse_channel.core.receipt_signing import generate_receipt_signing_key
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet.journal_audit_files import (
     MIRROR_RECEIPT_KIND,
     SOURCE_RECEIPT_KIND,
@@ -47,7 +48,7 @@ def _run(phase: str, *args: str) -> subprocess.CompletedProcess[str]:
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 
@@ -202,7 +203,7 @@ def test_script_usage_and_output_path_guards_fail_before_writing(tmp_path: Path)
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert help_result.returncode == 0
     assert "audit_equality.sh offline" in help_result.stdout
@@ -213,7 +214,7 @@ def test_script_usage_and_output_path_guards_fail_before_writing(tmp_path: Path)
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert unknown.returncode == 2
     assert "unknown phase" in unknown.stderr

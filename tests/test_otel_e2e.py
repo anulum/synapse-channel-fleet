@@ -18,6 +18,7 @@ import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 import otel_test_support
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import (
     FLEET_BIN,
     HUB_A,
@@ -49,7 +50,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert synced.returncode == 0, synced.stdout + synced.stderr
 
@@ -72,7 +73,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
 
     assert exported.returncode == 0, exported.stdout + exported.stderr
@@ -128,7 +129,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert verified.returncode == 0, verified.stdout + verified.stderr
     assert "profile=structural" in verified.stdout
@@ -155,7 +156,7 @@ def test_packaged_two_hub_sync_exports_real_federated_otlp_and_receipt(tmp_path:
             check=False,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
 
     assert diagnostic_export.returncode == 0, diagnostic_export.stdout + diagnostic_export.stderr

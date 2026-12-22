@@ -13,6 +13,7 @@ import pytest
 from synapse_channel.core.multihub_follower import MultiHubFollower, store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import event
 from synapse_fleet.peer_drain import (
     MAX_WARNED_UNKNOWN_KINDS,
@@ -271,7 +272,7 @@ async def test_cancelling_a_drain_cleans_up_the_inflight_fetch(tmp_path):
             budget=DrainBudget(max_seconds=10.0),
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_SECONDS)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

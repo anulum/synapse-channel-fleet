@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 from types import FrameType
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import claim_forward_status
 from synapse_fleet.claim_forward_status import (
     FORWARD_STATUS_NAME,
@@ -137,7 +138,7 @@ def counter_kernel_refusal(state: Path, phase: str) -> dict[str, object]:
         [*prefix, sys.executable, str(Path(__file__)), str(state), phase],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     receipts = os.environ.get("FLEET_FORWARD_RECEIPT_DIR")
@@ -263,7 +264,7 @@ def _lock_boundary_proof(state: Path, phase: str) -> dict[str, object]:
             [sys.executable, str(Path(__file__)), str(state), "contender"],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert contender.returncode == 0, contender.stderr

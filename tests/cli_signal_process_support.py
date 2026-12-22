@@ -24,6 +24,7 @@ from typing import cast
 from synapse_channel.core.journal import EventKind
 from synapse_channel.core.persistence import StoredEvent
 
+from hang_guard import HANG_GUARD_SECONDS
 from native_console_support import OwnedConsole
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.journal_policy import JournalPolicy
@@ -51,7 +52,7 @@ def kill_owned(child: subprocess.Popen[str]) -> dict[str, object]:
             capture_output=True,
             text=True,
             check=False,
-            timeout=5,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert stopped.returncode == 0, stopped.stderr
         return {
@@ -75,7 +76,7 @@ def invoke(cli: Path, args: list[str], expected: int, root: Path) -> dict[str, o
     except subprocess.TimeoutExpired:
         if child.poll() is None:
             kill_owned(child)
-        child.communicate(timeout=5)
+        child.communicate(timeout=HANG_GUARD_SECONDS)
         raise AssertionError("owned console command exceeded ten-second deadline") from None
     result: dict[str, object] = {
         "argv": [str(cli), *args],
@@ -237,12 +238,12 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 timed_out = True
                 cleanup = kill_owned(live)
-                stdout, stderr = live.communicate(timeout=5)
+                stdout, stderr = live.communicate(timeout=HANG_GUARD_SECONDS)
             elapsed = time.monotonic() - start
         finally:
             if live.poll() is None:
                 cleanup = kill_owned(live)
-            settled_stdout, settled_stderr = live.communicate(timeout=5)
+            settled_stdout, settled_stderr = live.communicate(timeout=HANG_GUARD_SECONDS)
             receipt(
                 root / "settled-process-original.json",
                 {

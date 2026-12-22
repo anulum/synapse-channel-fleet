@@ -20,6 +20,7 @@ from typing import cast
 import pytest
 from synapse_channel.core.multihub_follower import EventFetcher
 
+from hang_guard import HANG_GUARD_SECONDS
 from otel_test_support import FLEET_BIN, LiveHub, running_hub, write_live_fleet_config
 from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet import doctor
@@ -51,7 +52,9 @@ class Deployment:
         ]
         for hub in self.hubs:
             arguments.extend(["--peer", f"{hub.hub_id}={hub.uri}"])
-        return subprocess.run(arguments + list(extra), capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            arguments + list(extra), capture_output=True, text=True, timeout=HANG_GUARD_SECONDS
+        )
 
     def sync(self) -> None:
         """Run the real daemon through one completed authenticated sync cycle."""
@@ -59,7 +62,7 @@ class Deployment:
             [str(FLEET_BIN), "sync", "run", "--config", str(self.config), "--once"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
         )
         assert result.returncode == 0, result.stderr
 
@@ -159,7 +162,7 @@ def test_cli_refuses_invalid_status_age_before_state(
         ],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 2
     assert "maximum status age must be finite and nonnegative" in result.stderr

@@ -15,6 +15,7 @@ from synapse_channel.core.multihub_follower import store_fetcher
 from synapse_channel.core.persistence import EventStore, StoredEvent
 from synapse_channel.core.protocol import WIRE_PROTOCOL_VERSION, negotiate_protocol_version
 
+from hang_guard import HANG_GUARD_SECONDS
 from journal_test_support import cursor_path
 from synapse_fleet import sync_daemon
 from synapse_fleet.journal_lock import StateRootDetached
@@ -246,7 +247,7 @@ async def test_daemon_watchdog_interrupts_idle_cycle_after_root_swap(tmp_path):
         daemon.run(state_dir=str(state), stop=lambda: False, sleeper=wait_forever)
     )
     try:
-        await asyncio.wait_for(sleeping.wait(), timeout=5.0)
+        await asyncio.wait_for(sleeping.wait(), timeout=HANG_GUARD_SECONDS)
         state.rename(tmp_path / "retired")
         replacement.rename(state)
         started = time.monotonic()
@@ -315,7 +316,7 @@ async def test_run_holds_writer_lock_until_cancellation_then_releases_it(tmp_pat
         )
     )
     try:
-        await asyncio.wait_for(sleeping.wait(), timeout=5.0)
+        await asyncio.wait_for(sleeping.wait(), timeout=HANG_GUARD_SECONDS)
         with pytest.raises(JournalLockError, match="live writer"):
             await build_daemon("fleet-second").run(
                 state_dir=str(state),

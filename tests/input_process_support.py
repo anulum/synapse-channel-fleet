@@ -20,6 +20,7 @@ import sysconfig
 import uuid
 from pathlib import Path
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import safe_input_files
 
 _WORKER = r"""
@@ -149,7 +150,7 @@ def run_input_profile(path: Path, profile: str) -> dict[str, object]:
         start_new_session=os.name == "posix",
     )
     try:
-        stdout, stderr = child.communicate(timeout=25)
+        stdout, stderr = child.communicate(timeout=HANG_GUARD_SECONDS)
         receipts = os.environ.get("FLEET_INPUT_RECEIPT_DIR")
         if receipts is not None:
             name = profile + "-" + uuid.uuid4().hex + ".json"
@@ -184,8 +185,8 @@ def run_input_profile(path: Path, profile: str) -> dict[str, object]:
                     ["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
                     check=True,
                     capture_output=True,
-                    timeout=5,
+                    timeout=HANG_GUARD_SECONDS,
                 )
             else:
                 os.killpg(child.pid, signal.SIGKILL)
-        child.communicate(timeout=5)
+        child.communicate(timeout=HANG_GUARD_SECONDS)

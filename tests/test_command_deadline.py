@@ -23,6 +23,7 @@ from cross_hub_dependency_test_support import (
     git_repo,
     hang_guard,
 )
+from hang_guard import HANG_GUARD_SECONDS
 
 _DEADLINE = Path(__file__).resolve().parents[1] / "demos" / "cross-hub" / "command_deadline.sh"
 
@@ -51,7 +52,7 @@ def _bounded(
         check=False,
         capture_output=True,
         text=True,
-        timeout=8,
+        timeout=HANG_GUARD_SECONDS,
     )
 
 
@@ -244,7 +245,7 @@ def test_a_portless_uri_uses_the_scheme_port() -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=8,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "80 443 9"
@@ -264,7 +265,7 @@ def test_the_waiter_reads_a_separate_or_joined_hub_uri() -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=8,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "ws://h:1|ws://h:2"
@@ -328,7 +329,7 @@ def test_a_ceremony_command_stops_at_the_exchange_deadline(tmp_path: Path) -> No
             check=False,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=HANG_GUARD_SECONDS,
         )
     finally:
         listener.close()

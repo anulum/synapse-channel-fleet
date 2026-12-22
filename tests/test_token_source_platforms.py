@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from cli_offline_runtime_support import config_fixture, document, object_map, prepare_root
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.safe_input_files import read_owner_only_file_nofollow
@@ -63,7 +64,7 @@ def test_protected_token_rotation_and_file_refusals(tmp_path: Path) -> None:
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(parent), str(root)],
             capture_output=True,
             text=True,
-            timeout=8,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert created.returncode == 0, (created.stdout, created.stderr)
@@ -78,7 +79,7 @@ def test_protected_token_rotation_and_file_refusals(tmp_path: Path) -> None:
                 ["icacls.exe", str(path), "/grant", "*S-1-1-0:R"],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert changed.returncode == 0, (changed.stdout, changed.stderr)
@@ -92,7 +93,7 @@ def test_protected_token_rotation_and_file_refusals(tmp_path: Path) -> None:
                 ["icacls.exe", str(path), "/remove:g", "*S-1-1-0"],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert restored.returncode == 0, (restored.stdout, restored.stderr)

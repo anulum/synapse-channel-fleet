@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from synapse_channel.core.multihub_transport import PING_INTERVAL
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import pinned_transport
 from synapse_fleet.pinned_transport import (
     PinnedTransportError,
@@ -155,7 +156,7 @@ async def test_snapshot_context_presents_captured_client_identity(
         )
         writer.close()
         await writer.wait_closed()
-        await asyncio.wait_for(observed.wait(), timeout=2.0)
+        await asyncio.wait_for(observed.wait(), timeout=HANG_GUARD_SECONDS)
     finally:
         server.close()
         await server.wait_closed()
@@ -366,7 +367,7 @@ async def test_ca_signed_leaf_pin_permits_actual_mutual_tls(
         )
         writer.close()
         await writer.wait_closed()
-        await asyncio.wait_for(observed.wait(), timeout=2)
+        await asyncio.wait_for(observed.wait(), timeout=HANG_GUARD_SECONDS)
     finally:
         server.close()
         await server.wait_closed()

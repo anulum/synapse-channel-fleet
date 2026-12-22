@@ -17,6 +17,7 @@ from typing import Literal
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import journal_atomic
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
@@ -406,7 +407,7 @@ def test_public_child_directory_custody_refuses_actual_broad_access_and_recovers
                 ["icacls.exe", str(child), "/grant", "*S-1-1-0:R"],
                 check=True,
                 capture_output=True,
-                timeout=5,
+                timeout=HANG_GUARD_SECONDS,
             )
         else:
             child.chmod(0o755)
@@ -429,7 +430,7 @@ def test_public_child_directory_custody_refuses_actual_broad_access_and_recovers
                     ["icacls.exe", str(child), "/remove:g", "*S-1-1-0"],
                     check=True,
                     capture_output=True,
-                    timeout=5,
+                    timeout=HANG_GUARD_SECONDS,
                 )
             else:
                 child.chmod(0o700)

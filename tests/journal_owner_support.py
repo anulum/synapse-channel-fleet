@@ -21,6 +21,7 @@ from pathlib import Path
 
 from coverage import Coverage, CoverageData
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import journal_atomic
 
 _IMAGE = "python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
@@ -244,7 +245,7 @@ def foreign_owner_refusal(operation: str) -> dict[str, object]:
         start_new_session=True,
     )
     try:
-        stdout, stderr = process.communicate(_WORKER, timeout=40)
+        stdout, stderr = process.communicate(_WORKER, timeout=HANG_GUARD_SECONDS)
         receipts = os.environ.get("FLEET_OWNER_RECEIPT_DIR")
         stem = name + "-" + operation
         if receipts is not None:
@@ -317,10 +318,10 @@ def foreign_owner_refusal(operation: str) -> dict[str, object]:
                 ["docker", "rm", "--force", name],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=HANG_GUARD_SECONDS,
             )
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
-            process.communicate(timeout=5)
+            process.communicate(timeout=HANG_GUARD_SECONDS)
         assert cleaned.returncode == 0 or "No such container" in cleaned.stderr, cleaned.stderr

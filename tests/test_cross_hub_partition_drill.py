@@ -37,6 +37,7 @@ from cross_hub_partition_test_support import (
     running_peer_hub,
     write_config,
 )
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import write_multihub_test_material
 
 
@@ -255,7 +256,7 @@ def test_partition_phase_releases_an_unexpected_grant(tmp_path: Path) -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     )
     assert timeline_result.returncode == 0, timeline_result.stderr
     timeline: object = json.loads(timeline_result.stdout)

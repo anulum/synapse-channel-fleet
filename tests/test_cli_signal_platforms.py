@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from hang_guard import HANG_GUARD_SECONDS
 from licence_test_support import write_licence_material
 
 
@@ -40,7 +41,7 @@ def test_cli_owned_signal_drains_and_releases_writer(tmp_path: Path, stop_signal
         ],
         capture_output=True,
         text=True,
-        timeout=40,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert child.returncode == 0, (child.stdout, child.stderr)

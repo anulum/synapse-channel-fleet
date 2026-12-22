@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from cli_offline_runtime_support import object_map
+from hang_guard import HANG_GUARD_SECONDS
 from otel_platform_fixture_support import status_acl
 from otel_test_support import sample_receipt
 from receipt_sharing_support import held_parent_reader
@@ -178,7 +179,7 @@ def test_public_receipt_refuses_actual_broad_permissions_then_recovers(tmp_path:
                 ["icacls.exe", str(target), "/grant", "*S-1-1-0:R"],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert changed.returncode == 0, (changed.stdout, changed.stderr)
@@ -192,7 +193,7 @@ def test_public_receipt_refuses_actual_broad_permissions_then_recovers(tmp_path:
                 ["icacls.exe", str(target), "/remove:g", "*S-1-1-0"],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert restored.returncode == 0, (restored.stdout, restored.stderr)
@@ -220,7 +221,7 @@ def test_public_receipt_refuses_actual_parent_write_denial_then_recovers(tmp_pat
             ["icacls.exe", str(root), "/grant:r", principal + ":(OI)(CI)(F)"],
             capture_output=True,
             text=True,
-            timeout=8,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         assert prepared.returncode == 0, (prepared.stdout, prepared.stderr)
@@ -231,7 +232,7 @@ def test_public_receipt_refuses_actual_parent_write_denial_then_recovers(tmp_pat
                 ["icacls.exe", str(root), "/deny", principal + ":(WD,AD,WEA,WA)"],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert changed.returncode == 0, (changed.stdout, changed.stderr)
@@ -249,7 +250,7 @@ def test_public_receipt_refuses_actual_parent_write_denial_then_recovers(tmp_pat
                 ["icacls.exe", str(root), "/remove:d", principal],
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             assert restored.returncode == 0, (restored.stdout, restored.stderr)
