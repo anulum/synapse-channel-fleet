@@ -705,8 +705,9 @@ class SyncDaemon:
                 nonlocal detached
                 tick = 0.5 if watchdog_period is None else min(0.5, watchdog_period)
                 last_heartbeat = self._elapsed_clock()
-                while True:
-                    await asyncio.sleep(tick)
+                await asyncio.sleep(tick)
+                # Once the daemon has ended its stopping notice is out, and nothing may follow it.
+                while not serving.done():
                     try:
                         lease.check_attached()
                     except JournalLockError as exc:
@@ -719,6 +720,7 @@ class SyncDaemon:
                     ):
                         sd_notify("WATCHDOG=1")
                         last_heartbeat = self._elapsed_clock()
+                    await asyncio.sleep(tick)
 
             watcher = asyncio.create_task(watch_root())
             try:

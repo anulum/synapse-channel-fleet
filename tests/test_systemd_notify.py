@@ -10,8 +10,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +25,7 @@ from synapse_channel.federation_api.peers import (
     EventFetcher,
 )
 
+from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import systemd_notify
 from synapse_fleet.peer_journal import PeerJournal
 from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
@@ -32,6 +36,67 @@ from synapse_fleet.systemd_notify import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+_END_BESIDE_A_HEARTBEAT = """
+import asyncio, json, os, socket, sys, time
+from pathlib import Path
+
+from synapse_fleet.peer_journal import PeerJournal
+from synapse_fleet.sync_daemon import PeerLink, SyncDaemon
+
+state, turns = Path(sys.argv[1]), int(sys.argv[2])
+server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+server.bind(os.environ["NOTIFY_SOCKET"])
+server.setblocking(False)
+slowing = []
+
+
+def received():
+    messages = []
+    while True:
+        try:
+            messages.append(server.recv(4096).decode())
+        except BlockingIOError:
+            return messages
+
+
+async def main():
+    ended = asyncio.Event()
+
+    async def slow_every_turn():
+        while not ended.is_set():
+            time.sleep(0.11)
+            await asyncio.sleep(0)
+
+    def fetcher(_link):
+        async def fetch(_after_seq):
+            while "WATCHDOG=1" not in received():
+                await asyncio.sleep(0)
+            slowing.append(asyncio.create_task(slow_every_turn()))
+            time.sleep(0.11)
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            return []
+
+        return fetch
+
+    def stop():
+        ended.set()
+        return True
+
+    link = PeerLink(peer_id="hub-b", uri="ws://127.0.0.1:9000", poll_interval=0.05)
+    daemon = SyncDaemon(
+        local_id="hub-a", links=[link], journal=PeerJournal(state), fetcher_factory=fetcher
+    )
+    await daemon.run(state_dir=str(state), stop=stop, sleeper=asyncio.sleep)
+    await asyncio.gather(*slowing)
+
+
+asyncio.run(main())
+print(json.dumps(received()))
+"""
+"""A daemon whose event loop takes longer for every turn than the 0.1 s between heartbeats."""
 
 
 def _receive_all(sock: socket.socket) -> list[str]:
@@ -193,6 +258,33 @@ async def test_sync_daemon_emits_ready_before_first_watchdog_and_stopping_on_exi
         messages = _receive_all(server)
 
     assert messages == ["READY=1", "WATCHDOG=1", "STOPPING=1"]
+
+
+@pytest.mark.parametrize("turns", [0, 1])
+def test_sync_daemon_sends_no_heartbeat_after_the_stopping_notice(
+    tmp_path: Path, turns: int
+) -> None:
+    """End the daemon in a turn of the event loop that also has a heartbeat to send.
+
+    One heartbeat falls due in every second turn. The end comes in the same kind of turn
+    for one of the two cases.
+    """
+    done = subprocess.run(
+        [sys.executable, "-c", _END_BESIDE_A_HEARTBEAT, str(tmp_path / "state"), str(turns)],
+        env={
+            **os.environ,
+            "NOTIFY_SOCKET": str(tmp_path / "sd.sock"),
+            "WATCHDOG_USEC": "200000",
+            "WATCHDOG_PID": "",
+        },
+        capture_output=True,
+        text=True,
+        timeout=HANG_GUARD_SECONDS,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    messages = json.loads(done.stdout)
+    assert messages.index("STOPPING=1") == len(messages) - 1
 
 
 async def test_sync_daemon_skips_idle_watchdog_before_period_elapses(
