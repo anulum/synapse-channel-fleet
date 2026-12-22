@@ -335,8 +335,9 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   Python 3.12. OSV-Scanner reads both dependency locks, and pip-audit checks
   the Python lock separately.
 - `requirements-semgrep.txt` holds Semgrep 1.189.0 alone, in its own
-  environment for `tools/run_semgrep.sh`. It has no `.in`: its header names
-  the one requirement and the Python 3.12 command that regenerates it.
+  environment for `tools/run_semgrep.sh`. Its header names the one requirement
+  and the Python 3.12 command that regenerates it; `semgrep-overrides.in` names
+  two packages the lock raises past what Semgrep's metadata allows.
 - `requirements-dependency-compatibility.txt` pins the resolver, wheel
   builder and test runner independently of the runtime versions under test.
   The test environment includes Typeguard because the OpenTelemetry tests
@@ -938,14 +939,12 @@ The `checks` job runs it once, on Python 3.12, in its own virtual environment. T
 `.github/requirements/requirements-semgrep.txt` (Semgrep 1.189.0, hash-locked), with the bounded retry the contract
 requires. The cases file is type-checked with the tools, so every case is valid code.
 
-Semgrep 1.189.0, the newest release, still pins `mcp==1.29.0` and `wcmatch~=8.3`, which carry six known advisories. No
-lock of Semgrep avoids them. Semgrep runs only in its own CI environment and scans this repository's code; neither
-its MCP server nor untrusted glob input is used. The owner granted a 30-day exception on 2026-12-08, recorded in
-`.github/requirements/semgrep-exceptions.toml` with each GHSA id, its CVE alias, the package and the pinned version.
-`security-audit.yml` audits the Semgrep lock with pip-audit against OSV, ignoring exactly those ids, so any new advisory
-still fails the job. OSV-Scanner leaves this one lock to that audit. `tests/test_semgrep_exceptions.py` fails once
-the exception passes its expiry, if an entry names a version the lock no longer pins, or if the audit ignores
-any other id.
+Semgrep 1.189.0 pins `mcp==1.29.0` and requires `wcmatch~=8.3`, and both carry published advisories. The lock is
+therefore compiled with `.github/requirements/semgrep-overrides.in`, which names mcp 1.30.0 and wcmatch 11.2. Semgrep's
+metadata refuses these versions, so CI installs the lock with `--no-deps`; the lock names and hashes every package.
+CI never starts Semgrep's MCP server, the only part that uses mcp, so that part is not tested with the raised version.
+pip-audit and OSV-Scanner read this lock like every other, and no audit ignores an advisory.
+`tests/test_semgrep_lock.py` holds the lock, the overrides and the install command together.
 
 ## Focused maintenance checks
 

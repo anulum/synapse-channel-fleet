@@ -80,6 +80,7 @@ def _checkout(tmp_path: Path) -> tuple[Path, Path]:
     _write(evidence, "osv-scanner", 0, {"results": [], "experimental_config": {}})
     (evidence / "osv-scanner.log").write_text(
         f"Scanned {locks}/requirements-tools.txt file and found 3 packages\n"
+        f"Scanned {locks}/requirements-semgrep.txt file and found 1 package\n"
         f"Scanned {root}/pylock.toml file and found 1 package\n"
         f"Scanned {root}/web/package-lock.json file and found 9 packages\n"
         "End status: 0 dirs visited\n",
@@ -317,15 +318,28 @@ def test_a_lock_without_an_audit_did_not_run(tmp_path: Path) -> None:
 def test_osv_scanner_must_read_every_lock_it_scans(
     tmp_path: Path, status: int, report: object, log: str, state: str
 ) -> None:
-    """Its log must show each non-exempt lock read with all its pins, Windows-only ones included."""
+    """Its log must show each lock read with all its pins, Windows-only ones included."""
     root, evidence = _checkout(tmp_path)
     _write(evidence, "osv-scanner", status, report)
     locks = root / ".github" / "requirements"
     log = log.format(locks=locks, root=root)
     (evidence / "osv-scanner.log").write_text(
-        log + f"Scanned {root}/pylock.toml file and found 1 package\n", encoding="utf-8"
+        log
+        + f"Scanned {locks}/requirements-semgrep.txt file and found 1 package\n"
+        + f"Scanned {root}/pylock.toml file and found 1 package\n",
+        encoding="utf-8",
     )
     assert _states(root, evidence)["osv-scanner"] == state
+
+
+def test_osv_scanner_must_read_the_semgrep_lock_too(tmp_path: Path) -> None:
+    """No lock is exempt: a scan that leaves Semgrep's own lock out did not run."""
+    root, evidence = _checkout(tmp_path)
+    assert _states(root, evidence)["osv-scanner"] == "clean"
+    log = evidence / "osv-scanner.log"
+    lines = [line for line in log.read_text().splitlines() if "requirements-semgrep" not in line]
+    log.write_text("\n".join(lines) + "\n")
+    assert _states(root, evidence)["osv-scanner"] == "did-not-run"
 
 
 @pytest.mark.parametrize("receipt", ["", "Scanned {root}/pylock.toml file and found 2 packages\n"])
@@ -396,7 +410,7 @@ def test_every_committed_lock_reads_as_its_pins() -> None:
         "requirements-test.txt",
         "requirements-docs.txt",
         "requirements-core-nminus1.txt",
-        scans.OSV_EXEMPT_LOCK,
+        "requirements-semgrep.txt",
     }
     for lock in locks:
         text = lock.read_text(encoding="utf-8")

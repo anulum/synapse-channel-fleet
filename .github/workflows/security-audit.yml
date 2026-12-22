@@ -154,20 +154,12 @@ jobs:
           pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-diffoscope.txt
           --format json --output scan-evidence/pip-audit-requirements-diffoscope.json
-      - name: Locked Semgrep dependency audit (OSV, owner exception)
+      - name: Locked Semgrep dependency audit
         if: ${{ !cancelled() }}
-        # The ignored ids are exactly those of .github/requirements/semgrep-exceptions.toml;
-        # tests/test_semgrep_exceptions.py holds them equal and fails after the expiry.
         run: >-
           tools/record_scan.sh pip-audit-requirements-semgrep
-          pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv
+          pip-audit --require-hashes --disable-pip --no-deps
           -r .github/requirements/requirements-semgrep.txt
-          --ignore-vuln GHSA-qx49-fqc8-xw99
-          --ignore-vuln GHSA-5h93-6whr-6q8j
-          --ignore-vuln GHSA-84m7-p3x7-pcfv
-          --ignore-vuln GHSA-rwrf-2pqf-9j8j
-          --ignore-vuln GHSA-w4fh-qvv9-3v23
-          --ignore-vuln GHSA-53pm-wgxf-c6qf
           --format json --output scan-evidence/pip-audit-requirements-semgrep.json
       # The pinned release is checked against two SHA-256 pins before it runs; every
       # committed hash-locked profile is scanned, and its log shows each lock read.

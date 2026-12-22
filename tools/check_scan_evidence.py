@@ -46,9 +46,6 @@ FINDINGS = "findings"
 INCOMPLETE = "did-not-run"
 LOCKS = Path(".github") / "requirements"
 PYLOCK = Path("pylock.toml")
-# Semgrep's own lock is audited by pip-audit under the owner's expiring exception
-# (semgrep-exceptions.toml), so tools/run_osv_scanner.sh leaves it out.
-OSV_EXEMPT_LOCK = "requirements-semgrep.txt"
 LIST_SCANNERS: Mapping[str, frozenset[int]] = {
     "actionlint": frozenset({1}),
     "gitleaks": frozenset({1}),
@@ -242,7 +239,7 @@ def summarise(directory: Path, root: Path) -> dict[str, str]:
         return states
     for lock, audited in applicable.items():
         states[f"pip-audit-{lock[:-4]}"] = _state(directory, f"pip-audit-{lock[:-4]}", audited)
-    expected = {lock: len(declared) for lock, declared in pins.items() if lock != OSV_EXEMPT_LOCK}
+    expected = {lock: len(declared) for lock, declared in pins.items()}
     expected[PYLOCK.name] = len(packages)
     try:
         states["osv-scanner"] = _osv(

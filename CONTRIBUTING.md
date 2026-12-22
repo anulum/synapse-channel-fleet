@@ -114,7 +114,7 @@ findings against the CLI, tests and public callers before changing code.
 The `checks` job also runs the Semgrep policy in `tools/semgrep/fleet.yml`.
 Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
 `.github/requirements/requirements-semgrep.txt` into its own virtual
-environment. A new rule gets `ruleid:` and `ok:` cases in
+environment with `pip install --no-deps --require-hashes`. A new rule gets `ruleid:` and `ok:` cases in
 `tests/semgrep/fleet.py`.
 
 Every change a user or operator would notice adds one news fragment to

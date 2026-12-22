@@ -83,7 +83,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         'python -m pytest --doctest-modules -p no:cacheprovider -o addopts= "${modules[@]}"',
         "python tools/generate_llms_txt.py --check",
         'tools/run_semgrep.sh "$RUNNER_TEMP/semgrep/bin/semgrep"',
-        "-r .github/requirements/requirements-semgrep.txt",
+        "--no-deps --require-hashes -r .github/requirements/requirements-semgrep.txt",
         "tests/test_check_private_access.py",
     ),
     "compatibility.yml": (
@@ -130,7 +130,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "tools/record_scan.sh pip-audit-requirements-dependency-compatibility",
         "tools/record_scan.sh pip-audit-requirements-release-validation",
         "tools/record_scan.sh pip-audit-requirements-diffoscope",
-        "pip-audit --require-hashes --disable-pip --no-deps --vulnerability-service osv",
+        "tools/record_scan.sh pip-audit-requirements-semgrep",
         "-r .github/requirements/requirements-semgrep.txt",
         "--format json --output-file scan-evidence/osv-scanner.json",
         "--report-format json --report-path scan-evidence/gitleaks.json",

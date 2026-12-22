@@ -462,7 +462,9 @@ jobs:
           python -m pytest --doctest-modules -p no:cacheprovider -o addopts= "${modules[@]}"
       - name: Semgrep policy (rule cases, then the scan)
         # Semgrep has its own hash-locked environment, apart from the dev tools;
-        # the policy does not depend on the interpreter, so one leg runs it.
+        # the policy does not depend on the interpreter, so one leg runs it. The lock
+        # names every package; --no-deps, because Semgrep's metadata refuses the two
+        # repaired versions of semgrep-overrides.in.
         if: matrix.python-version == '3.12'
         shell: bash
         run: |
@@ -470,7 +472,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/semgrep"
           for attempt in 1 2 3; do
             if "$RUNNER_TEMP/semgrep/bin/python" -m pip install --disable-pip-version-check \
-              --require-hashes -r .github/requirements/requirements-semgrep.txt; then
+              --no-deps --require-hashes -r .github/requirements/requirements-semgrep.txt; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then

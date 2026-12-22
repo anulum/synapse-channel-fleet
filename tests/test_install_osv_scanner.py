@@ -308,15 +308,11 @@ def test_the_scan_script_passes_every_committed_lock_file(tmp_path: Path) -> Non
         text=True,
         timeout=30,
     ).stdout.split()
-    semgrep = ".github/requirements/requirements-semgrep.txt"
-    assert semgrep in tracked
+    assert ".github/requirements/requirements-semgrep.txt" in tracked
     expected = ["scan", "source"] + [
         f"--lockfile=requirements.txt:{path}" if path.endswith(".txt") else f"--lockfile={path}"
         for path in tracked
-        if path != semgrep
     ]
-    # Semgrep's own lock is audited by pip-audit against OSV under the owner's
-    # expiring exception (tests/test_semgrep_exceptions.py), not by this scan.
     assert record.read_text(encoding="utf-8").split() == expected
     assert any(path.endswith("requirements-test.txt") for path in tracked)
     assert any(path.endswith("requirements-core-nminus1.txt") for path in tracked)
