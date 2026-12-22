@@ -71,7 +71,7 @@ test = [
   "cryptography==50.0.2",
   "defusedxml==0.7.1",
   "griffelib==2.4.1",
-  "hypothesis==6.174.0",
+  "hypothesis==6.175.0",
   "mypy==2.4.1",
   "opentelemetry-exporter-otlp-proto-http==1.46.1",
   "opentelemetry-sdk==1.46.1",
