@@ -695,7 +695,7 @@ requests that change a page, the configuration, the workflow or the
 documentation lock, and on manual dispatch. It installs only
 `requirements-docs.txt`, hash locked with the same MkDocs and Material pins as
 SYNAPSE CHANNEL, and writes the site to the runner's temporary directory.
-Only a push to main publishes it: after the accessibility audit below has
+Only main publishes it: after the accessibility audit below has
 passed, the job keeps the site as a GitHub Pages artifact, and a separate
 `deploy` job, which needs it, publishes it with `actions/deploy-pages` to the
 `github-pages` environment. That job holds only `pages: write` and
@@ -720,7 +720,25 @@ that command.
 `pip-audit` beside the other locks. The workflow contract forbids the
 `actions/deploy-pages` and `actions/upload-pages-artifact` actions in every
 workflow but `docs.yml`, and there it holds the deploy job to exactly the Pages
-permissions, to the audited `site` job and to a push to main.
+permissions, to the audited `site` job and to `main`.
+
+The documentation of every release stays available under `/releases/` of the site,
+with a menu to change the version. The branch `gh-pages` holds it, and `docs.yml` adds it when it is
+started with a `release_tag`; the last job of a release run does that. Three jobs
+share the work, so that the job with write access builds nothing:
+
+| Job | Permission | What it does |
+| --- | --- | --- |
+| `archive` | `contents: read` | Requires a published release, builds its pages from the tag with [mike](https://github.com/jimporter/mike), audits every page as below, and hands over a git bundle |
+| `store` | `contents: write` | Installs nothing. Checks the bundle again and moves `gh-pages` forward by a normal push |
+| `site` | `contents: read` | Adds the archived releases to the audited site of `main` before `deploy` publishes it |
+
+`tools/docs_release_archive.py` refuses a bundle that changes or removes a stored
+release, changes a file outside `releases/`, holds a symbolic link, or lets `latest`
+point to anything but the highest release. A second request for the same release changes
+nothing. `tools/docs_archive_theme/` corrects two things in the theme: the version
+button's name contains the release that it shows, and a release has a plain page for a
+missing address, because the theme's page loads the list of versions from a wrong folder.
 
 After the build, the same job audits every page of the built site for WCAG
 2.2 AA. It downloads the axe-core 4.14.1 tarball from the npm registry, checks
@@ -882,7 +900,8 @@ every file against `SHA256SUMS` and, with `gh attestation verify`, against the
 Sigstore bundle, the `sbom.yml` signer, the tag, the commit and a GitHub-hosted
 runner. It writes the release notes from the tag's `CHANGELOG.md` section with
 the digests appended, and creates the GitHub release with `--verify-tag`. It
-holds `contents: write` and nothing else. A branch run of `sbom.yml` is cancelled
+holds `contents: write` and nothing else. The `documentation` job after it holds
+`actions: write` and starts `docs.yml` for the tag. A branch run of `sbom.yml` is cancelled
 when superseded; a release run never is.
 
 Unreleased changes are towncrier news fragments in `changelog.d/`

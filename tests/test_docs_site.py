@@ -32,6 +32,9 @@ BUILD_INPUTS = (
     ".github/workflows/docs.yml",
     ".github/requirements/requirements-docs.txt",
     "tools/check_docs_accessibility.py",
+    "tools/archive_release_docs.sh",
+    "tools/docs_archive_theme/**",
+    "tools/docs_release_archive.py",
 )
 
 
@@ -132,7 +135,7 @@ def test_the_workflow_rebuilds_on_every_build_input_and_installs_only_the_lock()
     for event in ("push", "pull_request"):
         assert tuple(triggers[event]["paths"]) == BUILD_INPUTS, event
     assert triggers["push"]["branches"] == ["main"]
-    assert set(workflow["jobs"]) == {"site", "deploy"}
+    assert set(workflow["jobs"]) == {"archive", "store", "site", "deploy"}
     job = workflow["jobs"]["site"]
     runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert "--require-hashes -r .github/requirements/requirements-docs.txt" in runs
@@ -160,7 +163,12 @@ def test_the_lock_pins_the_inputs_of_the_build() -> None:
         for line in (requirements / "requirements-docs.in").read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
     ]
-    assert pins == ["mkdocs==1.6.1", "mkdocs-material==9.8.2", "playwright==1.66.0"]
+    assert pins == [
+        "mkdocs==1.6.1",
+        "mkdocs-material==9.8.2",
+        "mike==2.2.0",
+        "playwright==1.66.0",
+    ]
     lock = (requirements / "requirements-docs.txt").read_text(encoding="utf-8")
     for pin in pins:
         assert f"\n{pin} \\\n    --hash=sha256:" in lock, pin

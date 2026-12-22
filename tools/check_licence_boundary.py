@@ -32,7 +32,10 @@ FORBIDDEN_WORKFLOW_PATTERNS: Final = (
 RELEASE_WORKFLOW: Final = "sbom.yml"
 SCOPED_WORKFLOW_PATTERNS: Final = (
     (re.compile(r"\bgh\s+release\b", re.IGNORECASE), frozenset({RELEASE_WORKFLOW})),
-    (re.compile(r"\bcontents\s*:\s*write\b", re.IGNORECASE), frozenset({RELEASE_WORKFLOW})),
+    (
+        re.compile(r"\bcontents\s*:\s*write\b", re.IGNORECASE),
+        frozenset({RELEASE_WORKFLOW, "docs.yml"}),
+    ),
     (
         re.compile(r"\bid-token\s*:\s*write\b", re.IGNORECASE),
         frozenset({RELEASE_WORKFLOW, "scorecard.yml", "docs.yml", "ci.yml"}),
@@ -40,8 +43,9 @@ SCOPED_WORKFLOW_PATTERNS: Final = (
 )
 """Capabilities only the named workflows may hold.
 
-Only the tag-gated release job of ``sbom.yml`` creates the GitHub release and
-writes repository contents. An OIDC token signs release provenance in
+Only the tag-gated release job of ``sbom.yml`` creates the GitHub release. Besides it,
+only the job of ``docs.yml`` that keeps the documentation of a release on the
+``gh-pages`` branch writes repository contents. An OIDC token signs release provenance in
 ``sbom.yml`` and the published OpenSSF Scorecard result in ``scorecard.yml``, deploys
 the documentation site to GitHub Pages in ``docs.yml``, and proves the coverage upload
 to Codecov in ``ci.yml``; none of these publishes a package.

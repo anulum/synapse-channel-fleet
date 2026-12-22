@@ -1,0 +1,21 @@
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — texts of the theme in the archived documentation of a release
+
+The theme names its version button "Select version" while the button shows the release.
+A name for assistive technology has to contain the text on the button (WCAG 2.5.3).
+-->
+{% import "partials/languages/" ~ config.theme.language ~ ".html" as lang %}
+{% import "partials/languages/en.html" as fallback %}
+{% macro t(key) -%}
+  {%- if key == "select.version" -%}
+    {{ config.extra.version.release }}, select another version
+  {%- else -%}
+    {{ lang.t(key) or fallback.t(key) or key }}
+  {%- endif -%}
+{%- endmacro %}

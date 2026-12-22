@@ -224,10 +224,8 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     "docs.yml": (
         "--require-hashes -r .github/requirements/requirements-docs.txt",
         'mkdocs build --strict --site-dir "${RUNNER_TEMP}/pages/synapse-channel-fleet"',
-        '--site "${RUNNER_TEMP}/pages" --axe',
-        'echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict',
-        '--tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"',
-        "python tools/check_docs_accessibility.py audit",
+        'bash tools/archive_release_docs.sh "$RELEASE_TAG" "${RUNNER_TEMP}/archive"',
+        "python tools/docs_release_archive.py export-overlay",
         "actions/upload-pages-artifact@",
         "actions/deploy-pages@",
         "name: github-pages",
@@ -310,10 +308,17 @@ Scorecard rates the default branch; a pull request has no score of its own.
 TAG_GATED_JOBS: Final = {
     ("sbom.yml", "attest"): "startsWith(github.ref, 'refs/tags/v')",
     ("sbom.yml", "release"): "startsWith(github.ref, 'refs/tags/v')",
+    ("sbom.yml", "documentation"): "startsWith(github.ref, 'refs/tags/v')",
 }
-"""The jobs that sign and publish a release, and the condition that limits them to a tag."""
-RELEASE_CONCURRENCY: Final = "${{ !startsWith(github.ref, 'refs/tags/v') }}"
-"""sbom.yml cancels a superseded branch run but never a release run half way."""
+"""The jobs that sign, publish and document a release, limited to a version tag."""
+CONCURRENCY: Final = {
+    "sbom.yml": "${{ !startsWith(github.ref, 'refs/tags/v') }}",
+    "docs.yml": "${{ github.event_name == 'pull_request' }}",
+}
+"""The runs that a newer run may cancel, where that is not every run.
+
+A release run, and a run that writes gh-pages or publishes the site, never stops half way.
+"""
 SCHEDULED_WORKFLOWS: Final = frozenset({"actions-history-audit.yml", "mutation.yml"})
 """Workflows that run on a schedule and on manual dispatch, never on push or pull_request.
 
@@ -351,19 +356,46 @@ FORBIDDEN_TEXT_EXCEPTIONS: Final[dict[str, frozenset[str]]] = {
     "scorecard.yml": frozenset({"id-token: write"}),
     "sbom.yml": frozenset({"id-token: write", "contents: write"}),
     "docs.yml": frozenset(
-        {"id-token: write", "actions/deploy-pages@", "actions/upload-pages-artifact@"}
+        {
+            "id-token: write",
+            "contents: write",
+            "actions/deploy-pages@",
+            "actions/upload-pages-artifact@",
+        }
     ),
 }
 """Forbidden text four workflows need: the coverage figure that Codecov shows, the
 published score, the signed GitHub release, and the documentation site published to
-GitHub Pages.
+GitHub Pages with the archived releases of the gh-pages branch.
 
 The licence boundary check holds the same four workflows to the same capabilities.
 """
 PAGES_PERMISSIONS: Final = {"pages": "write", "id-token": "write"}
 """The only permissions of the job that publishes the documentation site."""
-PAGES_CONDITION: Final = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
-"""The documentation site is published from a push to main and from nothing else."""
+PAGES_CONDITION: Final = (
+    "${{ !cancelled() && needs.site.result == 'success' && github.event_name != 'pull_request' "
+    "&& github.ref == 'refs/heads/main' }}"
+)
+"""The documentation site is published from main, after its audit, and never for a pull request.
+
+The status function matters: without one GitHub skips the job whenever the archive jobs
+before the audit are skipped, which is the case on every push.
+"""
+ARCHIVE_CONDITION: Final = (
+    "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' "
+    "&& inputs.release_tag != '' }}"
+)
+"""The documentation of a release is archived only on request, with the tools of main."""
+AUDITED_PAGES: Final = {
+    "site": "${RUNNER_TEMP}/pages",
+    "archive": "${RUNNER_TEMP}/archive/pages",
+}
+"""The jobs of docs.yml that build pages, and the folder whose every page they audit."""
+AXE_BY_DIGEST: Final = (
+    'echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict',
+    '--tarball axe-core.tgz --output axe.min.js --sha256 "${AXE_SCRIPT_SHA256}"',
+)
+"""axe-core is used only after the digests of its tarball and of its script hold."""
 SIGNING_PERMISSIONS: Final = {
     "actions": "read",
     "artifact-metadata": "write",
@@ -511,6 +543,36 @@ def _validate_jobs(workflow: Mapping[str, object], name: str) -> None:
             raise CIContractError(f"{name}.jobs.{job_name} must run only for a version tag")
 
 
+def _validate_documentation_archive(jobs: Mapping[str, object]) -> None:
+    """Keep write access to gh-pages in a job that installs nothing and builds nothing."""
+    for job_name, pages in AUDITED_PAGES.items():
+        job = _mapping(jobs.get(job_name), f"docs.yml.jobs.{job_name}")
+        # The action pin check has already held every job's steps to a list of mappings.
+        steps = cast(list[Mapping[str, object]], job["steps"])
+        run = "\n".join(str(step.get("run", "")) for step in steps)
+        for required in (
+            *AXE_BY_DIGEST,
+            f'python tools/check_docs_accessibility.py audit --site "{pages}" --axe',
+        ):
+            if required not in run:
+                raise CIContractError(f"docs.yml {job_name} job is missing: {required}")
+    if _mapping(jobs["archive"], "docs.yml.jobs.archive").get("if") != ARCHIVE_CONDITION:
+        raise CIContractError("docs.yml archive job must run only on request, from main")
+    store = _mapping(jobs["store"], "docs.yml.jobs.store")
+    if store.get("permissions") != {"contents": "write"} or store.get("needs") != "archive":
+        raise CIContractError("docs.yml store job must grant only contents: write")
+    if store.get("if") != "${{ needs.archive.outputs.new == 'true' }}":
+        raise CIContractError("docs.yml store job must store only an audited new release")
+    steps = cast(list[Mapping[str, object]], store["steps"])
+    commands = [str(step["run"]) for step in steps if "run" in step]
+    if (
+        len(commands) != 2
+        or not commands[0].startswith("python3 tools/docs_release_archive.py apply-bundle ")
+        or not commands[1].endswith(" push origin HEAD:refs/heads/gh-pages")
+    ):
+        raise CIContractError("docs.yml store job must only check the bundle and push gh-pages")
+
+
 def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
     if workflow.get("permissions") != {}:
         raise CIContractError(f"{name} must deny all permissions at workflow scope")
@@ -534,9 +596,14 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
                     "docs.yml deploy job must grant exactly the Pages permissions"
                 )
             if job.get("if") != PAGES_CONDITION or job.get("needs") != "site":
-                raise CIContractError(
-                    "docs.yml deploy job must publish only the audited site of a push to main"
-                )
+                raise CIContractError("docs.yml deploy job must publish only main's audited site")
+            continue
+        if (name, job_name) == ("docs.yml", "store"):
+            _validate_documentation_archive(jobs)
+            continue
+        if (name, job_name) == ("sbom.yml", "documentation"):
+            if dict(permissions) != {"actions": "write"}:
+                raise CIContractError("sbom.yml documentation job must grant only actions: write")
             continue
         if (name, job_name) == ("sbom.yml", "release"):
             # Creating the GitHub release is the only write to repository contents.
@@ -685,9 +752,9 @@ def validate_ci_contract(root: Path) -> None:
             raise CIContractError(f"{filename} must run on push and pull_request")
         concurrency = _mapping(workflow.get("concurrency"), f"{filename}.concurrency")
         cancel = concurrency.get("cancel-in-progress")
-        if filename == "sbom.yml":
-            if cancel != RELEASE_CONCURRENCY:
-                raise CIContractError("sbom.yml must cancel branch runs but never a release run")
+        if filename in CONCURRENCY:
+            if cancel != CONCURRENCY[filename]:
+                raise CIContractError(f"{filename} must never cancel a run that publishes")
         elif cancel not in (True, "true"):
             raise CIContractError(f"{filename} must cancel superseded runs")
         _validate_jobs(workflow, filename)

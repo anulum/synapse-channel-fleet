@@ -939,7 +939,7 @@ TAG_GATE = "    if: startsWith(github.ref, 'refs/tags/v')\n"
         (
             "  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}\n",
             "  cancel-in-progress: true\n",
-            "never a release run",
+            "never cancel a run that publishes",
         ),
         (SIGNING_OIDC, "", "exactly the signing permissions"),
         (SIGNING_OIDC, SIGNING_OIDC + "      packages: write\n", "packages"),
@@ -1052,8 +1052,10 @@ def test_contract_refuses_a_pages_deployment_outside_the_docs_workflow(
 
 _PAGES_JOB = (
     "    needs: site\n"
-    "    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n"
+    "    if: ${{ !cancelled() && needs.site.result == 'success' && "
+    "github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}\n"
 )
+_AXE_DIGEST = '          echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict\n'
 
 
 @pytest.mark.parametrize(
@@ -1068,16 +1070,25 @@ _PAGES_JOB = (
         (
             _PAGES_JOB,
             "    needs: site\n    if: ${{ github.event_name != 'pull_request' }}\n",
-            "only the audited site of a push to main",
+            "only main's audited site",
         ),
         (
             _PAGES_JOB,
+            # GitHub skips this job when the archive jobs were skipped, as on every push.
+            "    needs: site\n"
             "    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n",
-            "only the audited site of a push to main",
+            "only main's audited site",
         ),
+        (_PAGES_JOB, _PAGES_JOB.replace("    needs: site\n", ""), "only main's audited site"),
         ("      name: github-pages\n", "      name: pages\n", "missing required command"),
     ],
-    ids=["extra-permission", "pull-request-deploy", "unaudited-deploy", "no-environment"],
+    ids=[
+        "extra-permission",
+        "pull-request-deploy",
+        "skipped-with-the-archive",
+        "unaudited-deploy",
+        "no-environment",
+    ],
 )
 def test_contract_publishes_only_the_audited_site_of_main(
     tmp_path: Path, old: str, new: str, message: str
@@ -1129,25 +1140,86 @@ def test_contract_refuses_a_browser_download(tmp_path: Path) -> None:
         validate_ci_contract(root)
 
 
+@pytest.mark.parametrize("job", ["site", "archive"])
 @pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        (
-            '          echo "${AXE_TARBALL_SHA256}  axe-core.tgz" | sha256sum --check --strict\n',
-            "",
-        ),
-        ("python tools/check_docs_accessibility.py audit", "true"),
-    ],
+    "removed",
+    [_AXE_DIGEST, "python tools/check_docs_accessibility.py audit"],
     ids=["no-digest", "no-audit"],
 )
 def test_contract_requires_the_digest_checked_accessibility_audit(
-    tmp_path: Path, old: str, new: str
+    tmp_path: Path, removed: str, job: str
 ) -> None:
-    """axe-core is used only after its tarball digest holds, and the audit always runs."""
+    """Both jobs that build pages check axe-core's digest and audit what they built."""
+    root = _workflow_copy(tmp_path)
+    path = root / ".github" / "workflows" / "docs.yml"
+    before, name, after = path.read_text(encoding="utf-8").partition(f"\n  {job}:\n")
+    assert removed in after
+    replacement = "" if removed == _AXE_DIGEST else "true"
+    path.write_text(before + name + after.replace(removed, replacement, 1), encoding="utf-8")
+
+    with pytest.raises(CIContractError, match=f"docs.yml {job} job is missing"):
+        validate_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("github.event_name == 'workflow_dispatch' && ", "", "only on request, from main"),
+        (
+            "      contents: write  #",
+            "      actions: read\n      contents: write  #",
+            "only contents",
+        ),
+        ("    needs: archive\n", "", "only contents: write"),
+        (
+            "    if: ${{ needs.archive.outputs.new == 'true' }}\n",
+            "    if: ${{ always() }}\n",
+            "only an audited new release",
+        ),
+        (
+            "          push origin HEAD:refs/heads/gh-pages\n",
+            "          push --force origin HEAD:refs/heads/main\n",
+            "only check the bundle and push gh-pages",
+        ),
+        (
+            "      - name: Push the archive\n",
+            "      - run: python -m pip --version\n      - name: Push the archive\n",
+            "only check the bundle and push gh-pages",
+        ),
+        (
+            "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+            "cancel-in-progress: true",
+            "never cancel a run that publishes",
+        ),
+    ],
+    ids=[
+        "archive-on-push",
+        "store-permission",
+        "store-without-archive",
+        "store-always",
+        "store-pushes-main",
+        "store-runs-more",
+        "cancelled-half-way",
+    ],
+)
+def test_contract_holds_the_job_that_writes_gh_pages(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    """Write access sits in one job, which only checks a bundle and moves gh-pages forward."""
     root = _workflow_copy(tmp_path)
     _replace(root, "docs.yml", old, new)
 
-    with pytest.raises(CIContractError, match="missing required command"):
+    with pytest.raises(CIContractError, match=message):
+        validate_ci_contract(root)
+
+
+def test_contract_lets_the_release_start_only_the_documentation(tmp_path: Path) -> None:
+    """The job that asks for the archive may start a workflow and do nothing else."""
+    root = _workflow_copy(tmp_path)
+    grant = "      actions: write  # start docs.yml\n"
+    _replace(root, "sbom.yml", grant, grant + "      contents: read\n")
+
+    with pytest.raises(CIContractError, match="only actions: write"):
         validate_ci_contract(root)
 
 
