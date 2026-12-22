@@ -12,4 +12,5 @@ SYNAPSE Fleet — news fragment
 peer's cursor never moves back, that kept events never change, that a page fetched
 twice has no effect, and that a peer which changes or inserts history is refused.
 The real follower gives the model's answer in all 1,036 cases of the conformance
-table. See [Formal verification](docs/formal-verification.md).
+table. See [Formal
+verification](https://github.com/anulum/synapse-channel-fleet/blob/main/docs/formal-verification.md).

@@ -20,6 +20,8 @@ marker and removes them. This check reads ``[tool.towncrier]`` in
   an HTML comment, which the template leaves out of the changelog;
 - the entry below the header is not empty and starts with neither a heading nor a
   bullet, since the template writes both;
+- a link in the entry is a full address: a release moves the text to another
+  directory, where a relative one would lead elsewhere;
 - ``CHANGELOG.md`` holds the start marker exactly once, after ``## [Unreleased]``
   and before the first released version;
 - with ``--release VERSION``, no fragment is left, and the first section below
@@ -49,6 +51,9 @@ _HEADER = re.compile(
 )
 # REUSE-IgnoreEnd
 """The ownership header that opens every fragment."""
+_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)", re.MULTILINE)
+"""The target of a Markdown link, inline or in a reference definition."""
+_FULL_ADDRESS = re.compile(r"(?:https?://|mailto:)")
 _RELEASE = re.compile(r"## \[(?P<version>[^\]]+)\] - [0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -212,6 +217,12 @@ def fragment_problems(directory: Path, config: TowncrierConfig) -> list[str]:
             problems.append(
                 f"{config.directory}/{name}: the template writes the heading and the bullet"
             )
+        targets = [inline or reference for inline, reference in _LINK.findall(entry)]
+        problems.extend(
+            f"{config.directory}/{name}: write the full address instead of {target}"
+            for target in targets
+            if not _FULL_ADDRESS.match(target)
+        )
     return problems
 
 
