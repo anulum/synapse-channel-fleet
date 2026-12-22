@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,29 @@ def _replace(root: Path, filename: str, old: str, new: str) -> None:
 def test_live_workflows_satisfy_the_ci_contract() -> None:
     """Accept the actual maintained workflows under the production contract."""
     validate_ci_contract(ROOT)
+
+
+def _named_files(text: str) -> set[str]:
+    """Return the files below ``tests`` and ``tools`` that a workflow names, braces expanded."""
+    places = re.findall(r"\b((?:tests|tools)/[\w./-]*)(?:\{([\w,-]+)\}([\w.]*))?", text)
+    names = {f"{start}{one}{end}" for start, inner, end in places for one in inner.split(",")}
+    return {name for name in names if Path(name).suffix in {".py", ".sh", ".toml", ".txt"}}
+
+
+def test_workflows_name_only_files_that_exist() -> None:
+    """A deleted test or tool must not stay in a command, where only the hosted run finds it."""
+    assert _named_files("mypy tests/test_{one,two}.py tools/*.py tools/run.sh") == {
+        "tests/test_one.py",
+        "tests/test_two.py",
+        "tools/run.sh",
+    }
+    named = {
+        name
+        for workflow in (ROOT / ".github" / "workflows").glob("*.yml")
+        for name in _named_files(workflow.read_text(encoding="utf-8"))
+    }
+    assert len(named) > 50
+    assert sorted(name for name in named if not (ROOT / name).is_file()) == []
 
 
 def test_contract_rejects_mutable_action_and_missing_hash_gate(tmp_path: Path) -> None:
@@ -348,7 +372,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             (
                 "mypy --strict --explicit-package-bases tools/*.py "
                 "tests/test_{build_provenance_input,check_action_pins,"
-                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,semgrep_exceptions,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,finish_release_sbom,build_release_vex,build_release_cle}.py"
+                "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_changelog_fragments,finish_release_sbom,build_release_vex,build_release_cle}.py"
             ),
             "mypy --strict --explicit-package-bases tools/*.py",
             "missing required command",
