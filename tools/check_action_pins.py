@@ -160,6 +160,21 @@ def _connection(
     return connection, parsed.path.rstrip("/")
 
 
+def _read_commit_object(
+    api_base: str,
+    path: str,
+    headers: Mapping[str, str],
+    ssl_context: ssl.SSLContext | None,
+) -> tuple[int, bytes]:
+    connection, base_path = _connection(api_base, ssl_context)
+    try:
+        connection.request("GET", f"{base_path}{path}", headers=dict(headers))
+        response = connection.getresponse()
+        return response.status, response.read(MAX_RESPONSE_BYTES + 1)
+    finally:
+        connection.close()
+
+
 def _verify_commit_object(
     api_base: str,
     repository: str,
@@ -167,8 +182,7 @@ def _verify_commit_object(
     ssl_context: ssl.SSLContext | None,
     token: str | None,
 ) -> None:
-    connection, base_path = _connection(api_base, ssl_context)
-    path = f"{base_path}/repos/{repository}/git/commits/{revision}"
+    path = f"/repos/{repository}/git/commits/{revision}"
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "synapse-fleet-action-pin-verifier",
@@ -179,23 +193,24 @@ def _verify_commit_object(
         # hour, which another job may already have spent; the limit then reads as 403.
         headers["Authorization"] = f"Bearer {token}"
     try:
-        connection.request("GET", path, headers=headers)
-        response = connection.getresponse()
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
+        try:
+            status, payload = _read_commit_object(api_base, path, headers, ssl_context)
+        except (OSError, http.client.HTTPException):
+            # The connection failed before an answer. An answer is final, whatever
+            # its status, so only this case reads again, and only once.
+            status, payload = _read_commit_object(api_base, path, headers, ssl_context)
     except (OSError, http.client.HTTPException) as exc:
         raise ActionPinError(
-            f"{repository}@{revision} commit-object request failed: {exc}"
+            f"{repository}@{revision} commit-object request failed twice: {exc}"
         ) from exc
-    finally:
-        connection.close()
     if len(payload) > MAX_RESPONSE_BYTES:
         raise ActionPinError(
             f"{repository}@{revision} commit-object response exceeds the byte limit"
         )
-    if response.status != http.client.OK:
+    if status != http.client.OK:
         raise ActionPinError(
             f"{repository}@{revision} is not a commit object in its official "
-            f"GitHub repository (HTTP {response.status})"
+            f"GitHub repository (HTTP {status})"
         )
     try:
         document = json.loads(payload)

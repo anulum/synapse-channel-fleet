@@ -69,7 +69,9 @@ def _git_database_api(
     *,
     server_context: ssl.SSLContext | None = None,
     authorizations: list[str | None] | None = None,
+    dropped: int = 0,
 ) -> Iterator[tuple[str, list[str]]]:
+    """Serve ``responses``; close the first ``dropped`` requests without an answer."""
     requests: list[str] = []
 
     class GitDatabaseHandler(BaseHTTPRequestHandler):
@@ -77,6 +79,9 @@ def _git_database_api(
             requests.append(self.path)
             if authorizations is not None:
                 authorizations.append(self.headers.get("Authorization"))
+            if len(requests) <= dropped:
+                self.close_connection = True
+                return
             revision = self.path.rsplit("/", 1)[-1]
             status, body = responses.get(
                 revision,
@@ -300,6 +305,37 @@ def test_verifier_rejects_unsafe_api_origins(
         verify_action_pins(root, api_base=api_base)
 
 
+def test_a_read_lost_on_the_way_is_repeated_once(tmp_path: Path) -> None:
+    revision = "a" * 40
+    root = tmp_path / "repository"
+    _workflow(root, revision)
+    responses = {revision: (HTTPStatus.OK, _commit_payload(revision))}
+    with _git_database_api(responses, dropped=1) as (api_base, requests):
+        pins = verify_action_pins(root, api_base=api_base)
+    assert [pin.sha for pin in pins] == [revision]
+    assert len(requests) == 2
+
+    with (
+        _git_database_api(responses, dropped=2) as (api_base, requests),
+        pytest.raises(ActionPinError, match="request failed twice"),
+    ):
+        verify_action_pins(root, api_base=api_base)
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize("status", [HTTPStatus.NOT_FOUND, HTTPStatus.BAD_GATEWAY])
+def test_an_answer_from_the_api_is_final(tmp_path: Path, status: HTTPStatus) -> None:
+    revision = "b" * 40
+    root = tmp_path / "repository"
+    _workflow(root, revision)
+    with (
+        _git_database_api({revision: (status, b"{}")}) as (api_base, requests),
+        pytest.raises(ActionPinError, match=f"HTTP {status.value}"),
+    ):
+        verify_action_pins(root, api_base=api_base)
+    assert len(requests) == 1
+
+
 def test_cli_and_network_failures_are_bounded(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -315,7 +351,7 @@ def test_cli_and_network_failures_are_bounded(
         assert "PASS (1 references)" in capsys.readouterr().out
 
     assert TOOL.main([str(root), "--api-base", api_base]) == 1
-    assert "commit-object request failed" in capsys.readouterr().err
+    assert "commit-object request failed twice" in capsys.readouterr().err
 
 
 def test_script_entrypoint_uses_the_live_verifier(
