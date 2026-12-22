@@ -863,10 +863,12 @@ when superseded; a release run never is.
 Unreleased changes are towncrier news fragments in `changelog.d/`
 (`[tool.towncrier]` in `pyproject.toml`). `tools/check_changelog_fragments.py`
 holds every fragment to the form `+<slug>.<type>.md` with one of the six Keep
-a Changelog types and non-empty text without its own heading or bullet, and
-the start marker in `CHANGELOG.md` to one place under `## [Unreleased]`; it runs
-as a commit hook and in the `checks` job. On every push, `sbom.yml` renders the
-fragments with the locked towncrier, so a fragment it would refuse fails there.
+a Changelog types, the seven-line header, and below it a text without its own
+heading or bullet. It holds the start marker in `CHANGELOG.md` to one place under
+`## [Unreleased]`. It runs as a commit hook and in the `checks` job. The template
+leaves the header out of the changelog. On every push, `sbom.yml` renders the
+fragments with the locked towncrier, so a fragment it would refuse fails there, and
+so does a header left in the text.
 Before a release, `towncrier build` writes them as the version's section; for a
 tag, the same step requires that no fragment is left and that the newest
 section is the tag's version. `tools/check_api_breaks.py` reads the `changed`

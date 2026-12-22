@@ -85,7 +85,11 @@ jobs:
           set -euo pipefail
           version=$(build/release/bin/python -c \
             'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          build/release/bin/towncrier build --draft --version "$version" --date 1970-01-01 >/dev/null
+          draft=$(build/release/bin/towncrier build --draft --version "$version" --date 1970-01-01)
+          if grep -F 'SPDX-License-Identifier' <<< "$draft"; then
+            echo '::error::the template left the header of a news fragment in the changelog'
+            exit 1
+          fi
           if [ "$RELEASE_TAG" = true ]; then
             build/release/bin/python -m tools.check_changelog_fragments --release "${REF_NAME#v}"
           fi

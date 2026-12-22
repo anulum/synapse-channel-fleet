@@ -119,8 +119,8 @@ environment with `pip install --no-deps --require-hashes`. A new rule gets `rule
 
 Every change a user or operator would notice adds one news fragment to
 `changelog.d/`, in the same commit: a file named `+<slug>.<type>.md` whose text
-is one changelog bullet without its leading dash. `changelog.d/README.md`
-explains the names and types; towncrier writes the fragments into
+is the repository's header and one changelog bullet without its leading dash.
+`changelog.d/README.md` explains the names, types and header; towncrier writes the fragments into
 `CHANGELOG.md` at a release. `python -m tools.check_changelog_fragments`
 checks them as a commit hook and in the `checks` job.
 
