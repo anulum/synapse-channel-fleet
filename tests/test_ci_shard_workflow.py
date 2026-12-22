@@ -396,6 +396,40 @@ def test_combined_coverage_is_certified_for_the_workflow_commit(change: str, mes
         validate_shard_workflow(workflow)
 
 
+@pytest.mark.parametrize(
+    ("path", "field", "value", "message"),
+    [
+        ("", "needs", ["quality"], "certified push to main"),
+        ("", "if", "always()", "certified push to main"),
+        ("", "permissions", {"contents": "read"}, "certified push to main"),
+        ("Write the combined ledger for Codecov", "run", "true", "mandatory shard command"),
+        (
+            "Write the combined ledger for Codecov",
+            "env",
+            {"SOURCE_SHA": "${{ github.event.before }}"},
+            "own commit",
+        ),
+        (
+            "Upload the combined coverage to Codecov",
+            "with",
+            {"token": "${{ secrets.CODECOV_TOKEN }}"},
+            "without a secret",
+        ),
+        ("Upload the combined coverage to Codecov", "if", "success()", "conditional"),
+    ],
+)
+def test_codecov_gets_only_the_certified_report_of_main(
+    path: str, field: str, value: object, message: str
+) -> None:
+    """The figure that Codecov shows is the one that CI certified, sent without a stored token."""
+    workflow = _workflow()
+    job = _at(workflow, "jobs.coverage-report")
+    target = _step(workflow, "coverage-report", path) if path else job
+    target[field] = value
+    with pytest.raises(ValueError, match=message):
+        validate_shard_workflow(workflow)
+
+
 def _step_using(workflow: dict[str, object], job: str, action: str, path: str) -> dict[str, object]:
     """Return the one artifact step of ``job`` whose path starts with ``path``."""
     steps = cast(list[dict[str, object]], _at(workflow, "jobs." + job)["steps"])

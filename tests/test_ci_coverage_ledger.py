@@ -268,6 +268,56 @@ def test_the_command_writes_the_ledger_once_and_reports(
     assert "FAIL" in capsys.readouterr().err
 
 
+def test_codecov_gets_the_lines_and_branches_of_the_certified_ledger(tmp_path: Path) -> None:
+    """A line counts as partly covered only when a branch of it was never taken."""
+    root = _complete(
+        tmp_path,
+        windows={
+            LEGACY: _entry([1], [2, 3, 4], [], [[1, 2], [1, 3]], crlf=True),
+            OTHER: _entry([1, 2, 3, 4], [], [[1, 2]], [], crlf=True),
+        },
+    )
+    ledger = _combine(root, tmp_path, floor=50.0)
+    assert TOOL.codecov_report(ledger, source=SOURCE) == {
+        "coverage": {
+            f"src/{LEGACY}": {"1": "1/2", "2": 1, "3": 1, "4": 0},
+            f"src/{OTHER}": {"1": 1, "2": 1, "3": 1, "4": 1},
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"format": 2}, "only a combined format 1 ledger"),
+        ({"scope": "native-custody"}, "only a combined format 1 ledger"),
+        ({"identity": {"source": "b" * 40}}, "the ledger measures"),
+        ({"identity": {}}, "the ledger measures None"),
+    ],
+)
+def test_codecov_gets_no_other_ledger(
+    tmp_path: Path, change: dict[str, object], message: str
+) -> None:
+    ledger = _combine(_complete(tmp_path), tmp_path) | change
+    with pytest.raises(ValueError, match=message):
+        TOOL.codecov_report(ledger, source=SOURCE)
+
+
+def test_the_command_writes_the_report_for_codecov_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = tmp_path / "combined" / "coverage-ledger.json"
+    checkout = _checkout(tmp_path)
+    assert TOOL.main(_arguments(_complete(tmp_path), checkout, ledger, "100")) == 0
+    output = tmp_path / "codecov.json"
+    command = ["codecov", "--ledger", str(ledger), "--source", SOURCE, "--output", str(output)]
+    assert TOOL.main(command) == 0
+    assert "combined coverage: 2 files written for Codecov" in capsys.readouterr().out
+    assert list(json.loads(output.read_text(encoding="utf-8"))) == ["coverage"]
+    assert TOOL.main(command) == 1
+    assert "FAIL" in capsys.readouterr().err
+
+
 def test_the_script_entry_reports_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

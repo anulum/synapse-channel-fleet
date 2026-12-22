@@ -97,7 +97,7 @@ def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
     [
         ("ci.yml", "      - run: gh release create v0.0.0\n"),
         ("docs.yml", "      - run: gh release upload v0.0.0 dist/x.whl\n"),
-        ("ci.yml", "      - run: echo 'id-token: write'\n"),
+        ("codeql.yml", "      - run: echo 'id-token: write'\n"),
         ("licence.yml", "      - run: echo 'contents: write'\n"),
         ("sbom.yml", "      - uses: pypa/gh-action-pypi-publish@" + "0" * 40 + "\n"),
         ("sbom.yml", "      - run: twine upload dist/*\n"),
@@ -107,7 +107,7 @@ def test_boundary_rejects_public_delivery_permissions(tmp_path: Path) -> None:
     ids=[
         "release-in-ci",
         "release-in-docs",
-        "oidc-in-ci",
+        "oidc-in-codeql",
         "write-in-licence",
         "pypi-in-release",
         "twine-in-release",

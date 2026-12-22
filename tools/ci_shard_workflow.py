@@ -201,6 +201,12 @@ COMBINE_COMMAND = (
 COMBINED_NAME = (
     "fleet-combined-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
 )
+CODECOV_STEP = "Write the combined ledger for Codecov"
+CODECOV_COMMAND = (
+    "python -m tools.ci_coverage_ledger codecov --ledger combined-coverage/coverage-ledger.json "
+    '--source "$SOURCE_SHA" --output codecov.json'
+)
+UPLOAD_STEP = "Upload the combined coverage to Codecov"
 
 
 def _mapping(raw: object) -> Mapping[str, object]:
@@ -328,6 +334,27 @@ def _validate_timing_measurement(
             raise ValueError("timing snapshot commands and cache receipts must remain bound")
 
 
+def _validate_coverage_report(report: Mapping[str, object]) -> None:
+    """Require that Codecov gets the certified ledger of a push to main and no secret."""
+    if (
+        report.get("needs") != ["timing-history"]
+        or report.get("if") != CACHE_SCOPE
+        or report.get("permissions") != {"contents": "read", "id-token": "write"}
+    ):
+        raise ValueError("the coverage report belongs to a certified push to main")
+    _artifact(report, "download", COMBINED_NAME, "combined-coverage")
+    _command(report, CODECOV_STEP, CODECOV_COMMAND)
+    if _step(report, CODECOV_STEP).get("env") != {"SOURCE_SHA": "${{ github.sha }}"}:
+        raise ValueError("the coverage report must name the workflow's own commit")
+    if _step(report, UPLOAD_STEP).get("with") != {
+        "use_oidc": True,
+        "files": "./codecov.json",
+        "disable_search": True,
+        "fail_ci_if_error": False,
+    }:
+        raise ValueError("Codecov must get the one certified report, by OIDC and without a secret")
+
+
 def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     """Require complete package workers and original per-interpreter quality gates.
 
@@ -349,6 +376,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
         "checks",
         "quality",
         "timing-history",
+        "coverage-report",
         "native-windows-custody",
     }:
         raise ValueError("complete CI job ownership changed")
@@ -497,3 +525,4 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     }:
         raise ValueError("combined coverage must certify the workflow's own commit")
     _artifact(history, "upload", COMBINED_NAME, "combined-coverage/coverage-ledger.json")
+    _validate_coverage_report(_mapping(jobs["coverage-report"]))

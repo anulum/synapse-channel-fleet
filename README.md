@@ -21,6 +21,7 @@ SYNAPSE Fleet — package overview
   <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/security-audit.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/security-audit.yml/badge.svg" alt="Security audit"></a>
   <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/link-check.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/link-check.yml/badge.svg" alt="Link check"></a>
   <a href="https://github.com/anulum/synapse-channel-fleet/actions/workflows/docs.yml"><img src="https://github.com/anulum/synapse-channel-fleet/actions/workflows/docs.yml/badge.svg" alt="Docs build"></a>
+  <a href="https://codecov.io/gh/anulum/synapse-channel-fleet"><img src="https://codecov.io/gh/anulum/synapse-channel-fleet/branch/main/graph/badge.svg" alt="Coverage"></a>
   <a href="https://doi.org/10.5281/zenodo.25324835"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25324835.svg" alt="DOI"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/anulum/synapse-channel-fleet"><img src="https://api.scorecard.dev/projects/github.com/anulum/synapse-channel-fleet/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/sponsors/anulum"><img src="https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?logo=githubsponsors" alt="Sponsor ANULUM on GitHub"></a>

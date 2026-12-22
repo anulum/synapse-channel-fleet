@@ -346,16 +346,18 @@ FORBIDDEN_TEXT: Final = (
     "FLEET_UPDATE_SNAPSHOTS",
 )
 FORBIDDEN_TEXT_EXCEPTIONS: Final[dict[str, frozenset[str]]] = {
+    "ci.yml": frozenset({"id-token: write"}),
     "scorecard.yml": frozenset({"id-token: write"}),
     "sbom.yml": frozenset({"id-token: write", "contents: write"}),
     "docs.yml": frozenset(
         {"id-token: write", "actions/deploy-pages@", "actions/upload-pages-artifact@"}
     ),
 }
-"""Forbidden text three workflows need: the published score, the signed GitHub
-release, and the documentation site published to GitHub Pages.
+"""Forbidden text four workflows need: the coverage figure that Codecov shows, the
+published score, the signed GitHub release, and the documentation site published to
+GitHub Pages.
 
-The licence boundary check holds the same three workflows to the same capabilities.
+The licence boundary check holds the same four workflows to the same capabilities.
 """
 PAGES_PERMISSIONS: Final = {"pages": "write", "id-token": "write"}
 """The only permissions of the job that publishes the documentation site."""
@@ -550,6 +552,9 @@ def _validate_permissions(workflow: Mapping[str, object], name: str) -> None:
                 raise CIContractError("scorecard.yml must grant security-events: write")
             if permissions.get("id-token") != "write":
                 raise CIContractError("scorecard.yml must grant id-token: write")
+        if (name, job_name) == ("ci.yml", "coverage-report"):
+            # Codecov accepts the job's OIDC token; the repository holds no upload token.
+            allowed |= {"id-token"}
         if name == "actions-history-audit.yml":
             # The audit lists main's workflow runs; it reads them and writes nothing.
             allowed |= {"actions"}

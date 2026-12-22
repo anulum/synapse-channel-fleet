@@ -102,6 +102,13 @@ may leave only the listed Windows-only gaps open, and the union must close
 them. The combined ledger is retained for 14 days as
 `fleet-combined-coverage-…`.
 
+After a push to `main`, the `coverage-report` job hands the same ledger to
+[Codecov](https://codecov.io/gh/anulum/synapse-channel-fleet), whose badge stands
+in the README. `tools/ci_coverage_ledger.py codecov` refuses a ledger of another
+commit. The upload uses the job's own OIDC token, so the repository holds no
+upload token. Codecov decides nothing: the floors above do, and an outage of
+Codecov does not fail the workflow.
+
 ## Complete package shards
 
 The planner, package workers, checks, quality and Windows custody jobs

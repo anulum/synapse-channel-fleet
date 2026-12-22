@@ -12,6 +12,9 @@ native Windows custody ledger of the same source, so that code which only runs o
 Windows counts as covered where Windows ran it, and enforces one floor over the union.
 Every ledger is bound to the checked-out source: a Linux ledger by the file's SHA-256,
 the Windows ledger by the SHA-256 of the same file or of its CRLF checkout form.
+
+``codecov`` writes the lines and branches of a combined ledger in the JSON form that
+Codecov reads, so the published figure is the certified one.
 """
 
 from __future__ import annotations
@@ -372,6 +375,46 @@ def combine_ledgers(
     }
 
 
+def codecov_report(
+    ledger: Mapping[str, object], *, source: str
+) -> dict[str, dict[str, dict[str, int | str]]]:
+    """Return a combined ledger in the JSON form that Codecov reads.
+
+    Parameters
+    ----------
+    ledger : Mapping[str, object]
+        The combined ledger of ``combine_ledgers``.
+    source : str
+        Commit the ledger must have measured.
+
+    Returns
+    -------
+    dict[str, dict[str, dict[str, int | str]]]
+        For every file of the checkout its lines: 1 when executed, 0 when missed, and
+        ``taken/all`` for a line of which only some branches were taken.
+
+    Raises
+    ------
+    ValueError
+        If the document is not the combined ledger of ``source``.
+    """
+    identity = cast(Mapping[str, object], ledger.get("identity", {}))
+    if ledger.get("format") != 1 or ledger.get("scope") != "combined":
+        raise ValueError("Codecov takes only a combined format 1 ledger")
+    if identity.get("source") != source:
+        raise ValueError(f"the ledger measures {identity.get('source')!r}, not {source}")
+    report: dict[str, dict[str, int | str]] = {}
+    for name, entry in cast(Mapping[str, Mapping[str, object]], ledger["files"]).items():
+        taken = Counter(arc[0] for arc in cast(list[list[int]], entry["executed_branches"]))
+        untaken = Counter(arc[0] for arc in cast(list[list[int]], entry["missing_branches"]))
+        lines: dict[int, int | str] = dict.fromkeys(cast(list[int], entry["missing_lines"]), 0)
+        for line in cast(list[int], entry["executed_lines"]):
+            some = f"{taken[line]}/{taken[line] + untaken[line]}"
+            lines[line] = some if untaken[line] else 1
+        report[f"src/{name}"] = {str(line): lines[line] for line in sorted(lines)}
+    return {"coverage": report}
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -382,29 +425,53 @@ def _parser() -> argparse.ArgumentParser:
     combine.add_argument("--fail-under", type=float, required=True)
     combine.add_argument("--checkout", type=Path, default=Path.cwd())
     combine.add_argument("--output", type=Path, required=True)
+    codecov = commands.add_parser("codecov", help="write a combined ledger for Codecov")
+    codecov.add_argument("--ledger", type=Path, required=True)
+    codecov.add_argument("--source", required=True)
+    codecov.add_argument("--output", type=Path, required=True)
     return parser
 
 
+def _write_new(path: Path, document: Mapping[str, object]) -> None:
+    """Write a JSON document to a file that must not exist yet."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as destination:
+        destination.write(json.dumps(document, sort_keys=True) + "\n")
+
+
+def _combine(arguments: argparse.Namespace) -> str:
+    """Combine the ledgers, write the result and return the measured percentage."""
+    ledger = combine_ledgers(
+        arguments.root,
+        source=arguments.source,
+        pythons=arguments.pythons,
+        floor=arguments.fail_under,
+        checkout=arguments.checkout,
+    )
+    _write_new(arguments.output, ledger)
+    totals = cast(Mapping[str, int], ledger["totals"])
+    percent = 100 * Fraction(totals["covered"], totals["possible"])
+    return f"{float(percent):.4f}% ({totals['covered']}/{totals['possible']})"
+
+
+def _codecov(arguments: argparse.Namespace) -> str:
+    """Write the report for Codecov and return how many files it names."""
+    report = codecov_report(
+        json.loads(arguments.ledger.read_text(encoding="utf-8")), source=arguments.source
+    )
+    _write_new(arguments.output, report)
+    return f"{len(report['coverage'])} files written for Codecov"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Combine the ledgers, write the result and print the measured percentage."""
+    """Run the chosen command and print its result, or the reason of its failure."""
     arguments = _parser().parse_args(argv)
     try:
-        ledger = combine_ledgers(
-            arguments.root,
-            source=arguments.source,
-            pythons=arguments.pythons,
-            floor=arguments.fail_under,
-            checkout=arguments.checkout,
-        )
-        arguments.output.parent.mkdir(parents=True, exist_ok=True)
-        with arguments.output.open("x", encoding="utf-8") as destination:
-            destination.write(json.dumps(ledger, sort_keys=True) + "\n")
+        result = _combine(arguments) if arguments.command == "combine" else _codecov(arguments)
     except (OSError, ValueError) as error:
         print(f"combined coverage: FAIL: {error}", file=sys.stderr)
         return 1
-    totals = cast(Mapping[str, int], ledger["totals"])
-    percent = 100 * Fraction(totals["covered"], totals["possible"])
-    print(f"combined coverage: {float(percent):.4f}% ({totals['covered']}/{totals['possible']})")
+    print(f"combined coverage: {result}")
     return 0
 
 
