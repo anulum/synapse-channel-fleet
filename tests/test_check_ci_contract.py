@@ -87,11 +87,11 @@ def test_contract_rejects_mutable_action_and_missing_hash_gate(tmp_path: Path) -
 
     root = _workflow_copy(tmp_path / "second")
     ci = root / ".github" / "workflows" / "ci.yml"
-    ci.write_text(
-        ci.read_text(encoding="utf-8").replace("--require-hashes ", ""),
-        encoding="utf-8",
-    )
-    with pytest.raises(CIContractError, match="require-hashes"):
+    install = "-r .github/requirements/requirements-test.txt"
+    text = ci.read_text(encoding="utf-8")
+    assert f"--require-hashes {install}" in text
+    ci.write_text(text.replace(f"--require-hashes {install}", install), encoding="utf-8")
+    with pytest.raises(CIContractError, match="dependency installs must use --require-hashes"):
         validate_ci_contract(root)
 
 
