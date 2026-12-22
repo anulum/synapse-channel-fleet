@@ -151,7 +151,7 @@ def test_the_lock_pins_the_inputs_of_the_build() -> None:
         for line in (requirements / "requirements-docs.in").read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
     ]
-    assert pins == ["mkdocs==1.6.1", "mkdocs-material==9.8.1", "playwright==1.65.2"]
+    assert pins == ["mkdocs==1.6.1", "mkdocs-material==9.8.2", "playwright==1.66.0"]
     lock = (requirements / "requirements-docs.txt").read_text(encoding="utf-8")
     for pin in pins:
         assert f"\n{pin} \\\n    --hash=sha256:" in lock, pin

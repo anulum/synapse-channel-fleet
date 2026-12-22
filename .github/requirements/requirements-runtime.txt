@@ -106,7 +106,9 @@ cffi==2.1.1 ; platform_python_implementation != 'PyPy' \
     --hash=sha256:f8ec5e643a9a937f64e1999eb9f75d072263751912dc5cd06d3c85f8f44be7c3 \
     --hash=sha256:fb92203a88b3d3053034db775110081c49d28be6551923805e039924093761e4 \
     --hash=sha256:fcd22650c908d7b7da162bbfaab594a1227a15d1643a98c68b122ac642fa2264
-    # via cryptography
+    # via
+    #   -c .github/requirements/requirements-test.txt
+    #   cryptography
 cryptography==50.0.2 \
     --hash=sha256:0ddc924c04591c2811ca024d62ecad4f7f6f08af8939c211438f48a16bd23602 \
     --hash=sha256:0ec5f09541743261e66e291b4a0cbf0fb2997aeaab6d9e9c740b9dba1b58d1c2 \
@@ -167,15 +169,21 @@ cryptography==50.0.2 \
     --hash=sha256:f9f6143a8c75945eb960d9eb98905a441394abfa24afaae239d514ffb2586480 \
     --hash=sha256:fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb \
     --hash=sha256:fdd28f912fccfec1846a94e2e1e8f9b0012f557f0c46fe4f3eb0d7a87afcf90b
-    # via synapse-channel-fleet (pyproject.toml)
+    # via
+    #   -c .github/requirements/requirements-test.txt
+    #   synapse-channel-fleet (pyproject.toml)
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
-    # via cffi
+    # via
+    #   -c .github/requirements/requirements-test.txt
+    #   cffi
 synapse-channel==0.99.81 \
-    --hash=sha256:4818c9b7372e751bc144be9d3a7dae447fc66556f288b0972b0a0755f4415420 \
-    --hash=sha256:c2d180d7d35f853c64dd237a8813d9c112b7052d0f476dd5cff8b3bd792aff51
-    # via synapse-channel-fleet (pyproject.toml)
+    --hash=sha256:c2d180d7d35f853c64dd237a8813d9c112b7052d0f476dd5cff8b3bd792aff51 \
+    --hash=sha256:c5578e5ace601e05e2b7f3e5f064b6174102ca8dfc9f0993337ca6de78eb4f11
+    # via
+    #   -c .github/requirements/requirements-test.txt
+    #   synapse-channel-fleet (pyproject.toml)
 websockets==17.4 \
     --hash=sha256:00ad98e4bb0df7a6711c645eec16d5a9fdf99f0692bd4f5b6cb85a68677ba8df \
     --hash=sha256:0132e3cbd3f5cfc1ec77588961b302d72a02e2603b82c2c23fd5fb59dc4fa206 \
@@ -332,5 +340,6 @@ websockets==17.4 \
     --hash=sha256:f5f06f59e19aa0770aaf651ce91c196fa620b35aed49a7e6c36e7335f3f83db7 \
     --hash=sha256:fcac44d917672ad6257ad64b80b5168306f168a78cab5c0612e4c699caed18cf
     # via
+    #   -c .github/requirements/requirements-test.txt
     #   synapse-channel-fleet (pyproject.toml)
     #   synapse-channel

@@ -71,7 +71,13 @@ def _git_database_api(
     authorizations: list[str | None] | None = None,
     dropped: int = 0,
 ) -> Iterator[tuple[str, list[str]]]:
-    """Serve ``responses``; close the first ``dropped`` requests without an answer."""
+    """Serve ``responses``; close the first ``dropped`` requests without an answer.
+
+    This server takes the place of GitHub's Git database API, the only part of these tests that
+    is not real: the verifier runs unchanged over real sockets, HTTP and TLS. GitHub cannot be
+    asked to drop a connection, to answer with malformed or oversized data, or to count the reads
+    it received. The security workflow runs the same verifier against GitHub itself.
+    """
     requests: list[str] = []
 
     class GitDatabaseHandler(BaseHTTPRequestHandler):
