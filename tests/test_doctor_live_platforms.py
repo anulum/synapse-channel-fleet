@@ -34,6 +34,7 @@ from doctor_live_process_support import (
     peer_finding,
     terminate_expired_child,
 )
+from hang_guard import HANG_GUARD_SECONDS
 from multihub_serving_test_support import write_multihub_test_material
 from synapse_fleet.doctor import diagnose
 from synapse_fleet.federation_trust import FederationTrust
@@ -355,11 +356,13 @@ async def test_live_doctor_measures_exchange_deadline_from_hub_contact(
         cert_path = str(runtime.material.client_certificate)
         key_path = str(runtime.material.client_key)
 
-        # Cold startup delay (0.35 s) exceeds exchange_deadline (0.20 s) yet succeeds
+        # The start takes longer than exchange_deadline and the call still succeeds,
         # because exchange_deadline starts only when the hub observes TLS contact.
+        # The exchange itself, up to the child's exit, gets what this host may need.
+        exchange_deadline = HANG_GUARD_SECONDS / 30
         cold_script = (
             "import socket, ssl, sys, time\n"
-            "time.sleep(0.35)\n"
+            "time.sleep(float(sys.argv[6]))\n"
             "ctx = ssl.create_default_context(cafile=sys.argv[3])\n"
             "ctx.load_cert_chain(sys.argv[4], sys.argv[5])\n"
             "with socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=5) as raw:\n"
@@ -378,9 +381,10 @@ async def test_live_doctor_measures_exchange_deadline_from_hub_contact(
                 ca_path,
                 cert_path,
                 key_path,
+                str(1.25 * exchange_deadline),
             ],
-            startup_timeout=5.0,
-            exchange_deadline=0.20,
+            startup_timeout=HANG_GUARD_SECONDS,
+            exchange_deadline=exchange_deadline,
         )
         assert cold["exit_code"] == 0 and cold["deadline_exceeded"] is False
 
@@ -407,7 +411,7 @@ async def test_live_doctor_measures_exchange_deadline_from_hub_contact(
                     cert_path,
                     key_path,
                 ],
-                startup_timeout=5.0,
+                startup_timeout=HANG_GUARD_SECONDS,
                 exchange_deadline=0.10,
             )
         assert runtime.calls[-1]["deadline_exceeded"] is True
