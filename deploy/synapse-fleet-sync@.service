@@ -31,9 +31,11 @@ ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
   --config /etc/synapse-fleet/%i.json
 Restart=on-failure
 RestartSec=3
-MemoryHigh=384M
-MemoryMax=512M
-CPUQuota=100%
+# Shares of the memory of this host, so that a journal that grows without end
+# slows and stops this daemon, not the host. No CPUQuota: the kernel shares the
+# processors by weight, and a quota only slows a replay on an idle host.
+MemoryHigh=20%
+MemoryMax=25%
 
 NoNewPrivileges=yes
 ProtectSystem=strict

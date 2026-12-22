@@ -74,8 +74,9 @@ On restart, the daemon verifies the checkpoint and checksum-chained segments,
 decodes only the suffix after each checkpoint cursor, and resumes only when
 each cursor equals its segmented journal tail. Both shipped systemd units use
 `Type=notify` with `WatchdogSec=60s`, restart-loop protection
-(`StartLimitIntervalSec=300`, `StartLimitBurst=5`), and resource bounds
-(`MemoryHigh=384M`, `MemoryMax=512M`, `CPUQuota=100%`), while allowing
+(`StartLimitIntervalSec=300`, `StartLimitBurst=5`), and memory bounds taken
+from the host (`MemoryHigh=20%`, `MemoryMax=25%` of the installed memory; set
+your own in a drop-in where several daemons share a small host), while allowing
 `AF_UNIX` alongside `AF_INET`/`AF_INET6` for `NOTIFY_SOCKET` delivery. The
 daemon emits `READY=1` after journal replay and writer-lease acquisition,
 `WATCHDOG=1` on each completed cycle and idle watchdog tick, and `STOPPING=1`

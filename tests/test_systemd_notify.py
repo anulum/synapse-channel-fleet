@@ -250,7 +250,8 @@ def test_systemd_units_enforce_notify_watchdog_restart_limits_and_resource_caps(
     assert "WatchdogSec=60s" in unit
     assert "StartLimitIntervalSec=300" in unit
     assert "StartLimitBurst=5" in unit
-    assert "MemoryHigh=384M" in unit
-    assert "MemoryMax=512M" in unit
-    assert "CPUQuota=100%" in unit
+    # Shares of the host: a size fits one host and stops a sound daemon on another.
+    names = ("MemoryHigh=", "MemoryMax=", "CPUQuota=")
+    limits = [line for line in unit.splitlines() if line.startswith(names)]
+    assert limits == ["MemoryHigh=20%", "MemoryMax=25%"]
     assert "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" in unit
