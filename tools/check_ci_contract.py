@@ -197,6 +197,9 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "sha256sum --check --strict SHA256SUMS",
         "gh release create",
         "--verify-tag",
+        "git show origin/main:.github/allowed_signers",
+        "verify-tag --format='%(tag)' \"$RELEASE_TAG\"",
+        'test "$signed_name" = "$RELEASE_TAG"',
     ),
     "codeql.yml": (
         "github/codeql-action/init@",

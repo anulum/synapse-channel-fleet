@@ -845,6 +845,12 @@ job alone holds `id-token: write`, `attestations: write` and
 `artifact-metadata: write`. The package build restores no pip cache, so a
 cache written by another run cannot change what a tag releases.
 
+Before it builds a tag, the same workflow verifies the tag's SSH signature with the
+signers that `main` lists in `.github/allowed_signers`. It refuses a tag that is
+unsigned, only a lightweight ref, signed under another name or signed by a key that
+`main` does not list. The file gives each key the time window in which it signed;
+add a new key there before the first tag it signs.
+
 The tag-gated `release` job then requires the tag to name the packaged version, verifies
 every file against `SHA256SUMS` and, with `gh attestation verify`, against the
 Sigstore bundle, the `sbom.yml` signer, the tag, the commit and a GitHub-hosted

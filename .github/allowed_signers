@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+# Proprietary — not open source; licensed per signed agreement only
+# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# ORCID: 0009-0009-3560-0851
+# Contact: www.anulum.li | protoscience@anulum.li
+# SYNAPSE Fleet — signers of commits and release tags
+#
+# Verify the history:
+#   git -c gpg.ssh.allowedSignersFile=.github/allowed_signers log --show-signature
+# Verify a release tag:
+#   git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag v0.15.2
+#
+# The release key signed the tags v0.12.0 to v0.15.0. The workstation key signs
+# every commit since cfdec83 (2026-12-17) and the tags since v0.15.1. Earlier tags
+# and commits carry no signature.
+ANULUM-RELEASE namespaces="git",valid-after="20261124000000Z",valid-before="20261217000000Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPfmsW+NWDjJGDFlMUAnp3AF7bAvxcPkYxxT/2r2LIoL
+ANULUM-WORKSTATION namespaces="git",valid-after="20261217000000Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOGzBO1DKv6cgH7CghRBXx1S4RE6tBVfY08fdC18Gpr3

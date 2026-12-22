@@ -917,6 +917,8 @@ TAG_GATE = "    if: startsWith(github.ref, 'refs/tags/v')\n"
         ("does not name the packaged version", "is another version", "missing required command"),
         ("              --deny-self-hosted-runners\n", "", "missing required command"),
         ("            --verify-tag \\\n", "", "missing required command"),
+        ("git show origin/main:", "git show HEAD:", "missing required command"),
+        ('          test "$signed_name" = "$RELEASE_TAG"\n', "", "missing required command"),
     ],
     ids=[
         "no-tag-trigger",
@@ -931,6 +933,8 @@ TAG_GATE = "    if: startsWith(github.ref, 'refs/tags/v')\n"
         "broken-version-check",
         "self-hosted-provenance",
         "unverified-tag",
+        "signers-from-the-tag",
+        "renamed-tag",
     ],
 )
 def test_contract_holds_the_release_to_a_verified_signed_tag(
