@@ -44,8 +44,8 @@ SBOM: dict[str, Any] = {
     "components": [
         {
             "name": "Synapse_Channel",
-            "version": "0.99.80",
-            "purl": "pkg:pypi/synapse-channel@0.99.80",
+            "version": "0.99.81",
+            "purl": "pkg:pypi/synapse-channel@0.99.81",
         },
         {"name": "websockets", "version": "17.4", "purl": "pkg:pypi/websockets@17.4"},
     ],
@@ -76,7 +76,7 @@ def test_the_runtime_lock_resolves_like_the_test_lock() -> None:
     runtime, tested = _pins("requirements-runtime.txt"), _pins("requirements-test.txt")
     assert runtime
     assert {name: tested.get(name) for name in runtime} == runtime
-    assert runtime["synapse-channel"] == "0.99.80"
+    assert runtime["synapse-channel"] == "0.99.81"
 
 
 def test_the_root_gets_the_release_package_url(

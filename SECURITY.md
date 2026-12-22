@@ -20,7 +20,7 @@ same moment, `endOfSupport` for every earlier version under the
 `current-release` support definition.
 
 Python 3.11 or newer is required. CI qualifies stable CPython 3.11 through
-3.15 against the exact Core dependency (`synapse-channel==0.99.80`).
+3.15 against the exact Core dependency (`synapse-channel==0.99.81`).
 The [Fleet threat model](docs/THREAT_MODEL.md) describes deployment trust
 boundaries, security controls and residual risks.
 

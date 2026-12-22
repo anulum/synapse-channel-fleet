@@ -154,8 +154,8 @@ def test_packaged_manifest_matches_metadata_and_installed_core() -> None:
     """Bind the packaged contract to installed versions and supported wire formats."""
     contract = validate_installed_core_compatibility()
 
-    assert contract.product_requirement == "synapse-channel==0.99.80"
-    assert contract.test_window.current == "0.99.80"
+    assert contract.product_requirement == "synapse-channel==0.99.81"
+    assert contract.test_window.current == "0.99.81"
     assert contract.test_window.n_minus_1 == "0.99.5"
     assert contract.wire_versions.hub_protocol == 7
     assert contract.wire_versions.federation_store == 1
@@ -165,8 +165,8 @@ def test_public_contract_records_released_artifact_without_closing_rc03() -> Non
     """Pin the verified Core wheel while preserving the separate supply-chain gate."""
     contract_doc = (ROOT / "docs/core-compatibility.md").read_text(encoding="utf-8")
 
-    assert "Core 0.99.80 is published as an immutable PyPI wheel" in contract_doc
-    assert "fb6d3d7e6243bc6938078b17e820ae0a1cd14c327122903f5c5d510a971feb77" in contract_doc
+    assert "Core 0.99.81 is published as an immutable PyPI wheel" in contract_doc
+    assert "c2d180d7d35f853c64dd237a8813d9c112b7052d0f476dd5cff8b3bd792aff51" in contract_doc
     assert "does not replace the" in contract_doc
     assert (
         "multi-platform CI, SBOM, provenance, or publication gates owned by the "
@@ -276,7 +276,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["client-mtls-follower"].status == "supported"
     causal = capabilities["content-bound-task-causality"]
     assert causal.mode == "preserve"
-    assert causal.released_core_version == "0.99.80"
+    assert causal.released_core_version == "0.99.81"
     assert causal.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.core.task_causality",
@@ -294,7 +294,7 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     assert capabilities["hub-local-coordination-security-clients"].status == "core-owned"
     windows_trust = capabilities["windows-owner-only-trust-inputs"]
     assert windows_trust.status == "supported"
-    assert windows_trust.released_core_version == "0.99.80"
+    assert windows_trust.released_core_version == "0.99.81"
     assert windows_trust.required_core_symbols == (
         ConsumedModule(
             "synapse_channel.federation_api.security",
@@ -309,11 +309,11 @@ def test_capability_contract_binds_promotions_to_released_core() -> None:
     )
     assert capabilities["multihub-serving-policy"].status == "supported"
     assert capabilities["multihub-serving-policy"].promotion_gate == "installed-core"
-    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.80"
+    assert capabilities["multihub-serving-policy"].released_core_version == "0.99.81"
     assert capabilities["multihub-serving-policy"].required_core_symbols
     relay = capabilities["operator-relay-dead-letter-forwarding"]
     assert relay.status == "supported"
-    assert relay.released_core_version == "0.99.80"
+    assert relay.released_core_version == "0.99.81"
 
 
 def test_hub_features_from_core_0_99_27_onwards_are_admitted_as_core_owned() -> None:
@@ -795,7 +795,7 @@ def test_runtime_validator_rejects_unverifiable_core_provenance(
 @pytest.mark.parametrize(
     ("validator", "metadata_version"),
     [
-        (validate_installed_core_compatibility, "0.99.80"),
+        (validate_installed_core_compatibility, "0.99.81"),
         (validate_diagnostic_core_compatibility, "0.99.5"),
     ],
 )

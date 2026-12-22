@@ -56,7 +56,7 @@ The script alone cannot prove which chassis produced a copied database.
 ## Prerequisites
 
 - Install Fleet with its exact current product Core pin. Fleet `0.15.2` is
-  pinned to `synapse-channel==0.99.80`. The immutable Core 0.99.2 profile in
+  pinned to `synapse-channel==0.99.81`. The immutable Core 0.99.2 profile in
   the compatibility manifest describes historical implementation evidence,
   not the artifact pair for this fresh physical ceremony.
 - Use two dedicated demonstration hubs with different `--hub-id` values and
