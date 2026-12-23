@@ -72,6 +72,7 @@ test = [
   "defusedxml==0.7.1",
   "griffelib==2.4.1",
   "hypothesis==6.175.0",
+  "jsonschema==4.26.0",
   "mypy==2.4.1",
   "opentelemetry-exporter-otlp-proto-http==1.46.1",
   "opentelemetry-sdk==1.46.1",
@@ -85,6 +86,7 @@ test = [
   "synapse-channel==0.99.81",
   "typeguard==4.7.0",
   "types-defusedxml==0.7.0.20260504",
+  "types-jsonschema==4.26.0.20261006",
   "types-pyyaml==6.0.12.20261215",
   "wheel==0.48.0",
 ]

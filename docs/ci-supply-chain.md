@@ -628,6 +628,14 @@ The supply-chain job uploads one private CI artifact containing:
   reachable, `endOfSupport` for every version below it, as `SECURITY.md`'s
   support policy states; the job checks it against the CLE 1.0.0 schema,
   downloaded and checked against its pinned SHA-256;
+- `synapse-fleet-ghsa-xxxx-xxxx-xxxx.json`, a CSAF 2.0 security advisory for
+  each vulnerability in Fleet itself that the version fixes; most releases have
+  none. `tools/build_release_csaf.py` writes it from the reviewed register
+  `security/advisories.json`: it calculates the CVSS v3.1 score and the SSVC
+  decision, and it refuses an entry or a document that the published schemas do
+  not accept. OASIS and FIRST own those schemas and this repository holds only
+  its own work, so `tools/fetch_csaf_schemas.sh` downloads them and checks each
+  against its pinned SHA-256;
 - `vex.cdx.json`, the release's CycloneDX VEX document.
   `tools/build_release_vex.py` builds it from that SBOM, a pip-audit report of
   the runtime lock taken in the same job, and the reviewed analyses in

@@ -67,7 +67,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         (
             "mypy --strict --explicit-package-bases tools/*.py "
             "tests/test_{build_provenance_input,check_action_pins,"
-            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_test_time_limits,check_changelog_fragments,check_lean_axioms,finish_release_sbom,build_release_vex,build_release_cle}.py"
+            "check_ci_contract,complexity_budget,check_commit_trailers,check_licence_boundary,check_private_access,hook_python,repack_sdist,ci_shard_schedule,ci_shard_plan,ci_shard_native,pytest_shard,ci_shard_artifacts,ci_shard_workflow,ci_timing_snapshot,link_check_workflow,workflow_runner_hardening,devcontainer,docs_site,check_docs_accessibility,install_osv_scanner,check_api_breaks,generate_llms_txt,dependency_review_workflow,semgrep_policy,check_scan_evidence,preflight,mutation_gate,fuzz_fleet_inputs,github_actions_history_audit,ci_coverage_ledger,check_docstring_budget,check_test_time_limits,check_changelog_fragments,check_lean_axioms,finish_release_sbom,build_release_vex,build_release_cle,build_release_csaf}.py"
         ),
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
@@ -182,6 +182,11 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "build/release/bin/python tools/build_release_cle.py",
         "CLE_SCHEMA_SHA256: 7023b8991005a2af6a4cc8b5eedae63d9c7646fca9dd2e225142a9e5fd6624f9",
         "--artifact dist/cle.json",
+        "tools/fetch_csaf_schemas.sh build/csaf-schemas",
+        "build/release/bin/python tools/build_release_csaf.py",
+        "--register security/advisories.json",
+        'advisories+=(--artifact "$document")',
+        'dist/sbom.cdx.json dist/vex.cdx.json dist/cle.json "${advisories[@]}"',
         "validator = JsonStrictValidator(SchemaVersion.V1_6)",
         "sha256sum",
         "build/release/bin/python tools/build_provenance_input.py",
