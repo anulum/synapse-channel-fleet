@@ -1,0 +1,1768 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.2/journal-retention/">
+      
+      
+        <link rel="prev" href="../journal-recovery/">
+      
+      
+        <link rel="next" href="../public-api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Journal retention - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#bounded-journal-segments-and-explicit-retention" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Journal retention
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#durable-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Durable layout
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Durable layout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-custody-for-earlier-unbounded-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrade custody for earlier unbounded state
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checkpoint-and-restart-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checkpoint and restart contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-and-prune" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify and prune
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#schema-versions-newer-state-and-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema versions, newer state and rollback
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#interrupted-seal-and-prune-recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Interrupted seal and prune recovery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-bounded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is bounded
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#durable-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Durable layout
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Durable layout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-custody-for-earlier-unbounded-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrade custody for earlier unbounded state
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checkpoint-and-restart-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checkpoint and restart contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-and-prune" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify and prune
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#schema-versions-newer-state-and-rollback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema versions, newer state and rollback
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#interrupted-seal-and-prune-recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Interrupted seal and prune recovery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-bounded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is bounded
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="bounded-journal-segments-and-explicit-retention">Bounded journal segments and explicit retention</h1>
+<p>Fleet bounds each mutable peer journal by rotating it into immutable,
+owner-read-only JSONL segments. Rotation limits bound the active file; they do
+not delete evidence. A versioned checkpoint makes restart work proportional to
+the verified suffix, and an operator may explicitly remove only the segment
+prefix proven by that checkpoint.</p>
+<h2 id="durable-layout">Durable layout</h2>
+<p>Each peer uses these surfaces below the daemon state directory:</p>
+<pre><code class="language-text">journal/&lt;peer&gt;.jsonl                         mutable active suffix
+journal/segments/&lt;peer&gt;/manifest.json       checksummed ordered chain and bound instance
+journal/segments/&lt;peer&gt;/&lt;range&gt;.jsonl       owner-only read-only segment
+cursor/&lt;peer&gt;.cursor                        exact durable tail
+checkpoint/observed.json                    checksummed causal global fold basis
+checkpoint/observed-v2.json                 a 0.12.0 checkpoint, read only until replaced
+</code></pre>
+<p>The manifest records every segment's sequence range, byte count, content
+SHA-256, and prior chain SHA-256. Missing, extra, reordered, writable, or
+checksum-mismatched segments fail closed. The compact manifest base retains
+the last pruned sequence and chain digest, so a checkpoint can continue to
+prove the retained suffix after raw prefix files are removed.</p>
+<p>The optional configuration object sets positive integer rotation limits:</p>
+<pre><code class="language-json">&quot;journal&quot;: {
+  &quot;segment_max_bytes&quot;: 16777216,
+  &quot;segment_max_events&quot;: 50000
+}
+</code></pre>
+<p>These are the defaults when <code>journal</code> is omitted. <code>segment_max_bytes</code> cannot
+exceed 64 MiB. Reaching either limit seals the active file. A single encoded
+append cannot exceed 8 MiB; therefore an interruption after durable append and
+before sealing can leave at most a 72 MiB active recovery suffix. Larger or
+non-regular active files fail closed before allocation, and a suffix at the
+ceiling must be sealed before another append. No Fleet configuration schedules
+deletion, and the daemon never invokes prune automatically.</p>
+<p>Secure journal mutation and state-directory traversal currently require POSIX
+descriptor primitives (<code>O_NOFOLLOW</code>, <code>O_DIRECTORY</code>, <code>openat</code>, and <code>fsync</code>). On
+platforms without those primitives Fleet fails closed before changing journal
+state. Portable operator inputs retain their separately documented Windows
+handle and ownership checks.</p>
+<h3 id="upgrade-custody-for-earlier-unbounded-state">Upgrade custody for earlier unbounded state</h3>
+<p>Before upgrading a state directory created with an earlier build that admitted
+larger rotation thresholds, stop its daemon and use that earlier build to
+complete or roll back any interrupted prune. Create a fresh checkpoint and
+prune its covered prefix, then verify that every remaining active or sealed
+segment is at most 72 MiB. Preserve a filesystem-level copy until the upgraded
+<code>journal verify</code> succeeds. The upgraded reader deliberately refuses a larger
+legacy file rather than allocating from untrusted length or silently rewriting
+evidence.</p>
+<h2 id="checkpoint-and-restart-contract">Checkpoint and restart contract</h2>
+<p>Stop the daemon before maintenance so the command can acquire its writer lock:</p>
+<p>The maintenance lock retains one validated state-root descriptor through
+checkpoint verification and prune recovery. If the configured root or an
+ancestor is replaced, maintenance refuses further work; a replacement tree is
+never treated as the continuation of the held transaction.</p>
+<pre><code class="language-bash">systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal checkpoint \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+</code></pre>
+<p>Checkpoint creation first verifies every cursor and segment chain, then force
+seals each non-empty active suffix. It stores per-peer cursors and chain
+proofs, cumulative event counts, and the order-preserving event basis needed
+to reproduce Core's observed-state fold. Since version two it retains the latest task
+snapshot per hub/task, every available content-bound parent in those heads'
+causal closure, the canonical intermediate same-hub bridge suppressing any
+remote head, and a minimal canonical cycle witness whenever a task's causal
+graph contains a cycle. This preserves exact Core task winners, <code>causal-head</code>
+provenance, conflict sets, and <code>cycle-rejected</code> status across checkpointing and
+pruning while keeping ordinary same-hub update streams bounded. The
+checkpoint becomes the causal-history horizon: a later event that names an
+older pruned snapshot remains visibly unresolved because that parent can no
+longer be verified. The default 8 MiB bound (<code>MAX_CHECKPOINT_BYTES</code>) refuses unreviewed
+growth before any prune; callers with a reviewed larger logical state may pass
+an explicit positive <code>max_bytes</code> bound to <code>JournalCheckpoint.to_bytes</code>,
+<code>write_checkpoint</code>, <code>load_checkpoint</code>, <code>write_checkpoint_at</code>, and
+<code>load_checkpoint_at</code>. Fleet atomically replaces the owner-only checkpoint and
+verifies the persisted result.</p>
+<p>On restart, Fleet verifies the checkpoint and its segment ancestry, seeds the
+Core follower from the checkpoint anchors/cursors, and decodes only events
+after those cursors. A missing checkpointed peer, invalid checkpoint, broken
+chain, or cursor disagreement stops startup.</p>
+<h2 id="verify-and-prune">Verify and prune</h2>
+<p>Verify before and after any retention action:</p>
+<pre><code class="language-bash">synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+
+synapse-fleet journal prune \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --before-checkpoint --json
+
+synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+</code></pre>
+<p>Add repeatable <code>--peer PEER_ID</code> arguments to prune a subset. The explicit
+<code>--before-checkpoint</code> confirmation is mandatory. Prune refuses a missing,
+corrupt, stale, or ancestry-mismatched checkpoint. It removes no active suffix
+and no segment after the checkpoint's proven head. Repeating it against the
+same checkpoint is a verified no-op.</p>
+<p>Core 0.99.18 introduced content-bound task parents and payload-free board
+conflicts, so an <code>observed-v1.json</code> file cannot prove the version-two causal
+basis. It is never imported as version two. An unpruned journal can create a
+fresh checkpoint from its complete retained history. If a version-one
+checkpoint already authorised prefix pruning, restore the complete journal
+from backup before upgrading; verification otherwise fails closed on the
+unproven compacted base.</p>
+<p>The verify report includes <code>retained_bytes</code>, <code>sealed_segment_count</code>,
+<code>oldest_segment_at</code>, <code>base_last_seq</code>, <code>checkpoint_cursor</code>,
+<code>replay_suffix_events</code>, and <code>prunable_segments</code>. Disk capacity planning must
+include every peer and the checkpoint itself.</p>
+<h2 id="schema-versions-newer-state-and-rollback">Schema versions, newer state and rollback</h2>
+<p>The segment manifest is at version 2 and the checkpoint at version 3. Both
+record the journal instance each peer is bound to (<code>null</code> while it is unbound),
+so a replaced peer journal cannot pass verification against them.</p>
+<ul>
+<li><strong>Reading older state.</strong> A version-one manifest still reads, with no bound
+  instance. A Fleet 0.12.0 checkpoint stays in <code>checkpoint/observed-v2.json</code>
+  and is read only while <code>checkpoint/observed.json</code> does not exist. The next
+  checkpoint writes <code>observed.json</code>, makes it durable, and only then removes
+  <code>observed-v2.json</code>. If both files exist after a crash, <code>observed.json</code> is read.</li>
+<li><strong>No fallback.</strong> An <code>observed.json</code> that exists but is unreadable, unsafe or
+  invalid stops verification. Fleet never reads the older file in its place.</li>
+<li><strong>Reading newer state.</strong> Every new document names the oldest reader that may
+  read it, <code>min_reader_version</code>. A document from a newer Fleet whose reader is
+  newer than this one is refused, with both versions named. One that declares
+  this reader old enough is read as this reader's current version, and its
+  unknown top-level fields are dropped on the next write. A newer Fleet declares
+  an older reader only when the fields it adds are safe to drop that way.
+  Unknown fields on a version this Fleet knows are always refused.</li>
+<li><strong>Rolling back to Fleet 0.12.0 needs a mirror rebuild.</strong> 0.12.0 reads neither
+  the version-two manifest nor <code>observed.json</code>. The mirror is derived from the
+  peers, so rebuild it:</li>
+</ul>
+<p><code>bash
+  systemctl stop synapse-fleet-sync@hubA
+  mv /var/lib/synapse-fleet/hubA /var/lib/synapse-fleet/hubA.before-rollback
+  # install Fleet 0.12.0, then start it on the same configuration
+  systemctl start synapse-fleet-sync@hubA</code></p>
+<p><code>synapse-fleet sync run --config FILE</code> on an empty <code>state_dir</code> drains every
+  peer again from its first retained event. A rebuilt mirror holds only what
+  each peer still serves: keep the moved directory until the rebuilt mirror is
+  verified, and move it back to roll forward again.</p>
+<h2 id="interrupted-seal-and-prune-recovery">Interrupted seal and prune recovery</h2>
+<p>Segment sealing is a per-peer write-ahead filesystem transaction:</p>
+<ol>
+<li>write and fsync a checksummed <code>seal-plan-v1.json</code> naming the exact source
+   manifest digest, target manifest digest, and candidate segment record;</li>
+<li>durably rename <code>journal/&lt;peer&gt;.jsonl</code> into <code>journal/segments/&lt;peer&gt;/&lt;range&gt;.jsonl</code>;</li>
+<li>seal the segment file owner read-only (<code>0400</code>);</li>
+<li>atomically install and fsync the updated <code>manifest.json</code>; and</li>
+<li>durably delete <code>seal-plan-v1.json</code>.</li>
+</ol>
+<p>Fleet checks the peer directory against the manifest before reading sealed
+segments. It stops at the first unlisted entry and escapes control characters
+in its name. If expected segments are absent, the error names one missing
+segment. Preserve the entire directory for inspection in either case.</p>
+<p>Every leased or normal journal operation reconciles pending seal recovery and
+sweeps verified owner-only (<code>0600</code>, single-link regular) stale atomic
+temporary files (<code>.manifest.json.&lt;32-hex&gt;.tmp</code>,
+<code>.prune-plan-v1.json.&lt;32-hex&gt;.tmp</code>, <code>.seal-plan-v1.json.&lt;32-hex&gt;.tmp</code>) left
+behind by a crash inside atomic replacement. Arbitrary unlisted files and any
+symlinked, hardlinked, or wrong-mode temp files still fail closed without
+deletion. If sealing stopped before the rename, recovery rolls back by
+removing <code>seal-plan-v1.json</code>; if it stopped after the rename and before
+manifest commit, recovery verifies the segment's byte count, SHA-256, decoded
+events, and target manifest digest, seals the file read-only, commits
+<code>manifest.json</code>, and deletes <code>seal-plan-v1.json</code>; if <code>manifest.json</code> already
+matches the target digest, recovery verifies layout agreement and deletes
+<code>seal-plan-v1.json</code>. Lease-free read-only snapshots report an interrupted seal
+as <code>seal_pending</code> without mutating disk.</p>
+<p>Prune is a per-peer filesystem transaction:</p>
+<ol>
+<li>write and fsync a checksummed plan naming the exact source manifest,
+   target manifest, and segment files;</li>
+<li>durably rename the covered files into a same-filesystem owner-only
+   quarantine;</li>
+<li>atomically install and fsync the compact target manifest; and</li>
+<li>delete the quarantined files, directory, and plan with directory fsyncs.</li>
+</ol>
+<p>Each durable plan names at most 4,096 segment files and occupies at most 1 MiB.
+Filename entries must be canonical strings before duplicate and ordering
+checks. Malformed entries and unsupported versions produce fixed domain
+refusals through journal readers and the CLI, preserving the damaged plan
+and retained journal files for recovery.
+Duplicate JSON fields, nonfinite constants, malformed UTF-8, truncated JSON,
+and invalid envelope or plan fields also refuse without rewriting the damaged
+intent or retained data. A valid envelope whose checksum disagrees with its
+plan also refuses. Plans must have exactly one filesystem link: an additional
+hardlink refuses through both readers and the CLI without changing either
+name's bytes. Restoring the original checksummed bytes or removing the extra
+owned link permits normal verified recovery. Both public writer forms refuse to overwrite an
+unfinished plan. Reading a missing plan directory creates no journal state.
+Native Windows and Linux regression cases exercise actual stored corruption,
+registered CLI refusal, and recovery after restoring the original plan bytes.
+When a checkpoint covers a larger prefix, Fleet completes multiple ordered
+transactions and returns their aggregate removal count. This preserves bounded
+recovery metadata without imposing an operator-visible history ceiling. If a
+process stops between batches—or crashes after an earlier batch commits its
+compact manifest—checkpoint verification still proves the intermediate base
+along the manifest's unbroken SHA-256 chain up to the checkpoint's retained
+sealed head (<code>(sealed_last_seq, sealed_chain_sha256)</code>). Restart, <code>journal
+verify</code>, checkpoint creation, and re-running <code>journal prune --before-checkpoint</code>
+all succeed and resume from the remaining covered segments, while rollbacks,
+pruning past the checkpoint, and forged chain bases remain refused fail-closed.</p>
+<p>Every normal journal read checks for an interrupted plan first. If the source
+manifest is still current, Fleet restores every quarantined segment. If the
+target manifest is current, it finishes deletion. If the manifest matches
+neither state, a file exists in both/neither locations, the plan is corrupt,
+or quarantine contains an unplanned entry, recovery fails closed.</p>
+<p>Standalone recovery and recovery under a writer lease both stop at the
+4,097th quarantine entry. A prune plan can name at most 4,096 segments.
+If recovery reports <code>journal prune quarantine exceeds plan bound</code>, it leaves
+the plan, segments and quarantine intact for inspection.</p>
+<p>Preserve a filesystem-level copy of the complete state directory before the
+first production prune. Do not hand-edit manifests, checkpoints, plans, or
+quarantine contents.</p>
+<h2 id="what-is-bounded">What is bounded</h2>
+<p>Rotation bounds the active JSONL file. Checkpoint plus explicit prune bounds
+raw retained history and restart replay for a bounded logical state. The
+operator's checkpoint/prune cadence determines the maximum number of sealed
+segments retained between maintenance windows.</p>
+<p>Some coordination state is intentionally grow-only, such as progress notes.
+Its checkpoint anchors remain evidence and therefore grow with real semantic
+history. Retention does not discard that state or promise constant disk use
+for an unbounded logical dataset.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.2, select another version"}, "version": {"provider": "mike", "release": "v0.15.2"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

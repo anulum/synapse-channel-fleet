@@ -1,0 +1,2146 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.2/fleet-configuration/">
+      
+      
+        <link rel="prev" href="../adr/0001-repository-boundary/">
+      
+      
+        <link rel="next" href="../sync-scheduling/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Fleet configuration - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#versioned-fleet-configuration-and-peer-credentials" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Fleet configuration
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#hub-host-prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hub host prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-3-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3 schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#follower-identity-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Follower identity key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#local-hub-for-attachment-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local hub for attachment imports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pool-links" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pool links
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#spend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spend
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-file-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Token-file contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#systemd-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        systemd credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forward-backlog-health-probe" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forward-backlog health probe
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#client-mtls-identity-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Client mTLS identity contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#content-minimized-fleet-health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Content-minimized fleet health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#legacy-compatibility-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Legacy compatibility boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#hub-host-prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hub host prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-3-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3 schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#follower-identity-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Follower identity key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#local-hub-for-attachment-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local hub for attachment imports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pool-links" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pool links
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#spend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spend
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-file-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Token-file contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#systemd-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        systemd credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forward-backlog-health-probe" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forward-backlog health probe
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#client-mtls-identity-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Client mTLS identity contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#content-minimized-fleet-health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Content-minimized fleet health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#legacy-compatibility-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Legacy compatibility boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+SYNAPSE Fleet — hub and peer configuration
+-->
+
+<h1 id="versioned-fleet-configuration-and-peer-credentials">Versioned Fleet configuration and peer credentials</h1>
+<p>This page describes the versioned JSON configuration of a Fleet daemon, and how
+its peer credentials are supplied without a secret in that document.</p>
+<p>Use one versioned JSON document for a long-running daemon:</p>
+<pre><code class="language-bash">synapse-fleet config validate /etc/synapse-fleet/hubA.json
+synapse-fleet sync run --config /etc/synapse-fleet/hubA.json
+</code></pre>
+<p>The complete deployable example is
+<code>deploy/fleet.example.json</code>. JSON is
+non-secret: a bearer value is never valid in this document.</p>
+<h2 id="hub-host-prerequisites">Hub host prerequisites</h2>
+<p>Fleet follows a Core hub; its own mirror directory and the hub database have
+separate storage contracts. A Core hub bound outside loopback requires a
+SQLCipher-backed database and <code>--db-key-file</code>. Install Core's <code>sqlcipher</code>
+extra using the approved, hash-locked package inputs for that host, then create
+an owner-only key before creating a new database:</p>
+<pre><code class="language-bash">install -d -m 700 /var/lib/synapse-hub
+synapse encrypt-key generate /var/lib/synapse-hub/db.key
+synapse hub --host HUB_ADDRESS --port 8890 \
+  --db /var/lib/synapse-hub/hub.db \
+  --db-key-file /var/lib/synapse-hub/db.key
+</code></pre>
+<p>Replace <code>HUB_ADDRESS</code> with the local listening address. The command illustrates
+storage arguments. Add the deployment's TLS, token,
+identity and federation serving-policy arguments before exposing the listener.
+Retain the database key with the protected backup. For an existing plaintext
+journal, stop its hub and use Core's explicit migration procedure with a
+backup; supplying a key to the old file does not convert it. Forwarded journals
+also need the explicit receiving-ownership binding required since Core 0.99.37
+before adoption.</p>
+<p>Confirm that each host admits the other host's actual hub TCP port; standing
+SSH reachability alone does not prove this. Restrict firewall rules to the
+intended peers and preserve TLS and identity verification. A temporary test
+rule needs independent automatic cleanup and exact before/after verification.
+See <a href="../cross-hub-validation/">cross-hub validation</a> for the physical test scope
+and observed delivery semantics.</p>
+<h2 id="version-3-schema">Version 3 schema</h2>
+<p>The current version is 3. A version-2 document still loads unchanged, with
+spend disabled; version 3 adds only the optional <code>spend</code> section, and <code>spend</code>
+in a version-2 document is refused. The root object has exactly these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>Integer <code>3</code>, or <code>2</code> for a document without <code>spend</code>; booleans and unknown versions fail.</td>
+</tr>
+<tr>
+<td><code>local_id</code></td>
+<td>Non-empty identity presented to every peer.</td>
+</tr>
+<tr>
+<td><code>state_dir</code></td>
+<td>Durable mirror/status directory; relative paths resolve beside the JSON file.</td>
+</tr>
+<tr>
+<td><code>licence_file</code></td>
+<td>Owner-only offline signed licence; a path or <code>credential:NAME</code>.</td>
+</tr>
+<tr>
+<td><code>licence_trust_store</code></td>
+<td>Operator-controlled Ed25519 public-key trust store.</td>
+</tr>
+<tr>
+<td><code>scheduler</code></td>
+<td>Exact bounded-work object described below.</td>
+</tr>
+<tr>
+<td><code>journal</code></td>
+<td>Optional exact rotation limits; bounded defaults apply when omitted.</td>
+</tr>
+<tr>
+<td><code>identity</code></td>
+<td>Optional follower identity key, described below.</td>
+</tr>
+<tr>
+<td><code>local_hub</code></td>
+<td>Optional local Core endpoint for committing fetched attachments, described below.</td>
+</tr>
+<tr>
+<td><code>pool_links</code></td>
+<td>Optional operator links from advertised pool aliases to spend pool ids, described below.</td>
+</tr>
+<tr>
+<td><code>spend</code></td>
+<td>Optional revocation store and pinned operator keys for shared-pool reservations, described below; version 3 only.</td>
+</tr>
+<tr>
+<td><code>peers</code></td>
+<td>Non-empty ordered list with unique peer IDs.</td>
+</tr>
+</tbody>
+</table>
+<p><code>scheduler</code> requires positive <code>max_concurrency</code>, <code>max_pages</code>, <code>max_events</code>,
+and finite positive <code>max_peer_seconds</code>. No string or boolean coercion occurs.</p>
+<p><code>journal</code>, when present, requires positive integer <code>segment_max_bytes</code> and
+<code>segment_max_events</code>. Fleet seals the active peer journal when either limit is
+reached. The byte threshold cannot exceed 64 MiB. Omitting the object uses
+16 MiB and 50,000 events. One encoded append is capped at 8 MiB, so the
+recoverable active suffix is hard-bounded at 72 MiB if interruption occurs
+after journal fsync but before sealing. A suffix at that ceiling must be sealed
+before another append. Rotation never deletes evidence;
+checkpoint creation and prune are explicit maintenance commands documented in
+<a href="../journal-retention/">Bounded journal segments and explicit retention</a>.</p>
+<p>Each peer requires:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>Unique non-empty peer/journal ID.</td>
+</tr>
+<tr>
+<td><code>uri</code></td>
+<td><code>ws://</code> or <code>wss://</code> URI.</td>
+</tr>
+<tr>
+<td><code>interval</code></td>
+<td>Finite positive seconds after a successful/partial cycle.</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>Integer transport page limit from 1 through 10,000.</td>
+</tr>
+</tbody>
+</table>
+<p>Optional peer fields are:</p>
+<ul>
+<li><code>token_file</code>: owner-only bearer source described below;</li>
+<li><code>client_certificate_file</code> and <code>client_key_file</code>: a paired owner-only mTLS
+  identity presented to the peer, described below;</li>
+<li><code>trust</code>: an exact object containing <code>config</code> and <code>federation_store</code> paths;</li>
+<li><code>health</code>: an exact object enabling the doctor's forward-backlog probe,
+  described below. Its only field, <code>token_file</code>, is optional.</li>
+</ul>
+<p>Trust references are per peer. Multiple peers may point to the same trust pair;
+the runtime shares one live loader only when their optional client-identity
+paths also match, while still applying the correct peer ID. Every pinned peer
+surface — sync polling, claim forwarding, spend operations, attachment fetches,
+forward-backlog probes, pinned TLS probes, configured fleet health, and
+maintenance material checks — enforces the federation store's live revocation,
+expiry (<code>expires_at</code>), and namespace grants fail-closed. A peer without <code>trust</code>
+is deliberately ungated, which is appropriate only on an open local/trusted
+network.</p>
+<p>Client identity fields must appear together and require <code>trust</code>: Fleet never
+presents a client private key over an unpinned transport.</p>
+<h2 id="follower-identity-key">Follower identity key</h2>
+<p>The optional root <code>identity</code> object has exactly two fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key_file</code></td>
+<td>Owner-only Ed25519 PKCS#8 PEM private key; a path or <code>credential:NAME</code>.</td>
+</tr>
+<tr>
+<td><code>key_id</code></td>
+<td>Non-empty key id the peer hubs' identity trust bundles know it by.</td>
+</tr>
+</tbody>
+</table>
+<p>With it, Fleet signs the first frame of every peer pull as <code>local_id</code>, like a
+seat's registration:</p>
+<ul>
+<li>A hub that requires identity binding admits the follower without a client
+  certificate, for example behind a TLS-terminating proxy.</li>
+<li>To be served, and not only admitted, the hub's
+  <code>--multihub-serving-policy</code> grant for <code>local_id</code> must name this key as
+  <code>identity_key_id</code> (Core 0.99.34).</li>
+<li>Without such a grant, the hub admits the follower and answers every pull
+  with an empty snapshot.</li>
+</ul>
+<p>Enrol the public half on each hub for <code>local_id</code>, for example with
+<code>synapse identity machine-key --sender LOCAL_ID --trust FILE</code> on the hub
+side. Fleet reads the key once at start-up, through Core's owner-only secret
+reader. A missing, shared-mode or non-Ed25519 key fails <code>config validate</code>
+and daemon start. The diagnostic names the file, never key material.
+<code>sync run</code>, <code>doctor --config</code> and <code>maintenance</code> all sign with it.</p>
+<p><code>synapse-fleet doctor --config</code> probes each peer through that peer's own
+<code>trust</code> pair and client identity, as <code>sync run</code> and <code>maintenance</code> do. The
+global <code>--trust-config</code>/<code>--federation-store</code> pair covers diagnosed peers without
+their own <code>trust</code> and supplies the peering-state check. Their paths accept
+the same direct or <code>credential:NAME</code> forms as <code>token_file</code>.
+The diagnosed daemon status must also be current (300 seconds by default,
+set with <code>--max-status-age</code>). Missing, stale, future-dated, or wrong-identity
+status fails health even when all configured peer probes succeed; see
+<a href="../public-api/#deployment-diagnosis">deployment diagnosis</a>.</p>
+<h2 id="local-hub-for-attachment-imports">Local hub for attachment imports</h2>
+<p>The optional root <code>local_hub</code> object tells <code>synapse-fleet attachment fetch
+--import</code> where to commit a fetched object (see
+<a href="../attachment-transfer/">attachment transfer</a>):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uri</code></td>
+<td>This hub's <code>wss://</code> URI, or <code>ws://</code> only for <code>localhost</code> or a loopback address; without userinfo, query or fragment. The import sends the hub token and the attachment bytes over this connection, so a plaintext <code>ws://</code> hub elsewhere is refused before any credential is read. A <code>wss://</code> hub must present a certificate the system trust store accepts.</td>
+</tr>
+<tr>
+<td><code>agent</code></td>
+<td>Name part of the importing identity, <code>[A-Za-z0-9][A-Za-z0-9._-]*</code>, at most 64 characters.</td>
+</tr>
+<tr>
+<td><code>message_auth_key_file</code></td>
+<td>Owner-only file with one <code>KEY_ID:SECRET</code> line; a path or <code>credential:NAME</code>. Required: Core accepts attachment writes only with a per-message key.</td>
+</tr>
+<tr>
+<td><code>token_file</code></td>
+<td>Optional owner-only bearer token file; a path or <code>credential:NAME</code>.</td>
+</tr>
+<tr>
+<td><code>identity</code></td>
+<td>Optional <code>{key_file, key_id}</code> for a hub that requires identity binding.</td>
+</tr>
+</tbody>
+</table>
+<p>An object of project <code>P</code> is committed by <code>P/&lt;agent&gt;</code>, because Core lets only a
+member of a project write to that project's attachment store. On the local hub,
+enrol each such identity for the token and the per-message key, grant it the
+<code>P/attachment-write</code> role and an ACL rule allowing <code>attachment-write</code> on project
+<code>P</code>. The credential files are read, and the identity key is checked, before the
+transfer starts; a missing, shared-mode or malformed file exits 2 and names the
+file, never its content.</p>
+<h2 id="pool-links">Pool links</h2>
+<p>The optional root <code>pool_links</code> list tells <code>synapse-fleet pools --live</code> which
+spend pool an advertised alias stands for. Each entry has exactly three fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>peer</code></td>
+<td>A configured peer id: the hub that owns the pool and advertises the alias.</td>
+</tr>
+<tr>
+<td><code>alias</code></td>
+<td>The advertised alias, <code>[A-Za-z0-9._-]</code>, 1 to 64 characters (Core's advert rule).</td>
+</tr>
+<tr>
+<td><code>pool</code></td>
+<td>The spend pool id on that owner, <code>[A-Za-z0-9._:/@-]</code>, 1 to 128 characters (Core's rule).</td>
+</tr>
+</tbody>
+</table>
+<p>A (peer, alias) pair may appear once. The link is the operator's statement;
+Fleet cannot verify it from the advert, which never carries a pool id, and it is
+never sent to other hubs.</p>
+<h2 id="spend">Spend</h2>
+<p>The optional root <code>spend</code> object (version 3) enables <code>synapse-fleet spend
+reserve</code>. It has exactly two fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>revocation_store</code></td>
+<td>The owner-only directory of owner revocations; a relative path resolves beside the JSON file.</td>
+</tr>
+<tr>
+<td><code>revocation_keys</code></td>
+<td>A non-empty object from key id (<code>[A-Za-z0-9._:/@-]</code>, 1 to 128 characters) to the exact strict base64 of a raw 32-byte Ed25519 public key.</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-json">&quot;spend&quot;: {
+  &quot;revocation_store&quot;: &quot;/var/lib/synapse-fleet/revocations&quot;,
+  &quot;revocation_keys&quot;: {&quot;operator-1&quot;: &quot;&lt;base64 raw Ed25519 public key&gt;&quot;}
+}
+</code></pre>
+<ul>
+<li><strong>Pinned keys.</strong> These are the operator keys allowed to sign an owner
+  revocation. <code>synapse-fleet spend revocation add --config FLEET.json --file
+  SIGNED.json</code> records a revocation only when one of them verifies it, and
+  records the signer's pinned key with it. Every read verifies every record
+  under the pinned keys again. A record naming a key that is not pinned, or a
+  record with malformed keys, refuses the whole read, so a record never
+  vouches for its own key. Removing a key from the configuration therefore
+  refuses every record it signed until that record is removed or the key is
+  pinned again.</li>
+<li><strong>Load-time checks.</strong> A <code>spend</code> object without both fields, with no keys,
+  with a key that is not strict base64 of exactly 32 bytes in its one
+  canonical spelling, or with a malformed key id is refused when the
+  configuration loads.</li>
+<li><strong>Spend disabled.</strong> Without the section, <code>spend reserve</code> exits 2 before it
+  sends anything, because it could not tell a fenced grant from a usable one.
+  <code>spend settle</code> and <code>spend status</code> do not need it.</li>
+</ul>
+<p>Unknown fields, duplicate JSON keys, duplicate peer IDs, non-finite numbers,
+missing required fields, and inline fields named <code>token</code>, <code>secret</code>,
+<code>password</code>, or <code>bearer</code> fail before daemon construction. Diagnostics name the
+field and peer, never its value.</p>
+<p>Before token or trust inputs are read, Fleet verifies the licence signature,
+product, tier, validity interval, signing-key revocation, and configured hub
+count entirely offline. See
+<a href="../licence-verification/">Offline Fleet licence verification</a> for the exact
+signed format, file modes, key rotation, and failure behaviour.</p>
+<h2 id="token-file-contract">Token-file contract</h2>
+<p>An ordinary absolute path is accepted. A relative path resolves beside the
+JSON file. Before daemon startup and again before every poll, Fleet opens the
+complete path without traversing symlinks or Windows junctions and requires:</p>
+<ul>
+<li>a regular file;</li>
+<li>ownership by the effective service user and exact mode <code>0400</code> or <code>0600</code>
+  on POSIX, or the current Windows user's SID and an owner-only DACL on Windows;</li>
+<li>at most 65,536 bytes;</li>
+<li>non-empty UTF-8 text with only trailing CR/LF removed;</li>
+<li>no embedded control character.</li>
+</ul>
+<p>Windows admission checks native ownership and access rights rather than the
+POSIX mode returned by <code>stat</code>. SYSTEM and Administrators entries are permitted
+by the Core credential policy; an ordinary-user or Everyone access grant is
+refused. The same held file is bounded and its metadata rechecked across the
+read. Token contents and operating-system exception text never enter file-read
+refusals.</p>
+<p>Names containing a NUL character are refused before opening the input on both
+Linux and Windows. Fleet does not read a truncated filename or include the
+rejected name in a file-read error. A malformed configured token path makes
+<code>doctor --json</code> refuse the configuration before connecting, with exit code 2
+and a fixed file-read error. Restoring the original protected path permits
+the next probe to recover.</p>
+<p>The token is excluded from link/material representations. A changed token
+fingerprint rebuilds that peer's transport before its next request. If a peer
+reflects the active bearer in an error, Fleet replaces the reflected forms
+with <code>&lt;redacted&gt;</code> and drops the unsafe exception cause before status sees it.
+Missing, unreadable, malformed, or newly unsafe files fail only that peer's
+attempt and enter its normal backoff; no other peer receives or reuses the
+credential.</p>
+<p>For a direct owner-only file, atomically replace it to rotate without a daemon
+restart. Keep the same owner protections on the replacement. A newly unsafe
+replacement is refused on the next read; restoring a protected file permits
+the next attempt to proceed.</p>
+<h2 id="systemd-credentials">systemd credentials</h2>
+<p>The supplied unit uses:</p>
+<pre><code class="language-ini">LoadCredential=peer:/etc/synapse-fleet/credentials/%i
+ExecStart=/opt/synapse-fleet/.venv/bin/synapse-fleet sync run \
+  --config /etc/synapse-fleet/%i.json
+</code></pre>
+<p>Loading a directory prefixes each runtime credential with <code>peer_</code>. If the
+source is <code>hubB.token</code>, configure:</p>
+<pre><code class="language-json">&quot;token_file&quot;: &quot;credential:peer_hubB.token&quot;
+</code></pre>
+<p>The same directory carries the named-licensee licence. If the source is
+<code>fleet.licence.json</code>, configure:</p>
+<pre><code class="language-json">&quot;licence_file&quot;: &quot;credential:peer_fleet.licence.json&quot;
+</code></pre>
+<p><code>credential:NAME</code> resolves only inside systemd's
+<code>$CREDENTIALS_DIRECTORY</code> (or the explicit <code>--credentials-dir</code> used by
+<code>config validate</code> and config-backed runtime/readiness commands). It cannot
+contain a slash or escape that directory. Both <code>sync run --credentials-dir</code>
+and <code>doctor --credentials-dir</code> require <code>--config</code>; unconfigured operation
+rejects the directory instead of silently ignoring its credential authority.
+The unit argv contains only the non-secret config path; it has no token-bearing
+environment file or expanded token argument.</p>
+<p>systemd snapshots <code>LoadCredential=</code> data when the unit starts. Replace the
+owner-only source and restart the service to activate a systemd-managed token.
+Use a direct owner-only path when live, no-restart credential rotation is the
+deployment requirement.</p>
+<h2 id="forward-backlog-health-probe">Forward-backlog health probe</h2>
+<p>A SYNAPSE CHANNEL hub (Core 0.99.30 or later) started with <code>--metrics</code> reports,
+on <code>GET /health</code>, the chats it forwarded to other hubs that are still waiting
+for an answer: per destination hub, the <code>pending</code> count and
+<code>oldest_pending_seconds</code>. A peer hub that stopped answering shows up here first.
+Configure the probe on the peer whose backlog you want to see:</p>
+<pre><code class="language-json">&quot;health&quot;: {&quot;token_file&quot;: &quot;credential:peer_hubB.metrics&quot;}
+</code></pre>
+<p><code>token_file</code> holds the hub's <code>--metrics-token</code>. It follows the token-file
+contract below and is read again on every probe. Omit it (<code>"health": {}</code>) only
+for a hub serving <code>/health</code> without a token. The probe runs only in
+<code>synapse-fleet doctor --config</code>. It uses the peer's own URI host and port and
+the same TLS material as the peer's WebSocket transport: the pinned certificate
+from its <code>trust</code> pair and, when configured, its client identity. A <code>wss://</code> peer
+without <code>trust</code> is verified against the system trust store. The probe ignores
+proxy environment variables, follows no redirects, and reads at most 1 MiB.</p>
+<p>The doctor prints <code>forward backlog: HUB=N (oldest Ss)</code> per destination hub, or
+<code>none</code>, and adds <code>forward_backlog</code> and <code>forward_backlog_state</code> to <code>--json</code>. It
+warns when the oldest waiting forward is older than <code>--max-forward-backlog-age</code>
+(default 300 seconds), or when the probe fails (<code>failed</code>: for example a wrong
+token, or a hub without <code>--metrics</code>). It also warns when the peer's Core
+predates the field (<code>not-reported</code>).</p>
+<h2 id="client-mtls-identity-contract">Client mTLS identity contract</h2>
+<p>For a SYNAPSE CHANNEL peer whose serving policy requires mTLS, configure both
+files on that peer:</p>
+<pre><code class="language-json">&quot;client_certificate_file&quot;: &quot;credential:peer_hubB-client.pem&quot;,
+&quot;client_key_file&quot;: &quot;credential:peer_hubB-client.key&quot;
+</code></pre>
+<p>Fleet opens each final path without following symlinks and requires a non-empty
+regular file with exact mode <code>0400</code> or <code>0600</code>, bounded to 1 MiB. It captures the
+certificate chain and key bytes together with the trust config, federation
+store, and pinned server certificates. All bytes contribute to one immutable
+generation digest. A changed certificate or key therefore rebuilds the TLS
+context before the next peer request; an absent, partial, permissive, symlinked,
+empty, malformed, or mismatched identity refuses that request without using the
+previous cached generation.</p>
+<p>The captured private key is excluded from representations and never written to
+status or diagnostics. Python's TLS loader requires filenames, so Fleet stages
+the already captured pair only inside a fresh mode-private temporary directory,
+loads it into the in-memory <code>SSLContext</code>, and removes the staging files before
+the connector is returned. The connector continues to verify the server against
+the exact pinned certificate set and refuses plaintext <code>ws://</code>.</p>
+<p>A configured server certificate may be self-signed or signed by a CA. Fleet
+uses Python's <a href="https://docs.python.org/3/library/ssl.html#ssl.VERIFY_X509_PARTIAL_CHAIN">partial-chain verification</a>
+to treat the exact configured certificate as the trust anchor. A CA-signed
+leaf therefore works without trusting its issuer's other certificates.
+Hostname and expiry verification remain enabled, and an unlisted certificate
+from the same CA is refused. Client mTLS credentials remain separate from the
+server pin.</p>
+<p>For direct paths, atomically replace both owner-only files before the next poll;
+an intermediate mismatched generation fails closed and normal backoff retries
+the next complete generation. With systemd <code>LoadCredential=</code>, restart the unit
+after rotating its credential sources because systemd snapshots them at start.</p>
+<h2 id="content-minimized-fleet-health">Content-minimized fleet health</h2>
+<p>For a proposed change, use the live <a href="../maintenance/">maintenance preview and recovery
+checks</a> as well as configured health. Health alone does not
+prove that a replacement licence, certificate or rollback copy is usable.</p>
+<p>Configured <code>doctor --json</code> peer entries expose <code>failure_kind</code> as
+<code>authentication</code>, <code>transport</code>, or <code>null</code> after a successful probe. HTTP 401/403
+represent authentication or access refusals; they do not identify which
+credential or handshake restriction caused the refusal. Core authentication
+close reasons are retained as typed metadata even after credential-bearing
+exception chains are removed. Human-readable <code>error</code> remains a fixed safe
+sentence, without peer exception text. Maintenance consumes the category
+directly so a rejected token remains distinguishable from an unavailable peer.</p>
+<p>Run <code>synapse-fleet health --state-dir STATE --json</code> against retained peer
+journals. The command is offline and read-only. It aggregates Core's local
+health counters plus Fleet's durable partition/heal transitions, and reports a
+red state for expired claims, escalated dead letters, or unresolved partitions;
+contention and ordinary dead letters are amber. The schema is deliberately
+counts-only: peer ids, agent identities, tasks, namespaces, messages, paths,
+notes, and event payloads are never emitted.</p>
+<p>Retained rows are read through Core's public multi-hub view, the rows a hub
+served raw before it adopted the view included (see
+<a href="../journal-recovery/#the-public-view-in-the-mirror">the public view in the mirror</a>).
+View <code>public-v3</code> serves an immediate delivery receipt's <code>dead_lettered</code> flag, so
+<code>dead_lettered_messages</code> counts mirrored dead letters where the flag is present.
+A receipt served or stored under <code>public-v2</code> has no flag; it is counted as
+<code>dead_letter_unmeasured_receipts</code>, never as a dead letter or as proof that none
+happened, and it does not move the level. Escalated dead letters are still
+counted, by their kind.</p>
+<p>Use <code>synapse-fleet health --config FLEET.json --json</code> for deployment readiness.
+This stricter offline mode resolves the same optional <code>--credentials-dir</code> as the
+daemon, compares configured peers with retained journals and the last atomic
+status snapshot, checks snapshot age and local-identity agreement, counts poll
+failures, incomplete drains, and wire-negotiation warnings, and validates token,
+trust, pinned-certificate, and paired client-identity inputs without connecting
+to any peer. <code>--max-status-age SECONDS</code> defaults to 300 seconds.
+Both <code>--credentials-dir</code> and <code>--max-status-age</code> are configured-readiness inputs
+and require <code>--config</code>; state-directory mode rejects them instead of silently
+producing a green semantic-only report.</p>
+<p>Configured readiness is red when expected journals or status peers are absent,
+unexpected peers are present, the status is absent, stale or dated after the
+clock (the clock moved back since it was written, so it proves nothing about
+now; <code>status_age_seconds</code> is then negative and <code>stale_status</code> true), the local identity
+does not match, a peer reports failure, or an input cannot be validated. It is
+amber for incomplete drains or missing/warning wire observations. Unpinned peers
+are counted for operator visibility but do not independently change the level,
+because open trusted-network peers remain an explicit supported configuration.
+The configured report remains counts-only; it emits none of the configured peer
+ids, identities, paths, URIs, credentials, errors, or retained content.</p>
+<h2 id="legacy-compatibility-boundary">Legacy compatibility boundary</h2>
+<p>The old <code>sync run --state-dir ... --local-id ... --peer ...</code> flags remain for
+one compatibility window and pass through one converter. It emits a
+deprecation warning and requires explicit <code>--licence-file</code> plus
+<code>--licence-trust-store</code>; licence enforcement cannot be bypassed through the
+legacy path. Repeated <code>--peer</code> entries must have unique peer IDs; duplicates
+fail before the deprecation warning, licence or trust reads, durable-state
+creation, and transport. Global <code>--interval</code>, <code>--limit</code>, trust flags and
+scheduler flags cannot be mixed with <code>--config</code>.</p>
+<p>There is no inline <code>--token</code> on <code>sync run</code> or <code>doctor</code>. A token on the command
+line is visible in the process list, so it was removed before the first Fleet
+release. The legacy flags reach only peers that need no token. An
+authenticated peer needs the versioned config and its owner-only <code>token_file</code>
+(or a systemd credential). The systemd unit and all examples use only that
+path.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.2, select another version"}, "version": {"provider": "mike", "release": "v0.15.2"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

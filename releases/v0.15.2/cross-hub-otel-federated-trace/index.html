@@ -1,0 +1,1878 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.2/cross-hub-otel-federated-trace/">
+      
+      
+        <link rel="prev" href="../cross-hub-dependency-unblock/">
+      
+      
+        <link rel="next" href="../cross-hub-partition-drill/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Cross hub otel federated trace - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#cross-hub-federated-opentelemetry-trace" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Cross hub otel federated trace
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#evidence-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Evidence contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#attribute-privacy-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attribute privacy profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#correlated-export-correlation-contract-v1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Correlated export (correlation contract v1)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-sync-and-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1 — sync and export
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#collector-side-raw-capture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Collector-side raw capture
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-2-offline-verification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2 — offline verification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#backend-view-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Backend view evidence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failure-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failure semantics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#current-evidence-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Current evidence status
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#evidence-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Evidence contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#prerequisites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prerequisites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#attribute-privacy-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attribute privacy profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#correlated-export-correlation-contract-v1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Correlated export (correlation contract v1)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-sync-and-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1 — sync and export
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#collector-side-raw-capture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Collector-side raw capture
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-2-offline-verification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2 — offline verification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#backend-view-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Backend view evidence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failure-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failure semantics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#current-evidence-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Current evidence status
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="cross-hub-federated-opentelemetry-trace">Cross-hub federated OpenTelemetry trace</h1>
+<p>This ceremony drains at least two dedicated hubs into one Fleet state
+directory, projects their verified journals as one federated causal trace, and
+pushes the result through Core's OTLP/HTTP exporter. The shipped entry point is
+<code>demos/cross-hub/otel_federated_trace.sh</code>.
+An installed Fleet environment provides it at
+<code>/opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/otel_federated_trace.sh</code>.</p>
+<p>Use <code>OTEL_CROSS_HUB_VALIDATOR</code> to override the bundled validator. If the
+ceremony reports a retired override, remove that setting from the environment
+before retrying. An empty value still counts as set.</p>
+<p>A positive local verdict proves that a collector-side raw OTLP request contains
+the exact stable span identities, service, hub set, trace count, and resolvable
+cross-hub links committed by the Fleet export receipt. It does <strong>not</strong> prove
+that the hubs ran on different physical hosts or that Grafana or Jaeger
+rendered the accepted batch. Both local-proof flags remain false.</p>
+<h2 id="evidence-contract">Evidence contract</h2>
+<p>The export and offline phases establish all of the following:</p>
+<ol>
+<li>Fleet completed a real sync cycle using its versioned configuration;</li>
+<li>the export state contains at least two complete, unpruned peer journals;</li>
+<li>status, cursor, journal tail, freshness, failure, caught-up, and clock-skew
+   evidence agree for every peer before any collector request;</li>
+<li>event spans use stable <code>(hub_id, local_seq)</code> identities, so equal local
+   sequence numbers on different hubs do not collide;</li>
+<li>at least one recorded cross-hub causal edge becomes a resolvable span link
+   labelled <code>federation:&lt;basis&gt;</code>;</li>
+<li>Core's production exporter reports that it sent every projected span;</li>
+<li>the owner-only receipt binds the bounded attribute profile, projection
+   digest, span-identity digest, collector base and traces endpoint, service
+   name, counts, and each hub's cursor, event range, RFC 6962 root, freshness,
+   and clock measurement; and</li>
+<li>the offline verdict binds that receipt to the exact raw OTLP request body
+   captured at the collector boundary.</li>
+</ol>
+<p>The receipt is created only after collector acceptance. Collector acceptance
+and receipt publication cannot be transactional: if the collector accepts but
+the local new-only write loses a race or fails, the command returns failure and
+there is no positive receipt. Preserve the collector record as an unmatched
+failed attempt; do not reconstruct a receipt manually.
+If another writer occupies the receipt target while the collector accepts the
+request, its bytes remain intact and the CLI reports the collision. Keep that
+accepted request separate from a later successful export and its receipt.
+Invalid journal evidence is refused before a collector request; the original
+evidence remains available for investigation and explicit recovery.
+The status snapshot must be a regular readable file. A directory at
+<code>status.json</code> or a file whose reads are denied is refused before export;
+journal and cursor bytes are preserved. Restore the valid status file and its
+owner permissions before retrying. Cross-platform tests exercise actual
+Linux file modes and Windows read-denial ACLs, verify permission restoration,
+and obtain a healthy snapshot from the restored state.</p>
+<p>The installed <code>synapse-fleet otel export</code> and <code>otel verify</code> commands support
+Linux and Windows. Linux receipts use mode <code>0600</code>; Windows receipts receive a
+protected owner DACL at creation. Native Windows publication retains the
+parent and exclusive file handles through file and directory flush, and
+deletes an unpublished file through its original handle. Reading refuses
+reparse traversal, aliased files, unsafe permissions and unstable bytes.
+Existing parent permissions and case-sensitivity settings are preserved.
+The shell ceremony below requires a POSIX shell; it is separate from the
+cross-platform CLI. CLI failures expose fixed operator messages, with explicit
+authored refusals for receipt collisions and requested hub/link constraints.
+Collector-controlled SDK diagnostics from the exporting thread are replaced
+with fixed text; unrelated threads retain their normal logging. Failed
+collector requests never produce a positive export receipt.</p>
+<p>With <code>--require-federation-link</code>, two valid hub journals without a recorded
+cross-hub edge are refused before any collector request or receipt creation.
+The refusal preserves journal and status bytes. Exporting those independent
+traces without the option records zero federation links in the receipt; it
+does not establish a causal connection between the hubs. Omitting <code>--json</code>
+prints the same verified span, trace and link counts with the receipt path.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>Install the provided Fleet wheel with its <code>otel</code> extra. Its interpreter must
+  contain Fleet, Core's pinned <code>otel</code> extra, the OpenTelemetry SDK, and the OTLP
+  protobuf package.</li>
+<li>Use at least two dedicated demonstration hubs with distinct <code>--hub-id</code>
+  values. Do not use production journals: coordination logs can contain
+  identities, task names, repository paths, and claims.</li>
+<li>Prepare one owner-only Fleet configuration whose peer set and <code>state_dir</code>
+  exactly match the <code>--hub</code> and <code>--state-dir</code> values passed below. Credentials
+  stay in that versioned configuration's owner-only token files.</li>
+<li>Stop any daemon that owns the selected state directory for the default
+  writer-locked export. When operating a continuous sync daemon, pass <code>--live</code>
+  to <code>synapse-fleet otel export</code> (<code>allow_live_reader=True</code>) to read a
+  consistent, held-root snapshot without acquiring the writer lock; active or
+  interrupted prunes are still refused, and concurrent daemon status updates
+  trigger bounded snapshot retries before failing closed.</li>
+<li>By default, pruned peer mirrors are refused so an export cannot silently
+  omit historical prefix events. Pass <code>--allow-pruned</code>
+  (<code>allow_pruned_window=True</code>) to export the verified retained suffix after
+  retention pruning; schema-3 export receipts cryptographically record each
+  pruned hub's <code>pruned_through_seq</code> alongside `first_seq = pruned_through_seq</li>
+<li>1<code>and</code>last_seq = cursor` so offline verification distinguishes retained
+  windows from complete sequence-1 histories.</li>
+<li>On pinned Core <code>0.99.78</code>, OTLP push emits federated trace spans only; live
+  daemon and per-peer operational metrics are exposed via
+  <code>synapse-fleet sync run --metrics-bind HOST:PORT</code> (<code>/metrics</code>, <code>/health</code>,
+  <code>/healthz</code>).</li>
+<li>Discipline every hub clock against the same reference and retain the
+  measurement command, timestamp, uncertainty, and <code>local clock minus
+  reference clock</code> result.</li>
+<li>Prepare an operator-controlled OTLP/HTTP receiver that both forwards or
+  stores the trace batch for the selected backend and preserves the exact raw
+  body of the accepted <code>POST /v1/traces</code> request as a new mode-<code>0600</code> file.</li>
+</ul>
+<p>The ceremony accepts a collector base such as <code>http://127.0.0.1:4318</code>, not the
+signal suffix. Core appends <code>/v1/traces</code>. Embedded credentials, query strings,
+fragments, and pre-appended <code>/v1/traces</code> are refused. Raw tokens, token files,
+collector headers, arbitrary collector commands, and capture commands are not
+accepted. Configure and record the receiver outside the script.</p>
+<h2 id="attribute-privacy-profiles">Attribute privacy profiles</h2>
+<p>Every export chooses one of two exact profiles. <code>structural</code> is the default and
+omits <code>synapse.owner</code>, <code>synapse.paths</code>, <code>synapse.text</code>, and
+<code>synapse.worktree</code> before the projection reaches Core's OTLP adapter. Stable
+hub/event/task identity, lifecycle status, kind, sequence, service, and causal
+links remain available for trace reconstruction.</p>
+<p><code>diagnostic</code> explicitly opts in to those four potentially sensitive keys. Use
+it only for an owner-controlled collector and evidence directory after
+reviewing the source journals' data classification. There is no free-form or
+environment-selected profile. The exact profile is hashed into the export
+receipt, printed by online and offline commands, and rechecked against the raw
+collector protobuf. Schema-one receipts created before schema two remain verifiable
+and are interpreted as the former diagnostic behavior; schema-two receipts
+remain verifiable as uncorrelated exports; new receipts use schema three and
+always declare the profile and the correlation fields below.</p>
+<h2 id="correlated-export-correlation-contract-v1">Correlated export (correlation contract v1)</h2>
+<p><code>synapse-fleet otel export --correlate</code> also places each hub's recorded model
+usage, claim denials and operation records into their task traces, following
+Core's correlation contract <code>synapse.correlation.v1</code>. Core reads the facts
+from each hub's journal; Fleet gives every correlation span the global
+<code>(hub_id, local_seq)</code> span id, and an operation's outcome and verification
+spans hang from the declaration's span on the same hub. Each correlation span
+carries exactly the contract's attributes, so it carries no <code>synapse.hub_id</code>;
+its span id names the hub. Operation targets, observations, evidence digests,
+prompts and completions are never read or emitted in either profile. Agent
+identities that the contract requires (<code>synapse.operation.sender</code>) are
+emitted as recorded in both profiles; the <code>structural</code> profile still withholds
+<code>synapse.owner</code>, <code>synapse.paths</code>, <code>synapse.text</code> and <code>synapse.worktree</code> on
+coordination spans.</p>
+<p>A correlated projection carries the contract name and its schema URL on the
+OTLP resource. Schema-three receipts record <code>correlation_contract</code>,
+<code>correlation_span_count</code>, <code>correlation_uncorrelated_events</code> and
+<code>correlation_unreadable_events</code>; the span count must equal the event spans,
+task roots and correlation spans together, and a receipt without a contract
+counts no correlation record. <code>otel verify</code> prints the contract and its span
+count. The offline validator accepts integer and float values on correlation
+spans, takes the two record counts from the receipt because OTLP does not carry
+them, and refuses a capture whose contract or schema URL does not match the
+receipt. The packaged <code>otel_federated_trace.sh</code> wrapper exports without
+correlation; run <code>synapse-fleet otel export --correlate</code> directly for a
+correlated export, and validate it offline with the same validator.</p>
+<h2 id="phase-1-sync-and-export">Phase 1 — sync and export</h2>
+<p>Run on the Fleet host after both dedicated hubs are reachable:</p>
+<pre><code class="language-bash">bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/otel_federated_trace.sh export \
+  --fleet-config /etc/synapse-fleet/cross-hub-otel.json \
+  --state-dir /var/lib/synapse-fleet/cross-hub-otel \
+  --collector-endpoint http://127.0.0.1:4318 \
+  --receipt /var/lib/synapse-cross-hub-evidence/otel-export-receipt.json \
+  --hub hub-a \
+  --hub hub-b \
+  --service-name synapse-cross-hub-federation \
+  --attribute-profile structural \
+  --max-status-age 120 \
+  --max-clock-skew 2 \
+  --otel-timeout 10
+</code></pre>
+<p>The receipt path must not exist. The command runs one real configured Fleet
+cycle, verifies the selected state, pushes one SDK-independent projection
+through Core's exporter, writes the receipt new-only, and then verifies the
+receipt against the exact requested hub set and a non-zero federation-link
+count.</p>
+<p>Record the exact Fleet and Core versions, package and script commit, config
+SHA-256, hub startup records, command output, service name, collector endpoint,
+attribute profile, receipt SHA-256, and receipt mode. Do not publish the Fleet
+configuration or token files with the evidence package.</p>
+<h2 id="collector-side-raw-capture">Collector-side raw capture</h2>
+<p>Retain the exact request body accepted at <code>/v1/traces</code>, before decoding or
+backend transformation, for example as:</p>
+<pre><code class="language-text">/var/lib/synapse-cross-hub-evidence/collector-request.pb
+</code></pre>
+<p>The file must be regular, final-non-symlink, non-empty, at most 64 MiB, and
+mode <code>0600</code>. Record its creation time, collector process identity, listening
+endpoint, transfer path, byte count, and SHA-256 on the collector host. Transfer
+the raw request and export receipt over an authenticated encrypted channel to
+an owner-only directory on the offline verifier, then compare both hashes.</p>
+<p>A decoded file-exporter record, debug log, screenshot, packet summary, or
+Grafana/Jaeger query result is not a substitute for the raw
+<code>ExportTraceServiceRequest</code> bytes. Those secondary artefacts may be retained in
+addition to the protocol capture.</p>
+<h2 id="phase-2-offline-verification">Phase 2 — offline verification</h2>
+<p>Run with no hub, Fleet, collector, Grafana, or Jaeger network access. Supply the
+interpreter in which Fleet was installed with its <code>otel</code> extra:</p>
+<pre><code class="language-bash">bash /opt/synapse-fleet/.venv/share/synapse-fleet/demos/cross-hub/otel_federated_trace.sh offline \
+  --receipt ./evidence/otel-export-receipt.json \
+  --collector-capture ./evidence/collector-request.pb \
+  --host-label collector-chassis-record-03 \
+  --clock-skew hub-a=+0.012 \
+  --clock-skew hub-b=-0.004 \
+  --skew-warn-seconds 2 \
+  --python-bin /opt/synapse-fleet/.venv/bin/python \
+  --out ./evidence/otel-offline-verdict.json
+</code></pre>
+<p>The output must not exist. The verifier parses the official OTLP protobuf,
+reconstructs Core's complete SDK-independent projection, requires exact receipt
+counts and service identity, checks every parent and link reference against the
+full batch, enforces the receipt's attribute profile at the decoded protobuf
+boundary, recomputes both the projection and span-identity digests, and records
+one finite offline clock measurement per receipt hub. Publication uses a new
+mode-<code>0600</code> file with file and directory fsync.</p>
+<p>Inspect and hash the retained artefacts without modifying them:</p>
+<pre><code class="language-bash">python3 -m json.tool ./evidence/otel-export-receipt.json
+python3 -m json.tool ./evidence/otel-offline-verdict.json
+stat -c '%a %s %n' ./evidence/*
+sha256sum ./evidence/*
+</code></pre>
+<p>The verdict intentionally records:</p>
+<pre><code class="language-text">collector_protocol_capture_bound=true
+federated_trace_proven=true
+attribute_profile=structural
+sensitive_attributes_allowed=false
+physical_host_separation_proven=false
+collector_visualisation_proven=false
+</code></pre>
+<h2 id="backend-view-evidence">Backend view evidence</h2>
+<p>For the physical cross-hub capture, route the accepted batch onward to the chosen
+Grafana Tempo or Jaeger deployment. Query the exact
+<code>service.name=synapse-cross-hub-federation</code>, open both task traces, and show the
+cross-hub <code>federation:dependency</code> or other recorded basis on the linked event.
+Retain the backend version and configuration, query, trace ids, UTC timestamp,
+screen capture or exported view, and hashes beside the protocol artefacts.</p>
+<p>The offline verifier does not parse or attest a backend screenshot or query
+response. Until an independently reviewed backend-view artefact is added,
+<code>collector_visualisation_proven=false</code> remains mandatory even when the operator
+saw the trace on screen.</p>
+<h2 id="failure-semantics">Failure semantics</h2>
+<p>The export returns non-zero and publishes no positive receipt when any of the
+following applies:</p>
+<ul>
+<li>the Fleet configuration, licence, token source, trust input, sync transport,
+  or bounded drain fails;</li>
+<li>the selected state directory is absent, symlinked, locked, stale, pruned,
+  corrupt, cursor-mismatched, not caught up, or carries a failure streak;</li>
+<li>fewer than two peer journals exist, the requested hubs repeat, a hub label is
+  unsafe, or no recorded cross-hub link exists;</li>
+<li>any peer lacks finite clock evidence or exceeds the selected skew bound;</li>
+<li>the graph exceeds its node ceiling, the endpoint is unsafe, the service name
+  is blank, the attribute profile is outside the exact bounded set, the
+  collector rejects the batch, or Core reports a short export;
+  or</li>
+<li>the receipt target exists, becomes occupied, or cannot be persisted.</li>
+</ul>
+<p>The receipt writer validates semantic evidence before creating a file. Schema
+versions must be supported integers; booleans and floating-point equivalents
+are refused. Hub identifiers must be non-blank strings, unique and sorted.
+Counts, sequence ranges, timestamps and the collector traces endpoint must
+agree. The reader applies the same invariants and verifies the canonical
+SHA-256. Legacy schema-one receipts imply the diagnostic attribute profile.
+Receipts before schema three cannot name a correlation contract.</p>
+<p>The offline phase returns non-zero and publishes no verdict when the receipt or
+capture is unsafe, malformed, mismatched, duplicate-attributed, unresolved,
+violates the receipt's structural privacy profile,
+over-sized, not mode <code>0600</code>, or changes while read; a clock measurement is
+missing, repeated, unexpected, or non-finite; the interpreter lacks Fleet's
+<code>otel</code> dependencies; the host label is blank; or the output path is occupied.</p>
+<h2 id="current-evidence-status">Current evidence status</h2>
+<p>Automated acceptance starts two real Core hub subprocesses with separate event
+stores, records a cross-hub dependency, syncs both through the packaged Fleet
+binary, sends actual OTLP protobuf through Core's exporter to a loopback HTTP
+receiver, proves the default protobuf omits all four sensitive keys, proves an
+explicit diagnostic export includes its populated fields, and binds the
+receiver's raw bytes offline. This is single-workstation
+implementation evidence, but it is <strong>not</strong> the final cross-hub physical or backend-view
+demonstration.</p>
+<p>Closing scenario (4) still requires one captured physical hub-A and hub-B to
+Fleet-host to collector-host run, followed by offline verification and an
+independently retained Grafana/Jaeger view with the custody, clock, process,
+version, command, configuration, query, and hash records listed above. Until
+that evidence exists, describe the scenario as implemented and locally
+replayed—not as physically demonstrated or visualised.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.2, select another version"}, "version": {"provider": "mike", "release": "v0.15.2"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
