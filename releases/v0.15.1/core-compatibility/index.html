@@ -1,0 +1,2372 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.1/core-compatibility/">
+      
+      
+        <link rel="prev" href="../public-api/">
+      
+      
+        <link rel="next" href="../wire-compatibility/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Core compatibility - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#core-compatibility-contract" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Core compatibility
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#product-requirement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Product requirement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#diagnostic-test-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Diagnostic test window
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#feature-profile-admitted-with-the-product-core-09970" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Feature profile admitted with the product Core (0.99.70)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#receiving-journal-adoption-in-core-09937" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Receiving-journal adoption in Core 0.99.37
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-keeping-from-core-admitted-with-09952" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record keeping from Core, admitted with 0.99.52
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scope-stops-stop-read-backs-and-task-project-names-admitted-with-09959" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scope stops, stop read-backs and task project names, admitted with 0.99.59
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#store-format-floor-read-only-readers-and-stop-stranding-chain-admitted-with-09961" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store-format floor, read-only readers and stop-stranding chain, admitted with 0.99.61
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release-sidecar-version-one-mirror-erratum-and-internal-refactors-admitted-with-09963" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release sidecar, version-one mirror erratum and internal refactors, admitted with 0.99.63
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#component-ownership-layered-at-rest-modules-and-reader-side-journal-replay-admitted-with-09964" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Component ownership, layered at-rest modules and reader-side journal replay, admitted with 0.99.64
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#renewal-task-scope-rotating-row-mac-keys-and-the-public-multi-hub-view-admitted-with-09970" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renewal, task scope, rotating row-MAC keys and the public multi-hub view, admitted with 0.99.70
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pool-bound-spend-grants-from-core-admitted-with-09971" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pool-bound spend grants from Core, admitted with 0.99.71
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mirrors-on-the-public-view-public-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mirrors on the public view public-v3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09972-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.72 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09978-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.78 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09974-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.74 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-ownership-and-release-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability ownership and release state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#immutable-evidence-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Immutable evidence profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operator-and-release-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operator and release checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#product-requirement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Product requirement
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#diagnostic-test-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Diagnostic test window
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#feature-profile-admitted-with-the-product-core-09970" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Feature profile admitted with the product Core (0.99.70)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#receiving-journal-adoption-in-core-09937" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Receiving-journal adoption in Core 0.99.37
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-keeping-from-core-admitted-with-09952" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record keeping from Core, admitted with 0.99.52
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scope-stops-stop-read-backs-and-task-project-names-admitted-with-09959" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scope stops, stop read-backs and task project names, admitted with 0.99.59
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#store-format-floor-read-only-readers-and-stop-stranding-chain-admitted-with-09961" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store-format floor, read-only readers and stop-stranding chain, admitted with 0.99.61
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release-sidecar-version-one-mirror-erratum-and-internal-refactors-admitted-with-09963" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release sidecar, version-one mirror erratum and internal refactors, admitted with 0.99.63
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#component-ownership-layered-at-rest-modules-and-reader-side-journal-replay-admitted-with-09964" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Component ownership, layered at-rest modules and reader-side journal replay, admitted with 0.99.64
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#renewal-task-scope-rotating-row-mac-keys-and-the-public-multi-hub-view-admitted-with-09970" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renewal, task scope, rotating row-MAC keys and the public multi-hub view, admitted with 0.99.70
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pool-bound-spend-grants-from-core-admitted-with-09971" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pool-bound spend grants from Core, admitted with 0.99.71
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mirrors-on-the-public-view-public-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mirrors on the public view public-v3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09972-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.72 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09978-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.78 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#core-09974-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core 0.99.74 admission
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-ownership-and-release-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability ownership and release state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#immutable-evidence-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Immutable evidence profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operator-and-release-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operator and release checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="core-compatibility-contract">Core compatibility contract</h1>
+<p>Fleet carries one packaged, machine-readable contract at
+<code>synapse_fleet/core_compatibility.json</code>. It separates three facts that must not
+be collapsed into one version string.</p>
+<h2 id="product-requirement">Product requirement</h2>
+<p>Fleet's current source requires exactly <code>synapse-channel==0.99.78</code>, including
+the <code>otel</code> extra when that Fleet extra is selected. The strict loader compares
+the manifest with installed Fleet and Core distribution metadata, Core's hub
+wire and federation-store versions, and every public Core symbol imported by
+Fleet production modules. A mismatch is an installation or release-gate
+failure; the loader performs no network or package-manager work.</p>
+<p>Core 0.99.78 is published as an immutable PyPI wheel with SHA-256
+<code>9be47b27ece1d4082dad62da36493bfa6036273c62d042e2f347fac67774aaed</code>
+(Verified: <a href="https://pypi.org/pypi/synapse-channel/0.99.78/json">https://pypi.org/pypi/synapse-channel/0.99.78/json</a>; the wheel
+attestation names tag v0.99.78, its build-release workflow and source commit
+<code>fcbdbb8b8073706686a017d6e1607c95aa77f495</code>). The pin is the latest published
+SYNAPSE-CHANNEL release at verification time.
+This is released-artifact compatibility evidence; it does not replace the
+multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.</p>
+<h2 id="diagnostic-test-window">Diagnostic test window</h2>
+<p>Compatibility CI exercises the current product Core 0.99.78 and the previous
+diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
+the wheel metadata remains fail-closed on the single exact product pin. A
+successful N−1 run does not authorise production use of N−1.</p>
+<p>The product gate requires the installed Core hub wire version to equal the
+manifest's exactly. The diagnostic N−1 gate accepts an older hub wire version,
+because Core peers negotiate down to the older side, and refuses a newer one.
+Core 0.99.5 speaks wire version 2 against the product's version 7. Core moved
+from wire 6 to 7 in 0.99.38 by adding the record-only <code>native_message_record</code>
+verb; Fleet sends no such frame, so the move changes the pinned number only.</p>
+<h2 id="feature-profile-admitted-with-the-product-core-09970">Feature profile admitted with the product Core (0.99.70)</h2>
+<p>Core 0.99.27 to 0.99.29 add three hub features. Fleet admits the release without
+operating any of them, so each is recorded as <code>core-owned</code> rather than supported:</p>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Core wire</th>
+<th>Fleet position</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>session-bound-delivery</code></td>
+<td>3</td>
+<td>The <code>public-v3</code> mirror keeps <code>delivered</code> and <code>message_seq</code> from delivery receipts, and <code>dead_lettered</code> from immediate ones. Delivery-intent and forwarding rows with no public consumer keep their sequence and kind, with an <code>_withheld</code> payload. Fleet observes these records. The participants that acknowledge delivery and authorize execution use Core.</td>
+</tr>
+<tr>
+<td><code>scoped-attachments</code></td>
+<td>4</td>
+<td>Core serves and stores objects. <code>synapse-fleet attachment fetch</code> reads one object a peer hub's owner granted to this hub (Core's wire-6 peer reads) into a verified local file with a transfer receipt, and with <code>--import</code> commits it into this hub's own store through Core's signed upload; the capability stays Core-owned. See <a href="../attachment-transfer/">attachment transfer</a>.</td>
+</tr>
+<tr>
+<td><code>cross-hub-message-forwarding</code></td>
+<td>5</td>
+<td>Core owns forwarding and its grants. Use <code>synapse federation</code> on the hub to inspect grants. Fleet’s <code>forward-backlog-view</code> reports the peer’s outbox backlog in <code>synapse-fleet doctor</code> when a health probe is configured.</td>
+</tr>
+</tbody>
+</table>
+<p>Promotion of any of these rows to <code>supported</code> needs Fleet code that consumes
+the named Core symbols, a binding to the exact product Core version, and a
+passing installed-artifact check. Editing the row alone cannot satisfy the
+contract. The added <code>EventKind</code> members for delivery intents are additive; no
+existing kind was removed. The Core public symbols Fleet consumes are otherwise
+unchanged in signature from 0.99.26.</p>
+<p>Core 0.99.30 added the cross-hub forward backlog to the hub's <code>/health</code> and
+<code>/metrics</code> HTTP surfaces. <code>synapse-fleet doctor</code> reads the <code>/health</code> field for
+peers configured with a <code>health</code> probe (capability <code>forward-backlog-view</code>,
+Fleet-owned). The probe is an HTTP request, not a Core import, so it adds no
+consumed symbol. A peer on an older Core is reported as <code>not-reported</code>.</p>
+<p>Core 0.99.31 changes how a hub may be operated, not the symbols Fleet consumes:</p>
+<ul>
+<li><strong>Provisioned identity.</strong> A hub bound off loopback (for example on a tailnet
+  address), or one declared multi-seat, now refuses to start without
+  <code>--identity-trust</code> and <code>--require-identity-binding</code>. Enrol each seat with
+  <code>synapse identity machine-key --sender NAME --trust FILE</code>.</li>
+<li><strong>Peer hubs.</strong> A peer hub granted by <code>--multihub-serving-policy</code> proves its id
+  with its pinned mutual-TLS client certificate. Fleet's cross-hub forwarding,
+  watch and claim routing therefore keep working into an identity-bound hub.</li>
+<li><strong>Row authentication.</strong> A <code>--db</code> hub also authenticates every journal row with
+  <code>DB.rowmac.key</code>. Back that key up with the log.</li>
+<li><strong>Unchanged:</strong> the wire version (5), the federation-store version (1) and Core's
+  base dependencies.</li>
+</ul>
+<p>Core 0.99.32 changes no surface Fleet consumes:</p>
+<ul>
+<li><strong>Encrypted payloads.</strong> Chat payload envelopes move to version 2, whose
+  authenticated data binds a message id and creation time, and a listener opens
+  each envelope once. Fleet does not create or open payload envelopes.</li>
+<li><strong>Message-auth sequence.</strong> The shipped client derives its per-message
+  authentication sequence from time, so a restarted client stays above a strict
+  floor. Fleet does not sign seat frames.</li>
+<li><strong>Evidence verification.</strong> <code>synapse aef trust|export|verify|inclusion</code> checks a
+  hub's AEF evidence offline. It is a Core command, not a Fleet import.</li>
+<li><strong>Unchanged:</strong> all 76 consumed and capability-required symbols across 27
+  modules (compared by signature on both installed wheels), the wire version
+  (5), the federation-store version (1) and Core's base dependencies.</li>
+</ul>
+<p>Core 0.99.33 adds keyword arguments and event kinds without changing a consumed
+signature's existing parameters:</p>
+<ul>
+<li><strong>Peer registration signature.</strong> <code>network_fetcher</code>, <code>forward_claim</code>,
+  <code>relay_operator_action</code> and <code>forward_dead_letter</code> accept an optional
+  <code>signer=</code> (<code>synapse_channel.core.peer_identity.PeerRegistrationSigner</code>), which
+  signs the first frame like a seat registration. The default <code>None</code> leaves the
+  frames exactly as before. A signed frame lets an identity-bound hub admit a
+  peer whose client certificate a TLS-terminating proxy removed.</li>
+<li><strong>New journal kinds.</strong> <code>identity_enrollment</code> (governed seat-key enrolment and
+  revocation) and <code>entitlement_advert</code> (an owner's redacted pool advertisement,
+  audit-only) are added to <code>EventKind</code>. No kind was removed. Fleet's peer
+  journal preserves both like any other Core event.</li>
+<li><strong>Hub-local features.</strong> Strict lease fencing (<code>--require-fencing-epoch</code>, forced
+  by team-secure) and governed identity enrolment are hub-local and add no
+  Fleet import.</li>
+<li><strong>Unchanged:</strong> the other consumed and capability-required symbols (compared
+  by signature on both installed wheels), the wire version (5), the
+  federation-store version (1) and Core's base dependencies.</li>
+</ul>
+<p>Core 0.99.34 corrects a claim of 0.99.33 and completes the signed follower:</p>
+<ul>
+<li><strong>Serving grants proven by an identity key.</strong> 0.99.33 admitted a signed peer
+  behind a TLS-terminating proxy but served it nothing, because every serving
+  grant required the client certificate the proxy removes. A grant may now
+  name an <code>identity_key_id</code>. The hub then serves a sender whose registration
+  it verified under that key against its identity trust bundle.</li>
+<li><strong>Fleet adoption.</strong> Fleet signs its pulls with the config <code>identity</code> key
+  (capability <code>signed-follower-registration</code>, which consumes
+  <code>peer_identity.PeerRegistrationSigner</code>,
+  <code>peer_identity.load_peer_registration_signer</code> and
+  <code>identity_keys.IdentityKeyError</code>). The proxy and packaged tests prove the
+  follower is served only under the granted key.</li>
+<li><strong>Pool advice.</strong> Fleet's <code>pools</code> command validates mirrored
+  <code>entitlement_advert</code> rows with <code>entitlement_advert.validate_advert</code>
+  (capability <code>fleet-pool-advice</code>), the same schema check the hub applies.</li>
+<li><strong>Unchanged:</strong> every other consumed symbol, the wire version (5), the
+  federation-store version (1) and Core's base dependencies.</li>
+</ul>
+<p>Core 0.99.35 adds the pool-owner layer of the spend ledger, and changes no consumed symbol:</p>
+<ul>
+<li><strong>Spend ledger and peer protocol.</strong> A hub started with <code>--spend-ledger</code> owns
+  shared pools. It decides reservations in an owner-only ledger and answers
+  peer <code>spend_request</code> frames behind its multi-hub serving policy. Owner
+  failover uses an operator-signed epoch revocation.</li>
+<li><strong>Fleet adoption.</strong> <code>synapse-fleet spend</code> (capability
+  <code>shared-pool-reservations</code>) consumes <code>spend_transport.request_spend</code> and its
+  errors, and <code>spend_epoch.verify_owner_revocation</code> and <code>usable_grant</code>.</li>
+<li><strong>Unchanged:</strong> all 81 consumed and capability-required symbols (compared by
+  signature on both installed wheels), the wire version (5), the
+  federation-store version (1), the 35 event kinds and Core's base dependencies.</li>
+</ul>
+<p>Core 0.99.36 introduced the grant use-boundary contract retained by 0.99.37:</p>
+<ul>
+<li><code>usable_grant</code> requires <code>now</code> and accepts <code>min_remaining_seconds</code>. Fleet
+  supplies its current clock and configured skew margin on every owner answer,
+  including recovered or replayed grants, and reloads verified revocations.
+  Expiry and fencing are evaluated by Core rather than duplicated locally.</li>
+<li>Core classifies an interrupted WebSocket upgrade as <code>SpendTransportError</code>.
+  Fleet retains bounded reserve/query/settle recovery through that public error.</li>
+<li>CLI releases commit an operation-bound <code>idempotency</code> event with the release.
+  Fleet preserves both journal records; cross-hub ceremonies verify their request,
+  response and sequence binding without adding a semantic task dependency.</li>
+<li>In-memory hub forwarding ledgers retire their private SQLite connections;
+  persistent journal connection ownership is unchanged.</li>
+<li>Hub wire version advances from 5 to 6 for recipient-hub attachment grants.
+  The federation-store version remains 1 and all 90 consumed or capability-required
+  symbols across 32 modules remain available. Peers negotiate to the older wire;
+  Fleet preserves journals and does not transfer attachment content. The grants
+  remain Core-owned until Fleet implements and admits their transfer contract.</li>
+</ul>
+<p>The consumed-symbol inventory is derived from production imports and checked
+against the packaged manifest. Since Core 0.99.50 every static production Core
+import goes through Core's promised federation surface. Since Core 0.99.74 Fleet
+imports each name from the one typed module of <code>synapse_channel.federation_api</code>
+that owns it (<code>attachments</code>, <code>claims</code>, <code>evidence</code>, <code>health</code>, <code>identity</code>,
+<code>models</code>, <code>peers</code>, <code>protocol</code>, <code>receipts</code>, <code>records</code>, <code>security</code>, <code>spend</code>), and
+the manifest lists the consumed symbols per typed module. A test refuses any
+other static Core import, including the flat <code>synapse_channel.federation_api</code>
+facade. With Core 0.99.70, Fleet's Windows owner-only SID/DACL checks import
+five public symbols from this interface at the Windows call sites. Fleet's
+inventory covers 119 symbols. The only literal dynamic Core import loads
+<code>synapse_channel</code> to bind package provenance. The compatibility validator also
+reads Core's wire and federation-store versions from the modules that define
+them, because the diagnostic N-1 Core predates the interface. It keeps those
+two module names, <code>synapse_channel.core.protocol</code> and
+<code>synapse_channel.core.federation_store</code>, in a table and imports through it.
+The test therefore also records every Core module name a production source
+holds as a string outside an import call, allow-lists exactly those two, and
+refuses any other. A module name assembled at run time is outside what the
+test can see. Any new Core import therefore requires an explicit contract
+update on both sides and review rather than silently widening the seam.</p>
+<h2 id="receiving-journal-adoption-in-core-09937">Receiving-journal adoption in Core 0.99.37</h2>
+<p>Core 0.99.37 corrects forwarded delivery expiry and recipient-session
+supersession. Delivery storage profile 4 binds the server-selected receiving
+hub separately from the immutable request origin. The request profile remains
+3, the hub wire version remains 6 and the federation-store version remains 1.
+All 90 consumed or capability-required symbols across 32 modules and Core's
+package dependency requirements are unchanged from 0.99.36.</p>
+<p>An existing storage-profile-3 journal containing forwarded deliveries needs
+explicit offline receiving-hub binding before startup. Stop every writer,
+retain a consistent backup and the original encryption and row-authentication
+keys, and follow Core's <a href="https://github.com/anulum/synapse-channel/blob/v0.99.37/docs/delivery-journal-recovery.md">receiving-hub recovery procedure</a>.
+Older delivery-aware releases, including 0.99.36, cannot open a profile-4 or
+bound legacy journal. Rollback requires a pre-adoption backup; do not downgrade
+that journal in place or rewrite its request origin.</p>
+<p>Fleet preserves the new binding event as an ordinary Core journal event. It
+adds no receiving-hub authority or attachment-transfer shim. Installed-wheel
+compatibility admission does not establish physical federation acceptance:
+the original workstation/laptop run on 0.99.36 passed bidirectional TLS chat
+but failed expiry. Fresh corrected-pair tests must establish expiry, session
+replacement and recovery before those outcomes are declared. Direct LAN,
+a second Linux server, Windows and 100-terminal capacity remain separate evidence gates.
+Dashboard consumers must distinguish peer reachability, replication freshness,
+queued or quarantined delivery, recipient acknowledgement and task completion.</p>
+<h2 id="record-keeping-from-core-admitted-with-09952">Record keeping from Core, admitted with 0.99.52</h2>
+<p>Fleet admits Core 0.99.52 directly from 0.99.50. For each surface Fleet reads,
+the changes of 0.99.51 and 0.99.52 are:</p>
+<ul>
+<li><strong>The federation surface (affects Fleet).</strong> <code>synapse_channel.federation_api</code>
+  holds 110 names, exactly the manifest's inventory.</li>
+<li><strong>Gained:</strong> Core's record keeping: <code>build_export</code>, <code>export_to_json</code>,
+    <code>render_human</code>, <code>utc_event_time</code>, <code>iter_record_source</code> with its budgets
+    <code>DEFAULT_MAX_EVENTS</code> and <code>DEFAULT_MAX_PAYLOAD_BYTES</code>, <code>assess_retention</code>,
+    <code>render_retention</code> and <code>retention_to_json</code>.</li>
+<li><strong>Dropped:</strong> eight lower-level names that only a copy of those modules
+    needed (<code>RunningRoot</code>, the three record categories, <code>purpose_for_kind</code>,
+    <code>load_key_file</code>, <code>apply_sqlcipher_key</code>, <code>import_sqlcipher_module</code>), and
+    <code>WIRE_PROTOCOL_VERSION</code>.</li>
+<li><strong>In Fleet:</strong> <code>synapse-fleet journal export</code> and <code>journal retention</code> now call
+    Core's record keeping. Fleet's three copies (<code>record_keeping.py</code>,
+    <code>record_keeping_source.py</code>, <code>record_retention.py</code>) are removed. They
+    differed from Core's modules only in their imports and in where the
+    categories came from (already Core's <code>purpose_for_kind</code>). The schema
+    <code>eu-ai-act-record-keeping.v1</code>, the budgets, the notices and both commands'
+    output are therefore unchanged.</li>
+<li><strong>The wire version:</strong> the compatibility validator already read it from
+    <code>synapse_channel.core.protocol</code>, and no Fleet module imported it from the
+    surface.</li>
+<li><strong>Wire and store (no effect).</strong> Hub wire 7 and federation store 1 are
+  unchanged. The new requests are Core-local, and Fleet sends none of them:
+  <code>operation_attempt</code>, <code>operation_state</code> and the reads <code>activity_query</code>,
+  <code>pending_query</code> and <code>owned_work_query</code>.</li>
+<li><strong>Journal kinds (no effect).</strong> The new kinds travel through peer journals as
+  ordinary Core events, and Fleet preserves them like any other. They include
+  <code>operation_attempt_answered</code>, <code>operation_sealed</code>, and 0.99.51's audit rows for
+  token and key sets. The multihub encoding that peer hubs exchange is
+  unchanged: the events feed adds its actor and summary after that encoding.</li>
+<li><strong>Peer tokens (hub options).</strong> A Core hub can read each outbound peer token
+  from an owner-only file and reads it again at every attempt, so rotation needs
+  no restart: <code>--multihub-watch-token-file</code>, <code>--claim-peer-token-file</code>,
+  <code>--relay-peer-token-file</code> and <code>--message-peer-token-file</code>. Fleet's own peer
+  <code>token_file</code> is unchanged. The <a href="../cross-hub-partition-drill/">partition drill</a>
+  names the watch token file.</li>
+<li><strong>The health probe (no code change).</strong> A hub can guard <code>/metrics</code> and
+  <code>/health</code> with a rotating token set (<code>--metrics-token-set</code>). The doctor's
+  <code>health</code> probe reads its <code>token_file</code> again on every probe, so an operator who
+  rotates the hub's set replaces that file as well.</li>
+<li><strong>Everything else (no effect).</strong> Governed operations, the cockpit and
+  dashboard, the MCP tools, the notification outbox storage, the Windows fixes
+  and the linter target are Core-local and add no Fleet import or frame.</li>
+</ul>
+<h2 id="scope-stops-stop-read-backs-and-task-project-names-admitted-with-09959">Scope stops, stop read-backs and task project names, admitted with 0.99.59</h2>
+<p>Fleet admits Core 0.99.59 from 0.99.52. For each surface Fleet reads, the
+changes of 0.99.53 to 0.99.59 are:</p>
+<ul>
+<li><strong>The federation surface (unchanged).</strong> <code>synapse_channel.federation_api</code>
+  still holds the same 110 names as in 0.99.52, matching the manifest's
+  inventory name by name.</li>
+<li><strong>Wire and store (no effect).</strong> Hub wire 7 and federation store 1 are
+  unchanged. Core's new operation-stop and autonomy-level requests
+  (<code>operation_stop</code>, <code>operation_resume</code>, <code>operation_level_set</code>,
+  <code>operation_level_raise</code>, <code>operation_level_lower</code>) are Core-local; Fleet sends
+  none of them.</li>
+<li><strong>Governed operation stops and read-backs (affects Fleet).</strong> Core 0.99.55 to
+  0.99.57 journal scope stops (<code>operation_stopped</code>), resumes
+  (<code>operation_resumed</code>), and system-of-record read-backs
+  (<code>operation_stop_readback</code>) for listed attempts. When an attempt has already
+  ended before a stop seals its marker, Core journals <code>operation_stop_readback</code>
+  rather than <code>operation_sealed</code>, and recomputes its
+  <code>synapse.attempt-marker.v1</code> Git blob before marking the attempt sealed.
+  <code>synapse-fleet incident timeline</code> and <code>synapse-fleet ops</code> now read those rows:
+  a listed <code>sealed</code> read-back whose marker recomputes against the declared
+  intent digest seals the attempt, a recomputed <code>applied</code> read-back disagrees
+  with an <code>absent</code> verification (<code>UNKNOWN_INQUIRE</code>), and any standing stop on a
+  scope containing a task's declared operation (<code>operation:&lt;id&gt;</code>,
+  <code>effect:&lt;kind&gt;</code>, <code>project:&lt;namespace&gt;</code>, or <code>installation</code>) holds
+  <code>incident timeline</code> at <code>UNKNOWN_INQUIRE</code> until the scope is resumed.
+  <code>synapse-fleet ops</code> also counts participant-sent operation, stop and level
+  rows as participant activity, while leaving hub-emitted stop-state and
+  watcher-trigger rows out of participant reachability.</li>
+<li><strong>Default project on <code>synapse task declare</code> (CLI callers).</strong> Core 0.99.59
+  sends the prefix of a <code>PROJECT/name</code> identity as the create-only default
+  project when <code>--project</code> is omitted, keeps the existing scope on a
+  re-declaration without <code>--project</code>, and leaves a bare identity unscoped.
+  <code>demos/cross-hub/dependency_unblock.sh</code>
+  uses <code>PROJECT/name</code> identities, and Fleet's OTel fixture passes <code>--project</code>
+  explicitly.</li>
+<li><strong>Record-keeping categories and cockpit mirror (no code change).</strong> Core's
+  <code>build_export</code> (already called through <code>synapse_channel.federation_api</code>)
+  categorises 0.99.55 and 0.99.56's <code>*_audit_overflow</code> and operation stop/level
+  rows automatically. Core 0.99.55's cockpit reads Fleet's unchanged v1
+  <code>observed --export-file</code> document as an advisory <code>scope=fleet</code> view.</li>
+<li><strong>Everything else (no effect).</strong> Per-seat mailboxes, hub-local liveness,
+  MCP attention/acknowledge, file-lifecycle provenance and architecture
+  documents are Core-local and add no Fleet import or frame.</li>
+</ul>
+<h2 id="store-format-floor-read-only-readers-and-stop-stranding-chain-admitted-with-09961">Store-format floor, read-only readers and stop-stranding chain, admitted with 0.99.61</h2>
+<p>Fleet moves from 0.99.59 directly to 0.99.61; 0.99.60 was not admitted on its
+own. For each surface Fleet reads, the changes of 0.99.60 and 0.99.61 are:</p>
+<ul>
+<li><strong>The federation surface (unchanged).</strong> <code>synapse_channel.federation_api</code>
+  still holds the same 110 names as in 0.99.59, matching the manifest's
+  inventory name by name, and Core's base dependencies are unchanged.</li>
+<li><strong>Wire, federation store and event-log store format (no breaking change).</strong>
+  Hub wire 7 and federation store 1 are unchanged. Core 0.99.60 adds an
+  event-log store format record (<code>user_version</code> and a one-row <code>store_format</code>
+  table, format 1) and read-only <code>EventLogReader</code>, refusing any newer store
+  format without modifying the log (exit 78). Fleet's journal readers continue
+  to read Core logs read-only through <code>iter_record_source</code>.</li>
+<li><strong>Stop-stranding chain (Fleet parity already on main).</strong> Core 0.99.61 ends
+  an attempt in state <code>applied</code> (not <code>sealed</code>) on a kept <code>applied</code> stop
+  read-back (contradicting an executor <code>not_started</code> claim), reconciles
+  marker-bearing independent verifications in either order against only the
+  matched attempt (with no blanket fallback on mismatched markers), and
+  reserves bounded per-operation capacity for seals, closing read-backs and
+  independent reconciliation beyond an executor's 32-row general limit. Fleet's
+  <code>operation_evidence</code> already mirrors the <code>applied</code> read-back state and
+  marker-bound order-independent reconciliation. Fleet's opposing-marker
+  contradiction follows Core <code>main</code>'s next release and is stricter than a
+  0.99.61 hub (answering <code>UNKNOWN_INQUIRE</code> where a 0.99.61 hub does not flag
+  opposing markers), while its executor-claim contradictions match 0.99.61. The
+  per-bucket reserves are hub-side admission accounting and keep the wire
+  schema and <code>record_limit</code> refusal code unchanged.</li>
+<li><strong>Chat authority, chat sender attribution, operation effects and declared
+  migrations (no Fleet break).</strong> Core 0.99.61 pins that chat frames never
+  produce approvals, verdicts or declarations, attributes task-postmortem chat
+  strictly to the hub-bound <code>sender</code>, restricts operation declarations to the
+  five software effect kinds (no physical or equipment effects), and introduces
+  declared verifiable migrations (<code>app-tasks-2</code>, <code>spend-ledger-2</code>) together
+  with concurrent first-open fixes for app-task queues and spend ledgers. Fleet
+  neither sends chat-based authority records nor declares physical effects, and
+  Fleet's spend client continues to talk to <code>--spend-ledger</code> over the unchanged
+  request/reply contract.</li>
+<li><strong>Everything else (no effect).</strong> Core 0.99.60's experimental forward event
+  feed (<code>feed_query</code>, <code>feed_ack</code>, <code>feed_bind</code>, <code>feed-read</code> grant), mailbox
+  waiter anchor and offline Core report readers are Core-local and add no Fleet
+  import or frame.</li>
+</ul>
+<h2 id="release-sidecar-version-one-mirror-erratum-and-internal-refactors-admitted-with-09963">Release sidecar, version-one mirror erratum and internal refactors, admitted with 0.99.63</h2>
+<p>Fleet moves from 0.99.61 directly to 0.99.63; 0.99.62 was not admitted on its
+own. For each surface Fleet reads, the changes of 0.99.62 and 0.99.63 are:</p>
+<ul>
+<li><strong>The federation surface (unchanged).</strong> <code>synapse_channel.federation_api</code>
+  still holds the exact same 110 names as in 0.99.61, matching the manifest's
+  inventory name by name, and hub wire 7, federation store 1 and Core's base
+  dependencies are unchanged. The internal private-access and ownership
+  refactors across Core 0.99.62 and 0.99.63 (<code>FederationBundle.peers()</code>,
+  public <code>ProtectedPathDescriptors</code> fields, <code>ergonomics.cwd_basename()</code>,
+  <code>SynapseState</code>'s public publication, epoch and expiry port, and dedicated
+  client capacity, takeover and session owners) change no <code>federation_api</code>
+  name, wire frame or journal format.</li>
+<li><strong>Release sidecar and <code>RELEASE</code> row <code>via</code> (Core 0.99.62; surfaced on
+  Fleet incident timelines).</strong> Core 0.99.62 lets a connected seat release its
+  own claims through a <code>&lt;seat&gt;-release</code> sidecar connection (<code>release_sidecar</code>
+  advertised in welcome). A sidecar <code>RELEASE</code> journal row records <code>owner</code> and
+  <code>via</code> alongside <code>task_id</code>, while a release from the seat's own socket remains
+  <code>{"task_id": ...}</code> only. Fleet's peer journals and checkpoints preserve both
+  fields verbatim, and <code>synapse-fleet incident timeline</code> renders <code>via</code> beside
+  <code>owner</code> (and includes both in <code>--json</code> output) for sidecar <code>RELEASE</code> rows
+  while keeping its existing rendering for owner-socket releases without <code>via</code>.</li>
+<li><strong>Version-one mirror <code>writer_generation</code> erratum (Core 0.99.63; v1 closed).</strong>
+  Core 0.99.63 accepts a matching <code>writer_generation</code> record (<code>version: 1</code>,
+  uint64 <code>device</code> and <code>inode</code>, 32 lowercase hex <code>marker</code>) as the sole optional
+  extra key in both the envelope and <code>snapshot</code> of
+  <code>synapse_channel.fleet_mirror_contract.parse_mirror</code> (dated v1 erratum,
+  2026-11-22). Core's dashboard mirror feed now reads journal-leased
+  sync-daemon exports carrying <code>writer_generation</code> alongside non-leased exports
+  without it, every other extra key remains refused at both levels, and version
+  one is now closed (any further mirror field requires a version bump).</li>
+<li><strong>Opposing-marker contradiction parity (Core 0.99.62).</strong> Core 0.99.62
+  contradicts opposing <code>applied</code> and <code>sealed</code> markers on the same attempt,
+  bringing Core 0.99.63 into full parity with Fleet's opposing-marker
+  contradiction rule and closing the gap noted under 0.99.61.</li>
+<li><strong>Everything else (no effect).</strong> Core 0.99.62's opt-in approval-load policy
+  (<code>--approval-load-policy</code>, <code>approval_load_policy</code> and
+  <code>approval_load_admitted</code> journal kinds, <code>approval_fast_decision</code> and
+  <code>approval_batch_oversized</code> attention flags), the git-hook no-identity guard
+  and structure-budget schema 3 are Core-local and add no Fleet import or
+  frame.</li>
+</ul>
+<h2 id="component-ownership-layered-at-rest-modules-and-reader-side-journal-replay-admitted-with-09964">Component ownership, layered at-rest modules and reader-side journal replay, admitted with 0.99.64</h2>
+<p>Core 0.99.64 splits the agent client, hub, Agent2Agent bridge, tmux wake bridge,
+reader-side journal replay (<code>synapse_channel.core.journal_replay</code>) and layered
+at-rest encryption (<code>synapse_channel.core.at_rest_format</code> and
+<code>synapse_channel.core.at_rest_keys</code>) into single-owner components. For each
+surface Fleet reads:</p>
+<ul>
+<li><strong>The federation surface (unchanged).</strong> <code>synapse_channel.federation_api</code>
+  still holds the exact same 110 names as in 0.99.63, matching the manifest's
+  inventory name by name, and hub wire 7, federation store 1 and Core's base
+  dependencies are unchanged.</li>
+<li><strong>Public shape changes and edge fix (no Fleet production impact).</strong> Core
+  0.99.64 makes the seven protected-write tables on <code>SynapseState</code> read-only
+  properties returning the component's own dictionaries, types
+  <code>HubAuthConfig.approval_load</code> as <code>ApprovalLoad | None</code>, and stops a boolean
+  stop sequence from marking a bound trigger at sequence 1. Fleet production
+  modules do not access <code>SynapseState</code> tables or <code>HubAuthConfig.approval_load</code>.</li>
+<li><strong>Moved deep import path in Fleet tests.</strong> Core 0.99.64 moves the at-rest
+  byte-format constants (<code>KEY_BYTES</code> among them) from <code>core.at_rest</code> to
+  <code>core.at_rest_format</code>. Fleet's record-keeping source test now imports
+  <code>KEY_BYTES</code> directly from <code>synapse_channel.core.at_rest_format</code>.</li>
+</ul>
+<h2 id="renewal-task-scope-rotating-row-mac-keys-and-the-public-multi-hub-view-admitted-with-09970">Renewal, task scope, rotating row-MAC keys and the public multi-hub view, admitted with 0.99.70</h2>
+<p>Fleet moves from Core 0.99.64 to 0.99.70 in one admission. For each surface
+Fleet reads:</p>
+<ul>
+<li><strong>The federation surface (grown, nothing removed).</strong>
+  <code>synapse_channel.federation_api</code> grows from 110 names in 0.99.64 to 150 in
+  0.99.70. At admission Fleet consumed 114 of them: <code>RowMacRing</code>, <code>JournalInstance</code>,
+  <code>PUBLIC_VIEW_VERSION</code>, <code>public_event_view</code> and <code>EventLogReader</code> are new, and
+  <code>run_root</code> is no longer one. Hub wire 7,
+  federation store 1 and Core's base and <code>otel</code> dependencies are unchanged.</li>
+<li><strong>A forwarded repeat renews the lease (Core 0.99.66).</strong> When the live holder
+  repeats a claim through a peer hub, the owning hub now renews it as it renews
+  a direct repeat: a fresh epoch and a lease that does not end sooner. Fleet's
+  two-hub claim-forwarding acceptance test now expects the fresh epoch.</li>
+<li><strong>A bare task id is scoped only to its caller's project (Core 0.99.69).</strong> A
+  <code>task declare --project P</code> of a bare id is refused unless the caller is a
+  <code>P/name</code> seat. Fleet's OTel fixture now declares through <code>fleet-otel/agent-a</code>
+  and <code>fleet-otel/agent-b</code>, as the cross-hub dependency demo already did.</li>
+<li><strong>Row-MAC keys rotate in a ring (Core 0.99.69).</strong> <code>load_or_create_row_mac_key</code>
+  returns a <code>RowMacKey</code> or a <code>RowMacRing</code>, and <code>iter_record_source</code> accepts
+  either. <code>synapse-fleet incident timeline</code> passes whichever it loads to the
+  record source, and its types now name the ring.</li>
+<li><strong>Store format 2 (Core 0.99.70).</strong> The first 0.99.70 writer that opens a hub's
+  journal records format floor 2, which 0.99.69 refuses. Fleet opens hub
+  journals only through Core's read-only record source (<code>?mode=ro</code>), so it
+  records no floor. Follow Core's upgrade note for the hubs themselves.</li>
+<li><strong>Federated authorisation needs scope grants (Core 0.99.65).</strong> An owning hub
+  authorises a federated peer for the request's namespace and requires a scope
+  grant. Fleet's claim-forwarding fixtures already carry those grants;
+  federated deployments must add the grants Core's 0.99.65 Security entries
+  name.</li>
+<li><strong>The public multi-hub view (Core 0.99.66 and 0.99.67).</strong> Owners serve only
+  the public view of each event: claim snapshots without private accounting,
+  and constant <code>{"_withheld": "public-v2"}</code> stubs for kinds no follower reads.
+  Core asks to upgrade followers before owners, and Fleet is a follower. Fleet
+  holds and reads only that view: it journals and anchors the view of every row
+  of a kind its Core knows, folds and fingerprints the view of every row, and
+  every reader that renders or exports mirrored rows reads the view (see
+  <a href="../journal-recovery/#the-public-view-in-the-mirror">the public view in the mirror</a>).
+  A kind its Core does not know is journalled as served, which is safe only
+  because Core never removes an event kind. Source and mirror Merkle roots
+  commit the view and name it in their receipts. View <code>public-v2</code> serves no
+  delivery receipt <code>dead_lettered</code> flag, so the mirrored dead-letter count of
+  <code>synapse-fleet health</code> is always <code>0</code>.</li>
+<li><strong>The peer journal instance on the pull wire (Core 0.99.65).</strong> Core's network
+  and store fetchers expose <code>last_journal_instance</code>. Fleet binds each mirrored
+  peer to it (see <a href="../journal-recovery/#a-replaced-peer-journal">a replaced peer journal</a>).</li>
+</ul>
+<h2 id="pool-bound-spend-grants-from-core-admitted-with-09971">Pool-bound spend grants from Core, admitted with 0.99.71</h2>
+<p>Fleet moves from Core 0.99.70 to 0.99.71. For each surface Fleet reads:</p>
+<ul>
+<li><strong>The federation surface (grown, nothing removed).</strong> <code>synapse_channel.federation_api</code>
+  grows from 150 names to 151; the new name is <code>PUBLIC_VIEW_VERSIONS</code>, and no name
+  Fleet imports changed.</li>
+<li><strong>Wire and store unchanged.</strong> Hub wire 7, federation store 1 and store format 2
+  are the same as in 0.99.70, and Core's base dependencies are unchanged.</li>
+<li><strong>Spend grants.</strong> Core 0.99.71's <code>usable_grant</code> takes <code>expected_pool_id</code> and
+  <code>owner_hub_id</code> and fails closed when two verified revocations of the latest
+  revoked epoch name different new owners. Fleet carried that rule on top of
+  0.99.70 and now delegates to Core's; the case table in
+  <code>tests/test_spend_grant.py</code> passes unchanged.</li>
+<li><strong>Public multi-hub view.</strong> Core's current view is <code>public-v3</code>, in which
+  <code>delivery_receipt_immediate</code> also serves <code>dead_lettered</code>, and every earlier
+  released view stays available, frozen, by version. A Fleet mirror keeps
+  <code>public-v2</code> by name (<code>MIRROR_VIEW</code>): its journal, checkpoints and the Merkle
+  roots in its receipts were made under it, and a newer view would change what
+  an existing mirror commits. Moving mirrors to <code>public-v3</code>, which carries the
+  dead-letter count for fleet health, is its own change with its receipt rules.</li>
+<li><strong>Refusals without a ledger row.</strong> A spend request for an unknown pool or
+  from a caller the pool does not grant leaves no ledger row in 0.99.71; the
+  owner hub counts it in memory (<code>spend_unrecorded_refusals</code>). The requester
+  still receives the same uniform refusal.</li>
+</ul>
+<h2 id="mirrors-on-the-public-view-public-v3">Mirrors on the public view <code>public-v3</code></h2>
+<p>Fleet mirrors now journal Core's view <code>public-v3</code> (<code>MIRROR_VIEW</code>) and still read
+and commit <code>public-v2</code> (<code>MIRROR_VIEWS</code>). This supersedes the statements above
+that a mirror keeps <code>public-v2</code> and that its dead-letter count is always <code>0</code>.</p>
+<ul>
+<li><strong>One field tells the views apart.</strong> <code>public-v3</code> adds <code>dead_lettered</code> to
+  <code>delivery_receipt_immediate</code>; Core writes that flag on every immediate receipt.
+  A withheld stub also names its view, but it is fixed by the kind and the view,
+  so it never decides a comparison. An immediate receipt without the flag was
+  served or stored under <code>public-v2</code>, and every other row reads the same under
+  both views. Fleet reads a row's view from the row itself and keeps no record of
+  when a peer or Fleet changed views.</li>
+<li><strong>Re-served rows.</strong> A row stored without the flag and the same row re-served
+  with it, or the reverse after an owner is rolled back, are compared under
+  <code>public-v2</code>: the drain overlap and the replay follower raise no false
+  equivocation. Two copies that both carry the flag are compared with it, so a
+  changed flag still refuses. The follower always receives the row as stored.</li>
+<li><strong>Receipts.</strong> A mirror commitment names <code>public-v3</code> only when every immediate
+  receipt in its range carries the flag, and <code>public-v2</code> otherwise; the view is
+  fixed before anything is built or signed. Receipts made before this change name
+  <code>public-v2</code> and still verify. <code>journal source-merkle --view</code> chooses the source
+  view; a <code>public-v3</code> source over a range that holds receipts without the flag is
+  refused with the hint to sign it under <code>public-v2</code>.</li>
+<li><strong>Health.</strong> <code>dead_lettered_messages</code> counts flags that are <code>true</code>;
+  <code>dead_letter_unmeasured_receipts</code> counts immediate receipts whose flag is
+  absent or not a bool, and never moves the level. The health policy is
+  version 2.</li>
+<li><strong>Core surface.</strong> Fleet now also consumes <code>PUBLIC_VIEW_VERSIONS</code> and refuses to
+  start if a view it commits is not a released Core view.</li>
+</ul>
+<h2 id="core-09972-admission">Core 0.99.72 admission</h2>
+<p>The exact product pin and its OpenTelemetry extra use the published
+Core 0.99.72 wheel. The compatibility validator checks the installed
+distribution against Fleet's consumed Core symbol inventory, hub wire
+version 7 and federation-store version 1.</p>
+<p>Core 0.99.72 adds model routing and account-bound allowance readings,
+local guardrails, and signed MCP registry inspection with authenticated
+key rotation. Operators use those tools through Core. This release also
+requires finite operation-grant expiries and creates managed Claude Code
+plugin files with owner-only permissions.</p>
+<h2 id="core-09978-admission">Core 0.99.78 admission</h2>
+<p>The exact product pin and its OpenTelemetry extra use the published
+Core 0.99.78 wheel, with both hash locks, the PEP 751 lock and the
+supply-chain provenance input. The compatibility validator checks the
+installed distribution against Fleet's consumed Core symbol inventory, hub
+wire version 7 and federation-store version 1, which are unchanged.</p>
+<p>Between 0.99.74 and 0.99.78 Core bounds the nesting depth of every JSON
+document it decodes, adds Claude Code continuity hooks, directed requests that
+expect a reply and file records for undelivered messages, enforces stream
+lifetimes and reports a hub's name conflict as a conflict. Its OpenTelemetry
+extra now names <code>opentelemetry-api</code>, which Fleet's locks already carried.
+Fleet's consumed symbols are unchanged.</p>
+<h2 id="core-09974-admission">Core 0.99.74 admission</h2>
+<p>The exact product pin and its OpenTelemetry extra use the published
+Core 0.99.74 wheel. The compatibility validator checks the installed
+distribution against Fleet's consumed Core symbol inventory, hub wire
+version 7 and federation-store version 1, which are unchanged.</p>
+<p>Core 0.99.74 fixes the <code>synapse seat-hold</code> session ledger on Python 3.11 and
+mailbox dormancy for seats that send through a separate sending identity,
+names the refused symlink in secure file errors, and exports the public view
+versions from the typed peers module. Its Git commands run with standard input
+closed and a finite deadline. Fleet's consumed symbols are unchanged.</p>
+<h2 id="capability-ownership-and-release-state">Capability ownership and release state</h2>
+<p>The current manifest schema is v3. It names the four evidence profiles by
+what they demonstrate (<code>cross-hub-audit-equality</code>,
+<code>cross-hub-dependency-unblock</code>, <code>cross-hub-partition-recovery</code>,
+<code>cross-hub-federated-otel</code>) and refuses a v2 manifest. Schema v2 added a
+strict <code>capability_support</code> matrix. <code>supported</code> means the published Core pin
+and this Fleet package can execute the named Fleet surface;
+<code>core-owned</code> means Fleet deliberately preserves evidence but does not duplicate
+Core's local coordination/security/client implementation; and
+<code>pending-core-release</code> records source-complete integration that cannot become a
+product claim until an immutable Core release is published and the exact pin is
+advanced. In particular, client-mTLS following and minimized Fleet health are
+Fleet-supported. Core 0.99.70 preserves content-bound task-parent semantics
+that Fleet's version-two checkpoint preserves across current causal heads, and
+retains the released multi-hub serving policy and secure relay/dead-letter
+route. These surfaces are bound to their required symbols in that exact
+installed artifact.</p>
+<p>Each capability also declares one promotion gate. Fleet-owned implementations
+use <code>fleet-source</code>; deliberately unimplemented Core-local surfaces use
+<code>core-ownership</code>; and every Core/shared product claim uses <code>installed-core</code> with
+a canonical non-empty module/symbol inventory. A supported <code>installed-core</code>
+capability must bind <code>released_core_version</code> to the exact product pin. A pending
+capability must leave that version empty while retaining the symbols a future
+release must provide.</p>
+<p>The installed-artifact validator imports and verifies those symbols only for
+supported capabilities. Therefore changing a pending row's <code>status</code> is not a
+promotion: the strict parser first requires the exact released product version,
+and the artifact gate then requires the pinned installed Core to expose every
+declared module and symbol. Advancing support requires a real immutable Core
+release, an exact metadata/manifest pin update, and a passing installed-artifact
+check; a JSON assertion alone cannot satisfy the contract.</p>
+<h2 id="immutable-evidence-profiles">Immutable evidence profiles</h2>
+<p>The four cross-hub implementation receipts remain bound to Core 0.99.2, their exact
+Fleet commits, and their exact wheel SHA-256 digests. Raising the product pin
+does not rewrite those facts:</p>
+<ul>
+<li>signed audit equality — <code>015b145c537c64b03334bc090bdba5ad04299506</code>;</li>
+<li>dependency unblock — <code>dda17fcd1f28b21f49ca438389a08f0518c91d27</code>;</li>
+<li>partition recovery — <code>2c39a7a8a5698ecedac4775851daca50c70655b7</code>;</li>
+<li>federated OpenTelemetry — <code>1a19f4fddd5bf325426ab7bb62b752fd22682f1e</code>.</li>
+</ul>
+<p>Those profiles describe historical implementation evidence only. Fresh soak,
+physical-host, collector-view, and delivery evidence must record a new exact
+Fleet/Core artifact pair separately.</p>
+<h2 id="operator-and-release-checks">Operator and release checks</h2>
+<p>For an installed candidate, run the focused contract cohort:</p>
+<pre><code class="language-bash">python -m pytest -q tests/test_core_compatibility.py tests/test_core_contract.py
+</code></pre>
+<p>The compatibility workflow owns installation of each diagnostic matrix member.
+Runtime Fleet code never resolves, downloads, or substitutes a Core package.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.1, select another version"}, "version": {"provider": "mike", "release": "v0.15.1"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
