@@ -1,0 +1,2004 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.0/public-api/">
+      
+      
+        <link rel="prev" href="../journal-retention/">
+      
+      
+        <link rel="next" href="../core-compatibility/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Public api - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#public-python-api" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Public api
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#deployment-diagnosis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deployment diagnosis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-pool-reservations-not-yet-enforced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared-pool reservations (not yet enforced)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#advertised-pools-advisory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Advertised pools (advisory)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Advertised pools (advisory)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#live-headroom-beside-the-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live headroom beside the options
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operational-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operational checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observed-peer-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observed peer status
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Observed peer status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#optional-studio-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional Studio export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#optional-live-metrics-and-health-http-endpoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional live metrics and health HTTP endpoint
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-keeping-export-and-ed25519-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record-keeping export and Ed25519 binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observed-board-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observed board evidence
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#deployment-diagnosis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deployment diagnosis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-pool-reservations-not-yet-enforced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared-pool reservations (not yet enforced)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#advertised-pools-advisory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Advertised pools (advisory)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Advertised pools (advisory)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#live-headroom-beside-the-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live headroom beside the options
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operational-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operational checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observed-peer-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observed peer status
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Observed peer status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#optional-studio-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional Studio export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#optional-live-metrics-and-health-http-endpoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional live metrics and health HTTP endpoint
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-keeping-export-and-ed25519-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record-keeping export and Ed25519 binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observed-board-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observed board evidence
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="public-python-api">Public Python API</h1>
+<p>Fleet keeps its supported package-root API deliberately small. Import these names
+from <code>synapse_fleet</code>; deeper modules remain implementation surfaces unless another
+contract documents them explicitly.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BackoffPolicy</code></td>
+<td>Exponential backoff policy for one peer's failed polls.</td>
+</tr>
+<tr>
+<td><code>ClaimForwardExhausted</code></td>
+<td>Transport exhaustion result that never implies a granted claim.</td>
+</tr>
+<tr>
+<td><code>ClaimForwardMetrics</code></td>
+<td>Cumulative, bounded forwarding counters for operator status.</td>
+</tr>
+<tr>
+<td><code>ClaimForwardProtocolError</code></td>
+<td>Fail-closed request or verdict validation error.</td>
+</tr>
+<tr>
+<td><code>CoreCompatibility</code></td>
+<td>Parsed packaged Fleet/Core compatibility contract.</td>
+</tr>
+<tr>
+<td><code>CoreCompatibilityError</code></td>
+<td>Inconsistent manifest or installed-Core error.</td>
+</tr>
+<tr>
+<td><code>DoctorReport</code></td>
+<td>Counts and diagnoses for one bounded deployment check.</td>
+</tr>
+<tr>
+<td><code>ObservedFleetView</code></td>
+<td>Offline advisory projection of retained peer journals.</td>
+</tr>
+<tr>
+<td><code>PeerDiagnosis</code></td>
+<td>Health result for one configured peer link.</td>
+</tr>
+<tr>
+<td><code>PeerJournal</code></td>
+<td>Filesystem-backed, integrity-checked peer event mirror.</td>
+</tr>
+<tr>
+<td><code>PeerLink</code></td>
+<td>Configuration and runtime state for one followed hub.</td>
+</tr>
+<tr>
+<td><code>LeaseGrantCache</code></td>
+<td>Bounded cache of exact requests with verified live leases.</td>
+</tr>
+<tr>
+<td><code>ResilientClaimForwarder</code></td>
+<td>Retry and exact in-flight/lease deduplication over Core forwarding.</td>
+</tr>
+<tr>
+<td><code>RetryPolicy</code></td>
+<td>Bounded transport retry policy with exponential backoff.</td>
+</tr>
+<tr>
+<td><code>SyncDaemon</code></td>
+<td>Durable multi-peer synchronization service.</td>
+</tr>
+<tr>
+<td><code>__version__</code></td>
+<td>Installed Fleet package version string.</td>
+</tr>
+<tr>
+<td><code>build_observed_view</code></td>
+<td>Fold retained journals into an offline observed view.</td>
+</tr>
+<tr>
+<td><code>diagnose</code></td>
+<td>Run one bounded, read-only deployment diagnosis pass.</td>
+</tr>
+<tr>
+<td><code>load_core_compatibility</code></td>
+<td>Load the packaged compatibility manifest.</td>
+</tr>
+<tr>
+<td><code>validate_diagnostic_core_compatibility</code></td>
+<td>Validate the declared diagnostic N-1 Core.</td>
+</tr>
+<tr>
+<td><code>validate_installed_core_compatibility</code></td>
+<td>Validate the exact product Core dependency.</td>
+</tr>
+</tbody>
+</table>
+<p>Every callable, class, and exception above carries a NumPy-style runtime
+docstring. The package-root facade loads the real owning module lazily so metadata
+and diagnostic compatibility checks remain importable under the declared N-1 Core.</p>
+<h2 id="deployment-diagnosis">Deployment diagnosis</h2>
+<p><code>diagnose</code> accepts <code>max_status_age_seconds=300.0</code>, a finite, nonnegative age
+limit. <code>DoctorReport.healthy</code> requires at least one probed peer, a current
+snapshot for the diagnosed <code>local_id</code>, and no local status or peer findings.
+<code>DoctorReport.status_warnings</code> is a tuple of local status findings; <code>to_dict()</code>
+serialises it as the additive JSON <code>status_warnings</code> array. Peer reachability
+and warnings remain independent of those findings. <code>status_age_s</code> is <code>None</code>
+when status is missing and negative when its timestamp is in the future.
+Future status is never accepted, including with a larger age limit. A snapshot
+exactly at the limit is current. A fresh snapshot does not prove daemon liveness.</p>
+<p>The <code>doctor</code> command exposes the same limit as <code>--max-status-age SECONDS</code>.
+It exits 0 only for a healthy report, 1 for status/peer findings or invalid
+persisted status, and 2 for invalid configuration, including a negative or
+non-finite age limit. Existing status JSON validation and peer trust checks
+remain mandatory.</p>
+<h2 id="shared-pool-reservations-not-yet-enforced">Shared-pool reservations (not yet enforced)</h2>
+<p><code>synapse-fleet spend reserve|settle --config FLEET.json --peer OWNER --file
+DOC.json</code> asks a pool owner hub, a Core 0.99.78 hub started with
+<code>--spend-ledger</code>. A reservation needs the config's <code>spend</code> section (version 3;
+see <a href="../fleet-configuration/#spend">Spend</a>): without it <code>reserve</code> exits 2 before
+it sends anything. The request goes through that peer's config entry:
+pinned TLS, client identity, and live federation-store policy enforcement
+(revocation, expiry, and namespace grants checked before each attempt) when it
+has <code>trust</code>, its <code>token_file</code>, and the config's <code>identity</code> key.</p>
+<ul>
+<li><strong>Retries.</strong> A retry reuses the same key or usage reference, so the owner
+  replays its stored answer.</li>
+<li><strong>Lost replies.</strong> After a timeout the client waits its first retry delay,
+  so the owner can release the name the timed-out connection held, then asks
+  <code>query</code> for the stored answer before it retries.</li>
+<li><strong>No local grant.</strong> A grant is never served from a local cache.</li>
+<li><strong>Usable grant.</strong> A grant is usable only while its owner-stamped expiry is
+  more than <code>--max-clock-skew</code> seconds away (default 30), and while no recorded
+  revocation fences its epoch. It must also answer the request: the same
+  <code>pool_id</code> and <code>unit</code>, a <code>reservation_id</code> that is a plain token by Core's rule
+  (<code>[A-Za-z0-9._:/@-]</code>, 1 to 128 characters, the form <code>settle</code> accepts) and an
+  epoch of at least 1.
+  When the pool has been revoked, the peer that answered (its configured id is
+  its hub id) must be the one new owner the latest revocation names. Two
+  revocations of that epoch naming different owners make no grant of the pool
+  usable, in either order. The client checks all of this when it classifies the
+  answer, including a replayed or recovered one, and re-reads the configured
+  revocation store at that time, verifying each record under the pinned keys.</li>
+<li><strong>Headroom.</strong> <code>synapse-fleet spend status --config FLEET.json --peer OWNER
+  --pool ID</code> reads one pool's bound, settled, outstanding and headroom amounts,
+  epoch, window and reading time from its owner. The owner answers only a
+  grantee hub of the pool; anything else prints <code>{"found": false}</code> and exits 1.
+  An owner older than Core 0.99.49 refuses the action, which is reported as
+  unavailable (exit 2). The reading reserves nothing.</li>
+<li><strong>Exit codes for <code>reserve</code>.</strong></li>
+<li>0: the grant is admitted and usable.</li>
+<li>1: refused, or admitted but fenced by a recorded revocation. A fenced grant
+    may still be settled, but it must not start new work.</li>
+<li>2: the owner is unavailable, the input is invalid, or spend is not
+    configured.</li>
+</ul>
+<p>Settlements are idempotent per usage reference.
+- <strong>Revocations.</strong> When an owner fails, its operator signs a revocation of the
+  owner's epoch.
+  - <code>synapse-fleet spend revocation add --config FLEET.json --file
+    SIGNED.json</code> records it in the configured store only when one of the
+    config's pinned operator keys verifies it.
+  - <code>revocation list --config FLEET.json</code> prints the records, each verified
+    again under the pinned keys.
+  - The options <code>--revocations</code>, <code>--dir</code> and <code>--keys</code> were removed; the parser
+    refuses them (exit 2).</p>
+<p>The owner's ledger bounds reservations, but it cannot stop a provider from
+billing. Enforcement stays off until the two-hub evidence and an independent
+review are complete.</p>
+<h2 id="advertised-pools-advisory">Advertised pools (advisory)</h2>
+<p><code>synapse-fleet pools --state-dir STATE [--project P] [--capability C]
+[--resource-kind K] [--unit U] [--max-age SECONDS] [--json]</code> ranks the compute
+pools that peer hub owners advertise. It reads the local mirror only.</p>
+<p>A hub owner opts in per pool with Core's <code>synapse entitlements advertise</code> (Core
+0.99.33 or later). The hub journals a redacted, audit-only <code>entitlement_advert</code>
+row, which carries an alias, the unit, capabilities and eligibility, and per
+window an opaque reference, the end time and a remaining-balance bucket. It
+never carries ids, labels, credentials or amounts. Fleet mirrors that row like
+any other event.</p>
+<p>The command:</p>
+<ul>
+<li>validates each row with Core's <code>validate_advert</code> and lists a malformed row
+  under <code>rejected</code>;</li>
+<li>keeps the latest advertisement per (peer hub, alias), because each is a full
+  snapshot of that pool;</li>
+<li>excludes an alias advertised by two hubs as <code>conflicting_authority</code> and lists
+  it under <code>conflicts</code>;</li>
+<li>marks an advertisement whose <code>as_of</code> is older than <code>--max-age</code> (default one
+  day) as <code>stale</code> and excludes it, but still shows it;</li>
+<li>lists the current, non-depleted windows that pass every filter as
+  <code>candidates</code>, soonest <code>ends_at</code> first, then by bucket (<code>&gt;50%</code>, <code>10-50%</code>,
+  <code>&lt;10%</code>, <code>unknown</code>);</li>
+<li>lists every other window with its reasons: <code>conflicting_authority</code>,
+  <code>account_unusable</code>, <code>stale</code>, <code>project_not_eligible</code>, <code>capability_missing</code>,
+  <code>resource_kind_mismatch</code>, <code>unit_mismatch</code>, <code>not_current</code>, <code>depleted</code>.</li>
+</ul>
+<p>The result is advisory: it never grants, reserves or spends anything. A
+checkpoint keeps the latest advertisement per hub and alias, so pruning the
+mirror does not lose it. The command exits <code>1</code> when the mirror fails
+verification and <code>2</code> for a non-positive <code>--max-age</code>.</p>
+<h3 id="live-headroom-beside-the-options">Live headroom beside the options</h3>
+<p><code>synapse-fleet pools … --live --config FILE [--timeout S] [--attempts N]</code> adds
+the owner's live reading to each option whose alias the operator linked to a
+spend pool in the config's <code>pool_links</code> (see
+<a href="../fleet-configuration/#pool-links">Fleet configuration</a>). An advert never
+carries a pool id, so only the operator can say which alias is which pool. Each
+linked pool is read once through the same spend client as <code>spend status</code> (the
+peer's token, the identity key and the pinned connector, with bounded retries),
+and every option gets a <code>live</code> entry:</p>
+<ul>
+<li><code>found</code> with the owner's reading (bound, settled, outstanding, headroom,
+  unit, window and reading time), for a grantee hub of the pool;</li>
+<li><code>not_found</code> when the owner gives no reading (not a grantee or an unknown
+  pool);</li>
+<li><code>unavailable</code> with the reason when the owner cannot be read, never shown as
+  zero; an owner older than Core 0.99.49 refuses the read as an unknown action
+  and is reported here too;</li>
+<li><code>not_linked</code> when the alias has no link.</li>
+</ul>
+<p>The ranking, filters and exit codes stay as above; <code>--live</code> only adds
+information and reserves nothing. A missing or invalid config or licence, an
+identity key that is missing or not a usable Ed25519 key, or a non-positive
+<code>--timeout</code> or <code>--attempts</code>, exits <code>2</code> before any owner is read. Without <code>--live</code> the
+output is unchanged.</p>
+<h2 id="operational-checks">Operational checks</h2>
+<p><code>synapse-fleet ops --config FILE [--max-status-age SECONDS] [--window SECONDS]
+[--live] [--json] [--export FILE --source-id ID]</code> reports each operational check on its own line,
+so a green total cannot hide a failed or missing one. Every check is <code>ok</code>,
+<code>failed</code>, <code>unknown</code> (no evidence) or <code>not_applicable</code>, and names its evidence and
+that evidence's time:</p>
+<ul>
+<li><code>daemon_alive</code>: the daemon's status snapshot exists, belongs to this
+  <code>local_id</code>, is not older than <code>--max-status-age</code> (default 300 s) and not
+  dated after the clock (a later time means the clock moved back, so it says
+  nothing about now; <code>doctor</code> rules the same);</li>
+<li><code>authenticated_peer</code> (per configured peer): the peer accepted a pull within
+  that window and nothing failed since; a current failure is <code>failed</code>, a peer
+  never pulled, or one whose last pull is dated after the clock, is <code>unknown</code>;</li>
+<li><code>replication_fresh</code> (per configured peer): the peer is caught up and was
+  pulled within the window;</li>
+<li><code>participant_reachable</code> (per peer, from the mirror within <code>--window</code>, default
+  one hour): a participant acted (claim, task update, mail acknowledgement,
+  operation record, …) → <code>ok</code>; else a message that could not reach its
+  recipient → <code>failed</code>; else, when participants were seen before, <code>unknown</code>
+  (no current evidence either way); a peer on which no participant was ever
+  seen → <code>not_applicable</code>;</li>
+<li><code>message_acknowledged</code> (per peer): Core's delivery receipts judged by each
+  message's latest receipt, as Core's attention view reads them; "latest" is
+  the highest journal sequence, so a resolution journaled after a clock step
+  back still wins: expired or undelivered → <code>failed</code>; any receipt still pending
+  → <code>unknown</code> until it resolves; all resolved → <code>ok</code>; no receipt in the window
+  → <code>not_applicable</code>;</li>
+<li><code>task_outcome</code> (per peer): tasks whose newest operation record is in the
+  window, judged by the incident timeline's rules on the effect alone: an
+  effect that needs inquiry → <code>failed</code>; all known (happened, or verified
+  absent, even when a later claim fenced the declaration) → <code>ok</code>; none →
+  <code>not_applicable</code>. Readiness to retry stays with <code>incident timeline</code>;</li>
+<li><code>reservation_balance</code> (with <code>--live [--timeout S] [--attempts N]</code>, per
+  linked pool of <code>pool_links</code>): the owner's <code>spend status</code> reading → <code>ok</code> with
+  the headroom; no reading (not a grantee or an unknown pool) → <code>failed</code>; an
+  owner that cannot be read, or one older than Core 0.99.49, → <code>unknown</code>. Each
+  of these checks names its pool as <code>subject</code>. Without
+  <code>--live</code> it is one <code>not_applicable</code> check; <code>--live</code> also verifies the licence.</li>
+</ul>
+<p>The total is <code>ok</code> only when every check is <code>ok</code> (or <code>not_applicable</code>); any
+<code>failed</code> check makes it <code>failed</code>, otherwise any <code>unknown</code> makes it <code>unknown</code>. A
+peer's earlier failures — runs of failures that a later success or a daemon
+restart ended, kept in the daemon's status as <code>earlier_failures</code> — are reported
+as <code>history</code> on its <code>authenticated_peer</code> check and never decide the current
+state; the current run of failures is not history. Every failed or unknown
+check carries an <code>alert_key</code> built from the check, the peer, its <code>subject</code> when
+it has one (a pool) and the state
+only, so a monitor that polls <code>ops</code> raises one alert per lasting condition, two
+failing pools of one owner stay two alerts, and a new key comes when a
+condition changes. Exit
+codes: <code>0</code> all ok, <code>1</code> a check failed or has no evidence, <code>2</code> configuration or
+export error.</p>
+<p><code>--export FILE --source-id ID</code> also writes one owner-only document, schema
+<code>synapse.fleet.ops.v1</code>, with the time, the source label, the Fleet and Core
+versions, the checks and the total, outside the state directory. It holds
+states, counts, ids and times only. Every check's detail, a live reservation
+failure included, is written with each URI replaced by <code>&lt;uri&gt;</code> and each network
+address (IPv4 or IPv6, bare or with a port, and <code>host:port</code>) by <code>&lt;address&gt;</code>, so
+the export names what failed without the endpoints the operator configured. The
+terminal output keeps the full detail for the operator.</p>
+<h2 id="observed-peer-status">Observed peer status</h2>
+<h3 id="optional-studio-export">Optional Studio export</h3>
+<p><code>synapse-fleet observed --state-dir STATE --export-file EXPORT --source-id lab</code>
+writes an owner-only, atomic version-one envelope for a separate Core process.
+EXPORT must be outside STATE; its parent is an owner-only directory. No stdout
+view is emitted when exporting. The existing text/JSON modes are unchanged
+without the two export options. Exported data includes remote task titles and
+claim identities: grant access only to intended observers.</p>
+<p><code>synapse-fleet sync run</code> additionally accepts <code>--observed-export-file EXPORT</code>
+and <code>--observed-source-id lab</code> to export after each persisted cycle. These
+options are disabled by default and required together; startup misconfiguration
+(unpaired options, invalid <code>source_id</code>, or a destination inside <code>STATE</code>) fails
+before acquiring the writer lock or modifying state. Journal integrity or
+detached-root failures stop the run fail-closed. Runtime advisory export limit
+or destination I/O failures retain the previous complete export with its
+original timestamps, record a bounded <code>export_error</code> message in <code>status.json</code>
+(and <code>SyncDaemon.last_export_error</code>), clear it on the next successful export,
+and keep peer replication running without rewriting peer success/failure
+evidence. An error after atomic replacement may leave the new complete export;
+no partial JSON is published.</p>
+<p>The envelope contains <code>version: 1</code>, <code>source_id</code>, <code>exported_at</code>,
+<code>advisory: true</code> and the complete existing <code>snapshot</code>. Default limits are 4 MiB,
+4096 peers and 10000 tasks (configurable via positive integer bounds on
+<code>export_observed</code>); oversized exports fail rather than truncate.
+Export time and snapshot generation time do not refresh peer observation times.
+This is a same-host file bridge, not a remote service or an authority receipt.</p>
+<h3 id="optional-live-metrics-and-health-http-endpoint">Optional live metrics and health HTTP endpoint</h3>
+<p><code>synapse-fleet sync run --metrics-bind HOST:PORT</code> (and <code>SyncDaemon.run(...,
+metrics_bind="127.0.0.1:9108")</code>) starts an optional, read-only HTTP listener
+implemented in <code>synapse_fleet.metrics_http.MetricsHttpServer</code>. Disabled by
+default; invalid bind strings fail before acquiring the writer lock.</p>
+<ul>
+<li><code>GET</code> / <code>HEAD /metrics</code>: Prometheus 0.0.4 text exposition (<code>synapse_fleet_up</code>,
+  uptime, status age, configured/healthy peer counts, and per-peer cursor,
+  consecutive/earlier failures, caught-up flag, last cycle events/pages, and
+  measured clock skew).</li>
+<li><code>GET</code> / <code>HEAD /health</code>: JSON readiness probe (<code>200 OK</code> when all configured
+  peers have zero consecutive failures and a recorded success; <code>503 Service
+  Unavailable</code> when degraded).</li>
+<li><code>GET</code> / <code>HEAD /healthz</code>: JSON liveness probe (<code>200 OK</code> while the daemon loop
+  is serving, reporting <code>ready: true|false</code> without failing liveness during
+  upstream peer outages).</li>
+</ul>
+<p>No peer URIs, tokens, certificates, or coordination payload text are exposed.</p>
+<p>When using <code>MetricsHttpServer</code> directly, repeated or concurrent calls to
+<code>start()</code> return the same address and preserve the original start time.
+Calling <code>close()</code> stops the listener and disconnects outstanding clients,
+including those still sending headers. An interrupted scrape may receive
+no response. Await <code>close()</code> before restarting. A new listener with port
+<code>0</code> can receive a different port.</p>
+<h2 id="record-keeping-export-and-ed25519-binding">Record-keeping export and Ed25519 binding</h2>
+<p><code>synapse-fleet journal export DB [--framework eu-ai-act] [--signing-key FILE]
+[--json]</code> emits a payload-free record-keeping bundle tagged with the selected
+compliance framework (<code>eu-ai-act</code> by default). When <code>--signing-key FILE</code> names
+an existing owner-only Ed25519 private key from <code>synapse merkle keygen</code>, the
+export attaches a <code>verification</code> envelope containing both Core's
+<code>merkle_signature</code> over <code>merkle</code> and an Ed25519 <code>bundle_signature</code> over the
+canonical SHA-256 of the unsigned bundle body (<code>bundle_sha256</code>). Missing or
+unreadable keys are refused and never created.</p>
+<p><code>synapse-fleet journal verify-export EXPORT_JSON --verification-key KEY.pub
+[--json]</code> verifies both the Core Merkle signature and the full-bundle Ed25519
+signature offline, refusing any tampering with entries, framework tags, counts,
+or keys. <code>synapse-fleet journal retention DB [--framework eu-ai-act]</code> likewise
+records the selected framework without mutating the journal.</p>
+<p>Peer summaries retain <code>status_written_at</code> from the daemon snapshot as UNIX
+seconds. It is null when the mirrored peer has no status row, even when another
+peer has a status snapshot. Neither rendering nor checkpoint replay refreshes
+that timestamp. Consumers can compare it with <code>generated_at</code> using their own
+freshness policy; Fleet does not infer present health from a historical count.</p>
+<p><code>consecutive_failures</code> is now nullable: null means unknown, whereas zero is a
+recorded zero. Consumers must not coerce null to zero. A null
+<code>last_success_at</code> means no success time is available; terminal output says
+<code>unknown</code>, not <code>never</code>. A recorded success alone does not prove the peer is
+currently reachable or fully caught up.</p>
+<p>Peer rows also retain nullable <code>caught_up</code> and <code>budget_exhausted_reason</code>.
+<code>caught_up=true</code> means the recorded drain reached a short page, not that the
+peer is currently up to date. False includes partial success and failed polls;
+null means no usable observation. A successful poll with zero failures can
+still have <code>caught_up=false</code> when a page, event or wall-time limit stopped it.
+The reason is retained as <code>pages</code>, <code>events</code> or <code>wall_time</code>; a null reason
+alone does not prove completion. Terminal output shows these alongside the
+snapshot timestamp, without turning them into local coordination authority.</p>
+<h2 id="observed-board-evidence">Observed board evidence</h2>
+<p>Each task returned by <code>ObservedFleetView.to_dict()</code> includes
+<code>board_provenance</code> and <code>board_conflict</code>. These retain Core's evidence unchanged:
+the display winner's hub, sequence, timestamp and fingerprint, and any unresolved
+divergence with its contender fingerprints and resolution metadata.
+The terminal labels the winner <code>[display@hub]</code> and lists conflicting hubs.
+A displayed status is not an authoritative conflict resolution.</p>
+<p>Claim-only rows have null board provenance. A null conflict means the retained
+mirror contains no unresolved divergence, not that unreachable or absent peers
+agree. Peer <code>last_success_at</code> remains the separate freshness evidence; replaying
+a checkpoint does not make observations fresh. These fields work with the
+Core 0.99.78 product pin and survive checkpoint replay and pruning.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.0, select another version"}, "version": {"provider": "mike", "release": "v0.15.0"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,2146 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.0/journal-recovery/">
+      
+      
+        <link rel="prev" href="../cross-hub-partition-drill/">
+      
+      
+        <link rel="next" href="../journal-retention/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Journal recovery - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#journal-integrity-and-recovery" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Journal recovery
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#state-directory-anatomy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State directory anatomy
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="State directory anatomy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-windows-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native Windows state
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#persistence-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Persistence order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-public-view-in-the-mirror" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The public view in the mirror
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#signed-audit-equality" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed audit equality
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#repair-an-ahead-cursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repair an ahead cursor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-replaced-peer-journal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A replaced peer journal
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A replaced peer journal">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebind-a-replaced-peer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rebind a replaced peer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#refused-states" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refused states
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#state-directory-anatomy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State directory anatomy
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="State directory anatomy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-windows-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native Windows state
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#persistence-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Persistence order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-public-view-in-the-mirror" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The public view in the mirror
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verify state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#signed-audit-equality" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Signed audit equality
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#repair-an-ahead-cursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repair an ahead cursor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-replaced-peer-journal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A replaced peer journal
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A replaced peer journal">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebind-a-replaced-peer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rebind a replaced peer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#refused-states" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refused states
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="journal-integrity-and-recovery">Journal integrity and recovery</h1>
+<p>The Fleet daemon retains one bounded active JSONL suffix, an ordered chain of
+immutable JSONL segments, and one decimal cursor per peer. It treats those raw
+events as evidence and the cursor as a resume marker. The daemon starts only
+when strict decoding and checksum-chain verification prove that each cursor
+equals its segmented journal tail. A versioned checkpoint may prove a compacted
+prefix and seed restart from only the retained suffix.</p>
+<h2 id="state-directory-anatomy">State directory anatomy</h2>
+<p>The service owns one external state root per fleet identity. No daemon state
+belongs in the source checkout.</p>
+<pre><code class="language-mermaid">flowchart TD
+    ROOT[&quot;state root&lt;br/&gt;/var/lib/synapse-fleet/&amp;lt;identity&amp;gt;&quot;]
+    ROOT --&gt; LOCK[&quot;.synapse-fleet.writer.lock&lt;br/&gt;kernel-backed single-writer lease&quot;]
+    ROOT --&gt; STATUS[&quot;status.json&lt;br/&gt;atomic per-peer sync snapshot&quot;]
+    ROOT --&gt; FORWARD[&quot;claim-forward-status.json&lt;br/&gt;atomic operator counters&quot;]
+    ROOT --&gt; CURSOR[&quot;cursor/&amp;lt;peer&amp;gt;.cursor&lt;br/&gt;exact durable resume sequence&quot;]
+    ROOT --&gt; JOURNAL[&quot;journal/&amp;lt;peer&amp;gt;.jsonl&lt;br/&gt;mutable active suffix&quot;]
+    ROOT --&gt; SEGROOT[&quot;journal/segments/&amp;lt;peer&amp;gt;/&quot;]
+    SEGROOT --&gt; MANIFEST[&quot;manifest.json&lt;br/&gt;checksummed ordered chain and bound journal instance&quot;]
+    SEGROOT --&gt; SEALED[&quot;&amp;lt;range&amp;gt;.jsonl&lt;br/&gt;owner-only read-only segments&quot;]
+    SEGROOT --&gt; PRUNE[&quot;prune-plan-v1.json + .prune-quarantine-v1&lt;br/&gt;explicit retention only&quot;]
+    ROOT --&gt; CHECKPOINT[&quot;checkpoint/observed.json&lt;br/&gt;checksummed causal fold basis, chain proofs and bound instances&quot;]
+</code></pre>
+<p>The cursor is not evidence by itself. A healthy peer requires the active suffix,
+every retained segment, the manifest chain, any checkpoint ancestry, and the
+cursor to agree. <code>status.json</code> and claim-forward counters are replaceable
+operator projections; they never repair or override the evidence chain.</p>
+<p>Writer shutdown rejects new operations and waits for already borrowed roots
+to leave their scopes before releasing writer exclusion. A kernel error while
+closing a borrowed descriptor still releases its operation accounting and
+propagates the error. It cannot leave shutdown waiting on a completed operation.
+Platform tests exercise concurrent draining, competing-writer refusal and
+recovery after an actual invalid-descriptor close without replacing OS calls.</p>
+<p>Writer admission refuses a diagnostic lock leaf that is a directory, has
+multiple hard links or redirects through a symbolic link. Refusal preserves
+the existing journal and the independent target's bytes. Remove the unsafe
+leaf before acquiring a replacement writer; the replacement retains and
+extends the original event history.</p>
+<p><code>PeerJournal.inspect_readonly(peer_id)</code> observes cursor and journal integrity
+under one held state root without creating layout, repairing cursors or
+recovering prune intent. A missing root or layout without retained peers is
+an empty mirror with cursor and tail zero. An incomplete layout containing
+peer data remains an integrity failure. Unlike <code>inspect</code>, this observation
+never performs recovery.
+<code>inspect_readonly_many(peer_ids)</code> shares one held root and one bounded inventory
+across the requested peers; duplicate identifiers share one report. An empty
+request performs no filesystem observation. Invalid caller identifiers remain
+input errors, while malformed names in retained inventory are integrity errors.</p>
+<p>The unleased readers (<code>synapse-fleet doctor</code>, <code>build_observed_view</code>, the
+pool feed's mirrored events and <code>incident timeline --state-dir</code>) take no
+writer lease and change nothing. Each opens the state root once and reads the
+daemon status, the checkpoint, the cursors and the segments through that one
+held directory, so a root replaced at its path after the open is not followed.
+A missing state directory is an empty mirror and is not created. An existing
+one must be effective-user-owned mode 0700, the same custody <code>doctor</code> always
+required. A directory with a wider mode is refused as it is, never tightened.
+These reads never complete an interrupted prune: the observed view and the
+mirrored-event feed refuse it with an integrity error that names the peer, the
+incident
+timeline names it as a problem, and doctor reports <code>journal_ok=false</code> for that
+peer. The running sync daemon, or <code>synapse-fleet journal verify</code> with the
+daemon stopped, recovers it.</p>
+<h3 id="native-windows-state">Native Windows state</h3>
+<p>The native backend uses local drive directories, protected current-user/SYSTEM
+ACLs, descriptor-relative file operations, and kernel writer exclusion. It
+refuses junctions, symbolic links, and other reparse objects in the state path.
+UNC and device paths require a separately qualified storage profile.</p>
+<p>Receipt publication is new-only. A failed storage write removes the unpublished
+file through its retained native handle; an existing receipt is preserved.
+The permanent storage-pressure test uses an isolated 64 MiB NTFS virtual disk
+on Windows and a child-local file-size limit on Linux. It verifies the actual
+OS refusal, absence of partial evidence and a successful subsequent receipt
+round trip on the same path. The Windows fixture maps its exact image to a new
+non-system disk before formatting, then detaches it and checks the original
+disk inventory. Running that Windows test requires an administrator account
+and the native Storage cmdlets; it never changes capacity on an existing disk.
+Write refusal does not establish flush-failure or physical-federation readiness.</p>
+<p>A Windows parent handle opened with read sharing only prevents publication
+that requires a writable view of that same directory. Receipt preflight can
+still succeed: it checks path safety and occupancy, not future write access.
+The writer reports the native sharing refusal without publishing a partial
+receipt or changing existing evidence. After the reader releases its handle,
+publication can be retried. A POSIX shared advisory directory lock does not
+deny this publication; the permanent platform test verifies both behaviors
+and the release of the fixture's actual handle.</p>
+<p>New native owner directories pass their current-user/SYSTEM grants to child
+files and directories. This keeps files created by Core and SQLite private
+from creation, including row-authentication keys and database sidecars.
+Files created through Fleet retain their own explicit protected ACLs.
+Existing directories keep their recorded ACLs; this does not repair previously
+created keys or databases. Qualify an existing root before introducing another
+file creator, and preserve failed recovery evidence when preparing a new root.</p>
+<p>Native operator snapshots permit atomic publication while a reader retains
+an older complete generation. The reader shares deletion while denying in-place
+writes. The snapshot publisher uses <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information">Windows replacement semantics for open
+files</a>.
+Both the path-based and held-directory writers preserve that boundary. The
+reader still verifies object identity, owner access, permissions, size and
+modification time; replacement may remove the old filename without changing
+its held bytes. A dashboard can therefore finish reading the old generation
+while the daemon publishes the next one. Use its recorded timestamp and writer
+generation when assessing freshness. Configuration inputs and durable journals
+retain their existing file-sharing and integrity policies.</p>
+<p>Daemon startup and operator status reads use the same retained root for
+<code>status.json</code> metadata and data on both platforms. An absent snapshot means
+the first cycle has not published one; it does not create files or reset peer
+cursors. Existing snapshots must still satisfy owner custody, single-link,
+byte-bound and schema checks before they can restore observations or appear
+in the dashboard.</p>
+<p>For deployment readiness, use <code>synapse-fleet health --config FLEET_JSON --json</code>.
+It checks the configured peers and the current status snapshot. The
+<code>health --state-dir</code> report counts retained local mirror state; an empty
+mirror can be green while a configured peer is failing. Dashboard readiness
+must use the configured report, including missing journals and stale status.</p>
+<p>Native sealing, checkpoint pruning and transaction recovery use held directories
+with or without an active writer lease. Standalone <code>recover_prune</code> also validates
+and retains its peer directory. A held directory does not grant a writer lease.
+Sealed files are read relative to their validated parent, so a deep local state
+path does not require an absolute Win32 file lookup. Both prune profiles retain
+the same manifest, checkpoint and custody checks.</p>
+<p>Creation prepares the owned directory namespace to keep case-distinct peer
+identities separate. Reading an existing directory never enables this Windows
+attribute. An uninitialised native directory is refused; explicitly initialise
+an empty state directory before reading it.
+Windows <a href="https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity">requires an empty directory for this attribute change</a>.
+Preserve its
+contents and migrate them deliberately to a prepared state root; Fleet does
+not rename or move existing evidence automatically.</p>
+<p>Concurrent directory creators reopen a published component and verify its
+custody. A competing link or file is refused before traversal or mutation of
+its target. Operator interfaces, including the dashboard, should show these
+custody and migration errors instead of reporting an empty or healthy fleet.</p>
+<p>Path-based configuration and trust-input reads on Windows allow concurrent
+readers while withholding write and delete sharing. A competing writer or
+rename must wait until the input reader releases its handle. These temporary
+file exclusions grant no journal writer lease. On POSIX, the kernel permits
+write access and renaming an open file; Fleet rechecks the held descriptor's
+metadata before accepting its bytes. Operators should finish configuration
+updates before starting a read and retry an unavailable input after the
+competing operation has finished.</p>
+<p>Owner-only path reads repeat the native SID/DACL proof before accepting the
+input bytes. A permission change after the file metadata check is still
+refused. Restore owner-only access and finish the update before retrying the
+configuration or trust-input read.</p>
+<p>Windows input paths must retain their exact case when compared with the path
+resolved from the held file handle. Equivalent local paths, including an
+existing <code>directory/../file</code> traversal and the extended DOS prefix, can identify
+the same file. A symbolic-link leaf, junction parent, or differently cased
+resolved path is refused before returning bytes. Use the canonical path in
+configuration and surface the refusal in operator interfaces.</p>
+<p>For owner-only inputs, use a fully normalised path with the extended DOS
+prefix. Combining that prefix with <code>..</code> traversal can fail the native owner
+proof even when a regular-file read resolves the file. The owner-only reader
+keeps the refusal; retry with the canonical path.</p>
+<p>UNC configuration and trust-input reads also require an accessible share and
+the same native owner proof. Fleet leaves share configuration to the operator.
+Journal storage retains its separate local-drive capability requirements.</p>
+<p>Owner-directory creation prepares the requested final directory. If a parent
+will also be opened independently as an owned directory, initialise that parent
+explicitly while it is empty; creating a deeper child does not prepare every
+intermediate directory for independent owner-directory access.</p>
+<p>On both POSIX and Windows, path-based segment rename, removal and read-only
+sealing retain validated owner-directory descriptors through the mutation and
+directory flush. A redirected parent is refused before changing its target;
+sealing also refuses a linked leaf or a multiply linked file. Explicit
+<code>missing_ok</code> removal treats an absent parent as complete without creating it.</p>
+<h2 id="persistence-order">Persistence order</h2>
+<p>On POSIX and Windows, standalone <code>recover_prune</code> keeps the peer directory
+open while it checks the plan, manifest and quarantine and restores or
+removes segments. It uses the same <a href="../journal-retention/">quarantine limit</a>
+as recovery under a writer lease. Callers still need exclusive access while
+recovering a journal.</p>
+<p>Held-directory storage calls accept one literal leaf name. Empty or special
+names, absolute paths, nested paths, parent traversal, and NUL characters are
+refused before metadata lookup or mutation. Atomic replacement, rename,
+removal, and sealing use the same literal-name requirement. An invalid cursor name is an error, including
+when it would point to a missing file; it is never reported as a zero cursor.
+Metadata reads also verify that the retained parent descriptor names a
+directory. A regular-file parent is an error, never an absent journal or
+zero cursor, on both POSIX and Windows.</p>
+<p>Cursor replacement accepts an exact non-negative integer with at most 32
+decimal digits. Booleans, negative values and larger integers are refused before
+creating a temporary file, preserving the previous cursor and journal. Both
+path-based and held-directory writers enforce the same boundary.</p>
+<p>Appending to a full active journal refuses before writing another byte and
+leaves its cursor unchanged. Preserve the journal for inspection and use the
+documented retention or recovery procedure before retrying; increasing a
+cursor does not repair a full or unreadable journal.</p>
+<p>Append also refuses a journal owned by another UID or SID, even when its file
+permissions otherwise allow the process to write. The refused append preserves
+the file's bytes and ownership. Restore the intended owner before retrying;
+the dashboard should report a custody error while retaining the existing journal.</p>
+<p>For every fetched page, the daemon:</p>
+<ol>
+<li>validates the complete batch without coercing field types;</li>
+<li>appends the JSONL bytes and fsyncs the journal;</li>
+<li>fsyncs the journal directory;</li>
+<li>writes the verified tail to a unique owner-only cursor temporary file;</li>
+<li>fsyncs and atomically replaces the cursor; and</li>
+<li>fsyncs the cursor directory.</li>
+</ol>
+<p>When either configured rotation threshold is reached, Fleet durably renames
+the active file into the peer's segment directory, changes it to owner-read-only
+mode, and atomically replaces the checksummed manifest. Checkpoint creation
+force seals a non-empty suffix before recording its chain proof.</p>
+<p>Sealed segment reads require POSIX mode <code>0400</code>, or an owner-protected
+Windows file with its native read-only attribute set. Both public segment
+readers validate protection on the opened file descriptor; Windows attributes
+are checked before and after reading. Removing that attribute causes a refusal
+even when the checksum still matches. An owner can change protection later,
+so the checksum and manifest chain remain required integrity checks.</p>
+<p>Shared metadata replacements for manifests, checkpoints, prune plans, and
+operator status hold one no-follow, owner-validated parent-directory descriptor
+from temporary-file creation through replacement, cleanup, and directory fsync.
+A concurrent rename or symlink substitution of the configured state path cannot
+redirect those writes into a different directory.</p>
+<p>A mutation can become visible before its final directory flush fails. A refusal
+therefore does not guarantee that the previous namespace or metadata generation
+is still present. For example, a native read-only directory view can permit a
+replacement, rename, removal, or seal and then refuse its directory flush.
+Operators should revalidate the journal's actual state through its owning
+recovery interface before continuing. The dashboard should distinguish this
+unconfirmed durability from a custody refusal before mutation, and must not
+report either state as a successful durable commit.</p>
+<p>Their readers retain the same validated parent-directory descriptor through the
+bounded owner-only leaf read and stable metadata recheck. Replacing a configured
+path with a different ordinary owner directory therefore cannot crosswire a
+validated manifest, checkpoint, prune plan, or status snapshot.</p>
+<p>The active journal and cursor readers apply the same rule: leaf presence and
+bounded content are obtained beneath one held owner-directory descriptor, so a
+same-owner parent replacement cannot redirect evidence or its resume marker
+between validation and content read.</p>
+<p>Complete peer reads open one owner-validated state-root descriptor and open the
+journal, cursor, segment root, and peer-segment descendants relative to it.
+Manifest, directory enumeration, sealed files, active suffix, and cursor
+agreement therefore share one state-root generation even if the configured path
+is replaced and later restored during the transaction.</p>
+<p>The standalone <code>read_segment_state</code> function keeps one peer directory open
+for the manifest, directory listing and all sealed files. Replacing its path
+during a read cannot redirect those file reads. The caller supplies the
+active journal path separately. Use <code>PeerJournal</code> for a complete read under
+one state root.</p>
+<p>Peer appends retain that same whole-root custody after preflight. The active
+suffix append, cursor temporary and replacement, and any threshold-triggered
+segment rename, mode seal, and manifest replacement all resolve beneath the
+held root. Replacing the configured state path, including replacing it and then
+restoring it before the transaction returns, cannot redirect any of those
+writes into the replacement tree.</p>
+<p>Peer discovery uses bounded descriptor-relative enumeration under one held
+owner state root as well. Journal leaves, cursor leaves, and peer segment
+directories therefore contribute identities from one root generation. Matching
+journal or cursor names must be regular leaves, peer segment entries must be
+owner-only directories, and each directory refuses more than 4,097 entries.
+The limit includes every enumerated entry, including names that do not match a
+journal or cursor suffix. Exactly 4,097 entries are accepted; the next entry
+produces an integrity error. A matching entry that disappears before metadata
+lookup also stops discovery instead of silently omitting that peer. These
+discovery refusals preserve existing event and cursor bytes. After the invalid
+layout or transient race is resolved, enumerate and verify again before
+resuming writes. Dashboard inventory must report this refusal as unavailable
+data rather than an empty, healthy peer list.</p>
+<p>Windows discovery also refuses an NTFS name containing an unpaired UTF-16
+code unit. The native enumerator reports a fixed OS refusal; peer discovery
+reports the affected directory as unreadable. It preserves the held directory,
+existing events and cursors, and the offending leaf. It never returns a
+partial or healthy empty inventory. Resolve the invalid owned filename and
+verify discovery again before resuming inventory-based operations. POSIX scans
+retain native byte names; unrelated names without a journal or cursor suffix
+remain ignored, subject to the same directory-entry bound.</p>
+<p>Checkpoint verification, creation, and replay-plan derivation each retain one
+state-root descriptor for their complete transaction. Checkpoint bytes, peer
+selection, raw segment/cursor proofs, forced suffix sealing, checkpoint
+replacement, and final read-back all resolve beneath that root. Retention
+recovery runs before root acquisition; after acquisition, configured-path
+replacement or ABA restoration cannot redirect the checkpoint result.</p>
+<p>Encoded checkpoints are bounded to 8 MiB. A larger valid fold is refused before
+replacement, preserving the previous checkpoint. Retain the full journal and
+resolve the reviewed checkpoint-size policy before pruning. Missing checkpoint
+directories and leaves return absence without creating files or directories;
+the public writer can subsequently create and persist the first checkpoint.
+A directory in place of the leaf or an OS metadata
+access denial produces an integrity error. Neither result proves a usable
+checkpoint for retention.</p>
+<p>The public diagnostic read option <code>recover=False</code> still enforces segment
+integrity. It refuses a pending prune-plan entry without executing or removing
+the plan. Normal recovery additionally validates that plan's content. Preserve
+pending intent when investigating either refusal.</p>
+<p>Any failure stops the operation. The cursor never advances before journal data
+is durable. A crash after the journal fsync but before cursor replacement can
+leave the cursor behind; startup detects and refuses that state.</p>
+<p>The daemon holds an abstract Unix socket bound to its effective-user and
+configured absolute state-root identity for its full lifetime. All writers of
+one Fleet identity must share a network namespace; running them in separate
+network namespaces needs an independently provisioned, non-replaceable host
+lock before activation. The daemon also retains the validated state-root
+descriptor and its <code>.synapse-fleet.writer.lock</code> flock. The latter refuses an
+older writer during an upgrade, so stop and verify every old writer first.
+Neither kernel lock leaves a stale ownership claim after process death; file
+contents remain bounded diagnostic metadata only. A moved or replaced root or
+ancestor stops protected work. The daemon checks the configured path before
+each protected operation and on a half-second idle heartbeat. Status and
+observed export include a versioned writer-generation field when produced by
+an active daemon; an absent field is not proof of a current generation.</p>
+<h2 id="the-public-view-in-the-mirror">The public view in the mirror</h2>
+<p>A peer hub serves its journal through Core's public multi-hub view, which Fleet
+journals as <code>public-v3</code>. Claim snapshots arrive without their private
+accounting, and operation records without their request key. Every kind no
+follower reads arrives as the constant stub <code>{"_withheld": "public-v3"}</code>. Rows
+journalled before this release were made under <code>public-v2</code>; they stay as they
+are, and Fleet tells the two apart by the one field that differs (see
+<a href="../core-compatibility/#mirrors-on-the-public-view-public-v3">mirrors on the public view <code>public-v3</code></a>). A hub that predates
+the view, any release before 0.99.66, served its rows raw. Fleet holds and reads
+only the view:</p>
+<ul>
+<li><strong>Journalling.</strong> The drain journals the view of every row of a kind this Core
+  knows, including rows from a hub that still serves them raw. A kind this Core
+  does not know is journalled exactly as served. Only a newer hub can send such
+  a kind, and that hub has already applied its own view. This rests on Core
+  never removing an event kind: a hub that predates the view can only send kinds
+  this Core knows, so every one of its rows is journalled as its view.</li>
+<li><strong>Following.</strong> The follower fingerprints and folds the view of every row. A
+  row first mirrored raw, then served again as a view, is the same event and
+  not an equivocation. When a lagging follower re-reads rows the mirror already
+  holds, the drain compares their views.</li>
+<li><strong>Checkpoints.</strong> A checkpoint anchors and folds the view; a kind this Core
+  does not know stays an opaque anchor as served. The first checkpoint written
+  after an upgrade removes every private field from the anchors and the fold.
+  A checkpoint an older Fleet wrote with raw anchors still verifies and seeds a
+  replay.</li>
+<li><strong>Readers.</strong> <code>synapse-fleet health</code>, pool advice, the ops mirror checks, the
+  observed view and the federated OTel export read every row through the view.</li>
+</ul>
+<p>Sealed segments are immutable, so rows an older Fleet journalled raw keep their
+private fields on disk, although no reader shows them. To re-mirror such a peer
+in the view only, clear it with <code>journal rebind-peer</code> as described in
+<a href="#rebind-a-replaced-peer">Rebind a replaced peer</a>. A bound peer is confirmed with
+its bound instance (<code>--expected-instance</code>), which the same hub journal still
+reports. Its next sync then mirrors it again from sequence one.</p>
+<h2 id="verify-state">Verify state</h2>
+<p>Stop the daemon so the command can take the same writer lock:</p>
+<pre><code class="language-bash">systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal verify \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+</code></pre>
+<p>Omit <code>--json</code> for one line per peer. Add repeatable <code>--peer PEER_ID</code> arguments
+to limit the inspection. The command exits zero only when every selected
+journal is healthy.</p>
+<p><code>synapse-fleet doctor</code> also performs the strict <code>cursor == segmented tail</code>
+read for each configured peer and reports <code>journal_ok=false</code> with a bounded
+corruption warning when it fails. Doctor is the live posture summary; it does
+not take the maintenance lock or expose repairability details. Its health result
+also requires current daemon status (300 seconds by default). Missing, stale,
+future-dated, or wrong-identity status produces a separate local finding even
+when the journal and live peer probe are healthy; see
+<a href="../public-api/#deployment-diagnosis">deployment diagnosis</a>. Stop the daemon
+and use <code>journal verify</code> for the authoritative per-peer anatomy, exact status,
+tail/cursor values, retention telemetry, and safe next action.</p>
+<p>For decoded state, the report also exposes exact retained bytes, sealed segment
+count, oldest retained segment timestamp, compact base sequence, checkpoint
+cursor, restart suffix event count, and checkpoint-prunable segment count.</p>
+<h2 id="signed-audit-equality">Signed audit equality</h2>
+<p>With the daemon stopped, <code>journal merkle</code> can commit the public view of a
+complete peer mirror to the same RFC 6962 root representation used by Core:</p>
+<pre><code class="language-bash">synapse-fleet journal merkle \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --peer hubB --through 420 \
+  --expect SOURCE_ROOT \
+  --signing-key /etc/synapse-fleet/receipt.key \
+  --json
+</code></pre>
+<p>The action takes the writer lock and runs the same strict journal, segment,
+cursor, and checkpoint verification as recovery inspection. It refuses a
+checkpoint-pruned base because a retained suffix cannot masquerade as the full
+source log. The signature uses Core's standard Ed25519 receipt commitment
+envelope, so the public key from <code>synapse merkle keygen</code> verifies it offline.
+For the transfer ceremony, replace manual <code>--through</code>/<code>--expect</code> with
+<code>--source-receipt FILE --source-key FILE</code>; Fleet bounds and authenticates the
+source receipt before deriving either value.</p>
+<p><code>journal source-merkle</code> derives and signs the source commitment directly from a
+Core hub database; its optional <code>--db-key-file</code> supports the encrypted event
+store. Both sides commit the public view: a follower holds only what the owner
+serves, so equality means that the mirror holds exactly that view. Each root is
+Core's <code>build_root</code> over the viewed rows, with Core's leaf rule unchanged.</p>
+<p>Receipts are at <code>schema_version</code> 2 and name the view inside the signed Merkle
+commitment (<code>"view": "public-v3"</code>, or <code>"public-v2"</code> for a range that holds
+immediate receipts without their dead-letter flag), so relabelling a receipt breaks its
+signature. A receipt from an earlier Fleet (<code>schema_version</code> 1), or a Core
+release receipt, names no view and commits the raw journal.</p>
+<p><code>journal audit-equality</code> then reads only the two receipts and two public
+keys. It requires distinct deployment keys, valid signatures, the same named
+view, and equal root, tree size, and sequence bounds. It refuses a viewed source
+against a raw mirror and a raw source against a viewed mirror, even when the
+roots agree, and it refuses a view this Fleet does not commit. Two raw receipts
+written before the view still verify each other. <code>journal merkle
+--source-receipt</code> refuses a raw source receipt before it reads the mirror. See
+<a href="../cross-hub-demo-evidence/">Cross-hub signed audit equality</a> for the complete transfer
+ceremony and its evidence boundary.</p>
+<p>The report uses four statuses:</p>
+<ul>
+<li><code>healthy</code>: strict journal tail and cursor agree;</li>
+<li><code>cursor_ahead</code>: cursor exceeds the verified tail and may move backward;</li>
+<li><code>cursor_behind</code>: journal contains a verified suffix beyond the cursor;</li>
+<li><code>corrupt</code>: journal or cursor bytes cannot be decoded exactly.</li>
+</ul>
+<h2 id="repair-an-ahead-cursor">Repair an ahead cursor</h2>
+<p>First preserve the complete state directory, including ownership, modes, and
+all journal bytes. Then run:</p>
+<pre><code class="language-bash">synapse-fleet journal repair-cursor \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --peer hubB --json
+</code></pre>
+<p>Every explicit <code>--peer</code> selector must name one peer already represented by the
+retained cursor, journal, or segment state. Unsafe, duplicate, and absent peer
+ids fail before the command creates or locks a mutable journal layout. Omit the
+selector from <code>journal verify</code> or <code>journal prune</code> to operate on all retained
+peers.</p>
+<p>The command re-verifies the journal under the writer lock, moves only an ahead
+cursor backward to the verified tail, durably replaces the cursor, and verifies
+the postcondition. It never truncates, rewrites, or deletes a journal event. A
+healthy cursor is a no-op.</p>
+<h2 id="a-replaced-peer-journal">A replaced peer journal</h2>
+<p>Each mirrored peer is bound to the journal instance its hub's store reports on
+the first completed fetch. Fleet records that instance in the peer's segment
+manifest before it appends any event of that page, and every later page, an
+empty one included, must report the same instance.</p>
+<p>When a peer hub's journal is replaced, for example restored from a backup or
+recreated under the same hub id, its sequence restarts and it reports another
+instance. Reading it past the old cursor would silently skip every row below
+that cursor, so Fleet refuses that peer instead:</p>
+<ul>
+<li>nothing of the page is appended, and the cursor does not move;</li>
+<li><code>status.json</code> records the failure for that peer, naming both instances and
+  their floors, and the peer backs off as after any failed attempt;</li>
+<li>every other peer keeps syncing.</li>
+</ul>
+<p>A bound peer that stops reporting an instance is refused the same way. A peer
+whose Core sends no instance, any release before 0.99.65, stays unbound. A
+restart never clears a binding; only an explicit operator rebind of that peer
+does.</p>
+<h3 id="rebind-a-replaced-peer">Rebind a replaced peer</h3>
+<p>First confirm with the peer hub's operator that its journal really was
+replaced. Then stop the daemon, run <code>synapse-fleet journal verify</code> so that an
+interrupted seal or prune is recovered and leaves no stray file the rebind
+would refuse to read, and rebind only that peer, naming the bound instance
+exactly as the refusal printed it:</p>
+<pre><code class="language-bash">systemctl stop synapse-fleet-sync@hubA
+synapse-fleet journal verify --state-dir /var/lib/synapse-fleet/hubA
+synapse-fleet journal rebind-peer \
+  --state-dir /var/lib/synapse-fleet/hubA \
+  --peer hubB \
+  --archive-dir /var/lib/synapse-fleet/rebind-hubB-2026-12-01 \
+  --expected-instance &lt;instance named in the refusal&gt; \
+  --reason &quot;hubB restored from its 2026-11-30 backup&quot; --json
+systemctl start synapse-fleet-sync@hubA
+</code></pre>
+<p>The command takes the writer lease and refuses while the daemon runs. It works
+in this order, each step durable before the next:</p>
+<ol>
+<li>It copies every file of that peer, and the checkpoint, into the archive
+   directory one file at a time, so it holds no more than one segment in memory,
+   and writes <code>rebind-record.json</code> last. The record holds the previous instance,
+   cursor and segment count, the checkpoint action, the reason, and each copied
+   file's size and SHA-256. An archive without the record is incomplete.</li>
+<li>It leaves the checkpoint alone when it does not cover the peer. It removes the
+   checkpoint when the peer was its only member, and otherwise rebuilds it over
+   the other peers from their first events, keeping their bindings.</li>
+<li>It removes the peer's cursor, its active journal and its segment directory.</li>
+</ol>
+<p>Afterwards <code>synapse-fleet journal verify</code> passes, and the next sync reads the
+peer from its first event and binds the new instance. The command never writes
+<code>status.json</code>.</p>
+<p>It refuses, before changing anything, in each of these cases:</p>
+<ul>
+<li><code>--expected-instance</code> is missing or wrong for a bound peer, or given for an
+  unbound one;</li>
+<li>the archive path exists, lies inside the state directory, or is reached
+  through a symbolic link;</li>
+<li>a prune or seal of the peer, or of a peer the checkpoint covers, is
+  unfinished (run <code>synapse-fleet journal verify</code> first);</li>
+<li><strong>another peer the checkpoint covers was pruned against it.</strong> Its history
+  before the prune is gone, so the combined checkpoint cannot be rebuilt
+  without it. Move the whole state directory aside instead, as for a rollback
+  rebuild, and resync every peer into a new one.</li>
+</ul>
+<p>If the command is interrupted, run it again with a new <code>--archive-dir</code>. It
+completes the rebind, or names why it cannot: for example, once the segment
+manifest is already gone, the peer is no longer bound and the rerun needs no
+<code>--expected-instance</code>.</p>
+<h2 id="refused-states">Refused states</h2>
+<p>Journal records, checkpoints, segment manifests and prune plans limit JSON
+to 512 nested containers for encoding and decoding. This keeps the
+corruption verdict consistent across Python versions.</p>
+<p>Journal and checkpoint refusals use authored messages. Verification retains the
+peer and journal line where useful, while filesystem paths, parser diagnostics
+and underlying exception text stay out of command errors and JSON reports.
+Non-finite JSON numbers remain an explicit refusal. JSON nesting beyond the
+runtime parser limit is also refused without a traceback. This applies to
+journal events, manifests, checkpoints, prune plans and daemon status snapshots;
+refusal preserves the original document for investigation. A failed directory setup
+reports <code>cannot create peer-journal layout</code>; preserve the original state and
+inspect its ownership, permissions and directory layout before retrying.</p>
+<p>Do not hand-edit a behind cursor forward. The daemon cannot prove from the two
+files alone which higher-level processing completed before the crash. Preserve
+the state directory and either restore a known-consistent backup or retain the
+directory for investigation and resynchronise into a new empty state directory
+after confirming that the peer still retains the required history.</p>
+<p>For corrupt or unreadable state, preserve the original bytes and file metadata.
+Restore a known-consistent journal/cursor pair or escalate for forensic review.
+The cursor-repair command intentionally provides no truncate, delete, or
+invent-event operation. The separate explicit retention command removes only
+immutable files proven by a verified checkpoint. Follow
+<a href="../journal-retention/">Bounded journal segments and explicit retention</a> for
+its backup, checkpoint, prune, telemetry, and interrupted-transaction contract.</p>
+<p>Cursor repair verifies consistency again after the cursor write. If another
+write leaves the readback inconsistent, repair reports an integrity error;
+successful file I/O alone is insufficient. A dashboard must present repair as
+successful only after the authoritative consistency check succeeds.</p>
+<p>After a healthy verification, restart the daemon and inspect its status:</p>
+<pre><code class="language-bash">systemctl start synapse-fleet-sync@hubA
+synapse-fleet sync status \
+  --state-dir /var/lib/synapse-fleet/hubA --json
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.0, select another version"}, "version": {"provider": "mike", "release": "v0.15.0"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

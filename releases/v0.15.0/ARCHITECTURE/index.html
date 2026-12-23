@@ -1,0 +1,2176 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Proprietary multi-machine fleet fabric for SYNAPSE CHANNEL">
+      
+      
+      
+        <link rel="canonical" href="https://anulum.github.io/synapse-channel-fleet/releases/v0.15.0/ARCHITECTURE/">
+      
+      
+        <link rel="prev" href="..">
+      
+      
+        <link rel="next" href="../adr/0001-repository-boundary/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>ARCHITECTURE - SYNAPSE CHANNEL Fleet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/accessibility.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#fleet-module-map" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-header__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SYNAPSE CHANNEL Fleet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              ARCHITECTURE
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SYNAPSE CHANNEL Fleet" class="md-nav__button md-logo" aria-label="SYNAPSE CHANNEL Fleet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SYNAPSE CHANNEL Fleet
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARCHITECTURE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-credentials-and-licence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration, credentials and licence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#peer-journal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Peer journal
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#read-only-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read-only operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#work-across-hubs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Work across hubs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telemetry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#windows-platform" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows platform
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0001-repository-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 repository boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operating a fleet
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operating a fleet
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sync-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sync scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nat-proxy-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nat proxy deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/incident-timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incident timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work across hubs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work across hubs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../claim-forwarding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim forwarding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachment-transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachment transfer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-demo-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub demo evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-dependency-unblock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub dependency unblock
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-otel-federated-trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub otel federated trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-hub-partition-drill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross hub partition drill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Journals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-recovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal recovery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journal-retention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Journal retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility and API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Compatibility and API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public api
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wire-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence, access and supply chain
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Licence, access and supply chain
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../licence-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licence verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../private-access-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Private access ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../THREAT_MODEL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    THREAT MODEL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-supply-chain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ci supply chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-credentials-and-licence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration, credentials and licence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#peer-journal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Peer journal
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#read-only-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read-only operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#work-across-hubs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Work across hubs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telemetry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#windows-platform" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows platform
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<!--
+SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
+Proprietary — not open source; licensed per signed agreement only
+© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
+© Code 2020–2026 Miroslav Šotek. All rights reserved.
+ORCID: 0009-0009-3560-0851
+Contact: www.anulum.li | protoscience@anulum.li
+-->
+
+<h1 id="fleet-module-map">Fleet module map</h1>
+<p>This page places every module of the <code>synapse_fleet</code> package in one subsystem
+and gives the first line of its docstring. The
+<a href="https://github.com/anulum/synapse-channel-fleet/blob/main/ARCHITECTURE.md">architecture overview</a>
+describes how the subsystems work together, and the
+<a href="../public-api/">public Python API</a> lists the supported package-root exports.
+A test holds this page to the package: a module added, renamed or removed
+without updating it fails the build.</p>
+<h2 id="command-line">Command line</h2>
+<p>The <code>synapse-fleet</code> binary. Each command group has its own module, so the root parser stays small and a command's logic lives beside its subsystem.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cli</code></td>
+<td><code>synapse-fleet</code> — the fleet operator surface.</td>
+</tr>
+<tr>
+<td><code>fleet_cli_parser</code></td>
+<td>Compose Fleet command groups without coupling them to command execution.</td>
+</tr>
+<tr>
+<td><code>argparse_types</code></td>
+<td>Represent the argparse subparser action in static and runtime checks.</td>
+</tr>
+<tr>
+<td><code>sync_run_cli</code></td>
+<td>Operator <code>sync run</code> CLI command composing the durable sync daemon.</td>
+</tr>
+<tr>
+<td><code>sync_cli_config</code></td>
+<td>Keep versioned config resolution and legacy conversion out of the root CLI.</td>
+</tr>
+<tr>
+<td><code>sync_cli_scheduling</code></td>
+<td>Keep sync scheduling options and progress text out of the root CLI.</td>
+</tr>
+<tr>
+<td><code>sync_status_cli</code></td>
+<td>Render persisted daemon status without adding command logic to the root CLI.</td>
+</tr>
+<tr>
+<td><code>doctor_cli</code></td>
+<td>Operator <code>doctor</code> CLI command and configured-peer maintenance probe.</td>
+</tr>
+<tr>
+<td><code>health_cli</code></td>
+<td>Operator <code>health</code> CLI command over retained peer mirrors.</td>
+</tr>
+<tr>
+<td><code>observed_cli</code></td>
+<td>Operator <code>observed</code> CLI command for viewing and exporting mirrored state.</td>
+</tr>
+<tr>
+<td><code>journal_cli</code></td>
+<td>Expose peer-journal maintenance and snapshot observation commands.</td>
+</tr>
+<tr>
+<td><code>federation_cli</code></td>
+<td>Operator <code>federation</code> CLI command over <code>cert_lifecycle</code>.</td>
+</tr>
+<tr>
+<td><code>claim_forward_cli</code></td>
+<td>Configure and run claim forwarding without growing the root CLI.</td>
+</tr>
+<tr>
+<td><code>attachment_cli</code></td>
+<td><code>synapse-fleet attachment fetch</code>: bring one granted object from a peer hub.</td>
+</tr>
+<tr>
+<td><code>spend_cli</code></td>
+<td><code>synapse-fleet spend</code>: ask a configured pool owner hub, and keep its revocations.</td>
+</tr>
+<tr>
+<td><code>pools_cli</code></td>
+<td>Operator <code>pools</code> CLI command and <code>--live</code> pool-owner reporting.</td>
+</tr>
+<tr>
+<td><code>incident_cli</code></td>
+<td>Expose the read-only incident timeline on the fleet command line.</td>
+</tr>
+<tr>
+<td><code>ops_cli</code></td>
+<td><code>synapse-fleet ops --config FILE</code>: every operational check on its own line.</td>
+</tr>
+<tr>
+<td><code>otel_cli</code></td>
+<td>Expose verified Fleet-mirror traces through Core's production OTLP adapter.</td>
+</tr>
+<tr>
+<td><code>maintenance_cli</code></td>
+<td>Render one nonmutating Fleet maintenance preview from real CLI inputs.</td>
+</tr>
+<tr>
+<td><code>record_keeping_cli</code></td>
+<td>Expose snapshot export and calendar retention on an existing event journal.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="configuration-credentials-and-licence">Configuration, credentials and licence</h2>
+<p>Everything read from the operator before a socket opens. Documents are decoded strictly, secrets are read just in time from owner-only files, and the signed licence is verified offline.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fleet_config</code></td>
+<td>Decode Fleet runtime configuration without coercion or inline secrets.</td>
+</tr>
+<tr>
+<td><code>trust_config</code></td>
+<td>Decode the versioned operator trust configuration without coercion.</td>
+</tr>
+<tr>
+<td><code>trust_policy</code></td>
+<td>Validate captured federation-store and certificate bytes.</td>
+</tr>
+<tr>
+<td><code>federation_trust</code></td>
+<td>Assemble one immutable trust snapshot before every peer poll.</td>
+</tr>
+<tr>
+<td><code>peer_identity</code></td>
+<td>Define the single peer identifier rule shared across Fleet modules.</td>
+</tr>
+<tr>
+<td><code>peer_identity_config</code></td>
+<td>Load the configured identity key that signs the follower's pull frames.</td>
+</tr>
+<tr>
+<td><code>token_source</code></td>
+<td>Read peer bearer tokens without placing their values in process arguments.</td>
+</tr>
+<tr>
+<td><code>safe_input_files</code></td>
+<td>Read operator input files without following path symlink components.</td>
+</tr>
+<tr>
+<td><code>json_bounds</code></td>
+<td>Bound JSON nesting before invoking the interpreter's encoder or decoder.</td>
+</tr>
+<tr>
+<td><code>licence_gate</code></td>
+<td>Verify a signed Fleet licence locally before commercial runtime use.</td>
+</tr>
+<tr>
+<td><code>cert_lifecycle</code></td>
+<td>Rotate and revoke a peering's certificates and signing keys.</td>
+</tr>
+<tr>
+<td><code>pinned_transport</code></td>
+<td>Client TLS material that trusts exactly one pinned certificate.</td>
+</tr>
+<tr>
+<td><code>authority_profile</code></td>
+<td>Write down which node may decide, and refuse a restored older snapshot.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="sync-service">Sync service</h2>
+<p>The durable follower: the scheduler picks due peers, each drain is bounded, and every changed trust or token generation rebuilds the transport before it is used.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sync_daemon</code></td>
+<td>The follower loop as a durable service.</td>
+</tr>
+<tr>
+<td><code>sync_scheduler</code></td>
+<td>Run due peers concurrently without exceeding one shared ceiling.</td>
+</tr>
+<tr>
+<td><code>peer_drain</code></td>
+<td>Drain one peer within page, event, and elapsed-time limits.</td>
+</tr>
+<tr>
+<td><code>sync_status</code></td>
+<td>Operator-facing status of the sync daemon.</td>
+</tr>
+<tr>
+<td><code>daemon_lifecycle</code></td>
+<td>Drain the CLI daemon on stop signals and restore the caller’s handlers.</td>
+</tr>
+<tr>
+<td><code>systemd_notify</code></td>
+<td>Emit systemd readiness, watchdog, and stopping notifications over AF_UNIX.</td>
+</tr>
+<tr>
+<td><code>metrics_http</code></td>
+<td>Serve live <code>SyncDaemon</code> Prometheus metrics and JSON health over HTTP.</td>
+</tr>
+<tr>
+<td><code>live_trust_fetcher</code></td>
+<td>Rebuild the peer fetcher before a changed trust generation is used.</td>
+</tr>
+<tr>
+<td><code>live_token_fetcher</code></td>
+<td>Rebuild a peer transport when its just-in-time token changes.</td>
+</tr>
+<tr>
+<td><code>peer_transport_selection</code></td>
+<td>Select per-peer event fetchers, TLS probers, and configured trust loaders.</td>
+</tr>
+<tr>
+<td><code>peer_probe_failure</code></td>
+<td>Classify peer refusals from transport metadata without interpreting exception text.</td>
+</tr>
+<tr>
+<td><code>wire_compatibility</code></td>
+<td>Carry Core's negotiated wire result into Fleet operator surfaces.</td>
+</tr>
+<tr>
+<td><code>core_compatibility</code></td>
+<td>Load and verify Fleet's product, test-window, and evidence Core contract.</td>
+</tr>
+<tr>
+<td><code>core_compatibility_runtime</code></td>
+<td>Compare the packaged Core contract with one installed environment.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="peer-journal">Peer journal</h2>
+<p>The per-peer mirror. A page is validated before any write, the journal is made durable before the cursor moves, and segments, checkpoints, retention and Merkle commitments are verified rather than trusted.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>peer_journal</code></td>
+<td>Coordinate strict journal decoding, durable writes, locking, and repair.</td>
+</tr>
+<tr>
+<td><code>journal_codec</code></td>
+<td>Validate complete event batches before I/O and decode journals exactly.</td>
+</tr>
+<tr>
+<td><code>journal_storage</code></td>
+<td>Order journal and cursor persistence so a cursor never leads durable data.</td>
+</tr>
+<tr>
+<td><code>journal_segments</code></td>
+<td>Seal, enumerate, and verify per-peer JSONL segments plus the active suffix.</td>
+</tr>
+<tr>
+<td><code>journal_manifest</code></td>
+<td>Encode the ordered checksum chain for one peer's sealed segments.</td>
+</tr>
+<tr>
+<td><code>journal_manifest_codec</code></td>
+<td>Encode canonical JSON and reject ambiguous manifest envelopes.</td>
+</tr>
+<tr>
+<td><code>journal_policy</code></td>
+<td>Validate the two limits that seal a mutable journal segment.</td>
+</tr>
+<tr>
+<td><code>journal_atomic</code></td>
+<td>Persist manifests, checkpoints, and retention plans with fsync ordering.</td>
+</tr>
+<tr>
+<td><code>journal_seal_plan</code></td>
+<td>Persist write-ahead seal intent and classify atomic temporary filenames.</td>
+</tr>
+<tr>
+<td><code>journal_seal_recovery</code></td>
+<td>Reconcile write-ahead seal plans and verified interrupted atomic temp files.</td>
+</tr>
+<tr>
+<td><code>journal_lock</code></td>
+<td>Hold one kernel-backed exclusive writer lease for the daemon lifetime.</td>
+</tr>
+<tr>
+<td><code>journal_inspection</code></td>
+<td>Classify per-peer journal integrity, cursor state, and repairability.</td>
+</tr>
+<tr>
+<td><code>journal_recovery</code></td>
+<td>Represent journal verification and narrowly permitted cursor recovery.</td>
+</tr>
+<tr>
+<td><code>journal_rebind</code></td>
+<td>Archive one peer's mirror and clear it so the peer binds afresh.</td>
+</tr>
+<tr>
+<td><code>journal_inventory</code></td>
+<td>Enumerate retained peers beneath one held owner state root.</td>
+</tr>
+<tr>
+<td><code>journal_snapshot</code></td>
+<td>Read a Fleet state directory without a writer lease and without changing it.</td>
+</tr>
+<tr>
+<td><code>journal_directories</code></td>
+<td>Open owner-only journal directories that must already exist.</td>
+</tr>
+<tr>
+<td><code>journal_filesystem</code></td>
+<td>Select descriptor-relative journal metadata operations for the actual host.</td>
+</tr>
+<tr>
+<td><code>journal_instance_binding</code></td>
+<td>Validate and encode the journal instance a peer's store reports.</td>
+</tr>
+<tr>
+<td><code>journal_schema_versions</code></td>
+<td>Choose the field set a persisted journal document is read with.</td>
+</tr>
+<tr>
+<td><code>journal_checkpoint</code></td>
+<td>Persist a self-verifying Core fold plus order-preserving replay anchors.</td>
+</tr>
+<tr>
+<td><code>journal_checkpoint_ops</code></td>
+<td>Relate versioned checkpoints to the current durable journal chain.</td>
+</tr>
+<tr>
+<td><code>journal_checkpoint_causality</code></td>
+<td>Preserve exact Core observed-board causality and cycle detection across pruning.</td>
+</tr>
+<tr>
+<td><code>journal_replay</code></td>
+<td>Fold checkpoint anchors plus verified suffixes through Core's public semantics.</td>
+</tr>
+<tr>
+<td><code>journal_retention</code></td>
+<td>Prune immutable evidence through a verified checkpoint transactionally.</td>
+</tr>
+<tr>
+<td><code>journal_retention_plan</code></td>
+<td>Persist enough intent to roll back or finish an interrupted prune.</td>
+</tr>
+<tr>
+<td><code>journal_public_view</code></td>
+<td>Apply Core's public multi-hub view to the events a Fleet mirror holds.</td>
+</tr>
+<tr>
+<td><code>journal_merkle</code></td>
+<td>Derive Core-compatible RFC 6962 roots from source databases and mirrors.</td>
+</tr>
+<tr>
+<td><code>journal_audit_receipt</code></td>
+<td>Build and verify signed Merkle commitments for Fleet peer mirrors.</td>
+</tr>
+<tr>
+<td><code>journal_audit_signing</code></td>
+<td>Build standard Core-signed receipts from source and mirror Merkle roots.</td>
+</tr>
+<tr>
+<td><code>journal_audit_files</code></td>
+<td>Read strict audit-receipt JSON and validate its Merkle commitment fields.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="read-only-operations">Read-only operations</h2>
+<p>Diagnosis, observation, incident and maintenance views. They read the mirror, status and live probes, and change nothing.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor</code></td>
+<td>Operator diagnosis of a fleet deployment (<code>synapse-fleet doctor</code>).</td>
+</tr>
+<tr>
+<td><code>fleet_health</code></td>
+<td>Aggregate Core fleet-health and partition lifecycle evidence offline.</td>
+</tr>
+<tr>
+<td><code>forward_backlog</code></td>
+<td>Read how many forwarded chats a peer hub still waits to deliver.</td>
+</tr>
+<tr>
+<td><code>forward_backlog_probes</code></td>
+<td>Build the doctor's forward-backlog probes from a versioned Fleet configuration.</td>
+</tr>
+<tr>
+<td><code>observed_view</code></td>
+<td>Render peers' coordination state from the daemon's mirror — offline.</td>
+</tr>
+<tr>
+<td><code>observed_export</code></td>
+<td>Write an explicitly requested, advisory snapshot for a separate Core process.</td>
+</tr>
+<tr>
+<td><code>ops_view</code></td>
+<td>Report each operational check on its own, so a green total can never hide a failure.</td>
+</tr>
+<tr>
+<td><code>ops_mirror</code></td>
+<td>Judge participant reachability, message acknowledgement and task outcome from the mirror.</td>
+</tr>
+<tr>
+<td><code>incident_timeline</code></td>
+<td>Answer retry, staleness, and recovery questions from durable records.</td>
+</tr>
+<tr>
+<td><code>incident_verdicts</code></td>
+<td>The fixed verdict names an incident timeline gives each task.</td>
+</tr>
+<tr>
+<td><code>operation_evidence</code></td>
+<td>Answer the recovery question from a Core hub's operation records.</td>
+</tr>
+<tr>
+<td><code>recovery_adapter</code></td>
+<td>Ask whether a mutation already happened, and do not repeat it.</td>
+</tr>
+<tr>
+<td><code>maintenance_preflight</code></td>
+<td>Check a Fleet replacement before a working daemon enters maintenance.</td>
+</tr>
+<tr>
+<td><code>maintenance_material</code></td>
+<td>Validate signed licences, token sources and pinned TLS material.</td>
+</tr>
+<tr>
+<td><code>maintenance_dependencies</code></td>
+<td>Read service and tunnel process state without changing them.</td>
+</tr>
+<tr>
+<td><code>maintenance_recovery</code></td>
+<td>Verify retained rollback custody and fresh cursor progress after a change.</td>
+</tr>
+<tr>
+<td><code>maintenance_rollback</code></td>
+<td>Compare retained rollback journals and bind their exact state to SHA-256.</td>
+</tr>
+<tr>
+<td><code>maintenance_report</code></td>
+<td>Bounded, content-free findings for maintenance and recovery decisions.</td>
+</tr>
+<tr>
+<td><code>record_keeping_signing</code></td>
+<td>Sign and verify framework-tagged record-keeping exports using Core Ed25519 keys.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="work-across-hubs">Work across hubs</h2>
+<p>Claim forwarding, attachment transfer and pool spending. Each asks the owning hub and accepts only a verified answer; a denial or a malformed verdict is never cached or guessed.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>claim_forwarding</code></td>
+<td>Lease-correct retry, exact deduplication, and metrics over Core forwarding.</td>
+</tr>
+<tr>
+<td><code>claim_forward_transport</code></td>
+<td>Bind Core claim forwarding to one just-in-time per-peer credential.</td>
+</tr>
+<tr>
+<td><code>claim_forward_protocol</code></td>
+<td>Canonicalise requests and validate deep owner-result snapshots.</td>
+</tr>
+<tr>
+<td><code>claim_forward_cache</code></td>
+<td>Retain verified live grants under bounded exact request fingerprints.</td>
+</tr>
+<tr>
+<td><code>claim_forward_status</code></td>
+<td>Accumulate claim-forward counters under a small atomic file lock.</td>
+</tr>
+<tr>
+<td><code>attachment_fetch</code></td>
+<td>Fetch one attachment a peer hub's owner granted to this hub, and prove it arrived whole.</td>
+</tr>
+<tr>
+<td><code>attachment_import</code></td>
+<td>Commit one verified object into the local hub's attachment store.</td>
+</tr>
+<tr>
+<td><code>attachment_staging_lock</code></td>
+<td>Give one transfer exclusive custody of an object's attachment staging.</td>
+</tr>
+<tr>
+<td><code>spend_client</code></td>
+<td>Ask a pool owner hub for reservations and settlements, and never guess a grant.</td>
+</tr>
+<tr>
+<td><code>spend_client_config</code></td>
+<td>Assemble the owner transport from the peer and Fleet configuration.</td>
+</tr>
+<tr>
+<td><code>spend_grant</code></td>
+<td>Decide whether a grant is usable: Core's rule, with the pool and the answering owner bound.</td>
+</tr>
+<tr>
+<td><code>spend_keys</code></td>
+<td>Validate the operator public keys that may sign a pool owner's revocation.</td>
+</tr>
+<tr>
+<td><code>spend_revocations</code></td>
+<td>Keep verified owner revocations so no grant of a fenced epoch starts new work.</td>
+</tr>
+<tr>
+<td><code>pool_adverts</code></td>
+<td>Fold hub owners' redacted pool advertisements into advisory, ranked options.</td>
+</tr>
+<tr>
+<td><code>pool_live</code></td>
+<td>Add the owner's live headroom reading to each advertised pool option the operator linked.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="telemetry">Telemetry</h2>
+<p>OpenTelemetry records built from several hubs' verified mirrors, under a bounded privacy profile, with a receipt for each collector push.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>federated_otel</code></td>
+<td>Build globally stable OpenTelemetry records from several hubs' event logs.</td>
+</tr>
+<tr>
+<td><code>otel_capture</code></td>
+<td>Reconstruct Core's exact SDK-independent projection from raw OTLP bytes.</td>
+</tr>
+<tr>
+<td><code>otel_export_logs</code></td>
+<td>Keep collector-controlled SDK diagnostics out of the operator response.</td>
+</tr>
+<tr>
+<td><code>otel_journal</code></td>
+<td>Load complete, fresh multi-hub evidence before an OTel network export.</td>
+</tr>
+<tr>
+<td><code>otel_privacy</code></td>
+<td>Define and verify the bounded Fleet OpenTelemetry privacy profiles.</td>
+</tr>
+<tr>
+<td><code>otel_receipt</code></td>
+<td>Bind one successful collector push to its verified Fleet input and spans.</td>
+</tr>
+<tr>
+<td><code>otel_receipt_io</code></td>
+<td>Publish and load strict owner-only OTel export receipts.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="windows-platform">Windows platform</h2>
+<p>Native NT handles and locks, so the Windows build keeps the same no-follow, owner-only and single-writer guarantees as POSIX.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>journal_lock_windows</code></td>
+<td>Acquire a no-delete-shared root and one exclusive diagnostic lock handle.</td>
+</tr>
+<tr>
+<td><code>journal_windows</code></td>
+<td>Retain NT directory descriptors across no-follow traversal and creation.</td>
+</tr>
+<tr>
+<td><code>claim_forward_status_windows</code></td>
+<td>Protect counter replacement with a real synchronous Windows byte-range lock.</td>
+</tr>
+<tr>
+<td><code>maintenance_process_windows</code></td>
+<td>Observe an exact Windows PID without requesting process mutation rights.</td>
+</tr>
+<tr>
+<td><code>otel_receipt_windows</code></td>
+<td>Publish owner-only receipts through retained Windows directory and file handles.</td>
+</tr>
+<tr>
+<td><code>nt_file_api</code></td>
+<td>Bind native NT APIs lazily and transfer raw handles into owned CRT descriptors.</td>
+</tr>
+<tr>
+<td><code>nt_file_ops</code></td>
+<td>Open and mutate NT objects beneath held directories without path fallbacks.</td>
+</tr>
+<tr>
+<td><code>nt_file_security</code></td>
+<td>Create private NT objects at birth and validate their held security records.</td>
+</tr>
+<tr>
+<td><code>nt_file_types</code></td>
+<td>Describe NT filesystem records without host-dependent C integer widths.</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 1996–2026 Miroslav Šotek &middot; proprietary, licensed per signed agreement only
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "v0.15.0, select another version"}, "version": {"provider": "mike", "release": "v0.15.0"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
