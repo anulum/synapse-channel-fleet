@@ -18,7 +18,8 @@ import argparse
 import json
 import os
 import re
-import subprocess
+import shutil
+import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -267,11 +268,14 @@ def render_mkdocs_config(source: Path, output: Path, tag: str) -> None:
 def _run_git(
     repo: Path, *args: str, env_override: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
+    executable = shutil.which("git")
+    if executable is None:
+        raise ArchivePolicyError("git is not on PATH")
     env = os.environ.copy()
     if env_override:
         env.update(env_override)
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
+    return subprocess.run(  # nosec B603
+        [executable, "-C", str(repo), *args],
         capture_output=True,
         text=True,
         check=False,

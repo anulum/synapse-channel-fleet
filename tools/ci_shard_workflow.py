@@ -61,6 +61,7 @@ TOOL_TESTS = [
     "build_release_vex",
     "build_release_cle",
     "build_release_csaf",
+    "docs_release_archive",
 ]
 ORDER_PLUGIN_STEP = "Install the hash-locked pytest-randomly plugin"
 ORDER_PLUGIN_COMMAND = (

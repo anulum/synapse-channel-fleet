@@ -727,3 +727,18 @@ def test_the_script_entry_reports_a_refusal(tmp_path: Path) -> None:
     )
     assert completed.returncode == 1
     assert "site directory does not exist" in completed.stderr
+
+
+def test_a_machine_without_git_is_named_as_the_reason(tmp_path: Path) -> None:
+    """The archive lives in a branch, so the tool says at once that git is missing."""
+    script = REPO_ROOT / "tools" / "docs_release_archive.py"
+    arguments = ["--archive-repo", str(tmp_path), "--branch", "gh-pages", "--tag", "v1.0.0"]
+    completed = subprocess.run(
+        [sys.executable, str(script), "plan", *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PATH": str(tmp_path)},
+    )
+    assert completed.returncode == 1
+    assert "git is not on PATH" in completed.stderr
