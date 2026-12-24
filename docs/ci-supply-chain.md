@@ -28,6 +28,15 @@ access it needs.
 | `codeql.yml` | Least-privilege Python CodeQL analysis on a GitHub-hosted runner, uploaded to code scanning. |
 | `pre-commit.yml` | The YAML, Markdown, TOML and prose hooks (yamllint, markdownlint, Taplo, Vale) over every tracked file, once. |
 | `dependency-review.yml` | Review the dependency changes of every pull request to main; fail should the repository turn private. |
+| `docs.yml` | Build the documentation site strictly, audit every page for WCAG 2.2 AA, publish it from `main` to GitHub Pages, and keep the pages of every release on `gh-pages`. |
+| `link-check.yml` | Check the links of every tracked Markdown file. |
+| `scorecard.yml` | Rate the default branch with OpenSSF Scorecard and publish the signed score. |
+| `formal.yml` | Build the Lean proofs of the journal replay and compare their axioms and conformance table. |
+| `platforms.yml` | Run the package suite on Linux ARM64 and on free-threaded CPython 3.14t. |
+| `clusterfuzzlite.yml` | Fuzz licences and peer journals, guided by coverage. The weekly run also gives the Hypothesis journal target fifty times its examples. |
+| `mutation.yml` | Measure the mutation kill rates of the licence gate and the journal codec every week. |
+| `commit-trailers.yml` | Hold the message of every pushed commit to the commit message policy. |
+| `actions-history-audit.yml` | Require each week that a later run repaired every failed or cancelled run of `main`. |
 
 ## Hosted runners only
 
@@ -39,10 +48,9 @@ CodeQL leaves out `tests/semgrep` and nothing else. That file holds the
 deliberately unsafe cases each Semgrep rule must match, so analysing it would
 report findings by design. The workflow contract requires that exclusion as written.
 
-The runner is registered to this repository alone. It runs as a user service
-with memory and CPU limits, and it has no container runtime. The analysis
-step reads the repository visibility with `curl` and `jq`, because the
-runner host has no GitHub CLI.
+The analysis job reads the repository visibility with `curl` and `jq`. It uploads
+its findings to code scanning unless the repository is private; there it counts
+them and fails on the first one.
 
 The checks job runs pyright as a second type checker over the package, in
 standard mode with the settings in `[tool.pyright]`. pyright comes from npm at
@@ -928,9 +936,10 @@ and `removed` fragments as declarations.
 
 The workflow contract holds both jobs to a version tag and to those exact
 permissions, and refuses any job that calls another workflow. The licence
-boundary allows `gh release` and `contents: write` only in `sbom.yml`,
-`id-token: write` only in `sbom.yml` and `scorecard.yml`, and PyPI
-publication nowhere (owner decision, 2026-12-15).
+boundary allows `gh release` only in `sbom.yml`, `contents: write` only there and
+in `docs.yml`, and `id-token: write` only in `sbom.yml`, `scorecard.yml`,
+`docs.yml` and `ci.yml`. It allows PyPI publication nowhere (owner decision,
+2026-12-15).
 
 The provenance is SLSA Build L2: it is signed in the same workflow that
 builds. Build L3 needs the signature in a separate reusable workflow. GitHub's

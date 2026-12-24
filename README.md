@@ -47,6 +47,11 @@ exact packages, hosts, routes and cases, and what has not, is recorded in
 [cross-hub validation](docs/cross-hub-validation.md). This overview claims
 nothing beyond that record.
 
+The [documentation site](https://anulum.github.io/synapse-channel-fleet/) describes
+the current state of `main`. The documentation of every release stays available
+[under `/releases/`](https://anulum.github.io/synapse-channel-fleet/releases/),
+with a menu to change the version.
+
 ## What it adds over the OSS core
 
 - **`sync_daemon`** — the follower loop as a durable service: a persisted
@@ -180,14 +185,16 @@ foreign-owner regression fails inside it; run that test on the host.
 
 ## CI and private build evidence
 
-Twelve least-privilege workflows independently own Python quality, the exact
+Separate least-privilege workflows independently own Python quality, the exact
 Core current/N−1 wheel matrix, the declared dependency floors, security,
 proprietary licence enforcement, build evidence with the GitHub release of a
 signed version tag, CodeQL, the documentation link check, the strict
 documentation site build with its WCAG 2.2 AA audit, published from main to
 GitHub Pages, the published OpenSSF
-Scorecard analysis of the default branch, the format and prose hooks, and the
-dependency review of pull requests. External Python dependencies are fully
+Scorecard analysis of the default branch, the format and prose hooks, the
+dependency review of pull requests, the platform lanes, fuzzing, mutation
+testing, the Lean proofs and the audits of commit messages and of past runs.
+External Python dependencies are fully
 hash locked, and every committed lock is checked against OSV: by a pinned
 OSV-Scanner, or, for Semgrep's own lock, by pip-audit under an expiring owner
 exception. Third-party action pins are required to resolve as exact commit

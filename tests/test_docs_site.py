@@ -12,10 +12,12 @@ navigation entry exists. The configuration names the site's own address and no
 repository, loads no web fonts and builds strictly. The workflow rebuilds on every input of
 the build and installs only the hash-locked documentation profile. The checks
 are applied to small synthetic inputs as well, so each refusal is shown to fire.
+The two documents that list the workflows name each workflow file exactly once.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -172,3 +174,19 @@ def test_the_lock_pins_the_inputs_of_the_build() -> None:
     lock = (requirements / "requirements-docs.txt").read_text(encoding="utf-8")
     for pin in pins:
         assert f"\n{pin} \\\n    --hash=sha256:" in lock, pin
+
+
+@pytest.mark.parametrize(
+    ("document", "cell"),
+    [
+        ("docs/ci-supply-chain.md", r"^\| `([\w-]+\.yml)` \|"),
+        ("VALIDATION.md", r"\| `([\w-]+\.yml)` \|$"),
+    ],
+)
+def test_a_document_that_lists_the_workflows_names_each_of_them_once(
+    document: str, cell: str
+) -> None:
+    text = (ROOT / document).read_text(encoding="utf-8")
+    named = re.findall(cell, text, flags=re.MULTILINE)
+    present = sorted(path.name for path in (ROOT / ".github" / "workflows").iterdir())
+    assert sorted(named) == present
