@@ -8,7 +8,10 @@ Contact: www.anulum.li | protoscience@anulum.li
 SYNAPSE Fleet — news fragment
 -->
 
-**The CI Semgrep lock carries wcmatch 13.0.1.** An advisory of 2026-12-22
-(GHSA-5fhc-4v76-7q52) covers every version before 13.0.0: a long path can keep a
-pattern with several `**` busy for seconds. Semgrep uses the package in CI to choose the
-files it reads. Fleet itself never used it.
+**The CI Semgrep lock carries wcmatch 13.0.2, starlette 1.11.2 and python-multipart
+0.0.36.** An advisory of 2026-12-22 (GHSA-5fhc-4v76-7q52) covers every wcmatch before
+13.0.0: a long path can keep a pattern with several `**` busy for seconds. A second one
+(GHSA-h4vr-vm2g-mqw3) covers 13.0.1 and earlier. Semgrep uses the package in CI to choose
+the files it reads. The advisories of the other two stand only in their own repositories
+and concern Semgrep's MCP server, which CI never starts. Fleet itself never used any of
+the three.
