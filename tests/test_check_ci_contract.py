@@ -344,7 +344,7 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
             "ci.yml",
             (
                 "docker pull python@sha256:"
-                "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+                "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
             ),
             "true",
             "missing required command",

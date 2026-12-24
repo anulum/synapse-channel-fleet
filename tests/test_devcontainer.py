@@ -7,17 +7,19 @@
 # SYNAPSE Fleet — the development container matches what CI runs
 """Keep ``.devcontainer/devcontainer.json`` reproducible and in step with CI.
 
-The image is pinned by digest, and so is any feature. Its Python minor is the one
-the single-Python jobs use, with a separate minor for independent package builds.
-The system packages are the ones the CI test job installs. Python dependencies
-come from the hash-locked CI
-test profile, never from an open resolve.
+The image is pinned by digest, and so is any feature. It stands in a Dockerfile
+that Dependabot reads: a digest in the configuration itself stood still for 17
+months. Its Python minor is the one the single-Python jobs use, with a separate
+minor for independent package builds. The system packages are the ones the CI
+test job installs. Python dependencies come from the hash-locked CI test profile,
+never from an open resolve.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -67,17 +69,41 @@ def _apt_packages(command: str) -> set[str]:
     return packages
 
 
+def _image() -> str:
+    """Return the one base image that the container's Dockerfile names."""
+    assert _container()["build"] == {"dockerfile": "Dockerfile"}
+    recipe = (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8")
+    (image,) = re.findall(r"^FROM (\S+)$", recipe, re.MULTILINE)
+    return str(image)
+
+
 def test_the_image_and_any_feature_are_pinned_by_digest() -> None:
     config = _container()
-    assert PINNED.fullmatch(config["image"])
+    assert "image" not in config
+    assert PINNED.fullmatch(_image())
     for feature in config.get("features", {}):
         assert PINNED.fullmatch(feature), feature
 
 
 def test_python_is_the_minor_every_single_python_job_sets_up() -> None:
-    image_python = re.search(r"/python:\d+-(\d+\.\d+)-", _container()["image"])
+    image_python = re.search(r"/python:\d+\.\d+\.\d+-(\d+\.\d+)-", _image())
     assert image_python is not None
     assert _single_python_minors() == {image_python.group(1)}
+
+
+def test_dependabot_reads_the_folder_of_every_dockerfile() -> None:
+    """An image outside these folders gets no update and no word about it."""
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    (docker,) = [one for one in config["updates"] if one["package-ecosystem"] == "docker"]
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", "Dockerfile", "**/Dockerfile"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    folders = {f"/{Path(name).parent}" for name in tracked.stdout.split()}
+    assert set(docker["directories"]) == folders
 
 
 def test_the_system_packages_are_the_ones_the_ci_tests_install() -> None:

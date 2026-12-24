@@ -24,7 +24,7 @@ from coverage import Coverage, CoverageData
 from hang_guard import HANG_GUARD_SECONDS
 from synapse_fleet import journal_atomic
 
-_IMAGE = "python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+_IMAGE = "python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
 _WORKER = r"""
 import base64, hashlib, importlib, json, os, stat, sys
 from pathlib import Path

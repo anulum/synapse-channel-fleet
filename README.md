@@ -166,7 +166,7 @@ restrictions; missing prerequisites fail the tests. The foreign-owner regression
 also requires an accessible Docker daemon and this cached immutable image:
 
 ```bash
-docker pull python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+docker pull python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 ```
 
 It creates the foreign-owned lock only in a disposable private container tmpfs,
@@ -177,8 +177,8 @@ missing prerequisites fail rather than skip. Bind-mount checks remain separate
 owner-run proofs.
 
 The development container (`.devcontainer/devcontainer.json`) starts from the
-Python 3.12 devcontainers image, pinned by digest, which is the Python every
-single-version CI job uses. It installs `strace` and `libseccomp2` as the CI
+Python 3.12 devcontainers image, pinned by digest in the `Dockerfile` beside it,
+which is the Python every single-version CI job uses. It installs `strace` and `libseccomp2` as the CI
 test job does, then the hash-locked CI test profile with `--require-hashes`
 and the package without dependencies. It has no Docker daemon, so the
 foreign-owner regression fails inside it; run that test on the host.

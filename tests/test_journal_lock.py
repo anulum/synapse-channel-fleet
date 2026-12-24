@@ -769,7 +769,7 @@ def test_unentered_lock_exit_is_a_no_op(tmp_path: Path) -> None:
 
 def test_public_writer_lock_refuses_real_foreign_owner_in_private_container() -> None:
     """Reject a real foreign UID and persist genuine container coverage without host writes."""
-    image = "python@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+    image = "python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
     source = Path(__file__).resolve().parents[1] / "src"
     packages = Path(sysconfig.get_paths()["purelib"]).resolve()
     owner_uid, owner_gid = os.geteuid(), os.getegid()

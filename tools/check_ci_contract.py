@@ -72,7 +72,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "sudo apt-get install --no-install-recommends --yes strace libseccomp2",
         (
             "docker pull python@sha256:"
-            "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+            "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
         ),
         "--output ci-complete --fail-under 95.71",
         "-W error::ResourceWarning",
@@ -276,7 +276,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
         "export PYTHON_GIL=0",
         (
             "docker pull python@sha256:"
-            "392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e"
+            "df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
         ),
         "import sys, synapse_fleet, synapse_channel, cryptography, websockets;",
         "assert not sys._is_gil_enabled()",
