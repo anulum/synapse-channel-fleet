@@ -90,7 +90,7 @@ def test_encode_refuses_invalid_event_fields(
 @pytest.mark.parametrize(
     ("invalid", "reason", "type_error"),
     [
-        (object(), "must be a StoredEvent", "is not a StoredEvent"),
+        (object(), "must be a StoredEvent", r"is not a named tuple of type .*\.StoredEvent"),
         (
             StoredEvent(2, 2.0, EventKind.TASK_UPDATE, cast(dict[str, Any], [])),
             "payload must be an object",
