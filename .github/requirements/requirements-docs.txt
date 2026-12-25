@@ -203,9 +203,7 @@ click==8.5.1 \
 colorama==0.4.6 \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
-    # via
-    #   mkdocs
-    #   mkdocs-material
+    # via mkdocs-material
 ghp-import==2.1.0 \
     --hash=sha256:8337dd7b50877f163d4c0289bc1f1c7f127550241988d568c1db512c4324a619 \
     --hash=sha256:9c535c4c61193c2df8871222567d7fd7e5014d835f97dc7b7439069e2413d343
@@ -477,12 +475,12 @@ mergedeep==1.3.4 \
 mike==2.2.0 \
     --hash=sha256:1e3858e32c0f125aac14432fc7848434358f9ae0962c5c5cde387ad47f6ad25e \
     --hash=sha256:e1f4981c1152eec7c2490a3401142292cc47d686194188416db2648fdfe1d040
-    # via -r .github/requirements/requirements-docs.in
+    # via -r requirements-docs.in
 mkdocs==1.6.1 \
     --hash=sha256:7b432f01d928c084353ab39c57282f29f92136665bdd6abf7c1ec8d822ef86f2 \
     --hash=sha256:db91759624d1647f3f34aa0c3f327dd2601beae39a366d6e064c03468d35c20e
     # via
-    #   -r .github/requirements/requirements-docs.in
+    #   -r requirements-docs.in
     #   mike
     #   mkdocs-material
 mkdocs-get-deps==0.2.2 \
@@ -492,7 +490,7 @@ mkdocs-get-deps==0.2.2 \
 mkdocs-material==9.8.3 \
     --hash=sha256:2f35b1ae91adb42ce98049e4c53fcadca7739a19d4037eb1968cc505114a1b4e \
     --hash=sha256:cdee04fcd09364ce490137182a54dadb8e8b63785bc5c023943e5ec0101661d8
-    # via -r .github/requirements/requirements-docs.in
+    # via -r requirements-docs.in
 mkdocs-material-extensions==1.3.1 \
     --hash=sha256:10c9511cea88f568257f960358a467d12b970e1f7b2c0e5fb2bb48cab1928443 \
     --hash=sha256:adff8b62700b25cb77b53358dad940f3ef973dd6db797907c49e3c2ef3ab4e31
@@ -513,17 +511,17 @@ platformdirs==4.15.1 \
     --hash=sha256:0240841bd188c9faa801d410c660650f3996f9e88c630ac94a3e7d9649f0b630 \
     --hash=sha256:37a065fca59e22cfaa8774a1782e1583323c7675f6c2561f69a015d6669f6251
     # via mkdocs-get-deps
-playwright==1.66.0 \
-    --hash=sha256:0b773e958dd5361820a4743b6f045ba7ac5c5fa2f18319170a7f2c72bae5ac8c \
-    --hash=sha256:105f31249b7033963135601b312c7433389845bd2cabbd73e2f5fd6e2b3e67f3 \
-    --hash=sha256:1a1a3616a0212d5bba360e695d46d26364c1d02c972169cf2efd268dd83e5431 \
-    --hash=sha256:1c761e39d5b665e38d99abf939781ea41d4d23a18c161683816c353d9726a143 \
-    --hash=sha256:48746d5da5a39902c83afb07e0cb800ce056cfcfeccf184f828114202f0e0594 \
-    --hash=sha256:7e5dc3ecbe73242f85dc0379dcb18f39938a9ab2463cc960662bd7cd3becaf7d \
-    --hash=sha256:a4e42c37b75ba20e0944d1256b80a6e7157a409aa7bd6d9c43c82d7d8c9e255c \
-    --hash=sha256:b54c2f7908be95aa443ff74fd1c0f842ca87b0bef008652c339e5ae27e48bf9d \
-    --hash=sha256:fcc49836e79b31e96d8b91e7bd4059d56f74e16640a146f818a10e623a1185ee
-    # via -r .github/requirements/requirements-docs.in
+playwright==1.66.1 \
+    --hash=sha256:097918a80904f811c6a7c1f192b6e43c08a9dbd1aa9e9a1c47c0e281659ddc46 \
+    --hash=sha256:19f094b84d1fd6f111e388112013211113a30033a77805d5041663f476f78785 \
+    --hash=sha256:2d92ed205953b6b32005e1a75a1dd73c3a29963ae319bd110e0222bf91c787a5 \
+    --hash=sha256:5946c85d1bc1181fc87098c03314e75cb0db9039938f7b2bd10df3146f36ad8e \
+    --hash=sha256:b39d82771387f78de4e8af24663dfe2f521951c0438e2d99288e0a4d4c7585a3 \
+    --hash=sha256:c9a5b33627171be1ad3c917b3712d6fa6d0a8bc18b43159c362da115ee79c231 \
+    --hash=sha256:da81808829484d9986f571d8cf85781d12e9d747e44a77c2bc2abd5ae13e31db \
+    --hash=sha256:e7914239af3b60589b8f6c19ee6fb04a9d65ee094d1be30e7e839f5e71440aa7 \
+    --hash=sha256:eaa9ede6f1b3f2c8382717284e5380d0cca778bce853f2226f797a69fc48d1e1
+    # via -r requirements-docs.in
 pygments==2.21.0 \
     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9 \
     --hash=sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c

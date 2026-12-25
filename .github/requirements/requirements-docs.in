@@ -12,4 +12,4 @@ mkdocs-material==9.8.3
 mike==2.2.0
 # The accessibility audit drives the runner's own Chrome; no browser is downloaded.
 # 1.66.0 is the newest release past the release-age cooldown (1.66.1 is under a week old).
-playwright==1.66.0
+playwright==1.66.1
