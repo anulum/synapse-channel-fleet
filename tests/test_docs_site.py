@@ -167,7 +167,7 @@ def test_the_lock_pins_the_inputs_of_the_build() -> None:
     ]
     assert pins == [
         "mkdocs==1.6.1",
-        "mkdocs-material==9.8.2",
+        "mkdocs-material==9.8.3",
         "mike==2.2.0",
         "playwright==1.66.0",
     ]
