@@ -380,11 +380,22 @@ def test_osv_scanner_without_its_log_did_not_run(tmp_path: Path) -> None:
     "lock",
     [
         "alpha==1.0 \\\nalpha==1.1 \\\n",
+        "alpha==1.0 ; python_version < '4' \\\nalpha==1.1 \\\n",
+        "alpha==1.0 ; os_name == 'nt' \\\nalpha==1.0 ; os_name != 'nt' \\\n",
+        "alpha==1.0 ; python_version < '4' \\\nalpha==1.1 ; python_version > '3' \\\n",
         "alpha==1.0+++ \\\n",
         "alpha==1.0 ; os_name === 'x' \\\n",
         None,
     ],
-    ids=["pinned-twice", "invalid-version", "invalid-marker", "no-lock"],
+    ids=[
+        "pinned-twice",
+        "second-pin-for-every-environment",
+        "same-version-twice",
+        "both-pins-apply-here",
+        "invalid-version",
+        "invalid-marker",
+        "no-lock",
+    ],
 )
 def test_unreadable_locks_did_not_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], lock: str | None
@@ -402,8 +413,26 @@ def test_unreadable_locks_did_not_run(
     assert "cannot read the locks" in capsys.readouterr().err
 
 
+def test_a_package_pinned_once_per_python_range_is_audited_for_this_one(tmp_path: Path) -> None:
+    """The audit of this environment has to name the one pin that applies in it."""
+    root, evidence = _checkout(tmp_path)
+    locks = root / ".github" / "requirements"
+    for path in locks.iterdir():
+        path.unlink()
+    (locks / "requirements-split.txt").write_text(
+        "alpha==1.0 ; python_version < '3' \\\nalpha==1.1 ; python_version >= '3' \\\n",
+        encoding="utf-8",
+    )
+    report = evidence / "pip-audit-requirements-split.json"
+    (evidence / "pip-audit-requirements-split.exit").write_text("0\n", encoding="utf-8")
+    for version, state in (("1.1", "clean"), ("1.0", "did-not-run")):
+        dependency = {"name": "alpha", "version": version, "vulns": []}
+        report.write_text(json.dumps({"dependencies": [dependency], "fixes": []}), encoding="utf-8")
+        assert _states(root, evidence)["pip-audit-requirements-split"] == state
+
+
 def test_every_committed_lock_reads_as_its_pins() -> None:
-    """Each live lock yields one entry per pin line, markers kept, none pinned twice."""
+    """Each live lock yields one entry per pin line, markers kept."""
     locks = sorted((ROOT / ".github" / "requirements").glob("*.txt"))
     assert {lock.name for lock in locks} >= {
         "requirements-tools.txt",

@@ -97,6 +97,9 @@ def _classify(status: int, findings: int, finding_statuses: frozenset[int]) -> s
 def lock_pins(path: Path) -> list[tuple[str, Version, str | None]]:
     """Return every ``name==version`` pin of a hash lock with its marker, if any.
 
+    A lock for several Python versions may pin one package once per range of versions.
+    Then every such pin carries a marker, and no two of them name the same version.
+
     Parameters
     ----------
     path : pathlib.Path
@@ -111,7 +114,8 @@ def lock_pins(path: Path) -> list[tuple[str, Version, str | None]]:
     Raises
     ------
     ValueError
-        When a pin's version is invalid or a name is pinned twice.
+        When a pin's version is invalid, or a name is pinned twice without a marker on
+        each pin or at the same version.
     """
     pins: list[tuple[str, Version, str | None]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -124,18 +128,27 @@ def lock_pins(path: Path) -> list[tuple[str, Version, str | None]]:
             raise ValueError(f"{path.name}: invalid version in {line.strip()!r}") from error
         marker = match[3].strip() if match[3] is not None else None
         pins.append((canonicalize_name(match[1]), version, marker or None))
-    names = [name for name, _, _ in pins]
-    if len(names) != len(set(names)):
-        raise ValueError(f"{path.name} pins one package twice")
+    seen: dict[str, list[tuple[Version, str | None]]] = {}
+    for name, version, marker in pins:
+        seen.setdefault(name, []).append((version, marker))
+    for name, variants in seen.items():
+        versions = {version for version, _ in variants}
+        if len(variants) > 1 and (
+            len(versions) < len(variants) or any(marker is None for _, marker in variants)
+        ):
+            raise ValueError(f"{path.name} pins {name} twice for one environment")
     return pins
 
 
 def _applicable(pins: Sequence[tuple[str, Version, str | None]]) -> set[LockPin]:
-    return {
+    applicable = {
         (name, version)
         for name, version, marker in pins
         if marker is None or Marker(marker).evaluate()
     }
+    if len({name for name, _ in applicable}) != len(applicable):
+        raise ValueError("a lock pins one package twice for this environment")
+    return applicable
 
 
 def _bandit(status: int, report: object) -> str:

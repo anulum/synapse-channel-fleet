@@ -9,7 +9,7 @@
 # Every pinned rev below equals the version this repository's own CI runs, so a
 # local verdict predicts the hosted one. When a dependency refresh advances a
 # tool, advance its rev here in the same batch:
-#   ruff     -> .github/requirements/requirements-test.txt  (ruff==0.17.7)
+#   ruff     -> .github/requirements/requirements-test.txt  (ruff==0.17.8)
 #   typos    -> .github/workflows/security-audit.yml       (crate-ci/typos v1.53.0)
 #   gitleaks -> .github/workflows/security-audit.yml       (GITLEAKS_VERSION 8.30.1)
 # Hooks declared `language: system` inherit the project environment and cannot
@@ -27,7 +27,7 @@ default_install_hook_types: [pre-commit, pre-push, commit-msg]
 default_stages: [pre-commit]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
       - id: ruff
         args: [--fix]

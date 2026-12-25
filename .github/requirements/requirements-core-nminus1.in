@@ -8,9 +8,9 @@
 
 build==1.6.1
 certifi==2026.11.20
-cryptography==50.0.2
-opentelemetry-exporter-otlp-proto-http==1.46.1
-opentelemetry-sdk==1.46.1
+cryptography==51.0.1
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-sdk==1.46.2
 setuptools==84.2.1
 synapse-channel==0.99.5
 wheel==0.48.0

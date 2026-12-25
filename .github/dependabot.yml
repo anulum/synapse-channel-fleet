@@ -37,15 +37,16 @@ updates:
     directory: "/.github/requirements"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 10
+    # No version updates here. The locks in this directory are generated with hashes, and
+    # Dependabot cannot rewrite those of semgrep and import-linter ("Expected content to
+    # change!"), so its run on main ended red. Its other pull requests could not pass CI
+    # either: the locks are checked against each other. The versions are compared with their
+    # sources before every push, and an update lands as a lock regenerated with the commands
+    # in docs/ci-supply-chain.md. Alerts and the audits of the locks stay on.
+    open-pull-requests-limit: 0
+    rebase-strategy: "disabled"
     ignore:
-      - dependency-name: "synapse-channel"
-    # No group here: the locks in this directory are generated with hashes, and
-    # Dependabot could not rewrite them as one group ("Expected content to
-    # change!", 2026-12-15). Its single-dependency pull requests cannot pass CI
-    # either: the locks are checked against each other and Semgrep's pins hold
-    # its own graph. They signal an update, which lands as a lock regenerated
-    # with the commands in docs/ci-supply-chain.md.
+      - dependency-name: "*"
     labels:
       - "dependencies"
       - "python"

@@ -8,8 +8,9 @@ Contact: www.anulum.li | protoscience@anulum.li
 SYNAPSE Fleet — news fragment
 -->
 
-**The locked dependencies moved to the newest releases that are at least a week
-old.** Among them are OpenTelemetry 1.46.1, PyYAML 6.0.5, coverage 7.18.0,
-Hypothesis 6.175.0, MkDocs Material 9.8.3 with PyMdown Extensions 14.0, and
-Playwright 1.66.0 for the documentation audit. The supported version ranges of
-an installation are unchanged.
+**The locked dependencies moved to their newest compatible releases.** Among them
+are cryptography 51.0.1, OpenTelemetry 1.46.2, PyYAML 6.0.5, coverage 7.18.0,
+Hypothesis 6.179.0, mypy 2.5.0, Ruff 0.17.8, MkDocs Material 9.8.3 with PyMdown
+Extensions 14.0.1, and Playwright 1.66.1 for the documentation audit. The proofs are
+checked with Lean 4.37.1. The supported version ranges of an installation are
+unchanged.

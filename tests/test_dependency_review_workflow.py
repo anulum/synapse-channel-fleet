@@ -72,7 +72,7 @@ def test_the_review_is_pinned_fails_on_moderate_and_never_comments_or_warns_only
 def test_the_job_starts_under_harden_runner_and_checks_out_without_credentials() -> None:
     steps = _steps()
     assert str(steps[0]["uses"]).startswith(
-        "step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
+        "step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c"
     )
     assert steps[0]["with"] == {"egress-policy": "audit"}
     (checkout,) = [

@@ -60,7 +60,7 @@ updates monthly.
 
 Docstrings are checked twice. Ruff's pydocstyle rules (`D`, numpy convention)
 fail any public module, class, function or method without a docstring, so
-public docstring coverage is 100 % on every commit. pydoclint 0.12.0, pinned in
+public docstring coverage is 100 % on every commit. pydoclint 0.12.1, pinned in
 the test lock, checks that each docstring agrees with its signature: arguments
 and their types, returns, yields, raised exceptions and class attributes.
 `tools/check_docstring_budget.py` runs pydoclint's checker in process over
@@ -357,7 +357,7 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   `pre-commit.yml` runs the format hooks across tracked files once, on
   Python 3.12. OSV-Scanner reads both dependency locks, and pip-audit checks
   the Python lock separately.
-- `requirements-semgrep.txt` holds Semgrep 1.189.0 alone, in its own
+- `requirements-semgrep.txt` holds Semgrep 1.190.0 alone, in its own
   environment for `tools/run_semgrep.sh`. Its header names the one requirement
   and the Python 3.12 command that regenerates it; `semgrep-overrides.in` names
   two packages the lock raises past what Semgrep's metadata allows.
@@ -448,6 +448,23 @@ source blobs and ledger of the revision under test and the previous
 ceiling from its parent. The Python 3.12 checks leg also uploads the Vulture
 report. Findings go to manual review and scanner failures fail the job.
 pip-audit and OSV-Scanner cover the Vulture lock.
+
+### Versions kept behind the newest release
+
+Before every push the whole tool chain is compared with its sources: Python and npm
+locks, actions, hooks, container images, interpreters, Lean and the tools the workflows
+download. Every version moves to the newest compatible release, in every place that
+names it. A version may stay behind only with a reason in this list:
+
+- **Python 3.12** in the jobs with one Python version and in the development container.
+  The package lanes cover 3.11 to 3.15. These jobs change together.
+- **`synapse-channel` 0.99.5** in `requirements-core-nminus1.txt`. It is the earlier
+  release whose compatibility that lane tests.
+- **The pins that follow from Semgrep** in `requirements-semgrep.txt`. Semgrep's own
+  metadata limits them; mcp and wcmatch are replaced by repaired versions.
+- **`rpds-py` 2026.9.1** for Python 3.11 alone. 2026.12.2 needs 3.12, and later versions
+  of Python get it from the same lock.
+- **`wheel-filename` 1.4.2.** check-wheel-contents 0.6.3 asks for release line 1.
 
 ## Release package validation and reproducibility
 
@@ -999,10 +1016,10 @@ its `ruleid:` lines and none of its `ok:` lines. The script then scans `src`, `t
 finding.
 
 The `checks` job runs it once, on Python 3.12, in its own virtual environment. That environment is installed from
-`.github/requirements/requirements-semgrep.txt` (Semgrep 1.189.0, hash-locked), with the bounded retry the contract
+`.github/requirements/requirements-semgrep.txt` (Semgrep 1.190.0, hash-locked), with the bounded retry the contract
 requires. The cases file is type-checked with the tools, so every case is valid code.
 
-Semgrep 1.189.0 pins `mcp==1.29.0` and requires `wcmatch~=8.3`, and both carry published advisories. The lock is
+Semgrep 1.190.0 pins `mcp==1.29.0` and requires `wcmatch~=8.3`, and both carry published advisories. The lock is
 therefore compiled with `.github/requirements/semgrep-overrides.in`, which names mcp 1.30.0 and wcmatch 13.0.2. Semgrep's
 metadata refuses these versions, so CI installs the lock with `--no-deps`; the lock names and hashes every package.
 CI never starts Semgrep's MCP server, the only part that uses mcp, so that part is not tested with the raised version.

@@ -169,7 +169,7 @@ def test_the_lock_pins_the_inputs_of_the_build() -> None:
         "mkdocs==1.6.1",
         "mkdocs-material==9.8.3",
         "mike==2.2.0",
-        "playwright==1.66.0",
+        "playwright==1.66.1",
     ]
     lock = (requirements / "requirements-docs.txt").read_text(encoding="utf-8")
     for pin in pins:

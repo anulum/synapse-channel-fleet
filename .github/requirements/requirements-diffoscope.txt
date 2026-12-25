@@ -6,8 +6,8 @@
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — hash-locked release comparison diagnostics
 # Versions and distribution hashes follow SYNAPSE CHANNEL 743610c2.
-diffoscope==342 \
-    --hash=sha256:46eff3ae757d6eaae79c88d64db67796cdbb094dca0b516dc93972f0a0d924c1
+diffoscope==343 \
+    --hash=sha256:0def06f8082d945c3247dff9bffda592e1c754dbda4ed4e40090aa6be6afcddd
 libarchive-c==5.3 \
     --hash=sha256:651550a6ec39266b78f81414140a1e04776c935e72dfc70f1d7c8e0a3672ffba
 python-magic==0.4.27 \
