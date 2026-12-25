@@ -58,7 +58,7 @@ The same pre-commit hooks check file formatting and documentation prose
 locally and in CI.
 Install the Python tools into the project's development environment and run
 the Node install from the repository root. CI uses Node.js 26.15.1 and
-Taplo 0.10.0. Install Vale 3.30.0 and put `node`, `taplo` and `vale` on
+Taplo 0.10.0. Install Vale 3.33.1 and put `node`, `taplo` and `vale` on
 the Git hook's `PATH`.
 
 ```bash

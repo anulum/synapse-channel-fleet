@@ -433,7 +433,7 @@ Tests, scans, builds, validators, and publication-boundary checks run once.
 
 `pre-commit.yml` also checks tracked Markdown prose with the `vale` hook
 and the house rules in `.vale/styles/House/`. It verifies the SHA-256 of
-the Vale 3.30.0 release archive before extracting the executable.
+the Vale 3.33.1 release archive before extracting the executable.
 
 The Python 3.12 leg of `checks` checks the Python import graph and dependency declarations using
 `requirements-import-linter.txt` and `requirements-deptry.txt`. The import
@@ -552,7 +552,7 @@ does not exempt the file or generic Python assignments.
 ## Lock-file vulnerability scan
 
 The `security` job also scans every committed `.github/requirements/*.txt`
-lock with OSV-Scanner 2.7.1, beside `pip-audit`, except Semgrep's own lock (see
+lock with OSV-Scanner 2.8.1, beside `pip-audit`, except Semgrep's own lock (see
 [Semgrep policy](#semgrep-policy)). `tools/install_osv_scanner.py`
 downloads the release's checksum document and Linux x86-64 binary only from
 GitHub's release hosts. It checks every redirect hop before following it and
@@ -606,7 +606,7 @@ The `security` job lints every workflow with Actionlint 1.7.12, which also
 runs ShellCheck over each `run:` script, and audits them with Zizmor 1.33.1
 under its pedantic persona with the online audits enabled.
 The same job lints every tracked Dockerfile and Containerfile with Hadolint
-2.16.1 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
+2.17.0 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
 and keeps Hadolint's JSON report as scan evidence.
 `tools/install_workflow_scanners.sh` downloads each Linux x86-64 release
 file over HTTPS and checks it against the SHA-256 pinned in the script
