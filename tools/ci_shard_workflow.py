@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import cast
 
 PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
-NATIVE_LANE = "windows-3.12"
+NATIVE_LANE = "windows-3.15"
 REQUIRED_NATIVE_GROUPS = {
     "tests/test_cli_without_posix_locks.py",
     "tests/test_journal_checkpoint_platforms.py",
@@ -88,7 +88,7 @@ SHARD_WARNINGS = "-W error::ResourceWarning -W error::pytest.PytestUnraisableExc
 TYPECHECK_STEP = "Check package types at runtime"
 TYPECHECK_COMMAND = (
     "set -euo pipefail\n"
-    'if [[ "$PYTHON_PROFILE" == "3.12" ]]; then\n'
+    'if [[ "$PYTHON_PROFILE" == "3.15" ]]; then\n'
     "  python -m pytest -p tools.pytest_shard "
     + SHARD_SELECTION
     + "--ci-shard-output=typeguard-report.json "
@@ -149,7 +149,7 @@ PLANNING_COMMAND = (
     "-W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning"
 )
 NATIVE_PLAN_COMMAND = (
-    '"$PYTHON312" -m tools.ci_shard_native plan --package shard-plan/3.12.json '
+    '"$PYTHON315" -m tools.ci_shard_native plan --package shard-plan/3.15.json '
     "--timings timing-cache/timings.json --output shard-plan/native-windows.json"
 )
 NATIVE_RUN_COMMAND = (

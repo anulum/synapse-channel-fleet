@@ -68,7 +68,7 @@ and their types, returns, yields, raised exceptions and class attributes.
 compares each count with its ceiling in `tools/docstring_budget.toml`. A count
 above its ceiling fails, and so does one below it, so a fix lowers the ceiling
 in the same change; there is no list of excused findings. The checks job runs
-it once, on Python 3.12, and the workflow contract requires the command. The
+it once, on Python 3.15, and the workflow contract requires the command. The
 ceilings started at 410 findings in 13 rules on 2026-12-17 and fall to zero.
 This replaces interrogate, which the Tier 0 standard named until the owner
 amended row C23 on 2026-12-17: interrogate has had no release since 2024 and
@@ -79,7 +79,7 @@ Tests do not depend on the speed of the host that runs them.
 a wait for something that must happen states its own number of seconds, a loop
 its own deadline, or a call its own `timeout=`; such a limit takes the guard of
 `tests/hang_guard.py`, one to four minutes in proportion to the load of the host.
-The checks job runs it once, on Python 3.12, and the workflow contract requires
+The checks job runs it once, on Python 3.15, and the workflow contract requires
 the command.
 
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
@@ -167,7 +167,7 @@ by `requirements-random-order.txt` and pass
 `--randomly-seed=<logged-seed> --randomly-dont-reset-seed` to pytest with
 the failing worker's test selection.
 
-The Python 3.12 Linux package workers sync an isolated environment from
+The Python 3.15 Linux package workers sync an isolated environment from
 `pylock.toml` before installing Fleet and the ordering plugin. Every test in
 those shards runs with Typeguard's import hook for `synapse_fleet` and checks
 every item in annotated collections. Instrumentation warnings fail the
@@ -236,7 +236,7 @@ cannot detect a missing child file if other processes in its group still
 contribute measurements.
 
 The Windows job retains `native-coverage-ledger.json` for 14 days in the
-`fleet-coverage-` artifact ending in `-windows-3.12`. It records the run,
+`fleet-coverage-` artifact ending in `-windows-3.15`. It records the run,
 source hashes and executed line counts per group. Each file lists the same
 executed and missing lines and branches as the Linux ledger. These entries
 cover the selected custody tests across all groups. Use the `native-custody`
@@ -343,7 +343,7 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   run time, at the test lock's versions; a test holds the two together. The
   release workflow installs the wheel against it, and the SBOM describes it.
 - `pylock.toml` exports the same test resolutions as a PEP 751 lock. The
-  Python 3.12 package workers sync it, and OSV checks the full export.
+  Python 3.15 package workers sync it, and OSV checks the full export.
 - `requirements-core-nminus1.txt` binds the diagnostic Core 0.99.5
   environment. Fleet's wheel metadata remains pinned to 0.99.81; the diagnostic
   validator is the only accepted check in this intentionally inconsistent
@@ -355,11 +355,11 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   Markdownlint uses `.github/markdownlint/package-lock.json`; Taplo's
   release archive is checked against a pinned SHA-256 before it runs.
   `pre-commit.yml` runs the format hooks across tracked files once, on
-  Python 3.12. OSV-Scanner reads both dependency locks, and pip-audit checks
+  Python 3.15. OSV-Scanner reads both dependency locks, and pip-audit checks
   the Python lock separately.
 - `requirements-semgrep.txt` holds Semgrep 1.190.0 alone, in its own
   environment for `tools/run_semgrep.sh`. Its header names the one requirement
-  and the Python 3.12 command that regenerates it; `semgrep-overrides.in` names
+  and the Python 3.15 command that regenerates it; `semgrep-overrides.in` names
   two packages the lock raises past what Semgrep's metadata allows.
 - `requirements-dependency-compatibility.txt` pins the resolver, wheel
   builder and test runner independently of the runtime versions under test.
@@ -369,7 +369,7 @@ Python dependencies with `--require-hashes` and Fleet with `--no-deps`.
   the distribution validators. `requirements-diffoscope.txt` pins the package
   comparison diagnostics, which CI installs when the digests differ.
 
-Regenerate the package test locks from the repository root with uv 0.13.8.
+Regenerate the package test locks from the repository root with uv 0.14.0.
 Keep their SPDX headers and apply the repository TOML formatting policy to
 the PEP 751 export.
 
@@ -387,13 +387,13 @@ uv pip compile --python-version 3.11 --universal --only-binary :all: \
   --format pylock.toml --output-file pylock.toml
 ```
 
-Compile the `assurance` group for Python 3.12 to refresh
+Compile the `assurance` group for Python 3.15 to refresh
 `requirements-tools.txt`, keeping its SPDX header; with the lock as the output
 file, uv keeps every pin that still satisfies the groups. Its graph includes
 `pip`, which `pip-api` needs, and towncrier for the changelog.
 
 ```bash
-uv pip compile pyproject.toml --python-version 3.12 --universal \
+uv pip compile pyproject.toml --python-version 3.15 --universal \
   --generate-hashes --no-header --group assurance \
   --output-file .github/requirements/requirements-tools.txt
 ```
@@ -410,11 +410,11 @@ uv pip compile pyproject.toml --python-version 3.11 --universal \
 `requirements-core-nminus1.in`. Review the full diff and run the lock
 audits before proposing an update.
 
-To run Fleet with runtime type checking, sync a fresh Python 3.12
+To run Fleet with runtime type checking, sync a fresh Python 3.15
 environment from the export and install the source from the checkout.
 
 ```bash
-python3.12 -m venv .venv
+python3.15 -m venv .venv
 uv pip sync --python .venv/bin/python --require-hashes --only-binary :all: pylock.toml
 uv pip install --python .venv/bin/python --no-deps --no-build-isolation .
 .venv/bin/python -m pytest --typeguard-packages=synapse_fleet \
@@ -435,7 +435,7 @@ Tests, scans, builds, validators, and publication-boundary checks run once.
 and the house rules in `.vale/styles/House/`. It verifies the SHA-256 of
 the Vale 3.33.1 release archive before extracting the executable.
 
-The Python 3.12 leg of `checks` checks the Python import graph and dependency declarations using
+The Python 3.15 leg of `checks` checks the Python import graph and dependency declarations using
 `requirements-import-linter.txt` and `requirements-deptry.txt`. The import
 contracts keep runtime services below the CLI, configuration below live
 transport, and journal formats below storage and recovery. The dependency
@@ -445,7 +445,7 @@ workflow audits both tool locks through pip-audit and OSV-Scanner.
 The complexity gate checks Ruff C901 on the working tree at commit time
 and on each pushed first-parent revision in CI. The comparison uses the
 source blobs and ledger of the revision under test and the previous
-ceiling from its parent. The Python 3.12 checks leg also uploads the Vulture
+ceiling from its parent. The Python 3.15 checks leg also uploads the Vulture
 report. Findings go to manual review and scanner failures fail the job.
 pip-audit and OSV-Scanner cover the Vulture lock.
 
@@ -456,8 +456,6 @@ locks, actions, hooks, container images, interpreters, Lean and the tools the wo
 download. Every version moves to the newest compatible release, in every place that
 names it. A version may stay behind only with a reason in this list:
 
-- **Python 3.12** in the jobs with one Python version and in the development container.
-  The package lanes cover 3.11 to 3.15. These jobs change together.
 - **`synapse-channel` 0.99.5** in `requirements-core-nminus1.txt`. It is the earlier
   release whose compatibility that lane tests.
 - **The pins that follow from Semgrep** in `requirements-semgrep.txt`. Semgrep's own
@@ -469,7 +467,7 @@ names it. A version may stay behind only with a reason in this list:
 ## Release package validation and reproducibility
 
 The supply-chain workflow builds the wheel and source archive for the same
-Git revision in two separate checkouts. The primary runner uses Python 3.12
+Git revision in two separate checkouts. The primary runner uses Python 3.15
 and the rebuild uses Python 3.13. Both use the same locked build backend,
 archive a fresh source tree from Git and derive `SOURCE_DATE_EPOCH` from the
 commit timestamp. The shared recipe is `tools/build_release_packages.sh`.
@@ -1015,7 +1013,7 @@ They are SYNAPSE CHANNEL's rules, with the same ids, so the product line keeps o
 its `ruleid:` lines and none of its `ok:` lines. The script then scans `src`, `tools` and `demos`, and fails on any
 finding.
 
-The `checks` job runs it once, on Python 3.12, in its own virtual environment. That environment is installed from
+The `checks` job runs it once, on Python 3.15, in its own virtual environment. That environment is installed from
 `.github/requirements/requirements-semgrep.txt` (Semgrep 1.190.0, hash-locked), with the bounded retry the contract
 requires. The cases file is type-checked with the tools, so every case is valid code.
 

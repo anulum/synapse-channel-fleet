@@ -31,7 +31,7 @@ SOURCE = "a" * 40
 
 
 def _inputs(directory: Path, **fields: str) -> tuple[Path, Path, Path]:
-    identity = {**run_identity(None), "source": SOURCE, "python": "3.12", "platform": "linux"}
+    identity = {**run_identity(None), "source": SOURCE, "python": "3.15", "platform": "linux"}
     package = directory / "package.json"
     seal_plan(package, {**identity, **fields}, NODES, (NODES,))
     timings = directory / "timings.json"
@@ -79,12 +79,12 @@ def test_native_planner_retains_sequence_and_explicit_nodes(
 @pytest.mark.parametrize(
     ("selectors", "version", "platform", "message"),
     [
-        ("tests/test_missing.py", "3.12", "linux", "unknown"),
-        ("tests/test_alpha.py tests/test_alpha.py::test_b", "3.12", "linux", "duplicated"),
-        ("tests/test_alpha.py::test_a\ntests/test_alpha.py::test_b", "3.12", "linux", "once"),
-        ("   \n", "3.12", "linux", "once"),
-        ("tests/test_alpha.py", "3.13", "linux", "Python 3.12"),
-        ("tests/test_alpha.py", "3.12", "win32", "Python 3.12"),
+        ("tests/test_missing.py", "3.15", "linux", "unknown"),
+        ("tests/test_alpha.py tests/test_alpha.py::test_b", "3.15", "linux", "duplicated"),
+        ("tests/test_alpha.py::test_a\ntests/test_alpha.py::test_b", "3.15", "linux", "once"),
+        ("   \n", "3.15", "linux", "once"),
+        ("tests/test_alpha.py", "3.13", "linux", "Python 3.15"),
+        ("tests/test_alpha.py", "3.15", "win32", "Python 3.15"),
     ],
 )
 def test_native_planner_refuses_missing_or_duplicate_module_ownership(

@@ -151,7 +151,7 @@ jobs:
             tests/test_safe_input_files_platforms.py::test_windows_native_reader_refuses_leaf_and_parent_symlinks tests/test_safe_input_files_platforms.py::test_windows_native_descriptor_relative_reader_fails_closed
         run: |
           set -euo pipefail
-          "$PYTHON312" -c 'from pathlib import Path; from tools.ci_shard_schedule import load_snapshot; load_snapshot(Path("timing-cache/timings.json"))'
+          "$PYTHON315" -c 'from pathlib import Path; from tools.ci_shard_schedule import load_snapshot; load_snapshot(Path("timing-cache/timings.json"))'
           for version in 311 312 313 314 315; do
             interpreter="PYTHON$version"
             "${!interpreter}" -m venv "$RUNNER_TEMP/fleet-plan-$version"
@@ -172,9 +172,9 @@ jobs:
               --ci-shard-timings=timing-cache/timings.json \
               -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
           done
-          "$PYTHON312" -m tools.ci_shard_native plan --package shard-plan/3.12.json \
+          "$PYTHON315" -m tools.ci_shard_native plan --package shard-plan/3.15.json \
             --timings timing-cache/timings.json --output shard-plan/native-windows.json
-          "$PYTHON312" - <<'PYCODE'
+          "$PYTHON315" - <<'PYCODE'
           import json
           import os
           from pathlib import Path
@@ -277,7 +277,7 @@ jobs:
           PYTHON_PROFILE: ${{ matrix.python-version }}
         run: |
           set -euo pipefail
-          if [[ "$PYTHON_PROFILE" == "3.12" ]]; then
+          if [[ "$PYTHON_PROFILE" == "3.15" ]]; then
             python -m pytest -p tools.pytest_shard \
               --ci-shard-index="$SHARD_INDEX" --ci-shard-count="$SHARD_COUNT" \
               --ci-shard-output=typeguard-report.json --ci-shard-plan="shard-plan/$PYTHON_PROFILE.json" \
@@ -363,7 +363,7 @@ jobs:
           ruff check src tests tools
           ruff format --check src tests tools
       - name: Install hash-locked Python architecture tools
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         shell: bash
         run: |
           set -euo pipefail
@@ -379,13 +379,13 @@ jobs:
             sleep "$((attempt * 5))"
           done
       - name: Check Python import contracts and dependency declarations
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         shell: bash
         run: |
           PYTHONPATH=src lint-imports --no-cache --no-logo .importlinter
           deptry src
       - name: Python complexity budget
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -398,16 +398,16 @@ jobs:
             python -m tools.check_complexity_budget --baseline HEAD^
           fi
       - name: Docstring consistency budget (pydoclint)
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         run: python -m tools.check_docstring_budget
       - name: No fixed time limit in a test
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         run: python -m tools.check_test_time_limits
       - name: Changelog news fragments
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         run: python -m tools.check_changelog_fragments
       - name: Install the hash-locked Vulture report tool
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         shell: bash
         run: |
           set -euo pipefail
@@ -423,10 +423,10 @@ jobs:
           done
       - name: Scan package source for review
         id: vulture
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         run: bash tools/run_vulture_report.sh "$RUNNER_TEMP/vulture-report"
       - name: Upload Vulture findings and scanner status
-        if: ${{ !cancelled() && matrix.python-version == '3.12' && steps.vulture.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.python-version == '3.15' && steps.vulture.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vulture-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -469,7 +469,7 @@ jobs:
         # the policy does not depend on the interpreter, so one leg runs it. The lock
         # names every package; --no-deps, because Semgrep's metadata refuses the two
         # repaired versions of semgrep-overrides.in.
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.15'
         shell: bash
         run: |
           set -euo pipefail
@@ -694,7 +694,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-*
@@ -704,7 +704,7 @@ jobs:
         run: |
           mkdir -p timing-cache
           python -m tools.ci_shard_schedule merge --root timing-profiles \
-            --python 3.11 3.12 3.13 3.14 3.15 windows-3.12 --output timing-cache/timings.json
+            --python 3.11 3.12 3.13 3.14 3.15 windows-3.15 --output timing-cache/timings.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: fleet-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-*
@@ -758,7 +758,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: fleet-combined-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -796,7 +796,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
           cache: pip
           cache-dependency-path: .github/requirements/requirements-test.txt
       - name: Install hash-locked dependencies
@@ -833,13 +833,13 @@ jobs:
             --config pyproject.toml --output native-results
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-windows-3.12
+          name: fleet-timing-profile-${{ github.sha }}-${{ github.run_attempt }}-windows-3.15
           path: native-results/timings.json
           if-no-files-found: error
       - name: Retain native custody coverage ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: fleet-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-windows-3.12
+          name: fleet-coverage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-windows-3.15
           path: native-results/native-coverage-ledger.json
           if-no-files-found: error
           retention-days: 14

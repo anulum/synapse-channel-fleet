@@ -27,7 +27,7 @@ from tools.ci_shard_plan import (
 )
 from tools.ci_shard_schedule import load_snapshot, read_shard_json, validate_durations
 
-NATIVE_LANE = "windows-3.12"
+NATIVE_LANE = "windows-3.15"
 
 
 def plan_native(package: Path, selectors: str, timings: Path, output: Path) -> None:
@@ -36,7 +36,7 @@ def plan_native(package: Path, selectors: str, timings: Path, output: Path) -> N
     Parameters
     ----------
     package : Path
-        Exact Python 3.12 package plan from the current planner.
+        Exact Python 3.15 package plan from the current planner.
     selectors : str
         One group of pytest selection arguments per line in original order.
     timings : Path
@@ -45,8 +45,8 @@ def plan_native(package: Path, selectors: str, timings: Path, output: Path) -> N
         New plan for the one native worker, preserving independent pytest sessions.
     """
     discovered = load_plan(package)
-    if discovered.identity["python"] != "3.12" or discovered.identity["platform"] != "linux":
-        raise ValueError("native planning requires the current Linux Python 3.12 collection")
+    if discovered.identity["python"] != "3.15" or discovered.identity["platform"] != "linux":
+        raise ValueError("native planning requires the current Linux Python 3.15 collection")
     groups = [line.split() for line in selectors.splitlines() if line.strip()]
     batches = []
     for group in groups:

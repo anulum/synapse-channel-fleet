@@ -9,7 +9,7 @@
 set -euo pipefail
 
 profile=${1:?package worker Python profile is required}
-if [[ "$profile" == "3.12" ]]; then
+if [[ "$profile" == "3.15" ]]; then
     bootstrap="${RUNNER_TEMP:?}/pylock-tools"
     typecheck="$RUNNER_TEMP/typechecked-package"
     python -m venv "$bootstrap"
@@ -17,7 +17,7 @@ if [[ "$profile" == "3.12" ]]; then
 fi
 
 install() {
-    if [[ "$profile" == "3.12" ]]; then
+    if [[ "$profile" == "3.15" ]]; then
         "$bootstrap/bin/python" -m pip install --disable-pip-version-check --require-hashes \
             -r .github/requirements/requirements-dependency-compatibility.txt &&
             "$bootstrap/bin/uv" pip sync --python "$typecheck/bin/python" \
@@ -30,7 +30,7 @@ install() {
 
 for attempt in 1 2 3; do
     if install; then
-        if [[ "$profile" == "3.12" ]]; then
+        if [[ "$profile" == "3.15" ]]; then
             printf '%s\n' "$typecheck/bin" >> "${GITHUB_PATH:?}"
         fi
         exit 0

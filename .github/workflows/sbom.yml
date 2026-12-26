@@ -57,7 +57,7 @@ jobs:
       # restored from another run could change what is built.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Create hash-locked build environment
         shell: bash
         run: |
@@ -341,7 +341,7 @@ jobs:
         if: ${{ failure() && steps.comparison.outcome == 'failure' }}
         id: diagnostic-python
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Install the hash-locked comparison diagnostics
         if: ${{ failure() && steps.diagnostic-python.outcome == 'success' }}
         id: diagnostics
