@@ -578,6 +578,52 @@ completes the rebind, or names why it cannot: for example, once the segment
 manifest is already gone, the peer is no longer bound and the rerun needs no
 `--expected-instance`.
 
+## Check a restored snapshot before it acts
+
+A backup brings back an older state. Before a node that was restored from one
+decides anything, compare the epoch inside the snapshot with the epoch that you
+keep outside the backup, the fence:
+
+```bash
+synapse-fleet journal authority --operation claim --snapshot-epoch 41 --fence-epoch 42
+```
+
+The command reads no file and changes nothing. It answers from the two numbers
+and the written profile of the operation:
+
+| Operation | Who decides | During a partition | Without a network |
+| --- | --- | --- | --- |
+| `claim`, `release` | the owner hub | refused | refused |
+| `spend_reserve` | the owner hub | an operator has to decide | refused |
+| `journal_verify` | the local node | allowed | allowed |
+
+A snapshot older than the fence is refused as `restored_backup`, one that is
+newer as `unissued_epoch`. Add `--partitioned` when the deciding node cannot
+reach the others, and `--offline` when it has no network. The exit status is 0
+when the snapshot may decide, 1 when it is refused, and 2 for an unknown
+operation or an epoch out of range.
+
+## Ask whether an interrupted change already happened
+
+After a crash it can be unclear whether a deployment, a push or a migration was
+finished. This command looks for the evidence and does not repeat the change:
+
+```bash
+synapse-fleet journal recovery --kind deployment --path /srv/app/releases/42
+synapse-fleet journal recovery --kind commit --repository /srv/app/source --rev v1.4.0
+synapse-fleet journal recovery --kind migration --database /srv/app/state.db --migration-id 0042
+```
+
+- `deployment` looks for a regular file named `DEPLOYED` in the directory.
+- `commit` asks whether a remote-tracking branch of the repository contains the
+  commit. It fetches nothing, so fetch first.
+- `migration` looks for the identifier in the column `id` of the table
+  `schema_migrations`. It opens the SQLite file read-only.
+
+The answer names the evidence that was read, whether the change was found there,
+and what may follow: nothing when it already happened, otherwise one run by an
+operator.
+
 ## Refused states
 
 Journal records, checkpoints, segment manifests and prune plans limit JSON

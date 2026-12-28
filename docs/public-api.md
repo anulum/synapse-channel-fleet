@@ -316,6 +316,12 @@ signature offline, refusing any tampering with entries, framework tags, counts,
 or keys. `synapse-fleet journal retention DB [--framework eu-ai-act]` likewise
 records the selected framework without mutating the journal.
 
+Both commands read a consistent prefix of the journal. `--through-seq` ends it at
+one sequence number, and `--max-payload-bytes` limits the encoded payloads that
+are read, 64 MiB by default; a journal that holds more is refused as a whole.
+`--row-mac-key-file` names the key of a hub that authenticates each row, so that
+a changed row is refused too.
+
 Peer summaries retain `status_written_at` from the daemon snapshot as UNIX
 seconds. It is null when the mirrored peer has no status row, even when another
 peer has a status snapshot. Neither rendering nor checkpoint replay refreshes
@@ -336,6 +342,25 @@ still have `caught_up=false` when a page, event or wall-time limit stopped it.
 The reason is retained as `pages`, `events` or `wall_time`; a null reason
 alone does not prove completion. Terminal output shows these alongside the
 snapshot timestamp, without turning them into local coordination authority.
+
+## Further command options
+
+The pages of each task explain the options that it needs. These set waits, limits
+and names that seldom change:
+
+| Command | Option | Default | Meaning |
+| --- | --- | --- | --- |
+| `forward claim` | `--initial-backoff` | `0.5` | Seconds to wait before the second attempt |
+| `forward claim` | `--backoff-factor` | `2` | Factor that lengthens each further wait |
+| `forward claim` | `--max-backoff` | `10` | Longest wait between two attempts, in seconds |
+| `spend reserve` | `--initial-backoff` | `0.5` | Seconds to wait before the second attempt |
+| `spend settle` | `--initial-backoff` | `0.5` | Seconds to wait before the second attempt |
+| `spend status` | `--initial-backoff` | `0.5` | Seconds to wait before the second attempt |
+| `otel export` | `--endpoint` | none | Base address of the OTLP/HTTP collector; Fleet adds the path for traces |
+| `otel export` | `--max-nodes` | `250000` | Most events in the federated graph; more refuse the export |
+| `otel verify` | `--expect-hub` | none | A hub that the receipt has to name; repeat it, the whole set has to agree |
+| `federation add-pin` | `--pin` | none | The pin itself, `sha256:` and 64 hexadecimal digits, in place of `--certfile` |
+| `federation remove-pin` | `--pin` | none | The pin to drop, in place of `--certfile` |
 
 ## Observed board evidence
 

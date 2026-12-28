@@ -46,7 +46,12 @@ def configure_maintenance_parser(
     tunnel = preview.add_mutually_exclusive_group()
     tunnel.add_argument("--tunnel-unit", help="systemd tunnel unit to inspect")
     tunnel.add_argument("--tunnel-pid", type=int, help="exact supervised tunnel process id")
-    preview.add_argument("--unit-scope", choices=("system", "user"), default="system")
+    preview.add_argument(
+        "--unit-scope",
+        choices=("system", "user"),
+        default="system",
+        help="systemd manager that runs the named units (default: system)",
+    )
     preview.add_argument(
         "--capped-until",
         type=float,
@@ -65,7 +70,12 @@ def configure_maintenance_parser(
     verify_tunnel = verify.add_mutually_exclusive_group()
     verify_tunnel.add_argument("--tunnel-unit", help="systemd tunnel unit to inspect")
     verify_tunnel.add_argument("--tunnel-pid", type=int, help="exact supervised tunnel process id")
-    verify.add_argument("--unit-scope", choices=("system", "user"), default="system")
+    verify.add_argument(
+        "--unit-scope",
+        choices=("system", "user"),
+        default="system",
+        help="systemd manager that runs the named units (default: system)",
+    )
     verify.add_argument("--json", action="store_true", help="structured findings")
 
 

@@ -86,11 +86,35 @@ def configure_otel_parser(
     export.add_argument("--state-dir", required=True, help="stopped or run-once Fleet state")
     export.add_argument("--endpoint", required=True, help="HTTP(S) collector base URL")
     export.add_argument("--receipt", required=True, help="new owner-only export receipt")
-    export.add_argument("--service-name", default=DEFAULT_FLEET_OTEL_SERVICE_NAME)
-    export.add_argument("--timeout", type=float, default=DEFAULT_EXPORT_TIMEOUT)
-    export.add_argument("--max-nodes", type=int, default=DEFAULT_MAX_GRAPH_NODES)
-    export.add_argument("--max-status-age", type=float, default=DEFAULT_MAX_STATUS_AGE_SECONDS)
-    export.add_argument("--max-clock-skew", type=float, default=DEFAULT_MAX_CLOCK_SKEW_SECONDS)
+    export.add_argument(
+        "--service-name",
+        default=DEFAULT_FLEET_OTEL_SERVICE_NAME,
+        help="service.name of the exported resource (default: %(default)s)",
+    )
+    export.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_EXPORT_TIMEOUT,
+        help="seconds for the request to the collector (default: %(default)s)",
+    )
+    export.add_argument(
+        "--max-nodes",
+        type=int,
+        default=DEFAULT_MAX_GRAPH_NODES,
+        help="most events in the federated graph; more refuse the export (default: %(default)s)",
+    )
+    export.add_argument(
+        "--max-status-age",
+        type=float,
+        default=DEFAULT_MAX_STATUS_AGE_SECONDS,
+        help="oldest daemon status that may be exported, in seconds (default: %(default)s)",
+    )
+    export.add_argument(
+        "--max-clock-skew",
+        type=float,
+        default=DEFAULT_MAX_CLOCK_SKEW_SECONDS,
+        help="largest measured clock skew of a peer, in seconds (default: %(default)s)",
+    )
     export.add_argument(
         "--require-federation-link",
         action="store_true",
@@ -139,7 +163,11 @@ def configure_otel_parser(
         default=None,
         help="exact expected hub set (repeatable)",
     )
-    verify.add_argument("--require-federation-link", action="store_true")
+    verify.add_argument(
+        "--require-federation-link",
+        action="store_true",
+        help="refuse a receipt that records no cross-hub span link",
+    )
     verify.add_argument("--json", action="store_true", help="render the verified receipt JSON")
 
 

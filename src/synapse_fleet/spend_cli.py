@@ -91,7 +91,12 @@ def configure_spend_parser(commands: SubParsers) -> None:
         else:
             action.add_argument("--file", required=True, help="owner-only JSON document")
         action.add_argument("--attempts", type=int, default=3, help="total transport attempts")
-        action.add_argument("--initial-backoff", type=float, default=0.5)
+        action.add_argument(
+            "--initial-backoff",
+            type=float,
+            default=0.5,
+            help="seconds to wait before the second attempt (default: 0.5)",
+        )
         action.add_argument("--timeout", type=float, default=10.0, help="seconds per attempt")
         action.add_argument(
             "--max-clock-skew",

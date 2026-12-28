@@ -101,9 +101,24 @@ def configure_forward_parser(
     claim.add_argument("--task-id", required=True, help="task id to claim")
     claim.add_argument("--claim-file", required=True, help="JSON claim body (task_id is injected)")
     claim.add_argument("--attempts", type=int, default=3, help="total transport attempts")
-    claim.add_argument("--initial-backoff", type=float, default=0.5)
-    claim.add_argument("--backoff-factor", type=float, default=2.0)
-    claim.add_argument("--max-backoff", type=float, default=10.0)
+    claim.add_argument(
+        "--initial-backoff",
+        type=float,
+        default=0.5,
+        help="seconds to wait before the second attempt (default: 0.5)",
+    )
+    claim.add_argument(
+        "--backoff-factor",
+        type=float,
+        default=2.0,
+        help="factor that lengthens each further wait (default: 2)",
+    )
+    claim.add_argument(
+        "--max-backoff",
+        type=float,
+        default=10.0,
+        help="longest wait between two attempts, in seconds (default: 10)",
+    )
     claim.add_argument("--timeout", type=float, default=10.0, help="seconds per transport attempt")
     claim.add_argument("--json", action="store_true", help="render verdict and counters as JSON")
 
