@@ -23,11 +23,13 @@ MAX_WIRE_WARNING_CHARS = 200
 
 
 def _version(value: object, label: str, *, optional: bool = False) -> int | None:
-    """Return one non-boolean integer wire version."""
+    """Return one wire version: a non-boolean integer from one upwards."""
     if optional and value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"{label} must be an integer")
+    if value < 1:
+        raise ValueError(f"{label} must be at least 1")
     return value
 
 
