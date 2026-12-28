@@ -129,6 +129,23 @@ Run it locally with `tools/run_semgrep.sh <semgrep>`, after installing
 environment with `pip install --no-deps --require-hashes`. A new rule gets `ruleid:` and `ok:` cases in
 `tests/semgrep/fleet.py`.
 
+Before every push the whole tool chain is compared with its sources: the Python
+and npm locks, Actions, hooks, container images, interpreters and the tools that
+the workflows download. Every version moves to the newest compatible release, in
+every place that names it. A version may stay behind only with a reason in this
+list:
+
+- **`mcp` 1.30.0 and the pins that follow from Semgrep** in
+  `requirements-semgrep.txt`. Semgrep asks for these versions; two of them are
+  replaced by repaired ones in `semgrep-overrides.in`. The lock serves Semgrep
+  alone.
+- **`wheel-filename` 1.4.2** in `requirements-release-validation.txt`.
+  `check-wheel-contents` 0.6.3, the newest release, asks for release line 1.
+- **`rpds-py` 2026.9.1** stands in the test locks beside the newest release. It
+  serves Python 3.11, for which its makers publish nothing newer.
+- **Synapse Channel 0.99.5** in `requirements-core-nminus1.txt` is old on
+  purpose: the compatibility checks run Fleet against an earlier Core.
+
 Every change a user or operator would notice adds one news fragment to
 `changelog.d/`, in the same commit: a file named `+<slug>.<type>.md` whose text
 is the repository's header and one changelog bullet without its leading dash.
