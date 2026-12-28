@@ -433,7 +433,7 @@ Tests, scans, builds, validators, and publication-boundary checks run once.
 
 `pre-commit.yml` also checks tracked Markdown prose with the `vale` hook
 and the house rules in `.vale/styles/House/`. It verifies the SHA-256 of
-the Vale 3.33.1 release archive before extracting the executable.
+the Vale 3.33.2 release archive before extracting the executable.
 
 The Python 3.15 leg of `checks` checks the Python import graph and dependency declarations using
 `requirements-import-linter.txt` and `requirements-deptry.txt`. The import
@@ -604,7 +604,7 @@ The `security` job lints every workflow with Actionlint 1.7.12, which also
 runs ShellCheck over each `run:` script, and audits them with Zizmor 1.33.1
 under its pedantic persona with the online audits enabled.
 The same job lints every tracked Dockerfile and Containerfile with Hadolint
-2.17.0 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
+2.18.0 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
 and keeps Hadolint's JSON report as scan evidence.
 `tools/install_workflow_scanners.sh` downloads each Linux x86-64 release
 file over HTTPS and checks it against the SHA-256 pinned in the script
