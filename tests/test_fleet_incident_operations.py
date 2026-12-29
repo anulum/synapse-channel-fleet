@@ -689,7 +689,7 @@ async def _open_governed_attempt(
         "P/reviewer",
         task_id,
         VERDICT_NOTE_KIND,
-        format_verdict(VerdictRecord("P", digest, "accepted", (inp,), (), "P/reviewer", 1)),
+        format_verdict(VerdictRecord("P", digest, "accepted", (inp,), (), "P/worker", 1)),
     )
     await _post_note(
         approver,

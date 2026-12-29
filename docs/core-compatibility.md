@@ -15,25 +15,25 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet's current source requires exactly `synapse-channel==0.99.81`, including
+Fleet's current source requires exactly `synapse-channel==0.99.82`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.81 is published as an immutable PyPI wheel with SHA-256
-`c2d180d7d35f853c64dd237a8813d9c112b7052d0f476dd5cff8b3bd792aff51`
-(Verified: <https://pypi.org/pypi/synapse-channel/0.99.81/json>; the wheel
-attestation names tag v0.99.81, its `build-release.yml` workflow and source commit
-`f3a3908adf87ffbd702abc0f0ccbd4e799f7dcb1`). The pin is the latest published
+Core 0.99.82 is published as an immutable PyPI wheel with SHA-256
+`220fabb4ca1e5e0eb163e5c7da46f1d8799f49df7a707ff2595f30461a025a8d`
+(Verified: <https://pypi.org/pypi/synapse-channel/0.99.82/json>; the wheel
+attestation names tag v0.99.82, its `build-release.yml` workflow and source commit
+`149148d1ec597b0c11355a7084b9a36fe3f56a04`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.81 and the previous
+Compatibility CI exercises the current product Core 0.99.82 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -538,6 +538,23 @@ local guardrails, and signed MCP registry inspection with authenticated
 key rotation. Operators use those tools through Core. This release also
 requires finite operation-grant expiries and creates managed Claude Code
 plugin files with owner-only permissions.
+
+## Core 0.99.82 admission
+
+The author of a change can no longer approve it with their own verdict, and a
+hub no longer grows by the size of its relay log. On Windows, Core now closes
+new key files and other private files to the other accounts of the machine.
+Of the 26 Core modules in Fleet's compatibility contract five differ from
+0.99.81. `core.receipt_signing` writes a new signing key through that owner-only
+path. `core.protocol` counts a wire version below one as none, as Fleet does, and
+names the frames that settle an operation. `core.causality_otel` gives a trace
+identity to a task name that holds half of a UTF-16 pair as well.
+`core.multihub_claim_transport` and `core.operator_relay_transport` only mark the
+methods of their internal protocols as abstract. The public federation interface
+is unchanged. The base and OpenTelemetry requirements, all three dependency hash
+lists, the PEP 751 lock and the release SBOM use the same version. The diagnostic
+profile remains at 0.99.5. The runtime checks still require wire version 7,
+federation-store version 1 and all consumed Core symbols.
 
 ## Core 0.99.81 admission
 

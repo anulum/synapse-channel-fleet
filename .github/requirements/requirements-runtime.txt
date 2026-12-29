@@ -181,9 +181,9 @@ pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementati
     # via
     #   -c .github/requirements/requirements-test.txt
     #   cffi
-synapse-channel==0.99.81 \
-    --hash=sha256:c2d180d7d35f853c64dd237a8813d9c112b7052d0f476dd5cff8b3bd792aff51 \
-    --hash=sha256:c5578e5ace601e05e2b7f3e5f064b6174102ca8dfc9f0993337ca6de78eb4f11
+synapse-channel==0.99.82 \
+    --hash=sha256:220fabb4ca1e5e0eb163e5c7da46f1d8799f49df7a707ff2595f30461a025a8d \
+    --hash=sha256:7a3647b19189dc76870aeff020b41decc9c28263705bcb445ae537b4d45bbe1e
     # via
     #   -c .github/requirements/requirements-test.txt
     #   synapse-channel-fleet (pyproject.toml)

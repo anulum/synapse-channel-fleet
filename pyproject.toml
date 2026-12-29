@@ -34,14 +34,14 @@ classifiers = [
 ]
 dependencies = [
   "cryptography>=50.0.0",
-  "synapse-channel==0.99.81",
+  "synapse-channel==0.99.82",
   "websockets>=13.0",
 ]
 
 [project.optional-dependencies]
 mtls = []
 otel = [
-  "synapse-channel[otel]==0.99.81",
+  "synapse-channel[otel]==0.99.82",
   "opentelemetry-proto>=1.45.1",
 ]
 dev = [
@@ -83,7 +83,7 @@ test = [
   "pyyaml==6.0.5",
   "ruff==0.17.8",
   "setuptools==84.2.1",
-  "synapse-channel==0.99.81",
+  "synapse-channel==0.99.82",
   "typeguard==4.7.0",
   "types-defusedxml==0.7.0.20261226",
   "types-jsonschema==4.26.0.20261224",
