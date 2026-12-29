@@ -28,9 +28,11 @@ def test_documented_package_root_exports_load_from_real_modules() -> None:
 
 
 def test_public_api_register_exactly_covers_runtime_facade() -> None:
-    documented = set(_DOCUMENTED_NAME.findall(_PUBLIC_API.read_text(encoding="utf-8")))
+    # The register stands before the first section; a later table may list commands.
+    register = _PUBLIC_API.read_text(encoding="utf-8").partition("\n## ")[0]
+    documented = _DOCUMENTED_NAME.findall(register)
 
-    assert documented == set(synapse_fleet.__all__)
+    assert sorted(documented) == sorted(synapse_fleet.__all__)
     for name in synapse_fleet.__all__:
         if name == "__version__":
             continue
