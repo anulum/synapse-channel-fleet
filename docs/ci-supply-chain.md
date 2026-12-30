@@ -601,10 +601,10 @@ Coverage of the locks is checked, not assumed:
 ## Workflow scanners
 
 The `security` job lints every workflow with Actionlint 1.7.12, which also
-runs ShellCheck over each `run:` script, and audits them with Zizmor 1.33.1
+runs ShellCheck over each `run:` script, and audits them with Zizmor 1.34.0
 under its pedantic persona with the online audits enabled.
 The same job lints every tracked Dockerfile and Containerfile with Hadolint
-2.18.0 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
+2.19.0 at its strictest threshold, `style`, through `tools/run_hadolint.sh`,
 and keeps Hadolint's JSON report as scan evidence.
 `tools/install_workflow_scanners.sh` downloads each Linux x86-64 release
 file over HTTPS and checks it against the SHA-256 pinned in the script

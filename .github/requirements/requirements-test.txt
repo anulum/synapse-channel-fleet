@@ -1336,9 +1336,9 @@ synapse-channel==0.99.82 \
     --hash=sha256:220fabb4ca1e5e0eb163e5c7da46f1d8799f49df7a707ff2595f30461a025a8d \
     --hash=sha256:7a3647b19189dc76870aeff020b41decc9c28263705bcb445ae537b4d45bbe1e
     # via synapse-channel-fleet (pyproject.toml:test)
-typeguard==4.7.0 \
-    --hash=sha256:060e0465dd9e0429301f5f9fa6b39d53de271e9415de85461037b4631a7e6f2c \
-    --hash=sha256:18464521f97ed12123218be0feaa0ede5ec4e55c09ee30ebe3ada7b2266d5674
+typeguard==4.8.0 \
+    --hash=sha256:a3303c48f35c0b53724ecff4135462c44f752500149b98b10a6ae20bfe0369a1 \
+    --hash=sha256:fa8db716712f7a3857dc33179ebfe0a596d9791d0d368d90cee896c3dbb22c28
     # via synapse-channel-fleet (pyproject.toml:test)
 types-defusedxml==0.7.0.20261226 \
     --hash=sha256:c08b7a1da8ba7ad404b78dfbd70a13cf110d8a28341f03423573d61d238bff43 \
@@ -1348,9 +1348,9 @@ types-jsonschema==4.26.0.20261224 \
     --hash=sha256:321740e318035b9321dd2eeff88e4314c1c8ccedcc7f339f6012394eefe5462f \
     --hash=sha256:faaa88682c9d07540199c5b20f1ebeab11e826e3aa4448c8963c3b386929947a
     # via synapse-channel-fleet (pyproject.toml:test)
-types-pyyaml==6.0.12.20261226 \
-    --hash=sha256:2d7464f60c2ebd63502e8498f3d5dd04c5eb36b22bf2610855ca9a73ed5809c3 \
-    --hash=sha256:bc72ae110960900c6538e9c1e734d8a79f322479984ed85a1dbd4e0198da20b1
+types-pyyaml==6.0.12.20261229 \
+    --hash=sha256:2b66296b12c4d482ef45177a6a3011bc6e2fb75b44cca14e772ceb39a669ffb4 \
+    --hash=sha256:2e12e227d5c8715aaa9347c150ea0605b04fbb86d136167cdd54341acc690a6f
     # via synapse-channel-fleet (pyproject.toml:test)
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
