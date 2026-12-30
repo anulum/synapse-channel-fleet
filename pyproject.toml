@@ -86,8 +86,8 @@ test = [
   "synapse-channel==0.99.83",
   "typeguard==4.8.0",
   "types-defusedxml==0.7.0.20261226",
-  "types-jsonschema==4.26.0.20261224",
-  "types-pyyaml==6.0.12.20261229",
+  "types-jsonschema==4.26.0.20261230",
+  "types-pyyaml==6.0.12.20261230",
   "wheel==0.48.0",
 ]
 assurance = [

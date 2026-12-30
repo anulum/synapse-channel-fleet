@@ -1326,13 +1326,13 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/b2/63/a3c3533f664aa14
 
 [[packages]]
 name = "types-jsonschema"
-version = "4.26.0.20261224"
-wheels = [{ url = "https://files.pythonhosted.org/packages/1e/c5/01fcbd00777c3c1dd215c246c029346d1e6857ac9832aee43349520a5002/types_jsonschema-4.26.0.20261224-py3-none-any.whl", upload-time = 2026-12-24T07:59:27Z, size = 16197, hashes = { sha256 = "faaa88682c9d07540199c5b20f1ebeab11e826e3aa4448c8963c3b386929947a" } }]
+version = "4.26.0.20261230"
+wheels = [{ url = "https://files.pythonhosted.org/packages/48/c9/c672329ba87b42100e0ae8c5c5a3883f3df462558c9907bc824c079ce20a/types_jsonschema-4.26.0.20261230-py3-none-any.whl", upload-time = 2026-12-30T08:46:17Z, size = 16204, hashes = { sha256 = "d0ad70345499692a1a427645e64616dd83af1c44ea4a7b51ba92f71b35ca1ae8" } }]
 
 [[packages]]
 name = "types-pyyaml"
-version = "6.0.12.20261229"
-wheels = [{ url = "https://files.pythonhosted.org/packages/6a/cd/a01a1b9e5fa0224127155b005f926c0742e4eb46b240fa1a38f0f831800c/types_pyyaml-6.0.12.20261229-py3-none-any.whl", upload-time = 2026-12-29T08:54:31Z, size = 21604, hashes = { sha256 = "2e12e227d5c8715aaa9347c150ea0605b04fbb86d136167cdd54341acc690a6f" } }]
+version = "6.0.12.20261230"
+wheels = [{ url = "https://files.pythonhosted.org/packages/f3/9c/5a8404733994eae264c8dc64e00bc57c4b58ba4e643d9a02a7c176d7e8a5/types_pyyaml-6.0.12.20261230-py3-none-any.whl", upload-time = 2026-12-30T08:45:54Z, size = 22057, hashes = { sha256 = "a9947e0a80fdae5b4baa06f742d9d1d3d5642f8a731a5c70906e093fa5351206" } }]
 
 [[packages]]
 name = "typing-extensions"
