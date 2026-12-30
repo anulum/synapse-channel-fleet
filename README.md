@@ -139,7 +139,7 @@ with a menu to change the version.
 
 ## Build boundary
 
-Builds against the exact current product Core (`synapse-channel==0.99.82` in
+Builds against the exact current product Core (`synapse-channel==0.99.83` in
 `pyproject.toml`). The packaged [Core compatibility contract](docs/core-compatibility.md)
 separates that product pin and its 0.99.5 diagnostic matrix from the immutable
 Core 0.99.2 cross-hub evidence profiles. Wire types and federation logic are consumed,
