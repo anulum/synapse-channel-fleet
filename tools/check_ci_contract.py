@@ -286,6 +286,7 @@ REQUIRED_WORKFLOWS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "formal.yml": (
         "leanprover/lean-action@",
+        'build-args: "--wfail"',
         'leanchecker-args: "FleetFormal"',
         'python3 ../../tools/check_lean_axioms.py --report "${RUNNER_TEMP}/axioms.txt" --root .',
         'diff -u conformance.json "${RUNNER_TEMP}/conformance.json"',

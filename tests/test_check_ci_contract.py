@@ -385,6 +385,12 @@ def test_contract_rejects_duplicate_keys_and_public_delivery(tmp_path: Path) -> 
         ),
         (
             "formal.yml",
+            'build-args: "--wfail"',
+            'build-args: ""',
+            "missing required command",
+        ),
+        (
+            "formal.yml",
             'leanchecker-args: "FleetFormal"',
             'leanchecker-args: ""',
             "missing required command",

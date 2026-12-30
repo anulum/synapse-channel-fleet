@@ -70,9 +70,12 @@ With [elan](https://github.com/leanprover/elan) installed:
 
 ```bash
 cd formal/lean
-lake build
+lake build --wfail
 lake env leanchecker FleetFormal
 lake env lean Axioms.lean > axioms.txt
 python ../../tools/check_lean_axioms.py --report axioms.txt --root .
 lake exe conformance | diff -u conformance.json -
 ```
+
+Lean only warns about an unproved theorem (`sorry`). `--wfail` ends the build
+on every warning, here and in the hosted job.
