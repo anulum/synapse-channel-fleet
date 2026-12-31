@@ -385,6 +385,7 @@ def validate_shard_workflow(workflow: Mapping[str, object]) -> None:
     if _mapping(jobs["ci-gate"]) != {
         "name": "ci",
         "runs-on": "ubuntu-latest",
+        "timeout-minutes": 30,
         "needs": ["timing-history"],
         "if": "always()",
         "permissions": {},

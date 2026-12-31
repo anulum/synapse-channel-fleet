@@ -28,6 +28,7 @@ jobs:
     # fork's pull request can rewrite its own workflow, so no job may reach a
     # self-hosted runner.
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: write  # upload the results to code scanning while public
