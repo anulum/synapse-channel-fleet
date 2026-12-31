@@ -15,25 +15,25 @@ be collapsed into one version string.
 
 ## Product requirement
 
-Fleet's current source requires exactly `synapse-channel==0.99.83`, including
+Fleet's current source requires exactly `synapse-channel==0.99.84`, including
 the `otel` extra when that Fleet extra is selected. The strict loader compares
 the manifest with installed Fleet and Core distribution metadata, Core's hub
 wire and federation-store versions, and every public Core symbol imported by
 Fleet production modules. A mismatch is an installation or release-gate
 failure; the loader performs no network or package-manager work.
 
-Core 0.99.83 is published as an immutable PyPI wheel with SHA-256
-`d6e7a0bf3ddd4cc6859d33815a75c74fee349f2e4ed9e9b936b420563b6fe3b8`
-(Verified: <https://pypi.org/pypi/synapse-channel/0.99.83/json>; the wheel
-attestation names tag v0.99.83, its `build-release.yml` workflow and source commit
-`c5cfafea1e9b51c4a569e2f49221e6697328b06b`). The pin is the latest published
+Core 0.99.84 is published as an immutable PyPI wheel with SHA-256
+`18b734ea7de7edd58a38c57fc7339f89d820f5178c6a329fcab57b10279409ac`
+(Verified: <https://pypi.org/pypi/synapse-channel/0.99.84/json>; the wheel
+attestation names tag v0.99.84, its `build-release.yml` workflow and source commit
+`f757d3227bdd3851c56d607ec24e91a4d8e074c8`). The pin is the latest published
 SYNAPSE-CHANNEL release at verification time.
 This is released-artifact compatibility evidence; it does not replace the
 multi-platform CI, SBOM, provenance, or publication gates owned by the supply-chain release gate.
 
 ## Diagnostic test window
 
-Compatibility CI exercises the current product Core 0.99.83 and the previous
+Compatibility CI exercises the current product Core 0.99.84 and the previous
 diagnostic Core 0.99.5. N−1 is an early warning surface, not an install range:
 the wheel metadata remains fail-closed on the single exact product pin. A
 successful N−1 run does not authorise production use of N−1.
@@ -538,6 +538,20 @@ local guardrails, and signed MCP registry inspection with authenticated
 key rotation. Operators use those tools through Core. This release also
 requires finite operation-grant expiries and creates managed Claude Code
 plugin files with owner-only permissions.
+
+## Core 0.99.84 admission
+
+A lease that runs out leaves its row in the journal, so a reader no longer takes an ended
+claim for an open one. Mail for the send-only name of a seat (`<seat>-tx`) reaches that
+seat, and a sender can mark a report that expects nothing with `synapse send --notice`.
+`synapse compact` can remove outbox rows that were settled long ago. Of the 26 Core
+modules in Fleet's compatibility contract one differs from 0.99.83, `core.protocol`: its
+comparison of targets knows the send-only name, and the constant that Fleet reads,
+`WIRE_PROTOCOL_VERSION`, is unchanged. The public federation interface is unchanged too.
+The base and OpenTelemetry requirements, all three dependency hash lists, the PEP 751 lock
+and the release SBOM use the same version. The diagnostic profile remains at 0.99.5. The
+runtime checks still require wire version 7, federation-store version 1 and all consumed
+Core symbols.
 
 ## Core 0.99.83 admission
 
