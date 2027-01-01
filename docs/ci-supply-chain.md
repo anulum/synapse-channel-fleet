@@ -60,7 +60,7 @@ updates monthly.
 
 Docstrings are checked twice. Ruff's pydocstyle rules (`D`, numpy convention)
 fail any public module, class, function or method without a docstring, so
-public docstring coverage is 100 % on every commit. pydoclint 0.12.1, pinned in
+public docstring coverage is 100 % on every commit. pydoclint 0.13.0, pinned in
 the test lock, checks that each docstring agrees with its signature: arguments
 and their types, returns, yields, raised exceptions and class attributes.
 `tools/check_docstring_budget.py` runs pydoclint's checker in process over
