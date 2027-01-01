@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — Git attributes
-# Text files keep the line endings Git already stores; checkouts follow the
-# platform's own settings. Images and archives are never diffed or converted.
+# Text uses the platform default unless a test checks the exact file bytes.
+# Git keeps images and archives in binary form.
 * text=auto
 *.png binary
 *.jpg binary
@@ -14,3 +14,4 @@
 *.gz binary
 *.zip binary
 *.whl binary
+tests/fixtures/attempt_markers.json text eol=lf
