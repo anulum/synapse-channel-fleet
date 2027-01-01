@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — systemic federation-store policy enforcement tests
@@ -199,7 +199,7 @@ def test_authorised_snapshot_refuses_inactive_or_unauthorised_peering(
         assert trust.authorised_snapshot_for("hub-b", now=NOW - 0.1).peer.domain_id == DOMAIN
 
 
-@pytest.mark.parametrize("bad_now", [float("nan"), float("inf"), -float("inf"), True])
+@pytest.mark.parametrize("bad_now", [float("nan"), float("inf"), -float("inf"), True, 10**400])
 def test_require_authorised_refuses_nonfinite_or_boolean_clock(
     tmp_path: Path, bad_now: float
 ) -> None:

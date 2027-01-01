@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict runtime-configuration tests
@@ -216,6 +216,7 @@ def test_top_level_schema_is_exact(tmp_path, mutate, match):
         ("max_peer_seconds", float("nan"), "positive finite"),
         ("max_peer_seconds", float("inf"), "positive finite"),
         ("max_peer_seconds", True, "positive finite"),
+        ("max_peer_seconds", 10**400, "positive finite"),
     ],
 )
 def test_scheduler_numbers_do_not_coerce_or_admit_nonfinite_values(tmp_path, field, value, match):

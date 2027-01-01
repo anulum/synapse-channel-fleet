@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — durable claim-forward counter status
@@ -21,6 +21,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_atomic import ensure_owner_directory, open_owner_directory_nofollow
 from synapse_fleet.journal_codec import JournalIntegrityError
 
@@ -140,16 +141,12 @@ def _decode_status(raw: bytes) -> dict[str, Any]:
     version = status["version"]
     if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise ForwardStatusError("unsupported claim-forward status version")
-    written_at = status["written_at"]
-    if (
-        isinstance(written_at, bool)
-        or not isinstance(written_at, (int, float))
-        or not math.isfinite(written_at)
-    ):
+    written_at = finite_float(status["written_at"])
+    if written_at is None:
         raise ForwardStatusError("claim-forward status written_at must be finite")
     return {
         "version": FORWARD_STATUS_VERSION,
-        "written_at": float(written_at),
+        "written_at": written_at,
         "counters": _validate_counters(status["counters"], "counters"),
     }
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — checkpoint-seeded observed-state follower
@@ -27,6 +27,7 @@ from synapse_channel.federation_api.peers import (
     tag_events,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_checkpoint import JournalCheckpoint
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_public_view import (
@@ -134,8 +135,8 @@ def event_fingerprint(event: HubEvent) -> str:
         raise JournalIntegrityError("multi-hub event sequence must be a positive integer")
     if isinstance(event.ts, bool) or not isinstance(event.ts, (int, float)):
         raise JournalIntegrityError("multi-hub event timestamp must be numeric")
-    timestamp = float(event.ts)
-    if not math.isfinite(timestamp):
+    timestamp = finite_float(event.ts)
+    if timestamp is None:
         raise JournalIntegrityError("multi-hub event timestamp must be finite")
     if not isinstance(event.kind, str) or not event.kind:
         raise JournalIntegrityError("multi-hub event kind must be a non-empty string")

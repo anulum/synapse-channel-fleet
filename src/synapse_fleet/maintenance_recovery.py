@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — post-change authenticated recovery evidence
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from synapse_fleet.doctor import DoctorReport
+from synapse_fleet.finite_numbers import finite_float, finite_number
 from synapse_fleet.fleet_config import FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import FleetHealthError, build_configured_fleet_health
 from synapse_fleet.maintenance_dependencies import _dependency_finding, _validate_dependency_options
@@ -104,14 +105,8 @@ def load_maintenance_baseline(path: str | Path, *, now: float) -> MaintenanceBas
         or any(not isinstance(item, dict) or item.get("state") != "ok" for item in raw_findings)
     ):
         raise MaintenanceBaselineError("maintenance baseline findings are not all ready")
-    generated = source.get("generated_at")
-    if (
-        isinstance(generated, bool)
-        or not isinstance(generated, (int, float))
-        or not math.isfinite(generated)
-        or generated > now
-        or now - generated > MAX_BASELINE_AGE_SECONDS
-    ):
+    generated = finite_number(source.get("generated_at"))
+    if generated is None or generated > now or now - generated > MAX_BASELINE_AGE_SECONDS:
         raise MaintenanceBaselineError("maintenance baseline is stale or has invalid time")
     local_id = source.get("local_id")
     raw_cursors = source.get("current_cursors")
@@ -150,14 +145,8 @@ def _fresh_status_rows(
         return {}
     if status is None or status.get("local_id") != local_id:
         return {}
-    written_at = status.get("written_at")
-    if (
-        isinstance(written_at, bool)
-        or not isinstance(written_at, (int, float))
-        or not math.isfinite(written_at)
-        or float(written_at) <= baseline.generated_at
-        or float(written_at) > now
-    ):
+    written_at = finite_float(status.get("written_at"))
+    if written_at is None or written_at <= baseline.generated_at or written_at > now:
         return {}
     # read_status validates the peer array, row types and unique string identifiers.
     peers = cast("list[dict[str, object]]", status["peers"])
@@ -182,16 +171,14 @@ def _fresh_idle_peer_verified(
     """
     if peer_row is None:
         return False
-    last_success = peer_row.get("last_success_at")
+    last_success = finite_float(peer_row.get("last_success_at"))
     if (
         peer_row.get("cursor") != cursor
         or peer_row.get("consecutive_failures") != 0
         or peer_row.get("caught_up") is not True
-        or isinstance(last_success, bool)
-        or not isinstance(last_success, (int, float))
-        or not math.isfinite(last_success)
-        or float(last_success) <= baseline.generated_at
-        or float(last_success) > now
+        or last_success is None
+        or last_success <= baseline.generated_at
+        or last_success > now
     ):
         return False
     if (

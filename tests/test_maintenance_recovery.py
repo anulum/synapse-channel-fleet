@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — saved maintenance baseline input boundary
@@ -64,11 +64,15 @@ def test_recovery_baseline_requires_fresh_ready_bounded_evidence(tmp_path: Path)
         {"findings": [{"check": "service", "state": "blocked"}]},
         {"local_id": ""},
         {"current_cursors": {}},
+        {"generated_at": 10**400},
     )
     for change in changes:
         path.write_text(json.dumps(document | change), encoding="utf-8")
         with pytest.raises(MaintenanceBaselineError):
             load_maintenance_baseline(path, now=1001.0)
+    path.write_text(json.dumps(document | {"generated_at": 2**53 + 1}), encoding="utf-8")
+    with pytest.raises(MaintenanceBaselineError, match="invalid time"):
+        load_maintenance_baseline(path, now=float(2**53))
     path.write_text("[]", encoding="utf-8")
     with pytest.raises(MaintenanceBaselineError, match="object"):
         load_maintenance_baseline(path, now=1001.0)
@@ -427,6 +431,15 @@ def test_recovery_accepts_healthy_idle_peer_after_fresh_post_baseline_sync(
         assert ("cursor_progress", "blocked", "cursor_not_advanced") in {
             (f.check, f.state, f.reason) for f in blocked_status.findings
         }
+
+    status = json.loads((state_dir / "status.json").read_text(encoding="utf-8"))
+    status["peers"][0].update(cursor=1, caught_up=True, consecutive_failures=0)
+    status["peers"][0]["last_success_at"] = 10**400
+    (state_dir / "status.json").write_text(json.dumps(status), encoding="utf-8")
+    beyond_a_float = verify_maintenance_recovery(
+        config, baseline, rollback, report=_doctor(), service_pid=os.getpid(), clock=lambda: now
+    )
+    assert "cursor_not_advanced" in {item.reason for item in beyond_a_float.findings}
 
     invalid_peers = {"local_id": "fleet-maintenance-test", "written_at": now, "peers": {}}
     (state_dir / "status.json").write_text(json.dumps(invalid_peers), encoding="utf-8")

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — a peer hub's cross-hub forward backlog, read from Core /health
@@ -25,12 +25,12 @@ from __future__ import annotations
 import asyncio
 import http.client
 import json
-import math
 import ssl
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.token_source import TokenSource, redact_secret
 
 DEFAULT_FORWARD_BACKLOG_WARN_SECONDS = 300.0
@@ -127,16 +127,12 @@ def _count(value: object) -> int:
 
 def _age(value: object) -> float:
     """Return a finite nonnegative number of seconds, refusing booleans."""
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    seconds = finite_float(value)
+    if seconds is None or seconds < 0:
         raise ForwardBacklogError(
             "health message_forward oldest_pending_seconds must be finite and nonnegative"
         )
-    return float(value)
+    return seconds
 
 
 def parse_forward_backlog(document: object) -> tuple[ForwardBacklog, ...] | None:

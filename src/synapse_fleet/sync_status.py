@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — sync status surface
@@ -16,12 +16,12 @@ seconds assigned by the daemon's injected clock.
 from __future__ import annotations
 
 import json
-import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     atomic_replace_bytes_at,
@@ -78,11 +78,7 @@ def _validate_status_document(document: object) -> dict[str, object]:
     peers = root.get("peers")
     if not isinstance(local_id, str) or not local_id:
         raise JournalIntegrityError("sync status snapshot has no valid local_id")
-    if (
-        isinstance(written_at, bool)
-        or not isinstance(written_at, int | float)
-        or not math.isfinite(written_at)
-    ):
+    if finite_float(written_at) is None:
         raise JournalIntegrityError("sync status snapshot has no finite written_at")
     if not isinstance(peers, list):
         raise JournalIntegrityError("sync status snapshot has no peer array")

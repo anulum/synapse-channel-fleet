@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — federation health checks
@@ -38,6 +38,7 @@ from synapse_channel.federation_api.peers import (
     load_store,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.forward_backlog import (
     DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
     ForwardBacklog,
@@ -512,9 +513,9 @@ async def diagnose(
     if snapshot is None:
         status_warnings.append("daemon status missing")
     else:
-        written_at = snapshot.get("written_at")
-        if isinstance(written_at, int | float):
-            status_age = status_now - float(written_at)
+        written_at = finite_float(snapshot.get("written_at"))
+        if written_at is not None:
+            status_age = status_now - written_at
             if status_age < 0:
                 status_warnings.append("daemon status timestamp is in the future")
             elif status_age > max_status_age_seconds:

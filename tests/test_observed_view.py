@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the observed fleet view
@@ -439,6 +439,22 @@ async def test_peer_rows_join_the_status_snapshot(state: Path) -> None:
     assert peer.events == 1
     assert peer.last_success_at == NOW - 5.0
     assert peer.consecutive_failures == 2
+
+
+async def test_a_success_time_beyond_a_float_counts_as_unknown(state: Path) -> None:
+    """One number that no float can hold leaves the rest of the view readable."""
+    PeerJournal(state).append_events("hub-b", [_ledger_task(1, "t1", "open")])
+    success = PeerSyncStatus(peer_id="hub-b", cursor=1, last_success_at=NOW - 5.0)
+    write_status(state, SyncStatus(local_id="fleet-a", written_at=NOW, peers=[success]))
+    path = state / "status.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["peers"][0]["last_success_at"] = 10**400
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    view = await build_observed_view(state, clock=lambda: NOW)
+
+    assert (view.peers[0].events, view.peers[0].last_success_at) == (1, None)
+    assert view.peers[0].status_written_at == NOW
 
 
 async def test_snapshot_rows_without_string_peer_ids_are_ignored(

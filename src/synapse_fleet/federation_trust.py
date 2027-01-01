@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — versioned live trust snapshots for deny-by-default pulls
@@ -15,7 +15,6 @@ fallback.
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -32,6 +31,7 @@ from synapse_channel.federation_api.peers import (
     authorise_multihub_peer,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.safe_input_files import (
     UnsafeInputFileError,
     read_owner_only_file_nofollow,
@@ -60,9 +60,10 @@ __all__ = [
 
 def _finite_authorisation_now(value: object) -> float:
     """Validate one finite UNIX epoch timestamp for federation policy checks."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    now = finite_float(value)
+    if now is None:
         raise FleetTrustError("authorisation clock must be finite")
-    return float(value)
+    return now
 
 
 @dataclass(frozen=True)

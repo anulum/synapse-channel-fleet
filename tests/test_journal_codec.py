@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict peer-journal codec tests
@@ -54,6 +54,7 @@ def test_valid_batch_round_trips_exactly() -> None:
         (event(1), 1, "non-monotonic"),
         (StoredEvent(2, True, EventKind.TASK_UPDATE, {}), 1, "non-numeric ts"),
         (event(2, ts=float("inf")), 1, "non-finite ts"),
+        (StoredEvent(2, 10**400, EventKind.TASK_UPDATE, {}), 1, "non-finite ts"),
         (StoredEvent(2, 2.0, "", {}), 1, "non-string or empty kind"),
         (StoredEvent(2, 2.0, cast(str, 7), {}), 1, "non-string or empty kind"),
         (
@@ -182,6 +183,7 @@ def test_encode_reports_json_depth_failure_as_an_integrity_error() -> None:
         (_line(kind=7), "non-string or empty kind"),
         (_line(payload=[]), "payload must be an object"),
         (b'{"kind":"task_update","payload":{},"seq":1,"ts":NaN}\n', "non-finite"),
+        (_line(ts=10**400), "non-finite ts"),
     ],
 )
 def test_decode_refuses_corrupt_or_coerced_lines(raw: bytes, reason: str) -> None:

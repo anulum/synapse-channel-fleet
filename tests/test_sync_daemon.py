@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the durable sync daemon
 """Drain, restart-resume, writer locking, and the real-EventStore contract."""
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -572,6 +573,32 @@ async def test_restart_failure_keeps_last_success_observations(tmp_path):
     assert second_peer["last_success_at"] == first_peer["last_success_at"]
     assert second_peer["clock_skew_seconds"] == first_peer["clock_skew_seconds"]
     assert second_peer["wire_compatibility"] == first_peer["wire_compatibility"]
+
+
+@pytest.mark.parametrize(
+    ("written", "kept"),
+    [(10**400, None), (2**53 + 1, 2**53 + 1), (990.5, 990.5)],
+    ids=["beyond-a-float", "above-the-exact-integers", "ordinary"],
+)
+async def test_restart_keeps_every_finite_observation_unchanged(tmp_path, written, kept):
+    """A daemon starts although its last status names a number that no float can hold."""
+    state = tmp_path / "state"
+    first, _journal, _link = _daemon(tmp_path, NegotiatedPeer(1))
+    await first.run(state_dir=str(state), stop=lambda: True, sleeper=asyncio.sleep)
+    path = state / "status.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["peers"][0].update(last_success_at=written, clock_skew_seconds=written)
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    peer = NegotiatedPeer(1)
+    peer.fail = True
+    restarted, _journal, _link = _daemon(tmp_path, peer)
+    await restarted.run(state_dir=str(state), stop=lambda: True, sleeper=asyncio.sleep)
+
+    status = read_status(state)
+    assert status is not None
+    row = status["peers"][0]
+    assert (row["last_success_at"], row["clock_skew_seconds"]) == (kept, kept)
 
 
 @pytest.mark.parametrize(

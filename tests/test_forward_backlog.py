@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — forward-backlog health documents and the health probe
@@ -86,6 +86,10 @@ def test_a_hub_without_the_field_reports_no_backlog_view():
         ),
         (
             {"message_forward": {"laptop": {"pending": 1, "oldest_pending_seconds": -0.5}}},
+            "finite and nonnegative",
+        ),
+        (
+            {"message_forward": {"laptop": {"pending": 1, "oldest_pending_seconds": 10**400}}},
             "finite and nonnegative",
         ),
         (

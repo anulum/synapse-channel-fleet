@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — observed Core wire compatibility
@@ -17,6 +17,8 @@ from typing import cast
 from synapse_channel.federation_api.protocol import (
     ProtocolNegotiation,
 )
+
+from synapse_fleet.finite_numbers import finite_float
 
 MAX_WIRE_WARNING_CHARS = 200
 """Maximum retained operator warning length from a peer negotiation."""
@@ -64,15 +66,12 @@ class WireCompatibility:
         _version(self.effective_version, "effective_version")
         if self.warning is not None and not isinstance(self.warning, str):
             raise ValueError("warning must be a string or None")
-        if (
-            isinstance(self.observed_at, bool)
-            or not isinstance(self.observed_at, (int, float))
-            or not math.isfinite(self.observed_at)
-        ):
+        observed_at = finite_float(self.observed_at)
+        if observed_at is None:
             raise ValueError("observed_at must be finite")
         if self.warning is not None:
             object.__setattr__(self, "warning", self.warning[:MAX_WIRE_WARNING_CHARS])
-        object.__setattr__(self, "observed_at", float(self.observed_at))
+        object.__setattr__(self, "observed_at", observed_at)
 
     def to_dict(self) -> dict[str, object]:
         """Return the additive JSON status object.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — partition-bounded grant cache and daemon invalidation tests
@@ -321,3 +321,13 @@ async def test_sync_daemon_automatically_invalidates_forwarders_on_release_and_p
     assert hub_b_status.consecutive_failures == 1
     assert fwd_b.cache_size == 0, "partition on hub-b must immediately evict hub-b grants"
     assert fwd_c.cache_size == 1, "healthy hub-c grants must remain cached"
+
+
+def test_a_lease_beyond_a_float_still_invalidates_the_grant() -> None:
+    """A claim of a peer counts although its lease end is a number that no float can hold."""
+    payload = {"task_id": "t1", "owner": "bob", "lease_expires_at": 10**400}
+    (directive,) = extract_grant_invalidations(
+        [HubEvent("hub-b", 1, 1.0, EventKind.CLAIM, payload)]
+    )
+    assert (directive.task_id, directive.exclude_claimant) == ("t1", "bob")
+    assert directive.max_lease_expires_at is None

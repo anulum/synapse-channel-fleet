@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for versioned observed-state checkpoints
@@ -497,6 +497,8 @@ def test_checkpoint_rejects_reordered_excess_and_mismatched_anchors() -> None:
 def test_checkpoint_rejects_invalid_peer_and_observed_state_shapes() -> None:
     with pytest.raises(JournalIntegrityError, match="created_at"):
         JournalCheckpoint(float("nan"), {}, (), {})
+    with pytest.raises(JournalIntegrityError, match="created_at"):
+        JournalCheckpoint(10**400, {}, (), {})
     with pytest.raises(JournalIntegrityError, match="peer ids"):
         JournalCheckpoint(1.0, {"": _peer(0)}, (), {})
     with pytest.raises(JournalIntegrityError, match="peer proofs"):

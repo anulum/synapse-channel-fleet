@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — content-minimized health over retained peer mirrors
@@ -40,6 +40,7 @@ from synapse_channel.federation_api.models import (
 )
 
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.fleet_config import FleetConfig, load_fleet_config
 from synapse_fleet.journal_public_view import DEAD_LETTER_FLAG, viewed_events
 from synapse_fleet.peer_journal import PeerJournal
@@ -186,9 +187,10 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _finite_number(value: object, *, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    number = finite_float(value)
+    if number is None:
         raise FleetHealthError(f"{label} must be finite")
-    return float(value)
+    return number
 
 
 def _status_readiness(

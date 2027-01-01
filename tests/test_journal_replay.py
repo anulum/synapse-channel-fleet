@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for checkpoint-seeded journal replay
@@ -270,6 +270,7 @@ def test_event_fingerprint_matches_core_and_rejects_malformed_shapes() -> None:
         HubEvent("hub-a", True, 1.0, EventKind.CLAIM, {}),
         HubEvent("hub-a", 1, cast("float", True), EventKind.CLAIM, {}),
         HubEvent("hub-a", 1, float("nan"), EventKind.CLAIM, {}),
+        HubEvent("hub-a", 1, 10**400, EventKind.CLAIM, {}),
         HubEvent("hub-a", 1, 1.0, "", {}),
         HubEvent("hub-a", 1, 1.0, EventKind.CLAIM, cast("dict[str, Any]", "not-a-dict")),
         HubEvent("\ud800", 1, 1.0, EventKind.CLAIM, {}),

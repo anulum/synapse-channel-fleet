@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — separate operational checks: each state, the aggregate rule and the export
@@ -120,6 +120,19 @@ def test_a_snapshot_written_while_the_report_reads_is_never_in_its_future(
     report = build_ops_report(config)
     assert report.checks[0].state == OK
     assert report.generated_at > 1000.5
+
+
+def test_a_success_time_beyond_a_float_is_no_success(tmp_path: Path) -> None:
+    """The report answers although a peer row names a number that no float can hold."""
+    config = load_fleet_config(_config(tmp_path, {"hub-a": "ws://127.0.0.1:1"}))
+    _snapshot(tmp_path, PeerSyncStatus("hub-a", 1, last_success_at=990.0, caught_up=True))
+    path = tmp_path / "state/status.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["peers"][0]["last_success_at"] = 10**400
+    path.write_text(json.dumps(document), encoding="utf-8")
+    states = _states(build_ops_report(config, clock=1000.0).checks)
+    assert states[("daemon_alive", None)] == OK
+    assert states[("authenticated_peer", "hub-a")] != OK
 
 
 def test_each_peer_state_has_its_own_reason(tmp_path: Path) -> None:

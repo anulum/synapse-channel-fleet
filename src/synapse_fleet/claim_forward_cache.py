@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — exact request fingerprints and lease-bounded grant cache
@@ -28,6 +28,7 @@ from synapse_fleet.claim_forward_protocol import (
     FingerprintedRequest,
     validate_owner_result,
 )
+from synapse_fleet.finite_numbers import finite_float
 
 Clock = Callable[[], float]
 
@@ -73,14 +74,6 @@ def _non_empty_str(value: object) -> str | None:
     return None
 
 
-def _finite_number(value: object) -> float | None:
-    """Return a finite float, or ``None`` for booleans or non-finite values."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
-
-
 def extract_grant_invalidations(
     events: Iterable[HubEvent],
 ) -> tuple[ObservedGrantInvalidation, ...]:
@@ -115,7 +108,7 @@ def extract_grant_invalidations(
             )
         elif event.kind in (EventKind.CLAIM, EventKind.TASK_UPDATE):
             owner = _non_empty_str(event.payload.get("owner"))
-            lease_expires = _finite_number(event.payload.get("lease_expires_at"))
+            lease_expires = finite_float(event.payload.get("lease_expires_at"))
             directives.append(
                 ObservedGrantInvalidation(
                     owner_hub_id=event.hub_id,

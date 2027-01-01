@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict claim-forward protocol tests
@@ -225,6 +225,7 @@ def test_validated_grant_and_denial_shapes_are_detached():
             "identifier",
         ),
         (_result(expiry=True), 1000.0, "expiry"),
+        (_result(expiry=10**400), 1000.0, "expiry"),
         (_result(expiry=float("inf")), 1000.0, "finite JSON"),
         (_result(grant={"task_id": "t1", "owner": "alice", 1: "bad"}), 1000.0, "keys"),
         (
@@ -262,3 +263,11 @@ def test_invalid_verdict_primitives_fail_closed(result, now, match):
             now=now,
             expected_owner_hub_id=None,
         )
+
+
+def test_a_lease_end_is_compared_as_it_was_written() -> None:
+    """One second beyond ``now`` is in the future, also where a float would round it away."""
+    _snapshot, expiry = validate_owner_result(
+        _request(), _result(expiry=2**53 + 1), now=float(2**53), expected_owner_hub_id="owner"
+    )
+    assert expiry == 2**53

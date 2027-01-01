@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict peer-journal event codec
@@ -19,6 +19,7 @@ from synapse_channel.federation_api.models import (
     StoredEvent,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.json_bounds import bounded_json_text, check_json_value_depth
 
 _EVENT_FIELDS = frozenset({"seq", "ts", "kind", "payload"})
@@ -144,8 +145,8 @@ def _event_values(
         )
     if isinstance(ts, bool) or not isinstance(ts, (int, float)):
         raise JournalIntegrityError(f"{location} for {peer_id!r} has non-numeric ts {ts!r}")
-    timestamp = float(ts)
-    if not math.isfinite(timestamp):
+    timestamp = finite_float(ts)
+    if timestamp is None:
         raise JournalIntegrityError(f"{location} for {peer_id!r} has non-finite ts {ts!r}")
     if not isinstance(kind, str) or not kind:
         raise JournalIntegrityError(

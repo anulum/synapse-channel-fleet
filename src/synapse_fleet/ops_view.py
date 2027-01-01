@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — separate operational checks and a read-only diagnostic export
@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.fleet_config import FleetConfig
 from synapse_fleet.journal_atomic import atomic_replace_bytes, ensure_owner_directory
 from synapse_fleet.sync_status import read_status
@@ -207,14 +208,6 @@ class OpsReport:
         }
 
 
-def _number(value: object) -> float | None:
-    """Return a finite number from the snapshot, or ``None``."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if number == number and abs(number) != float("inf") else None
-
-
 def _detail(value: object) -> str | None:
     """Return a bounded one-line detail with every URI replaced by ``<uri>``."""
     if not isinstance(value, str) or not value:
@@ -233,7 +226,7 @@ def _daemon_alive(
     """
     if status is None:
         return Check("daemon_alive", UNKNOWN, "status snapshot", detail="no status snapshot")
-    written = _number(status.get("written_at"))
+    written = finite_float(status.get("written_at"))
     if status.get("local_id") != local_id:
         return Check(
             "daemon_alive",
@@ -283,7 +276,7 @@ def _peer_checks(
             Check("authenticated_peer", UNKNOWN, "peer status", peer_id, detail=missing),
             Check("replication_fresh", UNKNOWN, "peer status", peer_id, detail=missing),
         )
-    success = _number(row.get("last_success_at"))
+    success = finite_float(row.get("last_success_at"))
     if success is not None and success > now:
         future = f"the last pull is dated {success - now:.1f} s in the future"
         return (

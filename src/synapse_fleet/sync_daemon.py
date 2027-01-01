@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — durable hub-to-hub sync daemon
@@ -41,6 +41,7 @@ from synapse_channel.federation_api.peers import (
 )
 
 from synapse_fleet.claim_forwarding import ResilientClaimForwarder
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.journal_lock import JournalLockError
 from synapse_fleet.journal_replay import JournalReplayFollower
 from synapse_fleet.peer_drain import DrainBudget, PeerDrainResult, drain_peer
@@ -327,20 +328,8 @@ class SyncDaemon:
                 continue
 
             current = self._states[peer_id]
-            last_success_at = row.get("last_success_at")
-            if (
-                isinstance(last_success_at, bool)
-                or not isinstance(last_success_at, (int, float))
-                or not math.isfinite(last_success_at)
-            ):
-                last_success_at = None
-            clock_skew_seconds = row.get("clock_skew_seconds")
-            if (
-                isinstance(clock_skew_seconds, bool)
-                or not isinstance(clock_skew_seconds, (int, float))
-                or not math.isfinite(clock_skew_seconds)
-            ):
-                clock_skew_seconds = None
+            last_success_at = finite_number(row.get("last_success_at"))
+            clock_skew_seconds = finite_number(row.get("clock_skew_seconds"))
             # A restart ends the saved run of failures; it stays as earlier failures.
             earlier = sum(
                 count

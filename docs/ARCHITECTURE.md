@@ -1,8 +1,8 @@
 <!--
 SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 Proprietary — not open source; licensed per signed agreement only
-© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-© Code 2020–2026 Miroslav Šotek. All rights reserved.
+© Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+© Code 2020–2027 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
 -->
@@ -60,6 +60,7 @@ Everything read from the operator before a socket opens. Documents are decoded s
 | `token_source` | Read peer bearer tokens without placing their values in process arguments. |
 | `safe_input_files` | Read operator input files without following path symlink components. |
 | `json_bounds` | Bound JSON nesting before invoking the interpreter's encoder or decoder. |
+| `finite_numbers` | Read a number of a document as a finite float, or as nothing when no float can hold it. |
 | `licence_gate` | Verify a signed Fleet licence locally before commercial runtime use. |
 | `cert_lifecycle` | Rotate and revoke a peering's certificates and signing keys. |
 | `pinned_transport` | Client TLS material that trusts exactly one pinned certificate. |

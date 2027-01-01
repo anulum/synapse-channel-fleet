@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — counts-only retained-mirror health tests
@@ -468,6 +468,10 @@ def test_configured_readiness_rejects_duplicate_status_fields(tmp_path: Path) ->
         ('{"local_id":1,"written_at":100,"peers":[]}', "identity or peer array"),
         ('{"local_id":"a","written_at":NaN,"peers":[]}', "non-finite"),
         ('{"local_id":"a","written_at":true,"peers":[]}', "written_at must be finite"),
+        (
+            '{"local_id":"a","written_at":1' + "0" * 400 + ',"peers":[]}',
+            "written_at must be finite",
+        ),
         ('{"local_id":"a","written_at":100,"peers":[null]}', "entry 0 must be an object"),
         (
             '{"local_id":"a","written_at":100,"peers":[{"peer_id":"",'

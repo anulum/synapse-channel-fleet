@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — versioned observed-state journal checkpoint
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ from synapse_channel.federation_api.peers import (
     merge_event_logs,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_atomic import (
     atomic_replace_bytes,
     atomic_replace_bytes_at,
@@ -187,9 +187,10 @@ def _integer(value: object, label: str) -> int:
 
 def _finite_float(value: object, label: str) -> float:
     """Return one exact finite numeric value."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    number = finite_float(value)
+    if number is None:
         raise JournalIntegrityError(f"{label} must be a finite number")
-    return float(value)
+    return number
 
 
 def _digest(value: object, label: str, *, optional: bool = False) -> str | None:

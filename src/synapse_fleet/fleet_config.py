@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict versioned per-peer configuration
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import math
 import os
 import re
 from collections.abc import Mapping
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_policy import MAX_SEGMENT_MAX_BYTES, JournalPolicy
 from synapse_fleet.peer_identity import PEER_ID_PATTERN
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_regular_file_nofollow
@@ -363,14 +363,10 @@ def _positive_int(value: object, label: str, *, maximum: int | None = None) -> i
 
 def _positive_float(value: object, label: str) -> float:
     """Return one positive finite numeric value without string coercion."""
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-    ):
+    number = finite_float(value)
+    if number is None or number <= 0:
         raise FleetConfigError(f"{label} must be a positive finite number")
-    return float(value)
+    return number
 
 
 def _websocket_uri(value: object, label: str) -> str:

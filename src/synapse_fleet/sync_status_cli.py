@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — sync status command presentation
@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.sync_cli_scheduling import render_sync_progress
 from synapse_fleet.sync_status import read_status
@@ -65,12 +66,8 @@ def run_sync_status(
     peers = cast("list[dict[str, object]]", snapshot["peers"])
     rendered_at = clock()
     for peer in peers:
-        skew_value = peer.get("clock_skew_seconds")
-        skew = (
-            f" skew={skew_value:+.1f}s"
-            if not isinstance(skew_value, bool) and isinstance(skew_value, int | float)
-            else ""
-        )
+        skew_value = finite_float(peer.get("clock_skew_seconds"))
+        skew = "" if skew_value is None else f" skew={skew_value:+.1f}s"
         wire_compatibility = parse_wire_compatibility(peer.get("wire_compatibility"))
         wire = render_wire_compatibility(wire_compatibility, now=rendered_at)
         print(

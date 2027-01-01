@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for sync status command presentation
@@ -204,8 +204,9 @@ def test_human_output_renders_skew_progress_wire_age_and_warning(
     assert f"! wire compatibility: {warning}" in out
 
 
+@pytest.mark.parametrize("skew", [True, 10**400], ids=["boolean", "beyond-a-float"])
 def test_human_output_accepts_a_legacy_snapshot_without_wire_fields(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], skew: object
 ) -> None:
     """Render a retained legacy status document without requiring newer wire fields."""
     path = tmp_path / "status.json"
@@ -220,7 +221,7 @@ def test_human_output_accepts_a_legacy_snapshot_without_wire_fields(
                         "cursor": 0,
                         "consecutive_failures": 0,
                         "last_error": None,
-                        "clock_skew_seconds": True,
+                        "clock_skew_seconds": skew,
                     }
                 ],
             }

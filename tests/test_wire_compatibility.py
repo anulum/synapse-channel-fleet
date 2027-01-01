@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for observed Core wire compatibility
@@ -81,6 +81,7 @@ def test_observation_serialises_bounds_warning_and_reports_age() -> None:
         ("observed_at", True, "observed_at"),
         ("observed_at", "now", "observed_at"),
         ("observed_at", float("nan"), "observed_at"),
+        ("observed_at", 10**400, "observed_at"),
     ],
 )
 def test_observation_rejects_malformed_fields(field: str, value: object, match: str) -> None:
@@ -239,6 +240,7 @@ def test_parse_round_trips_a_json_compatibility_object() -> None:
             "effective_version": 1,
             "observed_at": float("nan"),
         },
+        {"local_version": 2, "peer_version": 1, "effective_version": 1, "observed_at": 10**400},
     ],
 )
 def test_parse_treats_old_or_malformed_status_as_unobserved(payload: object) -> None:

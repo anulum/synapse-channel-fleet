@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — strict claim-forward protocol validation
@@ -22,6 +22,8 @@ from synapse_channel.federation_api.claims import (
     ClaimWireError,
     encode_claim_forward_request,
 )
+
+from synapse_fleet.finite_numbers import finite_number
 
 MAX_FORWARD_JSON_DEPTH = 64
 """Maximum nesting depth of a complete forwarded request or owner verdict."""
@@ -251,12 +253,7 @@ def validate_owner_result(
     grant = snapshot.grant
     if grant.get("task_id") != request.task_id or grant.get("owner") != request.claimant:
         raise ClaimForwardProtocolError("grant fields do not match the forwarded request")
-    raw_expiry = grant.get("lease_expires_at")
-    if (
-        isinstance(raw_expiry, bool)
-        or not isinstance(raw_expiry, (int, float))
-        or not math.isfinite(raw_expiry)
-        or raw_expiry <= now
-    ):
+    expiry = finite_number(grant.get("lease_expires_at"))
+    if expiry is None or expiry <= now:
         raise ClaimForwardProtocolError("granted lease expiry must be finite and in the future")
-    return snapshot, float(raw_expiry)
+    return snapshot, float(expiry)

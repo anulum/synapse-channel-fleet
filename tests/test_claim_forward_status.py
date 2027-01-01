@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — claim-forward status tests
@@ -137,6 +137,7 @@ def test_lock_symlink_is_refused_without_changing_its_target(tmp_path: Path) -> 
         {"version": True, "written_at": 1.0, "counters": ZERO},
         {"version": 1, "written_at": float("nan"), "counters": ZERO},
         {"version": 1, "written_at": True, "counters": ZERO},
+        {"version": 1, "written_at": 10**400, "counters": ZERO},
         {"version": 1, "written_at": 1.0, "counters": []},
         {"version": 1, "written_at": 1.0, "counters": {**ZERO, "extra": 1}},
         {"version": 1, "written_at": 1.0, "counters": {**ZERO, "failed": True}},

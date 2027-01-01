@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — observed fleet view from the local mirror
@@ -31,6 +31,7 @@ from synapse_channel.federation_api.peers import (
     ObservedBoardProvenance,
 )
 
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.journal_codec import JournalIntegrityError
 from synapse_fleet.journal_replay import JournalReplayFollower, JournalReplayPlan
 from synapse_fleet.journal_snapshot import read_mirror_plan
@@ -309,13 +310,9 @@ async def _fold_observed_view(
                 peer_id=peer_id,
                 cursor=cursor_of(peer_id),
                 events=event_count,
-                last_success_at=float(last_success)
-                if isinstance(last_success, int | float)
-                else None,
+                last_success_at=finite_float(last_success),
                 consecutive_failures=int(failures) if isinstance(failures, int) else None,
-                status_written_at=float(written_at)
-                if isinstance(written_at, int | float)
-                else None,
+                status_written_at=finite_float(written_at),
                 caught_up=caught_up if isinstance(caught_up, bool) else None,
                 budget_exhausted_reason=exhausted_reason
                 if isinstance(exhausted_reason, str)
