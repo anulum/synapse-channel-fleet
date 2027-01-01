@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — sync scheduler CLI tests
@@ -94,8 +94,8 @@ def test_budget_flags_report_resumable_partial_progress(tmp_path, two_event_tran
         ("--max-concurrency", "0", "max_concurrency"),
         ("--max-pages", "0", "max_pages"),
         ("--max-events", "0", "max_events"),
-        ("--max-peer-seconds", "nan", "max_seconds"),
-        ("--interval", "nan", "poll_interval"),
+        ("--max-peer-seconds", "nan", "--max-peer-seconds must be a finite number"),
+        ("--interval", "nan", "--interval must be a finite number"),
     ],
 )
 def test_invalid_scheduler_limits_exit_two(tmp_path, capsys, flag, value, match):
