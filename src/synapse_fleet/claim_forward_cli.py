@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — claim-forward operator CLI
@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import math
 import sys
 import time
 from collections.abc import Callable
@@ -46,6 +45,7 @@ from synapse_fleet.claim_forwarding import (
     RetryPolicy,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, PeerConfig, load_fleet_config
 from synapse_fleet.json_bounds import JsonDepthError, bounded_json_text
 from synapse_fleet.licence_gate import LicenceError, verify_licence
@@ -186,12 +186,7 @@ def _validate_claim_options(args: argparse.Namespace) -> RetryPolicy:
         factor=args.backoff_factor,
         max_backoff=args.max_backoff,
     )
-    if (
-        isinstance(args.timeout, bool)
-        or not isinstance(args.timeout, (int, float))
-        or not math.isfinite(args.timeout)
-        or args.timeout <= 0
-    ):
+    if finite_number(args.timeout) is None or args.timeout <= 0:
         raise ValueError("timeout must be a positive finite number")
     return policy
 

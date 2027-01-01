@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — nonmutating maintenance evidence and replacement validation
@@ -15,13 +15,13 @@ bounded test cannot masquerade as certificate or replication health.
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
 from synapse_fleet.doctor import DoctorReport
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.fleet_config import FleetConfig, FleetConfigError, load_fleet_config
 from synapse_fleet.fleet_health import FleetHealthError, build_configured_fleet_health
 from synapse_fleet.maintenance_dependencies import _dependency_finding, _validate_dependency_options
@@ -157,7 +157,7 @@ def build_maintenance_preview(
         If the clock returns a reading that is not finite.
     """
     now = clock()
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if finite_number(now) is None:
         raise ValueError("maintenance clock must be finite")
     _validate_dependency_options(
         service_pid=service_pid,

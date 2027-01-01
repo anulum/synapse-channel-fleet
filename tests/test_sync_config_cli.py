@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — versioned config CLI tests
@@ -502,7 +502,9 @@ def test_runtime_never_shares_a_trust_loader_across_distinct_client_identities(
     ("field", "value", "match"),
     [
         ("limit", True, "--limit must be an integer"),
-        ("interval", "not-numeric", "--interval must be numeric"),
+        ("interval", "not-numeric", "--interval must be a finite number"),
+        ("interval", float("inf"), "--interval must be a finite number"),
+        ("interval", 10**400, "--interval must be a finite number"),
     ],
 )
 def test_legacy_converter_defends_against_non_argparse_namespaces(

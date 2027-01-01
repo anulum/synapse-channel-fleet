@@ -20,7 +20,6 @@ measure and report; they never mutate state and never widen trust.
 from __future__ import annotations
 
 import asyncio
-import math
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -38,7 +37,7 @@ from synapse_channel.federation_api.peers import (
     load_store,
 )
 
-from synapse_fleet.finite_numbers import finite_float
+from synapse_fleet.finite_numbers import finite_float, finite_number
 from synapse_fleet.forward_backlog import (
     DEFAULT_FORWARD_BACKLOG_WARN_SECONDS,
     ForwardBacklog,
@@ -360,7 +359,7 @@ def _read_clock(clock: Callable[[], float]) -> float:
         If the clock returns a boolean, a non-number or a non-finite number.
     """
     now = clock()
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if finite_number(now) is None:
         raise ValueError("doctor clock must be finite")
     return now
 
@@ -463,35 +462,14 @@ async def diagnose(
         If a clock skew, backlog age, status age or name-conflict retry limit is not
         finite and nonnegative.
     """
-    if (
-        isinstance(max_clock_skew_seconds, bool)
-        or not isinstance(max_clock_skew_seconds, (int, float))
-        or not math.isfinite(max_clock_skew_seconds)
-        or max_clock_skew_seconds < 0
-    ):
+    if finite_number(max_clock_skew_seconds) is None or max_clock_skew_seconds < 0:
         raise ValueError("maximum clock skew must be finite and nonnegative")
-    if (
-        isinstance(max_forward_backlog_age, bool)
-        or not isinstance(max_forward_backlog_age, (int, float))
-        or not math.isfinite(max_forward_backlog_age)
-        or max_forward_backlog_age < 0
-    ):
+    if finite_number(max_forward_backlog_age) is None or max_forward_backlog_age < 0:
         raise ValueError("maximum forward backlog age must be finite and nonnegative")
-    if (
-        isinstance(max_status_age_seconds, bool)
-        or not isinstance(max_status_age_seconds, (int, float))
-        or not math.isfinite(max_status_age_seconds)
-        or max_status_age_seconds < 0
-    ):
+    if finite_number(max_status_age_seconds) is None or max_status_age_seconds < 0:
         raise ValueError("maximum status age must be finite and nonnegative")
     retry_delays = tuple(name_conflict_retry_delays)
-    if any(
-        isinstance(delay, bool)
-        or not isinstance(delay, (int, float))
-        or not math.isfinite(delay)
-        or delay < 0
-        for delay in retry_delays
-    ):
+    if any(finite_number(delay) is None or delay < 0 for delay in retry_delays):
         raise ValueError("name-conflict retry delays must be finite and nonnegative")
     now = _read_clock(clock)
     configured_links = tuple(links)

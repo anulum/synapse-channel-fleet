@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — public maintenance refusal qualification
@@ -26,7 +26,7 @@ from runtime_type_support import raises_for_invalid_argument
 from synapse_fleet.maintenance_preflight import build_maintenance_preview
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"), True])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"), 10**400, True])
 def test_preview_refuses_nonfinite_or_boolean_clock_before_state_creation(
     tmp_path: Path,
     value: float,

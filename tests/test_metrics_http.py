@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — Prometheus metrics and HTTP health endpoint tests
@@ -168,7 +168,7 @@ def test_render_prometheus_and_health_documents_omit_secrets_and_escape_labels()
 
 async def test_metrics_http_server_routes_defensive_errors_and_timeouts() -> None:
     """Exercise /metrics, /health, /healthz, HEAD, 405, 404, 400, 408, and EOF disconnect."""
-    bad_timeouts: tuple[object, ...] = (0, -1.0, float("nan"), True)
+    bad_timeouts: tuple[object, ...] = (0, -1.0, float("nan"), 10**400, True)
     for bad_timeout in bad_timeouts:
         with pytest.raises(ValueError, match="positive and finite"):
             MetricsHttpServer(

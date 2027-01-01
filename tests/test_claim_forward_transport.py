@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — per-peer claim transport tests
@@ -198,7 +198,7 @@ async def test_missing_token_and_invalid_timeout_fail_before_network(tmp_path):
     with pytest.raises(TokenSourceError, match="unavailable"):
         await transport(_request())
 
-    for value in (0.0, float("nan"), True):
+    for value in (0.0, float("nan"), 10**400, True):
         with pytest.raises(ValueError, match="timeout"):
             PeerClaimTransport(
                 peer_id="owner",

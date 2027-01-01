@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — offline licence verification tests
@@ -161,7 +161,7 @@ def test_required_hub_count_must_be_an_exact_positive_integer(
         )
 
 
-@pytest.mark.parametrize("clock_value", [float("nan"), float("inf"), True, "now"])
+@pytest.mark.parametrize("clock_value", [float("nan"), float("inf"), 10**400, True, "now"])
 def test_verification_clock_must_be_finite(tmp_path: Path, clock_value: float) -> None:
     material = write_licence_material(tmp_path, now=NOW)
     with pytest.raises(LicenceError, match="clock must be finite"):

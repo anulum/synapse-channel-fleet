@@ -252,6 +252,7 @@ def test_validated_grant_and_denial_shapes_are_detached():
             "grant",
         ),
         (_result(), float("nan"), "clock"),
+        (_result(), 10**400, "clock"),
         (_result(), True, "clock"),
     ],
 )

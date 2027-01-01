@@ -27,7 +27,6 @@ peer enters backoff exactly like a transport error.
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -93,26 +92,11 @@ class BackoffPolicy:
             ``initial`` is not positive; if ``factor`` < 1; or if ``maximum``
             < ``initial``.
         """
-        if (
-            isinstance(self.initial, bool)
-            or not isinstance(self.initial, (int, float))
-            or not math.isfinite(self.initial)
-            or self.initial <= 0
-        ):
+        if finite_number(self.initial) is None or self.initial <= 0:
             raise ValueError("initial must be positive and finite")
-        if (
-            isinstance(self.factor, bool)
-            or not isinstance(self.factor, (int, float))
-            or not math.isfinite(self.factor)
-            or self.factor < 1
-        ):
+        if finite_number(self.factor) is None or self.factor < 1:
             raise ValueError("factor must be finite and >= 1")
-        if (
-            isinstance(self.maximum, bool)
-            or not isinstance(self.maximum, (int, float))
-            or not math.isfinite(self.maximum)
-            or self.maximum < self.initial
-        ):
+        if finite_number(self.maximum) is None or self.maximum < self.initial:
             raise ValueError("maximum must be finite and >= initial")
 
     def delay(self, consecutive_failures: int) -> float:
@@ -212,12 +196,7 @@ class PeerLink:
             or not 1 <= self.batch_limit <= 10000
         ):
             raise ValueError(f"batch_limit must be within 1-10000, got {self.batch_limit}")
-        if (
-            isinstance(self.poll_interval, bool)
-            or not isinstance(self.poll_interval, (int, float))
-            or not math.isfinite(self.poll_interval)
-            or self.poll_interval <= 0
-        ):
+        if finite_number(self.poll_interval) is None or self.poll_interval <= 0:
             raise ValueError("poll_interval must be positive and finite")
 
 

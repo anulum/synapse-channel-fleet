@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the resilient forwarded-claim client
@@ -202,12 +202,15 @@ def test_backoff_sequence_is_capped():
         ({"attempts": True}, "attempts"),
         ({"initial_backoff": 0.0}, "initial_backoff"),
         ({"initial_backoff": float("nan")}, "initial_backoff"),
+        ({"initial_backoff": 10**400}, "initial_backoff"),
         ({"initial_backoff": True}, "initial_backoff"),
         ({"factor": 0.5}, "factor"),
         ({"factor": float("inf")}, "factor"),
+        ({"factor": 10**400}, "factor"),
         ({"factor": True}, "factor"),
         ({"initial_backoff": 5.0, "max_backoff": 1.0}, "max_backoff"),
         ({"max_backoff": float("inf")}, "max_backoff"),
+        ({"max_backoff": 10**400}, "max_backoff"),
         ({"max_backoff": True}, "max_backoff"),
     ],
 )

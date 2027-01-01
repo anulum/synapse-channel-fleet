@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — lease-aware claim cache tests
@@ -95,6 +95,7 @@ def test_cached_grant_cannot_be_poisoned_through_caller_mutation():
         ({"max_entries": True}, "max_entries"),
         ({"max_ttl": 0.0}, "max_ttl"),
         ({"max_ttl": float("nan")}, "max_ttl"),
+        ({"max_ttl": 10**400}, "max_ttl"),
         ({"max_ttl": True}, "max_ttl"),
     ],
 )
@@ -105,7 +106,7 @@ def test_invalid_cache_bounds_are_rejected(kwargs, match):
 
 def test_cache_rejects_bad_clock_and_expiry():
     fingerprint = fingerprint_request(_request())
-    for value in (float("nan"), True, "now"):
+    for value in (float("nan"), 10**400, True, "now"):
         bad_clock = LeaseGrantCache(clock=lambda value=value: value)
         with pytest.raises(ClaimForwardProtocolError, match="clock"):
             bad_clock.get(fingerprint)

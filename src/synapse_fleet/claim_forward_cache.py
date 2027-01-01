@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
@@ -28,7 +27,7 @@ from synapse_fleet.claim_forward_protocol import (
     FingerprintedRequest,
     validate_owner_result,
 )
-from synapse_fleet.finite_numbers import finite_float
+from synapse_fleet.finite_numbers import finite_float, finite_number
 
 Clock = Callable[[], float]
 
@@ -160,19 +159,14 @@ class LeaseGrantCache:
             or self.max_entries <= 0
         ):
             raise ValueError("max_entries must be a positive integer")
-        if (
-            isinstance(self.max_ttl, bool)
-            or not isinstance(self.max_ttl, (int, float))
-            or not math.isfinite(self.max_ttl)
-            or self.max_ttl <= 0
-        ):
+        if finite_number(self.max_ttl) is None or self.max_ttl <= 0:
             raise ValueError("max_ttl must be a positive finite number")
         self._entries: OrderedDict[bytes, _GrantEntry] = OrderedDict()
 
     def _now(self) -> float:
         """Return a finite clock reading."""
         now = self.clock()
-        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        if finite_number(now) is None:
             raise ClaimForwardProtocolError("forwarding clock must be finite")
         return float(now)
 

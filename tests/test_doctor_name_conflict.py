@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — doctor probe beside its own daemon
@@ -181,7 +181,9 @@ async def test_redaction_keeps_the_name_conflict_and_drops_the_chain() -> None:
     assert is_name_conflict(plain) is False
 
 
-@pytest.mark.parametrize("delays", [(-0.1,), (float("inf"),), (float("nan"),), (0.1, True)])
+@pytest.mark.parametrize(
+    "delays", [(-0.1,), (float("inf"),), (float("nan"),), (10**400,), (0.1, True)]
+)
 async def test_retry_delays_must_be_finite_and_nonnegative(
     tmp_path: Path, delays: tuple[float, ...]
 ) -> None:

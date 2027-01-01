@@ -1,16 +1,16 @@
 <!--
 SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 Proprietary — not open source; licensed per signed agreement only
-© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-© Code 2020–2026 Miroslav Šotek. All rights reserved.
+© Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+© Code 2020–2027 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
 -->
 
 # Roadmap
 
-Fleet is being brought to the enterprise Tier 0 v2 repository profile, in
-five waves. Each wave lands as one train with hosted CI green before the next
+Fleet is being brought to one common repository profile for our published
+projects, in five waves. Each wave lands as one train with hosted CI green before the next
 starts. Dates are not promised; the order is.
 
 ## Wave 1: currency and truth (in progress)

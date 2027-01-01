@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — bounded peer-drain tests
@@ -333,6 +333,7 @@ async def test_nonfinite_elapsed_clock_is_refused(tmp_path):
         ({"max_events": 0}, "max_events"),
         ({"max_seconds": 0.0}, "max_seconds"),
         ({"max_seconds": float("inf")}, "max_seconds"),
+        ({"max_seconds": 10**400}, "max_seconds"),
         ({"max_seconds": True}, "max_seconds"),
     ],
 )

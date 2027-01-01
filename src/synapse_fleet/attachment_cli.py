@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — attachment fetch command
@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import math
 import ssl
 import sys
 import time
@@ -57,6 +56,7 @@ from synapse_fleet.attachment_import import (
     read_local_hub_credentials,
 )
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError, TrustSnapshot
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.fleet_config import (
     FleetConfig,
     FleetConfigError,
@@ -146,7 +146,7 @@ def run_attachment_command(args: argparse.Namespace) -> int:
         or for both a discard and an import.
     """
     try:
-        if isinstance(args.timeout, bool) or not math.isfinite(args.timeout) or args.timeout <= 0:
+        if finite_number(args.timeout) is None or args.timeout <= 0:
             raise AttachmentCommandError("--timeout must be a positive finite number")
         if args.discard and args.import_object:
             raise AttachmentCommandError("--discard cannot be combined with --import")

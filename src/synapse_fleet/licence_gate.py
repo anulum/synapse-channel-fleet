@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — offline commercial licence verification
@@ -13,7 +13,6 @@ import base64
 import binascii
 import hashlib
 import json
-import math
 import os
 import stat
 import time
@@ -25,6 +24,7 @@ from typing import cast
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.safe_input_files import UnsafeInputFileError, read_owner_only_file_nofollow
 
 LICENCE_SCHEMA_VERSION = 1
@@ -382,7 +382,7 @@ def verify_licence(
     if isinstance(required_hubs, bool) or not isinstance(required_hubs, int) or required_hubs <= 0:
         raise LicenceError("required_hubs must be a positive integer")
     now = clock()
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if finite_number(now) is None:
         raise LicenceError("licence verification clock must be finite")
     trust = _parse_trust_store(
         _read_document(

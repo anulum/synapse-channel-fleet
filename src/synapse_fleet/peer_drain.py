@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — bounded, progress-checked peer drains
@@ -26,6 +26,7 @@ from synapse_channel.federation_api.peers import (
     ObservedState,
 )
 
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.journal_codec import (
     JournalIntegrityError,
     canonical_event_json,
@@ -96,12 +97,7 @@ class DrainBudget:
         for name, value in (("max_pages", self.max_pages), ("max_events", self.max_events)):
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
-        if (
-            isinstance(self.max_seconds, bool)
-            or not isinstance(self.max_seconds, (int, float))
-            or not math.isfinite(self.max_seconds)
-            or self.max_seconds <= 0
-        ):
+        if finite_number(self.max_seconds) is None or self.max_seconds <= 0:
             raise ValueError("max_seconds must be a positive finite number")
 
 

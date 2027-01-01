@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — native public TLS and diagnostic clock qualification
@@ -109,7 +109,7 @@ async def test_diagnostic_controls_refuse_invalid_values_before_state_creation(
             with pytest.raises(ValueError, match="finite and nonnegative"):
                 await operation
             assert not state.exists()
-    for invalid in (float("nan"), float("inf"), True):
+    for invalid in (float("nan"), float("inf"), 10**400, True):
 
         def invalid_clock(value: float = invalid) -> float:
             """Bind the actual malformed caller clock value for this request."""

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — per-peer credential claim transport
@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -22,6 +21,7 @@ from synapse_channel.federation_api.claims import (
 )
 
 from synapse_fleet.federation_trust import FleetTrustError
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.token_source import TokenSource, no_token_material, redact_secret
 
 CoreForward = Callable[..., Awaitable[ClaimForwardResult]]
@@ -83,12 +83,7 @@ class PeerClaimTransport:
 
     def __post_init__(self) -> None:
         """Validate the timeout without boolean/non-finite coercion."""
-        if (
-            isinstance(self.timeout, bool)
-            or not isinstance(self.timeout, (int, float))
-            or not math.isfinite(self.timeout)
-            or self.timeout <= 0
-        ):
+        if finite_number(self.timeout) is None or self.timeout <= 0:
             raise ValueError("timeout must be a positive finite number")
 
     async def __call__(self, request: ClaimForwardRequest) -> ClaimForwardResult:

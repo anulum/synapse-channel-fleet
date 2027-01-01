@@ -143,14 +143,15 @@ def test_recovery_reports_changed_scope_and_missing_retained_state(tmp_path: Pat
         "live_probe_unavailable",
         "cursor_unverifiable",
     } <= reasons
-    with pytest.raises(ValueError, match="clock"):
-        verify_maintenance_recovery(
-            config,
-            baseline,
-            tmp_path / "rollback",
-            report=None,
-            clock=lambda: float("inf"),
-        )
+    for reading in (float("inf"), 10**400):
+        with pytest.raises(ValueError, match="clock"):
+            verify_maintenance_recovery(
+                config,
+                baseline,
+                tmp_path / "rollback",
+                report=None,
+                clock=iter([reading]).__next__,
+            )
 
 
 def _check_probe_window(

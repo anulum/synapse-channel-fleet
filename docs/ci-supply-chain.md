@@ -1,8 +1,8 @@
 <!--
 SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 Proprietary — not open source; licensed per signed agreement only
-© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-© Code 2020–2026 Miroslav Šotek. All rights reserved.
+© Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+© Code 2020–2027 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
 -->
@@ -70,9 +70,8 @@ above its ceiling fails, and so does one below it, so a fix lowers the ceiling
 in the same change; there is no list of excused findings. The checks job runs
 it once, on Python 3.15, and the workflow contract requires the command. The
 ceilings started at 410 findings in 13 rules on 2026-12-17 and fall to zero.
-This replaces interrogate, which the Tier 0 standard named until the owner
-amended row C23 on 2026-12-17: interrogate has had no release since 2024 and
-depends on the deprecated `py` package.
+This check took the place of interrogate, which has had no release since 2024
+and depends on the deprecated `py` package.
 
 Tests do not depend on the speed of the host that runs them.
 `tools/check_test_time_limits.py` reads every file under `tests/` and fails when
@@ -81,6 +80,12 @@ its own deadline, or a call its own `timeout=`; such a limit takes the guard of
 `tests/hang_guard.py`, one to four minutes in proportion to the load of the host.
 The checks job runs it once, on Python 3.15, and the workflow contract requires
 the command.
+
+`tools/check_number_reads.py` lists every call of `float` and `math.isfinite` in
+the package whose argument was only checked to be a number. Both raise
+`OverflowError` for an integer that no float can hold, and a JSON document can
+carry one. `synapse_fleet.finite_numbers` answers without an exception. The
+checks job and a commit hook run it, and one finding fails.
 
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct

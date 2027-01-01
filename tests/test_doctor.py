@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — tests for the doctor health checks
@@ -690,7 +690,9 @@ async def test_doctor_honours_a_custom_skew_threshold(tmp_path: Path) -> None:
     assert any("exceeds ±0.2s" in w or "exceeds ±0.3s" in w for w in report.peers[0].warnings)
 
 
-@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf"), -0.1, True])
+@pytest.mark.parametrize(
+    "threshold", [float("nan"), float("inf"), float("-inf"), 10**400, -0.1, True]
+)
 async def test_doctor_rejects_invalid_skew_threshold_before_state(
     tmp_path: Path, threshold: float
 ) -> None:

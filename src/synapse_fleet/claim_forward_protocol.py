@@ -237,7 +237,7 @@ def validate_owner_result(
         If correlation, JSON shape, owner identity, grant owner/task, or lease
         expiry is malformed or mismatched.
     """
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if finite_number(now) is None:
         raise ClaimForwardProtocolError("forwarding clock must be finite")
     snapshot = _snapshot_owner_result(result)
     if snapshot.task_id != request.task_id or snapshot.namespace != request.namespace:

@@ -1,8 +1,8 @@
 <!--
 SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 Proprietary — not open source; licensed per signed agreement only
-© Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-© Code 2020–2026 Miroslav Šotek. All rights reserved.
+© Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+© Code 2020–2027 Miroslav Šotek. All rights reserved.
 ORCID: 0009-0009-3560-0851
 Contact: www.anulum.li | protoscience@anulum.li
 SYNAPSE Fleet — who may contribute and how a change lands
@@ -40,6 +40,10 @@ describes. The hooks then run, among others:
 - the docstring consistency budget, `python -m tools.check_docstring_budget`;
 - the check for fixed time limits in tests,
   `python -m tools.check_test_time_limits`;
+- the check for numbers from outside, `python -m tools.check_number_reads`:
+  read such a value with `finite_number` or `finite_float` of
+  `synapse_fleet.finite_numbers`, because `float` and `math.isfinite` raise
+  `OverflowError` for an integer that no float can hold;
 - the CI workflow contract, the private-access ledger, the licence boundary
   and the `docs/llms.txt` freshness check;
 - before a push, `bandit`, the REUSE lint and the action-pin check.

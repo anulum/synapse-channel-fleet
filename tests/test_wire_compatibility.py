@@ -97,7 +97,7 @@ def test_observation_rejects_malformed_fields(field: str, value: object, match: 
         cast(Callable[..., WireCompatibility], WireCompatibility)(**values)
 
 
-@pytest.mark.parametrize("now", [True, "later", float("inf")])
+@pytest.mark.parametrize("now", [True, "later", float("inf"), 10**400])
 def test_age_rejects_a_non_finite_or_non_numeric_clock(now: object) -> None:
     observation = WireCompatibility(2, 2, 2, None, 100.0)
     with raises_for_invalid_argument(

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — read-only Prometheus metrics and health HTTP endpoint
@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable
 from types import TracebackType
 
+from synapse_fleet.finite_numbers import finite_number
 from synapse_fleet.sync_status import SyncStatus
 
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 2.0
@@ -313,12 +314,7 @@ class MetricsHttpServer:
         request_timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> None:
         self._host, self._port = parse_metrics_bind(bind)
-        if (
-            isinstance(request_timeout, bool)
-            or not isinstance(request_timeout, int | float)
-            or not math.isfinite(request_timeout)
-            or request_timeout <= 0
-        ):
+        if finite_number(request_timeout) is None or request_timeout <= 0:
             raise ValueError("metrics request timeout must be positive and finite")
         self._status_provider = status_provider
         self._clock = clock

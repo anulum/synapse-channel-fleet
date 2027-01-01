@@ -424,6 +424,7 @@ def test_empty_links_are_rejected(tmp_path):
         ("batch_limit", 10001, "batch_limit"),
         ("poll_interval", 0.0, "poll_interval"),
         ("poll_interval", float("nan"), "poll_interval"),
+        ("poll_interval", 10**400, "poll_interval"),
         ("poll_interval", True, "poll_interval"),
     ],
 )
@@ -439,12 +440,15 @@ def test_invalid_links_are_rejected(field, value, match):
     [
         ({"initial": 0.0}, "initial"),
         ({"initial": float("nan")}, "initial"),
+        ({"initial": 10**400}, "initial"),
         ({"initial": True}, "initial"),
         ({"factor": 0.5}, "factor"),
         ({"factor": float("inf")}, "factor"),
+        ({"factor": 10**400}, "factor"),
         ({"factor": True}, "factor"),
         ({"initial": 10.0, "maximum": 5.0}, "maximum"),
         ({"maximum": float("inf")}, "maximum"),
+        ({"maximum": 10**400}, "maximum"),
         ({"maximum": True}, "maximum"),
     ],
 )

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — resilient forwarded-claim client
@@ -17,7 +17,6 @@ observed release arrives, so a released task is re-authorised by its owner.
 from __future__ import annotations
 
 import asyncio
-import math
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
@@ -41,6 +40,7 @@ from synapse_fleet.claim_forward_protocol import (
     fingerprint_request,
     validate_owner_result,
 )
+from synapse_fleet.finite_numbers import finite_number
 
 ForwardFn = Callable[[ClaimForwardRequest], Awaitable[ClaimForwardResult]]
 AsyncSleeper = Callable[[float], Awaitable[None]]
@@ -98,26 +98,11 @@ class RetryPolicy:
             raise ValueError("attempts must be a positive integer")
         if self.attempts < 1:
             raise ValueError("attempts must be >= 1")
-        if (
-            isinstance(self.initial_backoff, bool)
-            or not isinstance(self.initial_backoff, (int, float))
-            or not math.isfinite(self.initial_backoff)
-            or self.initial_backoff <= 0
-        ):
+        if finite_number(self.initial_backoff) is None or self.initial_backoff <= 0:
             raise ValueError("initial_backoff must be positive and finite")
-        if (
-            isinstance(self.factor, bool)
-            or not isinstance(self.factor, (int, float))
-            or not math.isfinite(self.factor)
-            or self.factor < 1
-        ):
+        if finite_number(self.factor) is None or self.factor < 1:
             raise ValueError("factor must be finite and >= 1")
-        if (
-            isinstance(self.max_backoff, bool)
-            or not isinstance(self.max_backoff, (int, float))
-            or not math.isfinite(self.max_backoff)
-            or self.max_backoff < self.initial_backoff
-        ):
+        if finite_number(self.max_backoff) is None or self.max_backoff < self.initial_backoff:
             raise ValueError("max_backoff must be finite and >= initial_backoff")
 
     def backoff(self, retry_index: int) -> float:

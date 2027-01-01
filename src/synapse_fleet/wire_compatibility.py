@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
@@ -18,7 +17,7 @@ from synapse_channel.federation_api.protocol import (
     ProtocolNegotiation,
 )
 
-from synapse_fleet.finite_numbers import finite_float
+from synapse_fleet.finite_numbers import finite_float, finite_number
 
 MAX_WIRE_WARNING_CHARS = 200
 """Maximum retained operator warning length from a peer negotiation."""
@@ -108,7 +107,7 @@ class WireCompatibility:
         ValueError
             If ``now`` is boolean, non-numeric, or non-finite.
         """
-        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        if finite_number(now) is None:
             raise ValueError("wire compatibility age clock must be finite")
         return max(0.0, float(now) - self.observed_at)
 

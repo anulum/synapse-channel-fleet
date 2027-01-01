@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -219,7 +218,7 @@ def verify_maintenance_recovery(
     before the saved preview, configuration or rollback state is read.
     """
     now = clock()
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if finite_number(now) is None:
         raise ValueError("maintenance recovery clock must be finite")
     _validate_dependency_options(
         service_pid=service_pid,

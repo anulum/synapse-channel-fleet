@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-SYNAPSE-Enterprise
 # Proprietary — not open source; licensed per signed agreement only
-# © Concepts 1996–2026 Miroslav Šotek. All rights reserved.
-# © Code 2020–2026 Miroslav Šotek. All rights reserved.
+# © Concepts 1996–2027 Miroslav Šotek. All rights reserved.
+# © Code 2020–2027 Miroslav Šotek. All rights reserved.
 # ORCID: 0009-0009-3560-0851
 # Contact: www.anulum.li | protoscience@anulum.li
 # SYNAPSE Fleet — runtime-config CLI adapter
@@ -20,6 +20,7 @@ from synapse_channel.federation_api.identity import (
 
 from synapse_fleet.argparse_types import SubParsers
 from synapse_fleet.federation_trust import FederationTrust, FleetTrustError
+from synapse_fleet.finite_numbers import finite_float
 from synapse_fleet.fleet_config import (
     FleetConfig,
     FleetConfigError,
@@ -200,9 +201,10 @@ def _legacy_float(args: argparse.Namespace, name: str, default: float) -> float:
     value: object = getattr(args, name)
     if value is None:
         return default
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise FleetConfigError(f"--{name.replace('_', '-')} must be numeric")
-    return float(value)
+    number = finite_float(value)
+    if number is None:
+        raise FleetConfigError(f"--{name.replace('_', '-')} must be a finite number")
+    return number
 
 
 def _runtime_from_legacy(args: argparse.Namespace) -> ResolvedSyncConfig:
