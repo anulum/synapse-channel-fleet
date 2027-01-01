@@ -81,11 +81,12 @@ its own deadline, or a call its own `timeout=`; such a limit takes the guard of
 The checks job runs it once, on Python 3.15, and the workflow contract requires
 the command.
 
-`tools/check_number_reads.py` lists every call of `float` and `math.isfinite` in
-the package whose argument was only checked to be a number. Both raise
-`OverflowError` for an integer that no float can hold, and a JSON document can
-carry one. `synapse_fleet.finite_numbers` answers without an exception. The
-checks job and a commit hook run it, and one finding fails.
+`tools/check_number_reads.py` reads one function at a time and lists a call of
+`float` or `math.isfinite` whose argument that function only checked to be a
+number. Both raise `OverflowError` for an integer that no float can hold, and a
+JSON document can carry one. `synapse_fleet.finite_numbers` answers without an
+exception. The tool does not see a second name for the value or a check in a
+caller. The checks job and a commit hook run it, and one finding fails.
 
 The checks job applies strict MyPy to the package, every CI tool under `tools/`, and
 their dedicated tests. Tooling checks use explicit package bases so direct
