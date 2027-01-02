@@ -439,7 +439,7 @@ Tests, scans, builds, validators, and publication-boundary checks run once.
 
 `pre-commit.yml` also checks tracked Markdown prose with the `vale` hook
 and the house rules in `.vale/styles/House/`. It verifies the SHA-256 of
-the Vale 3.33.2 release archive before extracting the executable.
+the Vale 3.34.0 release archive before extracting the executable.
 
 The Python 3.15 leg of `checks` checks the Python import graph and dependency declarations using
 `requirements-import-linter.txt` and `requirements-deptry.txt`. The import
